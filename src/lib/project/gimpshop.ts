@@ -1,0 +1,391 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+
+import type { ReadbackPixels } from '@/engine/Compositor';
+import { createDocument, type Document } from '@/model/Document';
+import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { Layer } from '@/model/Layer';
+import type { SelectionBounds } from '@/model/Selection';
+import type { BlendMode, LayerType, Point, Size } from '@/model/types';
+import type { Viewport } from '@/state/editorStore';
+import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+
+const PROJECT_FORMAT = 'gimpshop-web';
+const PROJECT_VERSION = 1;
+const MANIFEST_PATH = 'manifest.json';
+
+export interface GimpshopLayerManifest extends Layer {
+  rasterAsset: string | null;
+  maskAsset: string | null;
+}
+
+export interface GimpshopSelectionManifest {
+  width: number;
+  height: number;
+  feather: number;
+  bounds: SelectionBounds | null;
+  asset: string;
+}
+
+export interface GimpshopManifest {
+  format: typeof PROJECT_FORMAT;
+  version: typeof PROJECT_VERSION;
+  savedAt: string;
+  document: {
+    id: string;
+    name: string;
+    width: number;
+    height: number;
+    dpi: number;
+    activeLayerId: string | null;
+    revision: number;
+    selection: GimpshopSelectionManifest | null;
+  };
+  viewport: Viewport;
+  layers: GimpshopLayerManifest[];
+}
+
+export interface CreateProjectArchiveOptions {
+  document: Document;
+  viewport: Viewport;
+  readLayerPixels: (layer: Layer) => ReadbackPixels | null;
+  readMaskPixels: (layer: Layer) => ReadbackPixels | null;
+}
+
+export interface ParsedGimpshopProject {
+  manifest: GimpshopManifest;
+  document: Document;
+  viewport: Viewport;
+  files: Record<string, Uint8Array>;
+}
+
+export async function createGimpshopArchive({
+  document,
+  viewport,
+  readLayerPixels,
+  readMaskPixels,
+}: CreateProjectArchiveOptions): Promise<Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  const layerManifests: GimpshopLayerManifest[] = [];
+
+  for (const layer of document.layers) {
+    const rasterAsset = layer.type === 'raster' ? `layers/${layer.id}.png` : null;
+    const maskAsset = layer.hasMask ? `masks/${layer.id}.png` : null;
+
+    if (rasterAsset) {
+      const pixels = readLayerPixels(layer);
+
+      if (!pixels) {
+        throw new Error(`Unable to read pixels for layer "${layer.name}".`);
+      }
+
+      files[rasterAsset] = await blobToUint8Array(await encodePixelsToBlob(pixels, { format: 'png' }));
+    }
+
+    if (maskAsset) {
+      const maskPixels = readMaskPixels(layer);
+
+      if (!maskPixels) {
+        throw new Error(`Unable to read mask for layer "${layer.name}".`);
+      }
+
+      files[maskAsset] = await blobToUint8Array(await encodePixelsToBlob(maskPixels, { format: 'png' }));
+    }
+
+    layerManifests.push({
+      ...layer,
+      rasterAsset,
+      maskAsset,
+    });
+  }
+
+  const selection = document.selection
+    ? {
+        width: document.selection.width,
+        height: document.selection.height,
+        feather: document.selection.feather,
+        bounds: document.selection.bounds,
+        asset: 'selection.png',
+      }
+    : null;
+
+  if (document.selection && selection) {
+    files[selection.asset] = await blobToUint8Array(
+      await encodePixelsToBlob(maskDataToPixels(document.selection.width, document.selection.height, document.selection.data), { format: 'png' }),
+    );
+  }
+
+  const manifest: GimpshopManifest = {
+    format: PROJECT_FORMAT,
+    version: PROJECT_VERSION,
+    savedAt: new Date().toISOString(),
+    document: {
+      id: document.id,
+      name: document.name,
+      width: document.width,
+      height: document.height,
+      dpi: document.dpi,
+      activeLayerId: document.activeLayerId,
+      revision: document.revision,
+      selection,
+    },
+    viewport,
+    layers: layerManifests,
+  };
+
+  files[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
+  return zipSync(files, { level: 6 });
+}
+
+export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {
+  const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const manifestBytes = files[MANIFEST_PATH];
+
+  if (!manifestBytes) {
+    throw new Error('This .gimpshop file is missing manifest.json.');
+  }
+
+  const parsed: unknown = JSON.parse(strFromU8(manifestBytes));
+  const manifest = parseManifest(parsed);
+  const layers = manifest.layers.map(layerManifestToLayer);
+  const document = createDocument({
+    id: manifest.document.id,
+    name: manifest.document.name,
+    width: manifest.document.width,
+    height: manifest.document.height,
+    dpi: manifest.document.dpi,
+    layers,
+    activeLayerId: manifest.document.activeLayerId,
+  });
+
+  return {
+    manifest,
+    document: {
+      ...document,
+      revision: manifest.document.revision,
+      selection: null,
+    },
+    viewport: manifest.viewport,
+    files,
+  };
+}
+
+export function projectAssetBlob(project: ParsedGimpshopProject, path: string, type = 'image/png'): Blob {
+  const bytes = project.files[path];
+
+  if (!bytes) {
+    throw new Error(`Project asset "${path}" is missing.`);
+  }
+
+  return new Blob([uint8ArrayToArrayBuffer(bytes)], { type });
+}
+
+export function isGimpshopProjectFile(file: File): boolean {
+  return file.name.toLowerCase().endsWith('.gimpshop') || file.type === 'application/x-gimpshop';
+}
+
+export function projectDownloadName(document: Document): string {
+  return sanitizeFileName(document.name || 'Untitled') + '.gimpshop';
+}
+
+export function sanitizeFileName(name: string): string {
+  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
+  return cleaned.length > 0 ? cleaned : 'Untitled';
+}
+
+function parseManifest(value: unknown): GimpshopManifest {
+  const manifest = expectRecord(value, 'manifest');
+  const documentRecord = expectRecord(manifest.document, 'manifest.document');
+  const layersValue = manifest.layers;
+
+  if (manifest.format !== PROJECT_FORMAT || manifest.version !== PROJECT_VERSION) {
+    throw new Error('Unsupported .gimpshop project version.');
+  }
+
+  if (!Array.isArray(layersValue)) {
+    throw new Error('Project manifest layers must be an array.');
+  }
+
+  return {
+    format: PROJECT_FORMAT,
+    version: PROJECT_VERSION,
+    savedAt: stringValue(manifest.savedAt, new Date().toISOString()),
+    document: {
+      id: requiredString(documentRecord.id, 'document.id'),
+      name: requiredString(documentRecord.name, 'document.name'),
+      width: positiveInteger(documentRecord.width, 'document.width'),
+      height: positiveInteger(documentRecord.height, 'document.height'),
+      dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
+      activeLayerId: nullableString(documentRecord.activeLayerId),
+      revision: positiveInteger(documentRecord.revision, 'document.revision'),
+      selection: parseSelectionManifest(documentRecord.selection),
+    },
+    viewport: parseViewport(manifest.viewport),
+    layers: layersValue.map(parseLayerManifest),
+  };
+}
+
+function parseLayerManifest(value: unknown): GimpshopLayerManifest {
+  const record = expectRecord(value, 'layer');
+  return {
+    id: requiredString(record.id, 'layer.id'),
+    name: requiredString(record.name, 'layer.name'),
+    type: parseLayerType(record.type),
+    visible: booleanValue(record.visible, true),
+    locked: booleanValue(record.locked, false),
+    opacity: numberValue(record.opacity, 1),
+    blendMode: stringValue(record.blendMode, 'normal') as BlendMode,
+    offset: parsePoint(record.offset),
+    size: parseSize(record.size),
+    hasMask: booleanValue(record.hasMask, false),
+    maskEnabled: booleanValue(record.maskEnabled, true),
+    maskLinked: booleanValue(record.maskLinked, true),
+    effects: parseEffects(record.effects),
+    parentId: nullableString(record.parentId),
+    collapsed: booleanValue(record.collapsed, false),
+    rasterAsset: nullableString(record.rasterAsset),
+    maskAsset: nullableString(record.maskAsset),
+  };
+}
+
+function layerManifestToLayer(layer: GimpshopLayerManifest): Layer {
+  const { rasterAsset: _rasterAsset, maskAsset: _maskAsset, ...modelLayer } = layer;
+  return modelLayer;
+}
+
+function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const record = expectRecord(value, 'selection');
+  return {
+    width: positiveInteger(record.width, 'selection.width'),
+    height: positiveInteger(record.height, 'selection.height'),
+    feather: numberValue(record.feather, 0),
+    bounds: parseBounds(record.bounds),
+    asset: requiredString(record.asset, 'selection.asset'),
+  };
+}
+
+function parseViewport(value: unknown): Viewport {
+  const record = value === null || value === undefined ? {} : expectRecord(value, 'viewport');
+  return {
+    zoom: positiveNumber(record.zoom, 'viewport.zoom', 1),
+    panX: numberValue(record.panX, 0),
+    panY: numberValue(record.panY, 0),
+  };
+}
+
+function parsePoint(value: unknown): Point {
+  const record = expectRecord(value, 'point');
+  return {
+    x: numberValue(record.x, 0),
+    y: numberValue(record.y, 0),
+  };
+}
+
+function parseSize(value: unknown): Size {
+  const record = expectRecord(value, 'size');
+  return {
+    w: positiveInteger(record.w, 'size.w'),
+    h: positiveInteger(record.h, 'size.h'),
+  };
+}
+
+function parseBounds(value: unknown): SelectionBounds | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  const record = expectRecord(value, 'bounds');
+  return {
+    x: numberValue(record.x, 0),
+    y: numberValue(record.y, 0),
+    w: positiveInteger(record.w, 'bounds.w'),
+    h: positiveInteger(record.h, 'bounds.h'),
+  };
+}
+
+function parseEffects(value: unknown): AdjustmentNode[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.map((entry) => {
+    const record = expectRecord(entry, 'effect');
+    const params = isRecord(record.params)
+      ? record.params as Record<string, AdjustmentParamValue>
+      : {};
+
+    return {
+      id: requiredString(record.id, 'effect.id'),
+      type: requiredString(record.type, 'effect.type') as AdjustmentOpType,
+      params,
+      enabled: booleanValue(record.enabled, true),
+    };
+  });
+}
+
+function parseLayerType(value: unknown): LayerType {
+  if (value === 'raster' || value === 'group' || value === 'adjustment') {
+    return value;
+  }
+
+  throw new Error('Unsupported layer type in project.');
+}
+
+function expectRecord(value: unknown, label: string): Record<string, unknown> {
+  if (!isRecord(value)) {
+    throw new Error(`Expected ${label} to be an object.`);
+  }
+
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function requiredString(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(`Expected ${label} to be a string.`);
+  }
+
+  return value;
+}
+
+function stringValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function nullableString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function booleanValue(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function numberValue(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function positiveNumber(value: unknown, label: string, fallback?: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+
+  if (fallback !== undefined) {
+    return fallback;
+  }
+
+  throw new Error(`Expected ${label} to be a positive number.`);
+}
+
+function positiveInteger(value: unknown, label: string): number {
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+    return value;
+  }
+
+  throw new Error(`Expected ${label} to be a positive integer.`);
+}
