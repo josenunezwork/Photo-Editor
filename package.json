@@ -22,6 +22,7 @@
     "@radix-ui/react-toggle-group": "^1.1.11",
     "@radix-ui/react-tooltip": "^1.2.8",
     "clsx": "^2.1.1",
+    "fflate": "^0.8.3",
     "immer": "^10.2.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
@@ -39,4 +40,3 @@
     "vite": "^6.0.1"
   }
 }
-

@@ -41,6 +41,28 @@ rulers, toggle panels; Window menu: toggle each panel; Help: an About dialog.
   (Full tiling is optional/P2 — only if needed to hit smoothness.)
 - Avoid per-frame allocations in hot paths (pointer move, render loop).
 
+## E0. Correctness fixes from adversarial audits (do these FIRST — real/likely bugs)
+1. **Gradient dither is unidirectional (CONFIRMED bug).** In `src/tools/paint/gradient.ts` `ditherNoise()`,
+   `random = hash - floor(hash)` is a float in [0,1), so `return random / 65536 - 0.5/256` is ≈ a constant
+   −0.00195 (negligible variation, always negative) instead of symmetric ±1/512 dither. Fix to bidirectional:
+   `return (random - 0.5) / 256;` (range ≈ ±0.00195), matching GIMP_ALGORITHMS.md §6.6.
+2. **Gradient perceptual blend-space — verify & fix the color space (TWO audits flagged a double-gamma).**
+   In `gradient.ts` `interpolate()`, the perceptual path mixes sRGB endpoints (correct) then applies
+   `srgbToLinearChannel(...)` to the result, and `toByte()` is named for a "linearValue". Determine the
+   color-space contract of the paint-pixel buffer that `createGradientPixels` feeds into (trace how those
+   bytes reach the layer texture — does the upload treat them as linear or sRGB, and what does the brush
+   stroke-composite shader assume?). Make the gradient CONSISTENT with that contract for BOTH the linear and
+   perceptual blend-space options, so a perceptual gradient interpolates in gamma space and a linear gradient
+   in linear space, with the final stored value in whatever space the layer texture expects (per
+   GIMP_ALGORITHMS.md §6.6 + the M1 linear-storage design). Add a one-line comment documenting the contract.
+3. **Brush flow accumulation — verify the `* flow` term (one audit flagged underbuild).** In
+   `src/tools/paint/brush.ts` `stampDab()`: `stroke.coverage[index] = current + (flow - current) * dab * flow;`
+   The trailing `* flow` makes dabs underbuild vs the standard build-toward-ceiling `current + (flow-current)*dab`.
+   Check against GIMP_ALGORITHMS.md §6.3 (flow vs opacity, CONSTANT/INCREMENTAL) and correct if it deviates.
+4. **Feather sigma — verify (one audit flagged radius*3 vs 6.5σ truncation).** Confirm the selection feather
+   gaussian uses σ = radius/3.5 with an adequate kernel extent per GIMP_ALGORITHMS.md §5.5; adjust if the
+   kernel truncation makes the effective blur radius noticeably off.
+
 ## E1. Carry-over gaps from M4 (address these)
 - **Selections must clip adjustment/filter nodes.** Currently selection only clips paint/fill tools. In GIMP,
   applying an adjustment/filter with an active selection only affects the selected region. Wire the active

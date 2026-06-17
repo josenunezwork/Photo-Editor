@@ -721,6 +721,20 @@ export class Compositor {
     return this.readTextureSrgb(texture, layer.size.w, layer.size.h, false);
   }
 
+  readMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
+    if (!layer.hasMask) {
+      return null;
+    }
+
+    const texture = this.resources.getMask(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    return this.readTextureSrgb(texture, texture.width, texture.height, true);
+  }
+
   readCompositePixelsSrgb(document: Document): ReadbackPixels {
     const composite = this.composite(document);
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);

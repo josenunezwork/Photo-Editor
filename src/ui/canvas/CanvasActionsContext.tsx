@@ -1,18 +1,30 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
+import type { ExportFormat } from '@/lib/export/encode';
 import type { NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
   width: number;
   height: number;
+  dpi: number;
   fill: NewDocumentFill;
 }
 
+export interface ExportRequest {
+  format: ExportFormat;
+  quality: number;
+}
+
 export interface CanvasActions {
-  openFilePicker: () => void;
-  openImageFile: (file: File) => Promise<void>;
-  createNewDocument: (request: NewDocumentRequest) => void;
+  openFilePicker: () => Promise<void>;
+  placeFilePicker: () => void;
+  openImageFile: (file: File, mode?: 'open' | 'place') => Promise<void>;
+  openProjectFile: (file: File) => Promise<void>;
+  createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<void>;
+  saveProject: () => Promise<void>;
+  exportComposite: (request: ExportRequest) => Promise<void>;
+  quickExportPng: () => Promise<void>;
   fitToWindow: () => void;
   actualSize: () => void;
 }

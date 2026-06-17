@@ -1,0 +1,222 @@
+export type ExportFormat = 'png' | 'jpeg' | 'webp';
+
+export interface PixelBuffer {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
+export interface EncodeOptions {
+  format: ExportFormat;
+  quality?: number;
+  matte?: readonly [number, number, number];
+}
+
+export function exportMimeType(format: ExportFormat): string {
+  if (format === 'jpeg') {
+    return 'image/jpeg';
+  }
+
+  if (format === 'webp') {
+    return 'image/webp';
+  }
+
+  return 'image/png';
+}
+
+export function exportExtension(format: ExportFormat): string {
+  return format === 'jpeg' ? 'jpg' : format;
+}
+
+export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
+  const imageData = new ImageData(
+    new Uint8ClampedArray(
+      options.format === 'jpeg'
+        ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
+        : pixels.data,
+    ),
+    pixels.width,
+    pixels.height,
+  );
+  const mimeType = exportMimeType(options.format);
+  const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
+
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(pixels.width, pixels.height);
+    const context = canvas.getContext('2d', { alpha: options.format !== 'jpeg' });
+
+    if (!context) {
+      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+    }
+
+    context.putImageData(imageData, 0, 0);
+    return canvas.convertToBlob({ type: mimeType, quality });
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = pixels.width;
+  canvas.height = pixels.height;
+  const context = canvas.getContext('2d', { alpha: options.format !== 'jpeg' });
+
+  if (!context) {
+    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+  }
+
+  context.putImageData(imageData, 0, 0);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) {
+          resolve(blob);
+        } else {
+          reject(new Error('The browser could not encode the image.'));
+        }
+      },
+      mimeType,
+      quality,
+    );
+  });
+}
+
+export function downloadBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.rel = 'noopener';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export function uint8ArrayToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
+export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
+  const source = typeof createImageBitmap === 'function'
+    ? await createImageBitmap(blob, {
+        colorSpaceConversion: 'none',
+        imageOrientation: 'from-image',
+        premultiplyAlpha: 'none',
+      })
+    : await loadImageElement(blob);
+
+  try {
+    const width = getImageSourceWidth(source);
+    const height = getImageSourceHeight(source);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: true });
+
+    if (!context) {
+      throw new Error('Unable to decode image data: 2D canvas context is unavailable.');
+    }
+
+    context.drawImage(source, 0, 0);
+    return context.getImageData(0, 0, width, height);
+  } finally {
+    if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
+      source.close();
+    }
+  }
+}
+
+export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {
+  const pixels = new Uint8Array(width * height * 4);
+
+  for (let index = 0; index < data.length; index += 1) {
+    const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
+    const offset = index * 4;
+    pixels[offset] = value;
+    pixels[offset + 1] = value;
+    pixels[offset + 2] = value;
+    pixels[offset + 3] = 255;
+  }
+
+  return { width, height, data: pixels };
+}
+
+export function imageDataToMask(imageData: ImageData): Float32Array {
+  const mask = new Float32Array(imageData.width * imageData.height);
+
+  for (let index = 0; index < mask.length; index += 1) {
+    const offset = index * 4;
+    mask[index] = (imageData.data[offset] ?? 0) / 255;
+  }
+
+  return mask;
+}
+
+function flattenAlphaForOpaqueFormat(
+  source: Uint8Array,
+  matte: readonly [number, number, number],
+): Uint8Array {
+  const flattened = new Uint8Array(source.length);
+
+  for (let index = 0; index < source.length; index += 4) {
+    const alpha = (source[index + 3] ?? 255) / 255;
+    flattened[index] = Math.round((source[index] ?? 0) * alpha + matte[0] * (1 - alpha));
+    flattened[index + 1] = Math.round((source[index + 1] ?? 0) * alpha + matte[1] * (1 - alpha));
+    flattened[index + 2] = Math.round((source[index + 2] ?? 0) * alpha + matte[2] * (1 - alpha));
+    flattened[index + 3] = 255;
+  }
+
+  return flattened;
+}
+
+function getImageSourceWidth(source: CanvasImageSource): number {
+  if (source instanceof HTMLImageElement) {
+    return source.naturalWidth;
+  }
+
+  if (source instanceof HTMLVideoElement) {
+    return source.videoWidth;
+  }
+
+  if ('width' in source && typeof source.width === 'number') {
+    return source.width;
+  }
+
+  throw new Error('Unable to determine image width.');
+}
+
+function getImageSourceHeight(source: CanvasImageSource): number {
+  if (source instanceof HTMLImageElement) {
+    return source.naturalHeight;
+  }
+
+  if (source instanceof HTMLVideoElement) {
+    return source.videoHeight;
+  }
+
+  if ('height' in source && typeof source.height === 'number') {
+    return source.height;
+  }
+
+  throw new Error('Unable to determine image height.');
+}
+
+async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob);
+
+  try {
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.decoding = 'async';
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Unable to decode image blob.'));
+      image.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

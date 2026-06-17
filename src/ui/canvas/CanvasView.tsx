@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type Wheel
 import { FilePlus2, FolderOpen, Maximize2, Sparkles } from 'lucide-react';
 
 import { Compositor } from '@/engine/Compositor';
-import { createBlankDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import { createId, type Layer } from '@/model/Layer';
+import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import {
   featherSelection,
   createSelectionFromMask,
@@ -16,14 +16,23 @@ import {
   type Selection,
 } from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
-import { decodeToDocument } from '@/lib/image/open';
-import { useEditorStore, type LayerThumbnail, type NewDocumentFill } from '@/state/editorStore';
-import { IconButton, Tooltip } from '@/ui/primitives';
+import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { useEditorStore, type LayerThumbnail } from '@/state/editorStore';
+import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
-import { useCanvasActionsRegistry, type NewDocumentRequest } from './CanvasActionsContext';
+import { downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import {
+  createGimpshopArchive,
+  isGimpshopProjectFile,
+  parseGimpshopProject,
+  projectAssetBlob,
+  projectDownloadName,
+  sanitizeFileName,
+} from '@/lib/project/gimpshop';
+import { useCanvasActionsRegistry, type ExportRequest, type NewDocumentRequest } from './CanvasActionsContext';
 
 interface LocalPoint {
   x: number;
@@ -75,6 +84,11 @@ interface GradientInteraction {
 }
 
 type CanvasInteraction = RectInteraction | LassoInteraction | GradientInteraction | null;
+type FilePickerMode = 'open' | 'place';
+
+interface ConfirmDiscardState {
+  resolve: (confirmed: boolean) => void;
+}
 
 interface DrawableTarget {
   layer: Layer;
@@ -94,7 +108,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function firstImageFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find((file) => file.type.startsWith('image/')) ?? null;
+  return Array.from(fileList).find(isSupportedImageFile) ?? null;
+}
+
+function firstOpenableFile(fileList: FileList | File[]): File | null {
+  return Array.from(fileList).find((file) => isGimpshopProjectFile(file) || isSupportedImageFile(file)) ?? null;
 }
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
@@ -261,6 +279,7 @@ export function CanvasView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const filePickerModeRef = useRef<FilePickerMode>('open');
   const compositorRef = useRef<Compositor | null>(null);
   const panRef = useRef<PanState | null>(null);
   const strokeRef = useRef<StrokeSession | null>(null);
@@ -275,10 +294,13 @@ export function CanvasView() {
   });
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const document = useEditorStore((state) => state.document);
+  const dirty = useEditorStore((state) => state.dirty);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
   const setDocument = useEditorStore((state) => state.setDocument);
+  const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
+  const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
@@ -310,11 +332,32 @@ export function CanvasView() {
   const [spacePanning, setSpacePanning] = useState(false);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
 
   useEffect(() => {
     latestRef.current = { document, viewport, canvasSize };
     dirtyRef.current = true;
   }, [document, viewport, canvasSize]);
+
+  useEffect(() => {
+    const titleName = document?.name ?? 'GIMPshop Web';
+    window.document.title = document ? `${dirty ? '* ' : ''}${titleName} - GIMPshop Web` : 'GIMPshop Web';
+  }, [dirty, document]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!useEditorStore.getState().dirty) {
+        return;
+      }
+
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -576,50 +619,210 @@ export function CanvasView() {
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
 
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice((current) => (current === message ? null : current)), 3600);
+  }, []);
+
+  const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {
+    if (!useEditorStore.getState().dirty) {
+      return true;
+    }
+
+    return new Promise<boolean>((resolve) => {
+      setConfirmDiscard({ resolve });
+    });
+  }, []);
+
   const setLoadedDocument = useCallback(
-    (nextDocument: NonNullable<typeof document>) => {
-      setDocument(nextDocument);
+    (nextDocument: NonNullable<typeof document>, options?: { dirty?: boolean; savedProjectName?: string | null }) => {
+      setDocument(nextDocument, options);
       dirtyRef.current = true;
     },
     [setDocument],
   );
 
   const openImage = useCallback(
-    async (file: File) => {
+    async (file: File, mode: FilePickerMode = 'open') => {
       const compositor = compositorRef.current;
 
-      if (!compositor || !file.type.startsWith('image/')) {
+      if (!compositor || !isSupportedImageFile(file)) {
         return;
       }
 
-      compositor.resources.disposeAll();
-      const nextDocument = await decodeToDocument(file, compositor.resources, (layerId, source) => {
-        compositor.uploadImageToLayer(layerId, source);
+      if (mode === 'open') {
+        const confirmed = await confirmDiscardIfNeeded();
+
+        if (!confirmed) {
+          return;
+        }
+
+        compositor.resources.disposeAll();
+        const { document: nextDocument, warning } = await decodeToDocument(
+          file,
+          compositor.resources,
+          (layerId, source) => {
+            compositor.uploadImageToLayer(layerId, source);
+          },
+          { maxTextureSize: compositor.caps.maxTextureSize },
+        );
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
+        rememberRecentFile(file.name, 'image');
+
+        if (warning) {
+          showNotice(warning);
+        }
+
+        return;
+      }
+
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!currentDocument) {
+        await openImage(file, 'open');
+        return;
+      }
+
+      const { layer, warning } = await decodeToLayer(
+        file,
+        compositor.resources,
+        (layerId, source) => {
+          compositor.uploadImageToLayer(layerId, source);
+        },
+        {
+          x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
+          y: Math.round((currentDocument.height - Math.min(currentDocument.height, compositor.caps.maxTextureSize)) * 0.5),
+        },
+        { maxTextureSize: compositor.caps.maxTextureSize },
+      );
+      const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
+      const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
+      const layers = [...currentDocument.layers];
+      layers.splice(insertIndex, 0, {
+        ...layer,
+        offset: {
+          x: Math.round((currentDocument.width - layer.size.w) * 0.5),
+          y: Math.round((currentDocument.height - layer.size.h) * 0.5),
+        },
       });
-      setLoadedDocument(nextDocument);
+      commitDocumentChange('Place image', currentDocument, replaceLayers(currentDocument, layers, layer.id));
+      rememberRecentFile(file.name, 'image');
+
+      if (warning) {
+        showNotice(warning);
+      }
     },
-    [setLoadedDocument],
+    [commitDocumentChange, confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showNotice],
   );
 
-  const createNewDocument = useCallback(
-    ({ width, height, fill }: NewDocumentRequest) => {
+  const openProject = useCallback(
+    async (file: File) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
         return;
       }
 
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const project = await parseGimpshopProject(file);
+      compositor.resources.disposeAll();
+      const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
+
+      for (const layer of project.document.layers) {
+        if (layer.type !== 'raster') {
+          continue;
+        }
+
+        const asset = layerAssets.get(layer.id)?.rasterAsset;
+        compositor.resources.createLayerTexture(layer.id, layer.size.w, layer.size.h);
+
+        if (asset) {
+          const blob = projectAssetBlob(project, asset);
+          const bitmap = await createImageBitmap(blob, {
+            colorSpaceConversion: 'none',
+            imageOrientation: 'from-image',
+            premultiplyAlpha: 'none',
+          });
+
+          try {
+            compositor.uploadImageToLayer(layer.id, bitmap);
+          } finally {
+            bitmap.close();
+          }
+        } else {
+          compositor.clearLayer(layer.id, [0, 0, 0, 0]);
+        }
+
+        const maskAsset = layerAssets.get(layer.id)?.maskAsset;
+
+        if (layer.hasMask && maskAsset) {
+          const imageData = await decodeBlobToImageData(projectAssetBlob(project, maskAsset));
+          compositor.resources.uploadMaskData(layer.id, imageData.width, imageData.height, imageDataToMask(imageData));
+        }
+      }
+
+      const selectionManifest = project.manifest.document.selection;
+      const selection = selectionManifest
+        ? createSelectionFromMask(
+            selectionManifest.width,
+            selectionManifest.height,
+            imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, selectionManifest.asset))),
+            selectionManifest.feather,
+          )
+        : null;
+
+      setLoadedDocument({ ...project.document, selection }, { dirty: false, savedProjectName: file.name });
+      setViewport(project.viewport);
+      rememberRecentFile(file.name, 'project');
+      showNotice(`Opened ${file.name}`);
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showNotice],
+  );
+
+  const createNewDocument = useCallback(
+    async ({ width, height, dpi, fill }: NewDocumentRequest) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
-      const nextDocument = createBlankDocument(safeWidth, safeHeight);
-      const layer = nextDocument.layers[0];
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const nextDocument = createDocument({
+        name: 'Untitled',
+        width: safeWidth,
+        height: safeHeight,
+        dpi: Math.max(1, Math.round(dpi)),
+        layers: [layer],
+        activeLayerId: layer.id,
+      });
+      const fillColor = fill === 'white'
+        ? [1, 1, 1, 1] as const
+        : fill === 'foreground'
+          ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().foregroundColor))
+          : fill === 'background'
+            ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor))
+            : [0, 0, 0, 0] as const;
 
       compositor.resources.disposeAll();
       compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
-      compositor.clearLayer(layer.id, fill === 'white' ? [1, 1, 1, 1] : [0, 0, 0, 0]);
-      setLoadedDocument(nextDocument);
+      compositor.clearLayer(layer.id, fillColor);
+      setLoadedDocument(nextDocument, { dirty: true, savedProjectName: null });
     },
-    [setLoadedDocument],
+    [confirmDiscardIfNeeded, setLoadedDocument],
   );
 
   const createSample = useCallback(async () => {
@@ -629,29 +832,122 @@ export function CanvasView() {
       return;
     }
 
+    const confirmed = await confirmDiscardIfNeeded();
+
+    if (!confirmed) {
+      return;
+    }
+
     compositor.resources.disposeAll();
     const nextDocument = await createSampleDocument(compositor.resources, (layerId, source) => {
       compositor.uploadImageToLayer(layerId, source);
     });
-    setLoadedDocument(nextDocument);
-  }, [setLoadedDocument]);
+    setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
+  }, [confirmDiscardIfNeeded, setLoadedDocument]);
 
-  const openFilePicker = useCallback(() => {
+  const openFilePicker = useCallback(async () => {
+    filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
   }, []);
+
+  const placeFilePicker = useCallback(() => {
+    filePickerModeRef.current = 'place';
+    fileInputRef.current?.click();
+  }, []);
+
+  const saveProject = useCallback(async () => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    const archive = await createGimpshopArchive({
+      document: currentDocument,
+      viewport: useEditorStore.getState().viewport,
+      readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+      readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+    });
+    const fileName = projectDownloadName(currentDocument);
+    downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+    markDocumentSaved(fileName);
+    rememberRecentFile(fileName, 'project');
+    showNotice(`Saved ${fileName}`);
+  }, [markDocumentSaved, rememberRecentFile, showNotice]);
+
+  const exportComposite = useCallback(
+    async ({ format, quality }: ExportRequest) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!compositor || !currentDocument) {
+        return;
+      }
+
+      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+      const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255] });
+      const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
+      downloadBlob(blob, fileName);
+      rememberRecentFile(fileName, 'export');
+      showNotice(`Exported ${fileName}`);
+    },
+    [rememberRecentFile, showNotice],
+  );
+
+  const quickExportPng = useCallback(async () => {
+    await exportComposite({ format: 'png', quality: 1 });
+  }, [exportComposite]);
+
+  const openFileByMode = useCallback(
+    async (file: File, mode: FilePickerMode) => {
+      if (isGimpshopProjectFile(file)) {
+        if (mode === 'place') {
+          showNotice('Project files cannot be placed as layers.');
+          return;
+        }
+
+        await openProject(file);
+        return;
+      }
+
+      if (isSupportedImageFile(file)) {
+        await openImage(file, mode);
+      }
+    },
+    [openImage, openProject, showNotice],
+  );
 
   useEffect(() => {
     setCanvasActions({
       openFilePicker,
+      placeFilePicker,
       openImageFile: openImage,
+      openProjectFile: openProject,
       createNewDocument,
       createSample,
+      saveProject,
+      exportComposite,
+      quickExportPng,
       fitToWindow,
       actualSize,
     });
 
     return () => setCanvasActions(null);
-  }, [actualSize, createNewDocument, createSample, fitToWindow, openFilePicker, openImage, setCanvasActions]);
+  }, [
+    actualSize,
+    createNewDocument,
+    createSample,
+    exportComposite,
+    fitToWindow,
+    openFilePicker,
+    openImage,
+    openProject,
+    placeFilePicker,
+    quickExportPng,
+    saveProject,
+    setCanvasActions,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -666,6 +962,18 @@ export function CanvasView() {
           undo();
         }
 
+        event.preventDefault();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        void saveProject();
+        event.preventDefault();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
+        void openFilePicker();
         event.preventDefault();
         return;
       }
@@ -737,7 +1045,7 @@ export function CanvasView() {
 
       if (fileFromItems) {
         event.preventDefault();
-        void openImage(fileFromItems);
+        void openImage(fileFromItems, useEditorStore.getState().document ? 'place' : 'open');
       }
     };
 
@@ -750,7 +1058,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [actualSize, fitToWindow, invertSelection, openImage, redo, selectAll, selectNone, showZoomReadout, undo]);
+  }, [actualSize, fitToWindow, invertSelection, openFilePicker, openImage, redo, saveProject, selectAll, selectNone, showZoomReadout, undo]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -1630,10 +1938,10 @@ export function CanvasView() {
       onDrop={(event) => {
         event.preventDefault();
         setDragActive(false);
-        const file = firstImageFile(event.dataTransfer.files);
+        const file = firstOpenableFile(event.dataTransfer.files);
 
         if (file) {
-          void openImage(file);
+          void openFileByMode(file, useEditorStore.getState().document && !isGimpshopProjectFile(file) ? 'place' : 'open');
         }
       }}
       onPointerCancel={endPointer}
@@ -1647,14 +1955,15 @@ export function CanvasView() {
       <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
       <input
-        accept="image/png,image/jpeg,image/webp,image/*"
+        accept=".gimpshop,image/png,image/jpeg,image/webp,image/*"
         className="hidden"
         onChange={(event) => {
-          const file = firstImageFile(event.currentTarget.files ?? []);
+          const mode = filePickerModeRef.current;
+          const file = firstOpenableFile(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
 
           if (file) {
-            void openImage(file);
+            void openFileByMode(file, mode);
           }
         }}
         ref={fileInputRef}
@@ -1691,7 +2000,7 @@ export function CanvasView() {
             <div className="grid grid-cols-3 gap-3 p-4">
               <button
                 className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                onClick={() => createNewDocument({ width: 1600, height: 1000, fill: 'transparent' })}
+                onClick={() => void createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
                 type="button"
               >
                 <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
@@ -1718,14 +2027,19 @@ export function CanvasView() {
               </button>
             </div>
             <div className="mx-4 mb-4 rounded border border-dashed border-border bg-canvas/70 px-4 py-3 text-center text-[12px] text-secondary">
-              Drop or paste an image anywhere in the canvas
+              Drop or paste an image, or open a .gimpshop project
             </div>
           </div>
         </div>
       ) : null}
       {dragActive ? (
         <div className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-[13px] font-medium text-primary">
-          Drop image to open
+          Drop to open or place
+        </div>
+      ) : null}
+      {notice ? (
+        <div className="pointer-events-none absolute left-1/2 top-20 z-30 max-w-[520px] -translate-x-1/2 rounded border border-border bg-panel/95 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30">
+          {notice}
         </div>
       ) : null}
       {engineError ? (
@@ -1758,6 +2072,44 @@ export function CanvasView() {
           </IconButton>
         </Tooltip>
       </div>
+      <Dialog
+        open={confirmDiscard !== null}
+        onOpenChange={(open) => {
+          if (!open && confirmDiscard) {
+            confirmDiscard.resolve(false);
+            setConfirmDiscard(null);
+          }
+        }}
+        title="Discard Unsaved Changes?"
+      >
+        <div className="space-y-4">
+          <p className="text-[12px] leading-5 text-secondary">
+            The current document has unsaved changes. Opening or creating another document will discard them.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <button
+              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => {
+                confirmDiscard?.resolve(false);
+                setConfirmDiscard(null);
+              }}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="focus-ring h-8 rounded border border-danger bg-danger/20 px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-danger hover:text-white"
+              onClick={() => {
+                confirmDiscard?.resolve(true);
+                setConfirmDiscard(null);
+              }}
+              type="button"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      </Dialog>
     </section>
   );
 }

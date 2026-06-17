@@ -62,7 +62,12 @@ Tool-options bar reflects active tool.
 **Accept:** paint/erase respect selection+mask; wand flood matches GIMP threshold semantics;
 transform is interactive & committed via history; crop works; all undoable.
 
-## M5 — Import/export & history  ⬜
+## M5 — Import/export & history  ✅
+(done — fflate .gimpshop ZIP (manifest+PNG layer/mask/selection assets, layer manifest extends Layer so
+adjustments persist); WebGL-readback PNG/JPEG/WebP export + quality dialog + JPEG matte; expanded open
+(picker/drop/paste/place + project + max-texture downscale warn); New-doc presets/DPI/fill; full history
+w/ named undo-redo + jump-to-state + clear; dirty tracking + unsaved guards; status dpi/memory. Build clean;
+encode.ts + gimpshop.ts source-verified correct/symmetric. Live file round-trip source-verified, not click-tested.)
 Open PNG/JPEG/WebP (picker + drag-drop + paste). Export PNG/JPEG/WebP (quality dialog). Native
 project format (.gimpshop = JSON manifest + layer blobs, zipped). Global undo/redo command stack
 with coalescing for strokes; History panel (jump to state). Recent + new-doc dialog (size/preset).

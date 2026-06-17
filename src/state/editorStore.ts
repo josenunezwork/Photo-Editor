@@ -29,8 +29,10 @@ import {
 import type { DrawableKind } from '@/engine/Compositor';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
 import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
+import { loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
 
 import {
+  clearHistory as clearHistoryState,
   createHistoryState,
   pushCommand,
   redoCommand,
@@ -76,7 +78,7 @@ export interface CursorPosition {
   y: number;
 }
 
-export type NewDocumentFill = 'transparent' | 'white';
+export type NewDocumentFill = 'transparent' | 'white' | 'foreground' | 'background';
 export type MaskFill = 'white' | 'black' | 'selection';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
 export type MarqueeShape = 'rectangle' | 'ellipse';
@@ -447,6 +449,9 @@ interface EditorState {
   toolOptions: ToolOptionsState;
   collapsedPanels: Record<PanelId, boolean>;
   document: Document | null;
+  dirty: boolean;
+  savedProjectName: string | null;
+  recentFiles: RecentFileEntry[];
   viewport: Viewport;
   canvasSize: CanvasSize;
   activeLayerId: string | null;
@@ -464,7 +469,7 @@ interface EditorState {
   setBackgroundColor: (color: string) => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
   togglePanel: (panel: PanelId) => void;
-  setDocument: (document: Document | null) => void;
+  setDocument: (document: Document | null, options?: { dirty?: boolean; savedProjectName?: string | null }) => void;
   previewDocument: (document: Document) => void;
   commitDocumentChange: (label: string, before: Document, after: Document) => void;
   commitCompletedDocumentResourceCommand: (
@@ -476,6 +481,8 @@ interface EditorState {
   ) => void;
   commitCompletedResourceCommand: (label: string, redo: () => void, undo: () => void) => void;
   markDocumentDirty: () => void;
+  markDocumentSaved: (projectName?: string | null) => void;
+  rememberRecentFile: (name: string, kind: RecentFileKind) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
@@ -499,6 +506,8 @@ interface EditorState {
   borderActiveSelection: (radius: number) => void;
   undo: () => void;
   redo: () => void;
+  jumpToHistory: (entryIndex: number) => void;
+  clearHistory: () => void;
   addLayer: () => void;
   addGroup: () => void;
   duplicateActiveLayer: () => void;
@@ -541,6 +550,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     command.do();
     set((state) => ({
       history: pushCommand(state.history, command),
+      dirty: state.document !== null,
     }));
   };
 
@@ -549,6 +559,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       document: state.document ? bumpRevision(state.document) : state.document,
       history: pushCommand(state.history, command),
       pendingInitialFit: false,
+      dirty: state.document !== null,
     }));
   };
 
@@ -556,6 +567,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     set((state) => ({
       document: state.document ? bumpRevision(state.document) : state.document,
       pendingInitialFit: false,
+      dirty: state.document !== null,
     }));
   };
 
@@ -602,6 +614,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
       color: false,
     },
     document: null,
+    dirty: false,
+    savedProjectName: null,
+    recentFiles: loadRecentFiles(),
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
     activeLayerId: null,
@@ -631,12 +646,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
           [panel]: !state.collapsedPanels[panel],
         },
       })),
-    setDocument: (document) =>
+    setDocument: (document, options) =>
       set((state) => {
         const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
 
         return {
           document,
+          dirty: options?.dirty ?? false,
+          savedProjectName: options?.savedProjectName ?? null,
           activeLayerId: document?.activeLayerId ?? null,
           cursor: null,
           history: createHistoryState(),
@@ -687,6 +704,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     markDocumentDirty: bumpCurrentDocument,
+    markDocumentSaved: (projectName) =>
+      set((state) => ({
+        dirty: false,
+        savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
+      })),
+    rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
     newDocument: (width, height) => {
       const document = createBlankDocument(width, height);
       set((state) => {
@@ -694,6 +717,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
         return {
           document,
+          dirty: true,
+          savedProjectName: null,
           activeLayerId: document.activeLayerId,
           cursor: null,
           history: createHistoryState(),
@@ -875,7 +900,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       result.command.undo();
-      set({ history: result.history });
+      set({ history: result.history, dirty: get().document !== null });
     },
     redo: () => {
       const result = redoCommand(get().history);
@@ -885,7 +910,38 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       result.command.do();
-      set({ history: result.history });
+      set({ history: result.history, dirty: get().document !== null });
+    },
+    jumpToHistory: (entryIndex) => {
+      const targetUndoLength = Math.max(0, entryIndex + 1);
+      let history = get().history;
+
+      while (history.undoStack.length > targetUndoLength) {
+        const result = undoCommand(history);
+
+        if (!result.command) {
+          break;
+        }
+
+        result.command.undo();
+        history = result.history;
+      }
+
+      while (history.undoStack.length < targetUndoLength) {
+        const result = redoCommand(history);
+
+        if (!result.command) {
+          break;
+        }
+
+        result.command.do();
+        history = result.history;
+      }
+
+      set({ history, dirty: get().document !== null });
+    },
+    clearHistory: () => {
+      set((state) => ({ history: clearHistoryState(state.history) }));
     },
     addLayer: () => {
       const before = get().document;
