@@ -8,6 +8,12 @@ export interface TextureOptions {
   wrap?: number;
 }
 
+export function assertValidTextureDimensions(width: number, height: number, label = 'texture'): void {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || !Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    throw new Error(`Invalid ${label} dimensions: ${width}x${height}`);
+  }
+}
+
 export function getTexImageSourceSize(source: TexImageSource): { width: number; height: number } {
   if (source instanceof HTMLVideoElement) {
     return { width: source.videoWidth, height: source.videoHeight };
@@ -40,6 +46,8 @@ export class Texture {
   height: number;
 
   constructor(gl: WebGL2RenderingContext, options: TextureOptions) {
+    assertValidTextureDimensions(options.width, options.height);
+
     const handle = gl.createTexture();
 
     if (!handle) {
@@ -63,6 +71,7 @@ export class Texture {
 
   uploadImage(source: TexImageSource): void {
     const size = getTexImageSourceSize(source);
+    assertValidTextureDimensions(size.width, size.height, 'image texture');
     this.bind(0);
     this.gl.pixelStorei(this.gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.gl.pixelStorei(this.gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, this.gl.NONE);
@@ -77,6 +86,8 @@ export class Texture {
   }
 
   resize(width: number, height: number): void {
+    assertValidTextureDimensions(width, height);
+
     if (this.width === width && this.height === height) {
       return;
     }

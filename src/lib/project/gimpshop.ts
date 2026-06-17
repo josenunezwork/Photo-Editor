@@ -8,6 +8,7 @@ import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
 import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { validateProjectDimension } from '@/lib/dimensions';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
@@ -146,6 +147,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
 
   const parsed: unknown = JSON.parse(strFromU8(manifestBytes));
   const manifest = parseManifest(parsed);
+  validateManifestAssets(manifest, files);
   const layers = manifest.layers.map(layerManifestToLayer);
   const document = createDocument({
     id: manifest.document.id,
@@ -212,8 +214,8 @@ function parseManifest(value: unknown): GimpshopManifest {
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
       name: requiredString(documentRecord.name, 'document.name'),
-      width: positiveInteger(documentRecord.width, 'document.width'),
-      height: positiveInteger(documentRecord.height, 'document.height'),
+      width: projectDimension(documentRecord.width, 'document.width'),
+      height: projectDimension(documentRecord.height, 'document.height'),
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
@@ -263,8 +265,8 @@ function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | nul
 
   const record = expectRecord(value, 'selection');
   return {
-    width: positiveInteger(record.width, 'selection.width'),
-    height: positiveInteger(record.height, 'selection.height'),
+    width: projectDimension(record.width, 'selection.width'),
+    height: projectDimension(record.height, 'selection.height'),
     feather: numberValue(record.feather, 0),
     bounds: parseBounds(record.bounds),
     asset: requiredString(record.asset, 'selection.asset'),
@@ -291,8 +293,8 @@ function parsePoint(value: unknown): Point {
 function parseSize(value: unknown): Size {
   const record = expectRecord(value, 'size');
   return {
-    w: positiveInteger(record.w, 'size.w'),
-    h: positiveInteger(record.h, 'size.h'),
+    w: projectDimension(record.w, 'size.w'),
+    h: projectDimension(record.h, 'size.h'),
   };
 }
 
@@ -305,9 +307,31 @@ function parseBounds(value: unknown): SelectionBounds | null {
   return {
     x: numberValue(record.x, 0),
     y: numberValue(record.y, 0),
-    w: positiveInteger(record.w, 'bounds.w'),
-    h: positiveInteger(record.h, 'bounds.h'),
+    w: projectDimension(record.w, 'bounds.w'),
+    h: projectDimension(record.h, 'bounds.h'),
   };
+}
+
+function validateManifestAssets(manifest: GimpshopManifest, files: Record<string, Uint8Array>): void {
+  for (const layer of manifest.layers) {
+    if (layer.rasterAsset && !files[layer.rasterAsset]) {
+      throw new Error('Project asset "' + layer.rasterAsset + '" is missing.');
+    }
+
+    if (layer.hasMask && !layer.maskAsset) {
+      throw new Error('Project layer "' + layer.name + '" is missing its mask asset.');
+    }
+
+    if (layer.maskAsset && !files[layer.maskAsset]) {
+      throw new Error('Project asset "' + layer.maskAsset + '" is missing.');
+    }
+  }
+
+  const selectionAsset = manifest.document.selection?.asset;
+
+  if (selectionAsset && !files[selectionAsset]) {
+    throw new Error('Project asset "' + selectionAsset + '" is missing.');
+  }
 }
 
 function parseEffects(value: unknown): AdjustmentNode[] {
@@ -392,4 +416,8 @@ function positiveInteger(value: unknown, label: string): number {
   }
 
   throw new Error(`Expected ${label} to be a positive integer.`);
+}
+
+function projectDimension(value: unknown, label: string): number {
+  return validateProjectDimension(positiveInteger(value, label), label);
 }

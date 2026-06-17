@@ -1,4 +1,4 @@
-import { Texture, type TextureOptions } from './texture';
+import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
 
 export class Framebuffer {
   private readonly gl: WebGL2RenderingContext;
@@ -21,6 +21,7 @@ export class Framebuffer {
   }
 
   static create(gl: WebGL2RenderingContext, options: TextureOptions): Framebuffer {
+    assertValidTextureDimensions(options.width, options.height, 'framebuffer');
     return new Framebuffer(gl, new Texture(gl, options), true);
   }
 

@@ -126,7 +126,9 @@ export interface LayerThumbnail {
 export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   duplicateLayer: (sourceId: string, target: Layer) => void;
+  disposeLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
+  deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
   restoreLayer: (sourceId: string, targetId: string) => void;
   replaceLayer: (sourceId: string, targetId: string) => void;
@@ -153,6 +155,8 @@ export interface LayerResourceBridge {
     nextWidth: number,
     nextHeight: number,
   ) => void;
+  invalidateEffectCache: (nodeId: string) => void;
+  invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
 }
 
@@ -254,10 +258,20 @@ function insertLayer(document: Document, layer: Layer, index: number): Document 
   return replaceLayers(document, layers, layer.id);
 }
 
-function setDocumentForLayerMutation(document: Document): Pick<EditorState, 'document' | 'activeLayerId' | 'pendingInitialFit'> {
+function setDocumentForLayerMutation(
+  document: Document,
+  state: Pick<EditorState, 'activeEditTarget'>,
+): Pick<EditorState, 'document' | 'activeLayerId' | 'activeEditTarget' | 'pendingInitialFit'> {
+  const activeEditTarget = state.activeEditTarget && document.layers.some((layer) => layer.id === state.activeEditTarget?.layerId)
+    ? state.activeEditTarget
+    : document.activeLayerId
+      ? { kind: 'layer' as const, layerId: document.activeLayerId }
+      : null;
+
   return {
     document,
     activeLayerId: document.activeLayerId,
+    activeEditTarget,
     pendingInitialFit: false,
   };
 }
@@ -551,7 +565,7 @@ interface EditorState {
 
 export const useEditorStore = create<EditorState>((set, get) => {
   const setDocumentFromCommand = (document: Document) => {
-    set(setDocumentForLayerMutation(document));
+    set((state) => setDocumentForLayerMutation(document, state));
   };
 
   const executeCommand = (command: Command) => {
@@ -678,7 +692,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
       }),
-    previewDocument: (document) => set(setDocumentForLayerMutation(document)),
+    previewDocument: (document) => set((state) => setDocumentForLayerMutation(document, state)),
     commitDocumentChange: (label, before, after) => {
       const command: Command = {
         label,
@@ -1046,7 +1060,51 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      runDocumentCommand('Delete layer', (current) => removeLayerTree(current, document.activeLayerId ?? ''));
+      const deletedLayerId = document.activeLayerId;
+      const deletedIds = getLayerAndDescendantIds(document, deletedLayerId);
+      const deletedLayers = document.layers.filter((layer) => deletedIds.has(layer.id));
+      const effectIds = deletedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
+      const rasterBackups = deletedLayers
+        .filter((layer) => layer.type === 'raster')
+        .map((layer) => ({
+          layer,
+          layerBackup: createId('delete-layer-backup'),
+          maskBackup: layer.hasMask ? createId('delete-mask-backup') : null,
+        }));
+      let backupsCaptured = false;
+
+      runDocumentCommand(
+        'Delete layer',
+        (current) => removeLayerTree(current, deletedLayerId),
+        () => {
+          if (!backupsCaptured) {
+            for (const backup of rasterBackups) {
+              get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
+
+              if (backup.maskBackup) {
+                get().resourceBridge?.copyMask(backup.layer.id, backup.maskBackup);
+              }
+            }
+
+            backupsCaptured = true;
+          }
+
+          for (const layerId of deletedIds) {
+            get().resourceBridge?.disposeLayer(layerId);
+          }
+
+          get().resourceBridge?.invalidateEffectCaches(effectIds);
+        },
+        () => {
+          for (const backup of rasterBackups) {
+            get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
+
+            if (backup.maskBackup) {
+              get().resourceBridge?.replaceMask(backup.maskBackup, backup.layer.id);
+            }
+          }
+        },
+      );
     },
     moveActiveLayer: (direction) => {
       const document = get().document;
@@ -1106,7 +1164,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       const nextOpacity = Math.min(1, Math.max(0, opacity));
-      set(setDocumentForLayerMutation(updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity }))));
+      set((state) => setDocumentForLayerMutation(updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity })), state));
     },
     commitLayerOpacityChange: (layerId) => {
       const draft = get().opacityDraft;
@@ -1201,7 +1259,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
     },
     deleteEffect: (layerId, nodeId) => {
-      runDocumentCommand('Delete effect', (document) => removeEffect(document, layerId, nodeId));
+      runDocumentCommand(
+        'Delete effect',
+        (document) => removeEffect(document, layerId, nodeId),
+        () => get().resourceBridge?.invalidateEffectCache(nodeId),
+      );
       set((state) => ({ selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId }));
     },
     reorderEffect: (layerId, nodeId, targetNodeId) => {
@@ -1228,7 +1290,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      set(setDocumentForLayerMutation(setEffectParamValue(document, layerId, nodeId, paramName, value)));
+      set((state) => setDocumentForLayerMutation(setEffectParamValue(document, layerId, nodeId, paramName, value), state));
     },
     commitEffectParamChange: (layerId, nodeId) => {
       const draft = get().effectDraft;
@@ -1284,8 +1346,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
     },
     deleteLayerMask: (layerId) => {
-      runDocumentCommand('Delete layer mask', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, hasMask: false, maskEnabled: true })),
+      const document = get().document;
+      const layer = document?.layers.find((candidate) => candidate.id === layerId) ?? null;
+
+      if (!layer?.hasMask) {
+        return;
+      }
+
+      const maskBackup = createId('delete-mask-backup');
+      let backupCaptured = false;
+
+      runDocumentCommand(
+        'Delete layer mask',
+        (current) => updateLayer(current, layerId, (currentLayer) => ({ ...currentLayer, hasMask: false, maskEnabled: true })),
+        () => {
+          if (!backupCaptured) {
+            get().resourceBridge?.copyMask(layerId, maskBackup);
+            backupCaptured = true;
+          }
+
+          get().resourceBridge?.deleteMask(layerId);
+        },
+        () => get().resourceBridge?.restoreMask(maskBackup, layerId),
       );
     },
     toggleLayerMaskEnabled: (layerId) => {

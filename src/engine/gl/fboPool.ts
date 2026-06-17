@@ -1,7 +1,10 @@
 import type { GLTextureFormats } from './context';
 import { Framebuffer } from './framebuffer';
+import { assertValidTextureDimensions } from './texture';
 
 export class FboPool {
+  private static readonly MAX_POOL_SIZE_PER_BUCKET = 10;
+
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
   private readonly pool = new Map<string, Framebuffer[]>();
@@ -12,6 +15,8 @@ export class FboPool {
   }
 
   acquire(width: number, height: number): Framebuffer {
+    assertValidTextureDimensions(width, height, 'framebuffer pool');
+
     const key = this.key(width, height);
     const list = this.pool.get(key);
     const framebuffer = list?.pop();
@@ -34,6 +39,12 @@ export class FboPool {
   release(framebuffer: Framebuffer): void {
     const key = this.key(framebuffer.texture.width, framebuffer.texture.height);
     const list = this.pool.get(key) ?? [];
+
+    if (list.length >= FboPool.MAX_POOL_SIZE_PER_BUCKET) {
+      framebuffer.destroy();
+      return;
+    }
+
     list.push(framebuffer);
     this.pool.set(key, list);
   }
