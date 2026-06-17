@@ -1,6 +1,24 @@
 import { create } from 'zustand';
 
-import { createBlankDocument, setDocumentActiveLayer, type Document } from '@/model/Document';
+import {
+  createBlankDocument,
+  getLayerAndDescendantIds,
+  replaceLayers,
+  setDocumentActiveLayer,
+  updateLayer,
+  type Document,
+} from '@/model/Document';
+import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
+
+import {
+  createHistoryState,
+  pushCommand,
+  redoCommand,
+  undoCommand,
+  type Command,
+  type HistoryState,
+} from './history';
 
 export type ToolId =
   | 'move'
@@ -39,22 +57,53 @@ export interface CursorPosition {
 }
 
 export type NewDocumentFill = 'transparent' | 'white';
+export type MaskFill = 'white' | 'black' | 'selection';
+export type LayerDropPosition = 'above' | 'below' | 'inside';
+
+export interface LayerThumbnail {
+  layer?: string;
+  mask?: string;
+}
+
+export interface LayerResourceBridge {
+  createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
+  duplicateLayer: (sourceId: string, target: Layer) => void;
+  createMask: (layer: Layer, fill: number) => void;
+  copyLayer: (sourceId: string, targetId: string) => void;
+  restoreLayer: (sourceId: string, targetId: string) => void;
+  applyMask: (layerId: string) => void;
+}
+
+interface OpacityDraft {
+  layerId: string;
+  before: Document;
+}
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
+const FIT_MARGIN = 56;
+const MIN_MEASURED_CANVAS_EDGE = 32;
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
 
+function hasMeasuredCanvas(canvasSize: CanvasSize): boolean {
+  return (
+    Number.isFinite(canvasSize.width) &&
+    Number.isFinite(canvasSize.height) &&
+    canvasSize.width >= MIN_MEASURED_CANVAS_EDGE &&
+    canvasSize.height >= MIN_MEASURED_CANVAS_EDGE
+  );
+}
+
 function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewport {
-  if (!document || canvasSize.width <= 0 || canvasSize.height <= 0) {
+  if (!document || !hasMeasuredCanvas(canvasSize) || document.width <= 0 || document.height <= 0) {
     return { zoom: 1, panX: 0, panY: 0 };
   }
 
-  const margin = 56;
-  const availableWidth = Math.max(1, canvasSize.width - margin * 2);
-  const availableHeight = Math.max(1, canvasSize.height - margin * 2);
+  const availableWidth = Math.max(1, canvasSize.width - FIT_MARGIN * 2);
+  const availableHeight = Math.max(1, canvasSize.height - FIT_MARGIN * 2);
   const zoom = clampZoom(Math.min(availableWidth / document.width, availableHeight / document.height));
 
   return {
@@ -62,6 +111,151 @@ function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewpor
     panX: Math.round((canvasSize.width - document.width * zoom) / 2),
     panY: Math.round((canvasSize.height - document.height * zoom) / 2),
   };
+}
+
+function activeLayer(document: Document): Layer | null {
+  return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+}
+
+function layerName(document: Document, base: string): string {
+  const names = new Set(document.layers.map((layer) => layer.name));
+  let index = document.layers.length + 1;
+  let name = `${base} ${index}`;
+
+  while (names.has(name)) {
+    index += 1;
+    name = `${base} ${index}`;
+  }
+
+  return name;
+}
+
+function insertLayer(document: Document, layer: Layer, index: number): Document {
+  const layers = [...document.layers];
+  const boundedIndex = Math.min(Math.max(index, 0), layers.length);
+  layers.splice(boundedIndex, 0, layer);
+  return replaceLayers(document, layers, layer.id);
+}
+
+function setDocumentForLayerMutation(document: Document): Pick<EditorState, 'document' | 'activeLayerId' | 'pendingInitialFit'> {
+  return {
+    document,
+    activeLayerId: document.activeLayerId,
+    pendingInitialFit: false,
+  };
+}
+
+function parentForNewLayer(document: Document): string | null {
+  const active = activeLayer(document);
+
+  if (!active) {
+    return null;
+  }
+
+  return active.type === 'group' ? active.id : active.parentId;
+}
+
+function insertionIndexAboveActive(document: Document): number {
+  const activeIndex = document.layers.findIndex((layer) => layer.id === document.activeLayerId);
+  return activeIndex >= 0 ? activeIndex + 1 : document.layers.length;
+}
+
+function cloneLayerTree(document: Document, root: Layer): { clones: Layer[]; rasterPairs: Array<{ sourceId: string; target: Layer }> } {
+  const ids = getLayerAndDescendantIds(document, root.id);
+  const sourceLayers = document.layers.filter((layer) => ids.has(layer.id));
+  const idMap = new Map<string, string>();
+
+  for (const layer of sourceLayers) {
+    idMap.set(layer.id, createId(layer.type === 'group' ? 'group' : 'layer'));
+  }
+
+  const clones = sourceLayers.map((layer) => {
+    const clonedId = idMap.get(layer.id);
+
+    if (!clonedId) {
+      throw new Error('Missing cloned layer id.');
+    }
+
+    const parentId = layer.parentId && idMap.has(layer.parentId) ? idMap.get(layer.parentId) ?? null : layer.parentId;
+
+    return {
+      ...layer,
+      id: clonedId,
+      parentId,
+      name: layer.id === root.id ? `${layer.name} copy` : layer.name,
+    };
+  });
+
+  return {
+    clones,
+    rasterPairs: sourceLayers
+      .map((layer, index) => ({ source: layer, target: clones[index] }))
+      .filter((pair): pair is { source: Layer; target: Layer } => pair.target !== undefined && pair.source.type === 'raster')
+      .map((pair) => ({ sourceId: pair.source.id, target: pair.target })),
+  };
+}
+
+function removeLayerTree(document: Document, layerId: string): Document {
+  const ids = getLayerAndDescendantIds(document, layerId);
+  const layers = document.layers.filter((layer) => !ids.has(layer.id));
+  const preferredIndex = Math.min(document.layers.findIndex((layer) => layer.id === layerId), layers.length - 1);
+  const activeLayerId = layers[preferredIndex]?.id ?? layers[layers.length - 1]?.id ?? null;
+  return replaceLayers(document, layers, activeLayerId);
+}
+
+function reorderLayer(document: Document, layerId: string, targetId: string, position: LayerDropPosition): Document {
+  if (layerId === targetId) {
+    return document;
+  }
+
+  const moving = document.layers.find((layer) => layer.id === layerId);
+  const target = document.layers.find((layer) => layer.id === targetId);
+
+  if (!moving || !target) {
+    return document;
+  }
+
+  const movingTree = getLayerAndDescendantIds(document, layerId);
+
+  if (movingTree.has(targetId)) {
+    return document;
+  }
+
+  const nextParentId = position === 'inside' && target.type === 'group' ? target.id : target.parentId;
+  const withoutMoving = document.layers.filter((layer) => layer.id !== layerId);
+  const updatedMoving = { ...moving, parentId: nextParentId };
+  const targetIndex = withoutMoving.findIndex((layer) => layer.id === targetId);
+  const insertIndex = position === 'above' ? targetIndex : targetIndex + 1;
+  withoutMoving.splice(Math.max(0, insertIndex), 0, updatedMoving);
+  return replaceLayers(document, withoutMoving, layerId);
+}
+
+function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1): Document {
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+  if (!layer) {
+    return document;
+  }
+
+  const siblings = document.layers.filter((candidate) => candidate.parentId === layer.parentId);
+  const siblingIndex = siblings.findIndex((candidate) => candidate.id === layerId);
+  const targetSibling = siblings[siblingIndex + direction];
+
+  if (!targetSibling) {
+    return document;
+  }
+
+  const nextLayers = [...document.layers];
+  const fromIndex = nextLayers.findIndex((candidate) => candidate.id === layerId);
+  const toIndex = nextLayers.findIndex((candidate) => candidate.id === targetSibling.id);
+  const [removed] = nextLayers.splice(fromIndex, 1);
+
+  if (!removed) {
+    return document;
+  }
+
+  nextLayers.splice(toIndex, 0, removed);
+  return replaceLayers(document, nextLayers, layerId);
 }
 
 interface EditorState {
@@ -74,6 +268,11 @@ interface EditorState {
   canvasSize: CanvasSize;
   activeLayerId: string | null;
   cursor: CursorPosition | null;
+  history: HistoryState;
+  layerThumbnails: Record<string, LayerThumbnail>;
+  pendingInitialFit: boolean;
+  opacityDraft: OpacityDraft | null;
+  resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
   togglePanel: (panel: PanelId) => void;
   setDocument: (document: Document | null) => void;
@@ -86,107 +285,496 @@ interface EditorState {
   setActiveLayer: (layerId: string) => void;
   setCanvasSize: (canvasSize: CanvasSize) => void;
   setCursor: (cursor: CursorPosition | null) => void;
+  setResourceBridge: (bridge: LayerResourceBridge | null) => void;
+  setLayerThumbnails: (thumbnails: Record<string, LayerThumbnail>) => void;
+  undo: () => void;
+  redo: () => void;
+  addLayer: () => void;
+  addGroup: () => void;
+  duplicateActiveLayer: () => void;
+  deleteActiveLayer: () => void;
+  moveActiveLayer: (direction: -1 | 1) => void;
+  reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
+  setLayerVisibility: (layerId: string, visible: boolean) => void;
+  setLayerLocked: (layerId: string, locked: boolean) => void;
+  setLayerName: (layerId: string, name: string) => void;
+  setLayerOpacity: (layerId: string, opacity: number) => void;
+  beginLayerOpacityChange: (layerId: string) => void;
+  previewLayerOpacity: (layerId: string, opacity: number) => void;
+  commitLayerOpacityChange: (layerId: string) => void;
+  setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void;
+  toggleGroupCollapsed: (layerId: string) => void;
+  addLayerMask: (fill: MaskFill) => void;
+  deleteLayerMask: (layerId: string) => void;
+  toggleLayerMaskEnabled: (layerId: string) => void;
+  applyLayerMask: (layerId: string) => void;
+  groupActiveLayer: () => void;
+  ungroupLayer: (layerId: string) => void;
 }
 
-export const useEditorStore = create<EditorState>((set) => ({
-  activeTool: 'move',
-  foregroundColor: '#f2f2f4',
-  backgroundColor: '#17171a',
-  collapsedPanels: {
-    layers: false,
-    properties: false,
-    history: false,
-    color: false,
-  },
-  document: null,
-  viewport: { zoom: 1, panX: 0, panY: 0 },
-  canvasSize: { width: 1, height: 1, dpr: 1 },
-  activeLayerId: null,
-  cursor: null,
-  setActiveTool: (tool) => set({ activeTool: tool }),
-  togglePanel: (panel) =>
+export const useEditorStore = create<EditorState>((set, get) => {
+  const setDocumentFromCommand = (document: Document) => {
+    set(setDocumentForLayerMutation(document));
+  };
+
+  const executeCommand = (command: Command) => {
+    command.do();
     set((state) => ({
-      collapsedPanels: {
-        ...state.collapsedPanels,
-        [panel]: !state.collapsedPanels[panel],
-      },
-    })),
-  setDocument: (document) =>
-    set((state) => ({
-      document,
-      activeLayerId: document?.activeLayerId ?? null,
-      cursor: null,
-      viewport: document ? fitViewport(document, state.canvasSize) : state.viewport,
-    })),
-  newDocument: (width, height) => {
-    const document = createBlankDocument(width, height);
-    set((state) => ({
-      document,
-      activeLayerId: document.activeLayerId,
-      cursor: null,
-      viewport: fitViewport(document, state.canvasSize),
+      history: pushCommand(state.history, command),
     }));
-  },
-  setViewport: (viewport) =>
-    set((state) => ({
-      viewport: {
-        ...state.viewport,
-        ...viewport,
-        zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
-      },
-    })),
-  zoomTo: (zoom) =>
-    set((state) => ({
-      viewport: {
-        ...state.viewport,
-        zoom: clampZoom(zoom),
-      },
-    })),
-  zoomAtPoint: (pointX, pointY, zoom) =>
-    set((state) => {
-      const nextZoom = clampZoom(zoom);
-      const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
-      const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
+  };
 
-      return {
-        viewport: {
-          zoom: nextZoom,
-          panX: pointX - imageX * nextZoom,
-          panY: pointY - imageY * nextZoom,
+  const runDocumentCommand = (
+    label: string,
+    buildNext: (document: Document) => Document,
+    resourceDo?: (before: Document, after: Document) => void,
+    resourceUndo?: (before: Document, after: Document) => void,
+  ) => {
+    const before = get().document;
+
+    if (!before) {
+      return;
+    }
+
+    const after = buildNext(before);
+
+    if (after === before) {
+      return;
+    }
+
+    executeCommand({
+      label,
+      do: () => {
+        resourceDo?.(before, after);
+        setDocumentFromCommand(after);
+      },
+      undo: () => {
+        resourceUndo?.(before, after);
+        setDocumentFromCommand(before);
+      },
+    });
+  };
+
+  return {
+    activeTool: 'move',
+    foregroundColor: '#f2f2f4',
+    backgroundColor: '#17171a',
+    collapsedPanels: {
+      layers: false,
+      properties: false,
+      history: false,
+      color: false,
+    },
+    document: null,
+    viewport: { zoom: 1, panX: 0, panY: 0 },
+    canvasSize: { width: 1, height: 1, dpr: 1 },
+    activeLayerId: null,
+    cursor: null,
+    history: createHistoryState(),
+    layerThumbnails: {},
+    pendingInitialFit: false,
+    opacityDraft: null,
+    resourceBridge: null,
+    setActiveTool: (tool) => set({ activeTool: tool }),
+    togglePanel: (panel) =>
+      set((state) => ({
+        collapsedPanels: {
+          ...state.collapsedPanels,
+          [panel]: !state.collapsedPanels[panel],
         },
-      };
-    }),
-  fitToWindow: () =>
-    set((state) => ({
-      viewport: fitViewport(state.document, state.canvasSize),
-    })),
-  actualSize: () =>
-    set((state) => {
-      if (!state.document) {
-        return { viewport: { ...state.viewport, zoom: 1 } };
+      })),
+    setDocument: (document) =>
+      set((state) => {
+        const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
+
+        return {
+          document,
+          activeLayerId: document?.activeLayerId ?? null,
+          cursor: null,
+          history: createHistoryState(),
+          layerThumbnails: {},
+          opacityDraft: null,
+          pendingInitialFit: document !== null && !canFit,
+          viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
+        };
+      }),
+    newDocument: (width, height) => {
+      const document = createBlankDocument(width, height);
+      set((state) => {
+        const canFit = hasMeasuredCanvas(state.canvasSize);
+
+        return {
+          document,
+          activeLayerId: document.activeLayerId,
+          cursor: null,
+          history: createHistoryState(),
+          layerThumbnails: {},
+          opacityDraft: null,
+          pendingInitialFit: !canFit,
+          viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
+        };
+      });
+    },
+    setViewport: (viewport) =>
+      set((state) => ({
+        viewport: {
+          ...state.viewport,
+          ...viewport,
+          zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
+        },
+        pendingInitialFit: false,
+      })),
+    zoomTo: (zoom) =>
+      set((state) => ({
+        viewport: {
+          ...state.viewport,
+          zoom: clampZoom(zoom),
+        },
+        pendingInitialFit: false,
+      })),
+    zoomAtPoint: (pointX, pointY, zoom) =>
+      set((state) => {
+        const nextZoom = clampZoom(zoom);
+        const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
+        const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
+
+        return {
+          viewport: {
+            zoom: nextZoom,
+            panX: pointX - imageX * nextZoom,
+            panY: pointY - imageY * nextZoom,
+          },
+          pendingInitialFit: false,
+        };
+      }),
+    fitToWindow: () =>
+      set((state) => ({
+        viewport: fitViewport(state.document, state.canvasSize),
+        pendingInitialFit: false,
+      })),
+    actualSize: () =>
+      set((state) => {
+        if (!state.document) {
+          return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false };
+        }
+
+        return {
+          viewport: {
+            zoom: 1,
+            panX: Math.round((state.canvasSize.width - state.document.width) / 2),
+            panY: Math.round((state.canvasSize.height - state.document.height) / 2),
+          },
+          pendingInitialFit: false,
+        };
+      }),
+    setActiveLayer: (layerId) =>
+      set((state) => {
+        if (!state.document) {
+          return { activeLayerId: null };
+        }
+
+        const document = setDocumentActiveLayer(state.document, layerId);
+
+        return {
+          document,
+          activeLayerId: document.activeLayerId,
+        };
+      }),
+    setCanvasSize: (canvasSize) =>
+      set((state) => {
+        const shouldFit = state.pendingInitialFit && state.document !== null && hasMeasuredCanvas(canvasSize);
+
+        return {
+          canvasSize,
+          viewport: shouldFit ? fitViewport(state.document, canvasSize) : state.viewport,
+          pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
+        };
+      }),
+    setCursor: (cursor) => set({ cursor }),
+    setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
+    setLayerThumbnails: (thumbnails) => set({ layerThumbnails: thumbnails }),
+    undo: () => {
+      const result = undoCommand(get().history);
+
+      if (!result.command) {
+        return;
       }
 
-      return {
-        viewport: {
-          zoom: 1,
-          panX: Math.round((state.canvasSize.width - state.document.width) / 2),
-          panY: Math.round((state.canvasSize.height - state.document.height) / 2),
-        },
-      };
-    }),
-  setActiveLayer: (layerId) =>
-    set((state) => {
-      if (!state.document) {
-        return { activeLayerId: null };
+      result.command.undo();
+      set({ history: result.history });
+    },
+    redo: () => {
+      const result = redoCommand(get().history);
+
+      if (!result.command) {
+        return;
       }
 
-      const document = setDocumentActiveLayer(state.document, layerId);
+      result.command.do();
+      set({ history: result.history });
+    },
+    addLayer: () => {
+      const before = get().document;
 
-      return {
-        document,
-        activeLayerId: document.activeLayerId,
-      };
-    }),
-  setCanvasSize: (canvasSize) => set({ canvasSize }),
-  setCursor: (cursor) => set({ cursor }),
-}));
+      if (!before) {
+        return;
+      }
+
+      const parentId = parentForNewLayer(before);
+      const layer = createRasterLayer({
+        name: layerName(before, 'Layer'),
+        width: before.width,
+        height: before.height,
+        parentId,
+      });
+      const index = insertionIndexAboveActive(before);
+
+      runDocumentCommand(
+        'Add layer',
+        (document) => insertLayer(document, layer, index),
+        () => get().resourceBridge?.createLayer(layer),
+      );
+    },
+    addGroup: () => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const parentId = activeLayer(before)?.parentId ?? null;
+      const group = createGroupLayer({
+        name: layerName(before, 'Group'),
+        width: before.width,
+        height: before.height,
+        parentId,
+      });
+      const index = insertionIndexAboveActive(before);
+
+      runDocumentCommand('Add group', (document) => insertLayer(document, group, index));
+    },
+    duplicateActiveLayer: () => {
+      const before = get().document;
+      const active = before ? activeLayer(before) : null;
+
+      if (!before || !active) {
+        return;
+      }
+
+      const { clones, rasterPairs } = cloneLayerTree(before, active);
+      const subtreeIds = getLayerAndDescendantIds(before, active.id);
+      const lastSubtreeIndex = before.layers.reduce((lastIndex, layer, index) => (subtreeIds.has(layer.id) ? index : lastIndex), -1);
+
+      runDocumentCommand(
+        'Duplicate layer',
+        (document) => {
+          const layers = [...document.layers];
+          layers.splice(lastSubtreeIndex + 1, 0, ...clones);
+          return replaceLayers(document, layers, clones[0]?.id ?? document.activeLayerId);
+        },
+        () => {
+          for (const pair of rasterPairs) {
+            get().resourceBridge?.duplicateLayer(pair.sourceId, pair.target);
+          }
+        },
+      );
+    },
+    deleteActiveLayer: () => {
+      const document = get().document;
+
+      if (!document || !document.activeLayerId) {
+        return;
+      }
+
+      runDocumentCommand('Delete layer', (current) => removeLayerTree(current, document.activeLayerId ?? ''));
+    },
+    moveActiveLayer: (direction) => {
+      const document = get().document;
+
+      if (!document || !document.activeLayerId) {
+        return;
+      }
+
+      runDocumentCommand(direction > 0 ? 'Move layer up' : 'Move layer down', (current) =>
+        moveLayerOneStep(current, document.activeLayerId ?? '', direction),
+      );
+    },
+    reorderLayer: (layerId, targetId, position) => {
+      runDocumentCommand('Reorder layer', (document) => reorderLayer(document, layerId, targetId, position));
+    },
+    setLayerVisibility: (layerId, visible) => {
+      runDocumentCommand(visible ? 'Show layer' : 'Hide layer', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, visible })),
+      );
+    },
+    setLayerLocked: (layerId, locked) => {
+      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, locked })),
+      );
+    },
+    setLayerName: (layerId, name) => {
+      const trimmed = name.trim();
+
+      if (!trimmed) {
+        return;
+      }
+
+      runDocumentCommand('Rename layer', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, name: trimmed })),
+      );
+    },
+    setLayerOpacity: (layerId, opacity) => {
+      const nextOpacity = Math.min(1, Math.max(0, opacity));
+      runDocumentCommand('Change layer opacity', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity })),
+      );
+    },
+    beginLayerOpacityChange: (layerId) => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      set({ opacityDraft: { layerId, before: document } });
+    },
+    previewLayerOpacity: (layerId, opacity) => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      const nextOpacity = Math.min(1, Math.max(0, opacity));
+      set(setDocumentForLayerMutation(updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity }))));
+    },
+    commitLayerOpacityChange: (layerId) => {
+      const draft = get().opacityDraft;
+      const after = get().document;
+
+      if (!draft || draft.layerId !== layerId || !after) {
+        set({ opacityDraft: null });
+        return;
+      }
+
+      const beforeOpacity = draft.before.layers.find((layer) => layer.id === layerId)?.opacity;
+      const afterOpacity = after.layers.find((layer) => layer.id === layerId)?.opacity;
+      set({ opacityDraft: null });
+
+      if (beforeOpacity === afterOpacity || beforeOpacity === undefined || afterOpacity === undefined) {
+        return;
+      }
+
+      executeCommand({
+        label: 'Change layer opacity',
+        do: () => setDocumentFromCommand(after),
+        undo: () => setDocumentFromCommand(draft.before),
+      });
+    },
+    setLayerBlendMode: (layerId, blendMode) => {
+      runDocumentCommand('Change blend mode', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, blendMode })),
+      );
+    },
+    toggleGroupCollapsed: (layerId) => {
+      runDocumentCommand('Toggle group', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, collapsed: !layer.collapsed })),
+      );
+    },
+    addLayerMask: (fill) => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+
+      if (!before || !layer) {
+        return;
+      }
+
+      const fillValue = fill === 'black' ? 0 : 1;
+      runDocumentCommand(
+        fill === 'black' ? 'Add black mask' : fill === 'selection' ? 'Add mask from selection' : 'Add white mask',
+        (document) =>
+          updateLayer(document, layer.id, (current) => ({
+            ...current,
+            hasMask: true,
+            maskEnabled: true,
+            maskLinked: true,
+          })),
+        () => get().resourceBridge?.createMask(layer, fillValue),
+      );
+    },
+    deleteLayerMask: (layerId) => {
+      runDocumentCommand('Delete layer mask', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, hasMask: false, maskEnabled: true })),
+      );
+    },
+    toggleLayerMaskEnabled: (layerId) => {
+      runDocumentCommand('Toggle layer mask', (document) =>
+        updateLayer(document, layerId, (layer) => ({ ...layer, maskEnabled: !layer.maskEnabled })),
+      );
+    },
+    applyLayerMask: (layerId) => {
+      const before = get().document;
+      const layer = before?.layers.find((candidate) => candidate.id === layerId) ?? null;
+
+      if (!before || !layer?.hasMask || layer.type !== 'raster') {
+        return;
+      }
+
+      const backupId = createId('mask-apply-backup');
+      let hasBackup = false;
+
+      runDocumentCommand(
+        'Apply layer mask',
+        (document) =>
+          updateLayer(document, layerId, (current) => ({ ...current, hasMask: false, maskEnabled: true })),
+        () => {
+          if (!hasBackup) {
+            get().resourceBridge?.copyLayer(layerId, backupId);
+            hasBackup = true;
+          }
+
+          get().resourceBridge?.applyMask(layerId);
+        },
+        () => get().resourceBridge?.restoreLayer(backupId, layerId),
+      );
+    },
+    groupActiveLayer: () => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+
+      if (!before || !layer) {
+        return;
+      }
+
+      const group = createGroupLayer({
+        name: layerName(before, 'Group'),
+        width: before.width,
+        height: before.height,
+        parentId: layer.parentId,
+      });
+      const layerIndex = before.layers.findIndex((candidate) => candidate.id === layer.id);
+
+      runDocumentCommand('Group layer', (document) => {
+        const layers = document.layers.map((candidate) =>
+          candidate.id === layer.id ? { ...candidate, parentId: group.id } : candidate,
+        );
+        layers.splice(Math.max(0, layerIndex), 0, group);
+        return replaceLayers(document, layers, group.id);
+      });
+    },
+    ungroupLayer: (layerId) => {
+      runDocumentCommand('Ungroup layer', (document) => {
+        const group = document.layers.find((layer) => layer.id === layerId);
+
+        if (!group || group.type !== 'group') {
+          return document;
+        }
+
+        const layers = document.layers
+          .filter((layer) => layer.id !== layerId)
+          .map((layer) => (layer.parentId === layerId ? { ...layer, parentId: group.parentId } : layer));
+        return replaceLayers(document, layers, group.parentId);
+      });
+    },
+  };
+});

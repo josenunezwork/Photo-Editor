@@ -34,6 +34,16 @@ export class ResourceManager {
     return texture;
   }
 
+  ensureLayerTexture(layerId: string, width: number, height: number): Texture {
+    const existing = this.getTexture(layerId);
+
+    if (existing && existing.width === width && existing.height === height) {
+      return existing;
+    }
+
+    return this.createLayerTexture(layerId, width, height);
+  }
+
   getTexture(layerId: string): Texture | null {
     return this.resources.get(layerId)?.texture ?? null;
   }
@@ -54,6 +64,28 @@ export class ResourceManager {
     } else {
       delete resource.mask;
     }
+  }
+
+  createMaskTexture(layerId: string, width: number, height: number): Texture {
+    const resource = this.resources.get(layerId);
+
+    if (!resource) {
+      throw new Error(`Cannot create mask for missing layer resource "${layerId}".`);
+    }
+
+    resource.mask?.destroy();
+    const mask = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.formats.internalFormat,
+      format: this.formats.format,
+      type: this.formats.type,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+
+    resource.mask = mask;
+    return mask;
   }
 
   getMask(layerId: string): Texture | null {

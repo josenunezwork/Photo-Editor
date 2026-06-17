@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 
+import { getBlendModeDefinition } from './blendModes';
 import { ResourceManager } from './ResourceManager';
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
@@ -9,6 +10,7 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { getTexImageSourceSize, Texture } from './gl/texture';
+import { blendModeGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader, utilityGLSL } from './shaders/common';
 
 const convertFragmentShader = `#version 300 es
@@ -40,7 +42,7 @@ void main() {
 }
 `;
 
-const normalCompositeFragmentShader = `#version 300 es
+const blendCompositeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
 
@@ -53,32 +55,87 @@ uniform vec2 uLayerOffset;
 uniform vec2 uLayerSize;
 uniform float uOpacity;
 uniform int uHasMask;
+uniform int uLayerIsDocument;
+uniform int uFIndex;
+uniform int uBlendSpace;
+uniform int uCompositeAtop;
+uniform int uLegacyComposite;
+uniform int uClampBlend;
 out vec4 outColor;
+
+${colorManagementGLSL}
+${blendModeGLSL}
 
 void main() {
   vec4 base = texture(uBase, vUv);
   vec2 docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);
-  vec2 layerPx = docPx - uLayerOffset;
+  vec2 layerUv;
 
-  if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
-    outColor = base;
-    return;
+  if (uLayerIsDocument == 1) {
+    layerUv = vUv;
+  } else {
+    vec2 layerPx = docPx - uLayerOffset;
+
+    if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
+      outColor = base;
+      return;
+    }
+
+    layerUv = vec2(layerPx.x / uLayerSize.x, 1.0 - layerPx.y / uLayerSize.y);
   }
 
-  vec2 layerUv = vec2(layerPx.x / uLayerSize.x, 1.0 - layerPx.y / uLayerSize.y);
   vec4 layer = texture(uLayer, layerUv);
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
-  float srcA = clamp(layer.a * uOpacity * mask, 0.0, 1.0);
-  float baseA = clamp(base.a, 0.0, 1.0);
-  float outA = srcA + baseA * (1.0 - srcA);
+  outColor = blend_rgba(
+    base,
+    layer,
+    clamp(uOpacity * mask, 0.0, 1.0),
+    uFIndex,
+    uBlendSpace,
+    uCompositeAtop,
+    uLegacyComposite,
+    uClampBlend,
+    docPx
+  );
+}
+`;
 
-  if (outA <= 0.0) {
-    outColor = vec4(0.0);
+const applyMaskFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform sampler2D uMask;
+out vec4 outColor;
+
+void main() {
+  vec4 source = texture(uSource, vUv);
+  float mask = texture(uMask, vUv).r;
+  outColor = vec4(source.rgb, source.a * mask);
+}
+`;
+
+const thumbnailFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform int uMaskOnly;
+out vec4 outColor;
+
+${colorManagementGLSL}
+
+void main() {
+  vec4 source = texture(uSource, vec2(vUv.x, 1.0 - vUv.y));
+
+  if (uMaskOnly == 1) {
+    outColor = vec4(vec3(source.r), 1.0);
     return;
   }
 
-  vec3 outRgb = (layer.rgb * srcA + base.rgb * baseA * (1.0 - srcA)) / outA;
-  outColor = vec4(outRgb, outA);
+  outColor = vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);
 }
 `;
 
@@ -125,6 +182,8 @@ export class Compositor {
   private readonly convertProgram: Program;
   private readonly copyProgram: Program;
   private readonly compositeProgram: Program;
+  private readonly applyMaskProgram: Program;
+  private readonly thumbnailProgram: Program;
   private readonly presentProgram: Program;
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
@@ -143,7 +202,9 @@ export class Compositor {
     this.quad = new FullscreenQuad(this.gl);
     this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
     this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
-    this.compositeProgram = new Program(this.gl, fullscreenVertexShader, normalCompositeFragmentShader);
+    this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
+    this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
+    this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
     this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
   }
 
@@ -221,17 +282,8 @@ export class Compositor {
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
-    for (const layer of document.layers) {
-      if (!layer.visible || layer.opacity <= 0 || layer.type !== 'raster') {
-        continue;
-      }
-
-      if (this.drawLayer(read, write, layer, document)) {
-        const nextRead = write;
-        write = read;
-        read = nextRead;
-      }
-    }
+    const roots = document.layers.filter((layer) => layer.parentId === null);
+    read = this.renderLayerSequence(roots, document, read, write);
 
     this.cachedComposite = read;
     this.cachedRevision = document.revision;
@@ -278,8 +330,191 @@ export class Compositor {
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.compositeProgram.destroy();
+    this.applyMaskProgram.destroy();
+    this.thumbnailProgram.destroy();
     this.presentProgram.destroy();
     this.quad.destroy();
+  }
+
+  createLayerTexture(layer: Layer, fill: readonly [number, number, number, number] = [0, 0, 0, 0]): void {
+    if (layer.type !== 'raster') {
+      return;
+    }
+
+    this.resources.createLayerTexture(layer.id, layer.size.w, layer.size.h);
+    this.clearLayer(layer.id, fill);
+  }
+
+  duplicateLayerTexture(sourceId: string, target: Layer): void {
+    if (target.type !== 'raster') {
+      return;
+    }
+
+    const source = this.resources.getTexture(sourceId);
+
+    if (!source) {
+      this.createLayerTexture(target);
+      return;
+    }
+
+    const destination = this.resources.createLayerTexture(target.id, target.size.w, target.size.h);
+    this.copyTexture(source, destination);
+
+    const sourceMask = this.resources.getMask(sourceId);
+
+    if (sourceMask) {
+      const mask = this.resources.createMaskTexture(target.id, target.size.w, target.size.h);
+      this.copyTexture(sourceMask, mask);
+    }
+
+    this.invalidate();
+  }
+
+  createMask(layer: Layer, fill: number): void {
+    const resourceLayer = this.resources.ensureLayerTexture(layer.id, layer.size.w, layer.size.h);
+    const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
+    const target = new Framebuffer(this.gl, mask, false);
+    target.bind();
+    this.gl.clearColor(fill, fill, fill, 1);
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    target.destroy();
+    this.invalidate();
+  }
+
+  copyLayerTexture(sourceId: string, targetId: string): void {
+    const source = this.resources.getTexture(sourceId);
+
+    if (!source) {
+      return;
+    }
+
+    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
+    this.copyTexture(source, destination);
+    this.invalidate();
+  }
+
+  restoreLayerTexture(sourceId: string, targetId: string): void {
+    const source = this.resources.getTexture(sourceId);
+    const destination = this.resources.getTexture(targetId);
+
+    if (!source || !destination) {
+      return;
+    }
+
+    this.copyTexture(source, destination);
+    this.invalidate();
+  }
+
+  applyMaskToLayer(layerId: string): void {
+    const layerTexture = this.resources.getTexture(layerId);
+    const mask = this.resources.getMask(layerId);
+
+    if (!layerTexture || !mask) {
+      return;
+    }
+
+    const temp = this.pool.acquire(layerTexture.width, layerTexture.height);
+    temp.bind();
+    this.applyMaskProgram.use();
+    layerTexture.bind(0);
+    mask.bind(1);
+    this.applyMaskProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.applyMaskProgram.setUniform('uMask', { kind: 'sampler2D', value: 1 });
+    this.quad.drawFullscreen(this.applyMaskProgram);
+    this.copyTexture(temp.texture, layerTexture);
+    this.pool.release(temp);
+    this.invalidate();
+  }
+
+  captureLayerThumbnail(layer: Layer, maskOnly = false, width = 40, height = 32): string | null {
+    const texture = maskOnly ? this.resources.getMask(layer.id) : this.resources.getTexture(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    const target = Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    target.bind();
+    this.thumbnailProgram.use();
+    texture.bind(0);
+    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.quad.drawFullscreen(this.thumbnailProgram);
+
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    target.destroy();
+
+    const flipped = new Uint8ClampedArray(pixels.length);
+    const rowBytes = width * 4;
+
+    for (let y = 0; y < height; y += 1) {
+      const sourceStart = y * rowBytes;
+      const targetStart = (height - 1 - y) * rowBytes;
+      flipped.set(pixels.subarray(sourceStart, sourceStart + rowBytes), targetStart);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+
+    if (!context) {
+      return null;
+    }
+
+    context.putImageData(new ImageData(flipped, width, height), 0, 0);
+    return canvas.toDataURL('image/png');
+  }
+
+  private renderLayerSequence(layers: Layer[], document: Document, initialRead: Framebuffer, initialWrite: Framebuffer): Framebuffer {
+    let read = initialRead;
+    let write = initialWrite;
+
+    for (const layer of layers) {
+      if (!layer.visible || layer.opacity <= 0) {
+        continue;
+      }
+
+      const didDraw = layer.type === 'group'
+        ? this.drawGroup(read, write, layer, document)
+        : this.drawLayer(read, write, layer, document);
+
+      if (didDraw) {
+        const nextRead = write;
+        write = read;
+        read = nextRead;
+      }
+    }
+
+    return read;
+  }
+
+  private drawGroup(base: Framebuffer, target: Framebuffer, group: Layer, document: Document): boolean {
+    const children = document.layers.filter((layer) => layer.parentId === group.id);
+
+    if (children.length === 0) {
+      return false;
+    }
+
+    const groupRead = this.pool.acquire(document.width, document.height);
+    const groupWrite = this.pool.acquire(document.width, document.height);
+    groupRead.bind();
+    this.gl.clearColor(0, 0, 0, 0);
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
+    const didDraw = this.drawTextureLayer(base, target, result.texture, group, document, true);
+    this.pool.release(groupRead);
+    this.pool.release(groupWrite);
+    return didDraw;
   }
 
   private drawLayer(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document): boolean {
@@ -289,7 +524,20 @@ export class Compositor {
       return false;
     }
 
+    return this.drawTextureLayer(base, target, layerTexture, layer, document, false);
+  }
+
+  private drawTextureLayer(
+    base: Framebuffer,
+    target: Framebuffer,
+    layerTexture: Texture,
+    layer: Layer,
+    document: Document,
+    layerIsDocument: boolean,
+  ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
+    // TODO pass-through groups should blend children directly against the outer backdrop.
+    const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();
     base.texture.bind(0);
@@ -300,6 +548,12 @@ export class Compositor {
     this.compositeProgram.setUniform('uLayerOffset', [layer.offset.x, layer.offset.y]);
     this.compositeProgram.setUniform('uLayerSize', [layer.size.w, layer.size.h]);
     this.compositeProgram.setUniform('uOpacity', layer.opacity);
+    this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument ? 1 : 0 });
+    this.compositeProgram.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });
+    this.compositeProgram.setUniform('uBlendSpace', { kind: 'int', value: mode.blendSpace });
+    this.compositeProgram.setUniform('uCompositeAtop', { kind: 'int', value: mode.compositeAtop ? 1 : 0 });
+    this.compositeProgram.setUniform('uLegacyComposite', { kind: 'int', value: mode.family === 'legacy' ? 1 : 0 });
+    this.compositeProgram.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
 
     if (mask) {
       mask.bind(2);
@@ -311,6 +565,16 @@ export class Compositor {
 
     this.quad.drawFullscreen(this.compositeProgram);
     return true;
+  }
+
+  private copyTexture(source: Texture, destination: Texture): void {
+    const target = new Framebuffer(this.gl, destination, false);
+    target.bind();
+    this.copyProgram.use();
+    source.bind(0);
+    this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.copyProgram);
+    target.destroy();
   }
 
   private ensureCompositeTargets(width: number, height: number): void {

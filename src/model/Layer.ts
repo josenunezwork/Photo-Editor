@@ -13,6 +13,7 @@ export interface Layer {
   size: Size;
   hasMask: boolean;
   maskEnabled: boolean;
+  maskLinked: boolean;
   effects: AdjustmentNode[];
   parentId: string | null;
   collapsed: boolean;
@@ -28,6 +29,26 @@ export interface RasterLayerOptions {
   blendMode?: BlendMode;
   locked?: boolean;
   visible?: boolean;
+  parentId?: string | null;
+  hasMask?: boolean;
+  maskEnabled?: boolean;
+  maskLinked?: boolean;
+}
+
+export interface GroupLayerOptions {
+  id?: string;
+  name: string;
+  width: number;
+  height: number;
+  opacity?: number;
+  blendMode?: BlendMode;
+  locked?: boolean;
+  visible?: boolean;
+  parentId?: string | null;
+  collapsed?: boolean;
+  hasMask?: boolean;
+  maskEnabled?: boolean;
+  maskLinked?: boolean;
 }
 
 export function createId(prefix: string): string {
@@ -48,6 +69,10 @@ export function createRasterLayer({
   blendMode = 'normal',
   locked = false,
   visible = true,
+  parentId = null,
+  hasMask = false,
+  maskEnabled = true,
+  maskLinked = true,
 }: RasterLayerOptions): Layer {
   return {
     id,
@@ -59,10 +84,45 @@ export function createRasterLayer({
     blendMode,
     offset,
     size: { w: width, h: height },
-    hasMask: false,
-    maskEnabled: true,
+    hasMask,
+    maskEnabled,
+    maskLinked,
     effects: [],
-    parentId: null,
+    parentId,
     collapsed: false,
+  };
+}
+
+export function createGroupLayer({
+  id = createId('group'),
+  name,
+  width,
+  height,
+  opacity = 1,
+  blendMode = 'normal',
+  locked = false,
+  visible = true,
+  parentId = null,
+  collapsed = false,
+  hasMask = false,
+  maskEnabled = true,
+  maskLinked = true,
+}: GroupLayerOptions): Layer {
+  return {
+    id,
+    name,
+    type: 'group',
+    visible,
+    locked,
+    opacity,
+    blendMode,
+    offset: { x: 0, y: 0 },
+    size: { w: width, h: height },
+    hasMask,
+    maskEnabled,
+    maskLinked,
+    effects: [],
+    parentId,
+    collapsed,
   };
 }
