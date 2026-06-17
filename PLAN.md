@@ -14,7 +14,10 @@ status bar. Dark pro theme via `src/theme/tokens.css`. Themed Radix primitives i
 **Accept:** `npm run build` clean; `npm run dev` boots; shell looks polished & matches tokens;
 panels/menus render with hover/active states; no real editing yet.
 
-## M1 — WebGL2 engine core & document model  ⬜
+## M1 — WebGL2 engine core & document model  ✅
+(done — engine/compositor/color-mgmt/viewport all verified in-browser: sample image renders with
+correct linear→sRGB color + alpha blending; pan/zoom work; console clean. Known fix folded into M2:
+initial fit-to-window runs before the canvas is measured → opens at 2% until "Fit" is clicked.)
 GL context + helpers (program/texture/FBO pool/fullscreen quad), RGBA16F intermediates with
 feature-detect fallback, sRGB↔linear helpers. `Document`/`Layer`/`Mask`/`Selection` model.
 Compositor (single layer first), final tonemap+blit with zoom/pan viewport. Load a sample image

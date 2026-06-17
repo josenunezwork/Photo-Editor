@@ -1,128 +1,201 @@
+import { useState } from 'react';
+
 import { Box } from 'lucide-react';
 
 import { Dropdown, type DropdownItem } from '@/ui/primitives';
-
-const menus: Array<{ label: string; items: DropdownItem[] }> = [
-  {
-    label: 'File',
-    items: [
-      { label: 'New...', shortcut: 'Cmd+N' },
-      { label: 'Open...', shortcut: 'Cmd+O' },
-      { label: 'Open Recent', disabled: true },
-      { label: '-' },
-      { label: 'Save Project', shortcut: 'Cmd+S', disabled: true },
-      { label: 'Export As...', shortcut: 'Shift+Cmd+E', disabled: true },
-    ],
-  },
-  {
-    label: 'Edit',
-    items: [
-      { label: 'Undo', shortcut: 'Cmd+Z', disabled: true },
-      { label: 'Redo', shortcut: 'Shift+Cmd+Z', disabled: true },
-      { label: '-' },
-      { label: 'Cut', shortcut: 'Cmd+X', disabled: true },
-      { label: 'Copy', shortcut: 'Cmd+C', disabled: true },
-      { label: 'Paste', shortcut: 'Cmd+V', disabled: true },
-      { label: '-' },
-      { label: 'Preferences...', disabled: true },
-    ],
-  },
-  {
-    label: 'Image',
-    items: [
-      { label: 'Image Size...', disabled: true },
-      { label: 'Canvas Size...', disabled: true },
-      { label: 'Crop to Selection', disabled: true },
-      { label: 'Rotate Canvas', disabled: true },
-    ],
-  },
-  {
-    label: 'Layer',
-    items: [
-      { label: 'New Layer...', shortcut: 'Shift+Cmd+N', disabled: true },
-      { label: 'Duplicate Layer', shortcut: 'Cmd+J', disabled: true },
-      { label: 'Add Layer Mask', disabled: true },
-      { label: '-' },
-      { label: 'Merge Down', shortcut: 'Cmd+E', disabled: true },
-    ],
-  },
-  {
-    label: 'Select',
-    items: [
-      { label: 'All', shortcut: 'Cmd+A', disabled: true },
-      { label: 'None', shortcut: 'Cmd+D', disabled: true },
-      { label: 'Invert', shortcut: 'Shift+Cmd+I', disabled: true },
-      { label: 'Feather...', disabled: true },
-    ],
-  },
-  {
-    label: 'Filter',
-    items: [
-      { label: 'Gaussian Blur...', disabled: true },
-      { label: 'Unsharp Mask...', disabled: true },
-      { label: 'Pixelize...', disabled: true },
-      { label: 'Noise...', disabled: true },
-    ],
-  },
-  {
-    label: 'View',
-    items: [
-      { label: 'Zoom In', shortcut: 'Cmd++', disabled: true },
-      { label: 'Zoom Out', shortcut: 'Cmd+-', disabled: true },
-      { label: 'Fit on Screen', shortcut: 'Cmd+0', disabled: true },
-      { label: '-' },
-      { label: 'Show Rulers', shortcut: 'Cmd+R', disabled: true },
-    ],
-  },
-  {
-    label: 'Window',
-    items: [
-      { label: 'Layers', disabled: true },
-      { label: 'Properties', disabled: true },
-      { label: 'History', disabled: true },
-      { label: 'Color', disabled: true },
-    ],
-  },
-  {
-    label: 'Help',
-    items: [
-      { label: 'Keyboard Shortcuts', disabled: true },
-      { label: 'About GIMPshop Web', disabled: true },
-    ],
-  },
-];
+import { Dialog, NumberInput, Select } from '@/ui/primitives';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorStore, type NewDocumentFill } from '@/state/editorStore';
 
 export function MenuBar() {
+  const actions = useCanvasActions();
+  const document = useEditorStore((state) => state.document);
+  const viewport = useEditorStore((state) => state.viewport);
+  const [newDialogOpen, setNewDialogOpen] = useState(false);
+  const [newWidth, setNewWidth] = useState(1600);
+  const [newHeight, setNewHeight] = useState(1000);
+  const [fill, setFill] = useState<NewDocumentFill>('transparent');
+  const hasDocument = document !== null;
+  const menus: Array<{ label: string; items: DropdownItem[] }> = [
+    {
+      label: 'File',
+      items: [
+        { label: 'New...', shortcut: 'Cmd+N', onSelect: () => setNewDialogOpen(true) },
+        { label: 'Open...', shortcut: 'Cmd+O', onSelect: () => actions?.openFilePicker() },
+        { label: 'Try Sample', onSelect: () => void actions?.createSample() },
+        { label: 'Open Recent', disabled: true },
+        { label: '-' },
+        { label: 'Save Project', shortcut: 'Cmd+S', disabled: true },
+        { label: 'Export As...', shortcut: 'Shift+Cmd+E', disabled: true },
+      ],
+    },
+    {
+      label: 'Edit',
+      items: [
+        { label: 'Undo', shortcut: 'Cmd+Z', disabled: true },
+        { label: 'Redo', shortcut: 'Shift+Cmd+Z', disabled: true },
+        { label: '-' },
+        { label: 'Cut', shortcut: 'Cmd+X', disabled: true },
+        { label: 'Copy', shortcut: 'Cmd+C', disabled: true },
+        { label: 'Paste', shortcut: 'Cmd+V', disabled: true },
+        { label: '-' },
+        { label: 'Preferences...', disabled: true },
+      ],
+    },
+    {
+      label: 'Image',
+      items: [
+        { label: 'Image Size...', disabled: true },
+        { label: 'Canvas Size...', disabled: true },
+        { label: 'Crop to Selection', disabled: true },
+        { label: 'Rotate Canvas', disabled: true },
+      ],
+    },
+    {
+      label: 'Layer',
+      items: [
+        { label: 'New Layer...', shortcut: 'Shift+Cmd+N', disabled: true },
+        { label: 'Duplicate Layer', shortcut: 'Cmd+J', disabled: true },
+        { label: 'Add Layer Mask', disabled: true },
+        { label: '-' },
+        { label: 'Merge Down', shortcut: 'Cmd+E', disabled: true },
+      ],
+    },
+    {
+      label: 'Select',
+      items: [
+        { label: 'All', shortcut: 'Cmd+A', disabled: true },
+        { label: 'None', shortcut: 'Cmd+D', disabled: true },
+        { label: 'Invert', shortcut: 'Shift+Cmd+I', disabled: true },
+        { label: 'Feather...', disabled: true },
+      ],
+    },
+    {
+      label: 'Filter',
+      items: [
+        { label: 'Gaussian Blur...', disabled: true },
+        { label: 'Unsharp Mask...', disabled: true },
+        { label: 'Pixelize...', disabled: true },
+        { label: 'Noise...', disabled: true },
+      ],
+    },
+    {
+      label: 'View',
+      items: [
+        { label: 'Fit on Screen', shortcut: 'Cmd+0', disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
+        { label: 'Actual Size', shortcut: 'Cmd+1', disabled: !hasDocument, onSelect: () => actions?.actualSize() },
+        { label: '-' },
+        { label: 'Show Rulers', shortcut: 'Cmd+R', disabled: true },
+      ],
+    },
+    {
+      label: 'Window',
+      items: [
+        { label: 'Layers', disabled: true },
+        { label: 'Properties', disabled: true },
+        { label: 'History', disabled: true },
+        { label: 'Color', disabled: true },
+      ],
+    },
+    {
+      label: 'Help',
+      items: [
+        { label: 'Keyboard Shortcuts', disabled: true },
+        { label: 'About GIMPshop Web', disabled: true },
+      ],
+    },
+  ];
+
+  const submitNewDocument = () => {
+    actions?.createNewDocument({ width: newWidth, height: newHeight, fill });
+    setNewDialogOpen(false);
+  };
+
   return (
-    <header className="flex h-topbar items-center border-b border-strong bg-app">
-      <div className="flex h-full w-[172px] items-center gap-2 border-r border-border px-3">
-        <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
-          <Box aria-hidden="true" className="h-4 w-4" />
+    <>
+      <header className="flex h-topbar items-center border-b border-strong bg-app">
+        <div className="flex h-full w-[172px] items-center gap-2 border-r border-border px-3">
+          <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
+            <Box aria-hidden="true" className="h-4 w-4" />
+          </div>
+          <div className="leading-none">
+            <div className="text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
+            <div className="text-[10px] text-muted">M1 Engine</div>
+          </div>
         </div>
-        <div className="leading-none">
-          <div className="text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
-          <div className="text-[10px] text-muted">M0 Shell</div>
+        <nav className="flex h-full items-center px-1" aria-label="Application menus">
+          {menus.map((menu) => (
+            <Dropdown
+              items={menu.items}
+              key={menu.label}
+              trigger={
+                <button
+                  className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
+                  type="button"
+                >
+                  {menu.label}
+                </button>
+              }
+            />
+          ))}
+        </nav>
+        <div className="numeric ml-auto flex h-full items-center border-l border-border px-3 text-[11px] text-muted">
+          {document ? `${document.name} @ ${Math.round(viewport.zoom * 100)}%` : 'No document'}
         </div>
-      </div>
-      <nav className="flex h-full items-center px-1" aria-label="Application menus">
-        {menus.map((menu) => (
-          <Dropdown
-            items={menu.items}
-            key={menu.label}
-            trigger={
-              <button
-                className="focus-ring h-7 rounded px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-active data-[state=open]:text-primary"
-                type="button"
-              >
-                {menu.label}
-              </button>
-            }
-          />
-        ))}
-      </nav>
-      <div className="ml-auto flex h-full items-center border-l border-border px-3 text-[11px] text-muted">
-        Untitled-1 @ 100%
-      </div>
-    </header>
+      </header>
+      <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen} title="New Document">
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitNewDocument();
+          }}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <NumberInput
+              label="W"
+              min={1}
+              max={16384}
+              onChange={(event) => setNewWidth(Math.max(1, Number(event.currentTarget.value)))}
+              value={newWidth}
+            />
+            <NumberInput
+              label="H"
+              min={1}
+              max={16384}
+              onChange={(event) => setNewHeight(Math.max(1, Number(event.currentTarget.value)))}
+              value={newHeight}
+            />
+          </div>
+          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+            <span className="text-[11px] text-muted">Fill</span>
+            <Select
+              label="Document fill"
+              onChange={(value) => setFill(value === 'white' ? 'white' : 'transparent')}
+              options={[
+                { value: 'transparent', label: 'Transparent' },
+                { value: 'white', label: 'White' },
+              ]}
+              value={fill}
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <button
+              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => setNewDialogOpen(false)}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+              type="submit"
+            >
+              Create
+            </button>
+          </div>
+        </form>
+      </Dialog>
+    </>
   );
 }
