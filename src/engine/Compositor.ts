@@ -385,6 +385,32 @@ export class Compositor {
     this.bumpLayerSourceRevision(layerId);
   }
 
+  uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void {
+    const destination = this.resources.ensureLayerTexture(layerId, width, height);
+    const temp = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    temp.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+
+    const target = new Framebuffer(this.gl, destination, false);
+    target.bind();
+    this.gl.clearColor(0, 0, 0, 0);
+    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+    this.convertProgram.use();
+    temp.bind(0);
+    this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.convertProgram);
+    target.destroy();
+    temp.destroy();
+    this.bumpLayerSourceRevision(layerId);
+  }
+
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
     const texture = this.resources.getTexture(layerId);
 

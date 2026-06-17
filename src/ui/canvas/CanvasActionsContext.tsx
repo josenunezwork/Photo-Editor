@@ -15,6 +15,13 @@ export interface ExportRequest {
   quality: number;
 }
 
+export interface SizeRequest {
+  width: number;
+  height: number;
+}
+
+export type ToastTone = 'info' | 'success' | 'error';
+
 export interface CanvasActions {
   openFilePicker: () => Promise<void>;
   placeFilePicker: () => void;
@@ -25,6 +32,12 @@ export interface CanvasActions {
   saveProject: () => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
   quickExportPng: () => Promise<void>;
+  resizeCanvas: (request: SizeRequest) => void;
+  scaleImage: (request: SizeRequest) => void;
+  cropToSelection: () => void;
+  flattenImage: () => void;
+  mergeDown: () => void;
+  showToast: (message: string, tone?: ToastTone) => void;
   fitToWindow: () => void;
   actualSize: () => void;
 }

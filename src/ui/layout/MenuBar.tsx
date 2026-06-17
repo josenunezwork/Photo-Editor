@@ -1,13 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { Box } from 'lucide-react';
 
 import type { ExportFormat } from '@/lib/export/encode';
+import { SHORTCUTS, TOOL_SHORTCUTS, useGlobalKeymap } from '@/lib/keymap';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
-import { Dropdown, type DropdownItem } from '@/ui/primitives';
-import { Dialog, NumberInput, Select, Slider } from '@/ui/primitives';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useEditorStore, type NewDocumentFill } from '@/state/editorStore';
+import { Dialog, Dropdown, NumberInput, Select, Slider, type DropdownItem } from '@/ui/primitives';
+import { useEditorStore, type MaskFill, type NewDocumentFill, type PanelId } from '@/state/editorStore';
+
+const panelLabels: Record<PanelId, string> = {
+  layers: 'Layers',
+  properties: 'Properties',
+  history: 'History',
+  color: 'Color',
+};
 
 export function MenuBar() {
   const actions = useCanvasActions();
@@ -15,13 +22,25 @@ export function MenuBar() {
   const dirty = useEditorStore((state) => state.dirty);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const viewport = useEditorStore((state) => state.viewport);
+  const history = useEditorStore((state) => state.history);
+  const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
+  const showRulers = useEditorStore((state) => state.showRulers);
+  const showPanels = useEditorStore((state) => state.showPanels);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
-  const history = useEditorStore((state) => state.history);
   const addLayer = useEditorStore((state) => state.addLayer);
+  const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
+  const moveActiveLayer = useEditorStore((state) => state.moveActiveLayer);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
+  const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
+  const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
+  const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
+  const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
+  const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
+  const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
@@ -31,18 +50,72 @@ export function MenuBar() {
   const shrinkSelection = useEditorStore((state) => state.shrinkActiveSelection);
   const borderSelection = useEditorStore((state) => state.borderActiveSelection);
   const clearHistory = useEditorStore((state) => state.clearHistory);
+  const toggleRulers = useEditorStore((state) => state.toggleRulers);
+  const togglePanels = useEditorStore((state) => state.togglePanels);
+  const togglePanel = useEditorStore((state) => state.togglePanel);
+
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
+  const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
+  const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
+  const [canvasWidth, setCanvasWidth] = useState(1600);
+  const [canvasHeight, setCanvasHeight] = useState(1000);
+  const [scaleWidth, setScaleWidth] = useState(1600);
+  const [scaleHeight, setScaleHeight] = useState(1000);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
+
   const hasDocument = document !== null;
-  const hasActiveRasterLayer = document?.layers.some((layer) => layer.id === document.activeLayerId && layer.type === 'raster') ?? false;
+  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeLayerIndex = activeLayer && document ? document.layers.findIndex((layer) => layer.id === activeLayer.id) : -1;
+  const lowerLayer = activeLayer && document
+    ? document.layers
+        .slice(0, activeLayerIndex)
+        .map((layer, index) => ({ layer, index }))
+        .reverse()
+        .find((entry) => entry.layer.parentId === activeLayer.parentId)?.layer ?? null
+    : null;
+  const hasActiveLayer = activeLayer !== null;
+  const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
+  const canMergeDown = activeLayer !== null && lowerLayer !== null && activeLayer.type !== 'group' && lowerLayer.type !== 'group';
+  const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
+  const hasSelection = Boolean(document?.selection?.bounds);
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
+
+  useEffect(() => {
+    if (!document) {
+      return;
+    }
+
+    setCanvasWidth(document.width);
+    setCanvasHeight(document.height);
+    setScaleWidth(document.width);
+    setScaleHeight(document.height);
+  }, [document]);
+
+  const openNewDialog = useCallback(() => setNewDialogOpen(true), []);
+  const openExportDialog = useCallback(() => {
+    if (useEditorStore.getState().document) {
+      setExportDialogOpen(true);
+    }
+  }, []);
+  const dialogActions = useMemo(
+    () => ({
+      openNewDocument: openNewDialog,
+      openExport: openExportDialog,
+    }),
+    [openExportDialog, openNewDialog],
+  );
+
+  useGlobalKeymap(actions, dialogActions);
+
   const recentItems: DropdownItem[] = recentFiles.length === 0
     ? [{ label: 'No recent files', disabled: true }]
     : [
@@ -52,60 +125,61 @@ export function MenuBar() {
           disabled: true,
         })),
       ];
+
   const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
     label,
-    disabled: !hasActiveRasterLayer,
+    disabled: !canAddEffect,
     onSelect: () => addEffectToActiveLayer(type),
   });
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== 'e') {
-        return;
-      }
+  const addAdjustmentLayerItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
+    label,
+    disabled: !hasDocument,
+    onSelect: () => addAdjustmentLayer(type),
+  });
 
-      if (document) {
-        setExportDialogOpen(true);
-      }
+  const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
+    label,
+    disabled: !hasActiveLayer,
+    onSelect: () => addLayerMask(fillMode),
+  });
 
-      event.preventDefault();
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [document]);
+  const panelItem = (panel: PanelId): DropdownItem => ({
+    label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
+    onSelect: () => togglePanel(panel),
+  });
 
   const menus: Array<{ label: string; items: DropdownItem[] }> = [
     {
       label: 'File',
       items: [
-        { label: 'New...', shortcut: 'Cmd+N', onSelect: () => setNewDialogOpen(true) },
-        { label: 'Open...', shortcut: 'Cmd+O', onSelect: () => void actions?.openFilePicker() },
-        { label: 'Place / Open as Layer...', disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
+        { label: 'New...', shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
+        { label: 'Open...', shortcut: SHORTCUTS.open, onSelect: () => void actions?.openFilePicker() },
+        { label: 'Place as Layer...', disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
         { label: 'Try Sample', onSelect: () => void actions?.createSample() },
         { label: 'Open Recent', disabled: true },
         ...recentItems,
         { label: '-' },
-        { label: 'Save Project', shortcut: 'Cmd+S', disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
+        { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
         { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => void actions?.quickExportPng() },
-        { label: 'Export As...', shortcut: 'Shift+Cmd+E', disabled: !hasDocument, onSelect: () => setExportDialogOpen(true) },
+        { label: 'Export As...', shortcut: SHORTCUTS.export, disabled: !hasDocument, onSelect: openExportDialog },
       ],
     },
     {
       label: 'Edit',
       items: [
-        { label: undoLabel ? `Undo ${undoLabel}` : 'Undo', shortcut: 'Cmd+Z', disabled: history.undoStack.length === 0, onSelect: undo },
-        { label: redoLabel ? `Redo ${redoLabel}` : 'Redo', shortcut: 'Shift+Cmd+Z', disabled: history.redoStack.length === 0, onSelect: redo },
+        { label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: history.undoStack.length === 0, onSelect: undo },
+        { label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Step Backward', disabled: history.undoStack.length === 0, onSelect: undo },
-        { label: 'Step Forward', disabled: history.redoStack.length === 0, onSelect: redo },
+        { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Clear History', disabled: history.undoStack.length === 0 && history.redoStack.length === 0, onSelect: clearHistory },
         { label: '-' },
         { label: 'Cut', shortcut: 'Cmd+X', disabled: true },
         { label: 'Copy', shortcut: 'Cmd+C', disabled: true },
-        { label: 'Paste', shortcut: 'Cmd+V', disabled: true },
+        { label: 'Paste / Place Image', shortcut: 'Cmd+V', disabled: true },
         { label: '-' },
-        { label: 'Free Transform', shortcut: 'Cmd+T', disabled: !hasActiveRasterLayer, onSelect: () => setActiveTool('transform') },
+        { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
         { label: '-' },
         { label: 'Preferences...', disabled: true },
       ],
@@ -113,10 +187,10 @@ export function MenuBar() {
     {
       label: 'Image',
       items: [
-        { label: 'Image Size...', disabled: true },
-        { label: 'Canvas Size...', disabled: true },
-        { label: 'Crop to Selection', disabled: true },
-        { label: 'Rotate Canvas', disabled: true },
+        { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+        { label: 'Canvas Size...', disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+        { label: 'Crop to Selection', disabled: !hasSelection, onSelect: () => actions?.cropToSelection() },
+        { label: 'Flatten Image', disabled: !hasDocument, onSelect: () => actions?.flattenImage() },
         { label: '-' },
         addEffectItem('Adjustments: Brightness-Contrast', 'brightness-contrast'),
         addEffectItem('Adjustments: Levels', 'levels'),
@@ -132,24 +206,42 @@ export function MenuBar() {
     {
       label: 'Layer',
       items: [
-        { label: 'New Layer...', shortcut: 'Shift+Cmd+N', disabled: !hasDocument, onSelect: addLayer },
-        { label: 'Duplicate Layer', shortcut: 'Cmd+J', disabled: !hasDocument, onSelect: duplicateActiveLayer },
-        { label: 'Add Layer Mask', disabled: !hasDocument, onSelect: () => addLayerMask('white') },
+        { label: 'New Layer...', shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: addLayer },
+        { label: 'New Group', disabled: !hasDocument, onSelect: addGroup },
+        addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
+        addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
+        { label: 'Duplicate Layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: duplicateActiveLayer },
+        { label: 'Delete Layer', disabled: !hasActiveLayer, onSelect: deleteActiveLayer },
         { label: '-' },
-        { label: 'Merge Down', shortcut: 'Cmd+E', disabled: true },
+        { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
+        { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
+        { label: 'Group Layer', shortcut: SHORTCUTS.groupLayer, disabled: !hasActiveLayer, onSelect: groupActiveLayer },
+        { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
+        { label: 'Merge Down', shortcut: SHORTCUTS.mergeDown, disabled: !canMergeDown, onSelect: () => actions?.mergeDown() },
+        { label: '-' },
+        maskItem('Add White Layer Mask', 'white'),
+        maskItem('Add Black Layer Mask', 'black'),
+        maskItem('Add Mask from Selection', 'selection'),
+        {
+          label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
+          disabled: !activeLayer?.hasMask,
+          onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
+        },
+        { label: 'Apply Layer Mask', disabled: !canApplyMask, onSelect: () => activeLayer && applyLayerMask(activeLayer.id) },
+        { label: 'Delete Layer Mask', disabled: !activeLayer?.hasMask, onSelect: () => activeLayer && deleteLayerMask(activeLayer.id) },
       ],
     },
     {
       label: 'Select',
       items: [
-        { label: 'All', shortcut: 'Cmd+A', disabled: !hasDocument, onSelect: selectAll },
-        { label: 'None', shortcut: 'Cmd+D', disabled: !hasDocument, onSelect: selectNone },
-        { label: 'Invert', shortcut: 'Shift+Cmd+I', disabled: !hasDocument, onSelect: invertSelection },
+        { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
+        { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
+        { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
         { label: '-' },
-        { label: 'Feather 12 px', disabled: !document?.selection, onSelect: () => featherSelection(12) },
-        { label: 'Grow 8 px', disabled: !document?.selection, onSelect: () => growSelection(8) },
-        { label: 'Shrink 8 px', disabled: !document?.selection, onSelect: () => shrinkSelection(8) },
-        { label: 'Border 6 px', disabled: !document?.selection, onSelect: () => borderSelection(6) },
+        { label: 'Feather 12 px', disabled: !hasSelection, onSelect: () => featherSelection(12) },
+        { label: 'Grow 8 px', disabled: !hasSelection, onSelect: () => growSelection(8) },
+        { label: 'Shrink 8 px', disabled: !hasSelection, onSelect: () => shrinkSelection(8) },
+        { label: 'Border 6 px', disabled: !hasSelection, onSelect: () => borderSelection(6) },
       ],
     },
     {
@@ -166,26 +258,29 @@ export function MenuBar() {
     {
       label: 'View',
       items: [
-        { label: 'Fit on Screen', shortcut: 'Cmd+0', disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
-        { label: 'Actual Size', shortcut: 'Cmd+1', disabled: !hasDocument, onSelect: () => actions?.actualSize() },
+        { label: 'Zoom In', shortcut: SHORTCUTS.zoomIn, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(viewport.zoom * 1.2) },
+        { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(viewport.zoom / 1.2) },
+        { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
+        { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
         { label: '-' },
-        { label: 'Show Rulers', shortcut: 'Cmd+R', disabled: true },
+        { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: 'Cmd+R', onSelect: toggleRulers },
+        { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
       ],
     },
     {
       label: 'Window',
       items: [
-        { label: 'Layers', disabled: true },
-        { label: 'Properties', disabled: true },
-        { label: 'History', disabled: true },
-        { label: 'Color', disabled: true },
+        panelItem('layers'),
+        panelItem('properties'),
+        panelItem('history'),
+        panelItem('color'),
       ],
     },
     {
       label: 'Help',
       items: [
-        { label: 'Keyboard Shortcuts', disabled: true },
-        { label: 'About GIMPshop Web', disabled: true },
+        { label: 'Keyboard Shortcuts', onSelect: () => setShortcutsDialogOpen(true) },
+        { label: 'About GIMPshop Web', onSelect: () => setAboutDialogOpen(true) },
       ],
     },
   ];
@@ -200,6 +295,16 @@ export function MenuBar() {
     setExportDialogOpen(false);
   };
 
+  const submitCanvasSize = () => {
+    actions?.resizeCanvas({ width: canvasWidth, height: canvasHeight });
+    setCanvasDialogOpen(false);
+  };
+
+  const submitScaleImage = () => {
+    actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
+    setScaleDialogOpen(false);
+  };
+
   return (
     <>
       <header className="flex h-topbar items-center border-b border-strong bg-app">
@@ -207,9 +312,8 @@ export function MenuBar() {
           <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
-          <div className="leading-none">
-            <div className="text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
-            <div className="text-[10px] text-muted">M5 Project I/O</div>
+          <div className="min-w-0 leading-none">
+            <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
         </div>
         <nav className="flex h-full items-center px-1" aria-label="Application menus">
@@ -229,167 +333,344 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="numeric ml-auto flex h-full items-center border-l border-border px-3 text-[11px] text-muted">
-          {document ? `${dirty ? '* ' : ''}${document.name} @ ${Math.round(viewport.zoom * 100)}%` : 'No document'}
+          {document ? document.name + (dirty ? '*' : '') + ' @ ' + Math.round(viewport.zoom * 100).toString() + '%' : 'No document'}
         </div>
       </header>
-      <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen} title="New Document">
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitNewDocument();
-          }}
-        >
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { label: 'HD', width: 1920, height: 1080 },
-              { label: 'Print', width: 2550, height: 3300 },
-              { label: 'Square', width: 2048, height: 2048 },
-            ].map((preset) => (
-              <button
-                className="focus-ring h-8 rounded border border-border bg-input text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                key={preset.label}
-                onClick={() => {
-                  setNewWidth(preset.width);
-                  setNewHeight(preset.height);
-                }}
-                type="button"
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <NumberInput
-              label="W"
-              min={1}
-              max={16384}
-              onChange={(event) => setNewWidth(Math.max(1, Number(event.currentTarget.value)))}
-              value={newWidth}
-            />
-            <NumberInput
-              label="H"
-              min={1}
-              max={16384}
-              onChange={(event) => setNewHeight(Math.max(1, Number(event.currentTarget.value)))}
-              value={newHeight}
-            />
-          </div>
+
+      <DocumentSizeDialog
+        actionLabel="Create"
+        fill={fill}
+        height={newHeight}
+        includeDpi
+        onFillChange={setFill}
+        onHeightChange={setNewHeight}
+        onOpenChange={setNewDialogOpen}
+        onSubmit={submitNewDocument}
+        onWidthChange={setNewWidth}
+        open={newDialogOpen}
+        setDpi={setNewDpi}
+        title="New Document"
+        width={newWidth}
+        dpi={newDpi}
+      />
+      <SizeOnlyDialog
+        actionLabel="Apply"
+        height={canvasHeight}
+        onHeightChange={setCanvasHeight}
+        onOpenChange={setCanvasDialogOpen}
+        onSubmit={submitCanvasSize}
+        onWidthChange={setCanvasWidth}
+        open={canvasDialogOpen}
+        title="Canvas Size"
+        width={canvasWidth}
+      />
+      <SizeOnlyDialog
+        actionLabel="Scale"
+        height={scaleHeight}
+        onHeightChange={setScaleHeight}
+        onOpenChange={setScaleDialogOpen}
+        onSubmit={submitScaleImage}
+        onWidthChange={setScaleWidth}
+        open={scaleDialogOpen}
+        title="Image Size"
+        width={scaleWidth}
+      />
+      <ExportDialog
+        documentName={document?.name ?? null}
+        documentSize={document ? document.width.toString() + ' x ' + document.height.toString() + ' px' : '-'}
+        exportFormat={exportFormat}
+        exportQuality={exportQuality}
+        onFormatChange={setExportFormat}
+        onOpenChange={setExportDialogOpen}
+        onQualityChange={setExportQuality}
+        onSubmit={submitExport}
+        open={exportDialogOpen}
+      />
+      <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
+      <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
+    </>
+  );
+}
+
+interface DocumentSizeDialogProps {
+  actionLabel: string;
+  fill: NewDocumentFill;
+  height: number;
+  includeDpi?: boolean;
+  onFillChange: (fill: NewDocumentFill) => void;
+  onHeightChange: (height: number) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  onWidthChange: (width: number) => void;
+  open: boolean;
+  setDpi: (dpi: number) => void;
+  title: string;
+  width: number;
+  dpi: number;
+}
+
+function DocumentSizeDialog({
+  actionLabel,
+  dpi,
+  fill,
+  height,
+  includeDpi = false,
+  onFillChange,
+  onHeightChange,
+  onOpenChange,
+  onSubmit,
+  onWidthChange,
+  open,
+  setDpi,
+  title,
+  width,
+}: DocumentSizeDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={title}>
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            { label: 'HD', width: 1920, height: 1080 },
+            { label: 'Print', width: 2550, height: 3300 },
+            { label: 'Square', width: 2048, height: 2048 },
+          ].map((preset) => (
+            <button
+              className="focus-ring h-8 rounded border border-border bg-input text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              key={preset.label}
+              onClick={() => {
+                onWidthChange(preset.width);
+                onHeightChange(preset.height);
+              }}
+              type="button"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <SizeFields height={height} onHeightChange={onHeightChange} onWidthChange={onWidthChange} width={width} />
+        {includeDpi ? (
           <NumberInput
             label="DPI"
             min={1}
             max={1200}
-            onChange={(event) => setNewDpi(Math.max(1, Number(event.currentTarget.value)))}
-            value={newDpi}
+            onChange={(event) => setDpi(Math.max(1, Number(event.currentTarget.value)))}
+            value={dpi}
           />
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">Fill</span>
-            <Select
-              label="Document fill"
-              onChange={(value) => {
-                if (value === 'white' || value === 'foreground' || value === 'background') {
-                  setFill(value);
-                } else {
-                  setFill('transparent');
-                }
-              }}
-              options={[
-                { value: 'transparent', label: 'Transparent' },
-                { value: 'white', label: 'White' },
-                { value: 'foreground', label: 'Foreground' },
-                { value: 'background', label: 'Background' },
-              ]}
-              value={fill}
-            />
+        ) : null}
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Fill</span>
+          <Select
+            label="Document fill"
+            onChange={(value) => {
+              if (value === 'white' || value === 'foreground' || value === 'background') {
+                onFillChange(value);
+              } else {
+                onFillChange('transparent');
+              }
+            }}
+            options={[
+              { value: 'transparent', label: 'Transparent' },
+              { value: 'white', label: 'White' },
+              { value: 'foreground', label: 'Foreground' },
+              { value: 'background', label: 'Background' },
+            ]}
+            value={fill}
+          />
+        </div>
+        <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
+  );
+}
+
+interface SizeOnlyDialogProps {
+  actionLabel: string;
+  height: number;
+  onHeightChange: (height: number) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  onWidthChange: (width: number) => void;
+  open: boolean;
+  title: string;
+  width: number;
+}
+
+function SizeOnlyDialog({ actionLabel, height, onHeightChange, onOpenChange, onSubmit, onWidthChange, open, title, width }: SizeOnlyDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={title}>
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <SizeFields height={height} onHeightChange={onHeightChange} onWidthChange={onWidthChange} width={width} />
+        <DialogButtons actionLabel={actionLabel} onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
+  );
+}
+
+function SizeFields({
+  height,
+  onHeightChange,
+  onWidthChange,
+  width,
+}: {
+  height: number;
+  onHeightChange: (height: number) => void;
+  onWidthChange: (width: number) => void;
+  width: number;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <NumberInput label="W" min={1} max={16384} onChange={(event) => onWidthChange(Math.max(1, Number(event.currentTarget.value)))} value={width} />
+      <NumberInput label="H" min={1} max={16384} onChange={(event) => onHeightChange(Math.max(1, Number(event.currentTarget.value)))} value={height} />
+    </div>
+  );
+}
+
+function DialogButtons({ actionLabel, onCancel }: { actionLabel: string; onCancel: () => void }) {
+  return (
+    <div className="flex justify-end gap-2 border-t border-border pt-3">
+      <button
+        className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        onClick={onCancel}
+        type="button"
+      >
+        Cancel
+      </button>
+      <button
+        className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+        type="submit"
+      >
+        {actionLabel}
+      </button>
+    </div>
+  );
+}
+
+interface ExportDialogProps {
+  documentName: string | null;
+  documentSize: string;
+  exportFormat: ExportFormat;
+  exportQuality: number;
+  onFormatChange: (format: ExportFormat) => void;
+  onOpenChange: (open: boolean) => void;
+  onQualityChange: (quality: number) => void;
+  onSubmit: () => void;
+  open: boolean;
+}
+
+function ExportDialog({
+  documentName,
+  documentSize,
+  exportFormat,
+  exportQuality,
+  onFormatChange,
+  onOpenChange,
+  onQualityChange,
+  onSubmit,
+  open,
+}: ExportDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Export As">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Format</span>
+          <Select
+            label="Export format"
+            onChange={(value) => {
+              if (value === 'jpeg' || value === 'webp') {
+                onFormatChange(value);
+              } else {
+                onFormatChange('png');
+              }
+            }}
+            options={[
+              { value: 'png', label: 'PNG' },
+              { value: 'jpeg', label: 'JPEG' },
+              { value: 'webp', label: 'WebP' },
+            ]}
+            value={exportFormat}
+          />
+        </div>
+        {exportFormat !== 'png' ? (
+          <div className="grid grid-cols-[88px_1fr_44px] items-center gap-2">
+            <span className="text-[11px] text-muted">Quality</span>
+            <Slider label="Export quality" min={1} max={100} onChange={(value) => onQualityChange(value / 100)} value={Math.round(exportQuality * 100)} />
+            <span className="numeric text-right text-[11px] text-secondary">{Math.round(exportQuality * 100)}%</span>
           </div>
-          <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setNewDialogOpen(false)}
-              type="button"
-            >
-              Cancel
-            </button>
-            <button
-              className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-              type="submit"
-            >
-              Create
-            </button>
+        ) : null}
+        <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary">
+          <div className="flex items-center justify-between gap-3">
+            <span className="truncate">{documentName ?? 'No document'}</span>
+            <span className="numeric text-primary">{documentSize}</span>
           </div>
-        </form>
-      </Dialog>
-      <Dialog open={exportDialogOpen} onOpenChange={setExportDialogOpen} title="Export As">
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submitExport();
-          }}
-        >
-          <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">Format</span>
-            <Select
-              label="Export format"
-              onChange={(value) => {
-                if (value === 'jpeg' || value === 'webp') {
-                  setExportFormat(value);
-                } else {
-                  setExportFormat('png');
-                }
-              }}
-              options={[
-                { value: 'png', label: 'PNG' },
-                { value: 'jpeg', label: 'JPEG' },
-                { value: 'webp', label: 'WebP' },
-              ]}
-              value={exportFormat}
-            />
-          </div>
-          {exportFormat !== 'png' ? (
-            <div className="grid grid-cols-[88px_1fr_44px] items-center gap-2">
-              <span className="text-[11px] text-muted">Quality</span>
-              <Slider
-                label="Export quality"
-                min={1}
-                max={100}
-                onChange={(value) => setExportQuality(value / 100)}
-                value={Math.round(exportQuality * 100)}
-              />
-              <span className="numeric text-right text-[11px] text-secondary">{Math.round(exportQuality * 100)}%</span>
+          {exportFormat === 'jpeg' ? (
+            <div className="mt-2 border-t border-border pt-2 text-[11px] text-muted">
+              JPEG has no alpha channel; transparent pixels export on a white matte.
             </div>
           ) : null}
-          <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary">
-            <div className="flex items-center justify-between">
-              <span>Dimensions</span>
-              <span className="numeric text-primary">
-                {document ? document.width.toString() + ' x ' + document.height.toString() + ' px' : '-'}
-              </span>
-            </div>
-            {exportFormat === 'jpeg' ? (
-              <div className="mt-2 border-t border-border pt-2 text-[11px] text-muted">
-                JPEG has no alpha channel; transparent pixels export on a white matte.
-              </div>
-            ) : null}
+        </div>
+        <DialogButtons actionLabel="Export" onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
+  );
+}
+
+function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const rows = [
+    ['Tools', 'V Move, M Marquee, L Lasso, W Wand, C Crop, B Brush, N Pencil, E Eraser, G Gradient, Shift+G Bucket, I Picker, Z Zoom, H Hand'],
+    ['Edit', 'Cmd+Z undo, Shift+Cmd+Z redo, Ctrl+Y redo'],
+    ['Select', 'Cmd+A all, Cmd+D none, Shift+Cmd+I invert'],
+    ['Layer', 'Shift+Cmd+N new, Cmd+J duplicate, Cmd+G group, Cmd+E merge down'],
+    ['View', 'Cmd+0 fit, Cmd+1 100%, Cmd++ / Cmd+- zoom'],
+    ['Brush and Color', '[ / ] size, Shift+[ / Shift+] hardness, X swap colors, D default colors'],
+  ];
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Keyboard Shortcuts">
+      <div className="space-y-3">
+        {rows.map(([title, detail]) => (
+          <div className="rounded border border-border bg-input px-3 py-2" key={title}>
+            <div className="text-[12px] font-medium text-primary">{title}</div>
+            <div className="mt-1 text-[11px] leading-5 text-secondary">{detail}</div>
           </div>
-          <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => setExportDialogOpen(false)}
-              type="button"
-            >
-              Cancel
-            </button>
-            <button
-              className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-              disabled={!document}
-              type="submit"
-            >
-              Export
-            </button>
-          </div>
-        </form>
-      </Dialog>
-    </>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="About GIMPshop Web">
+      <div className="space-y-3 text-[12px] leading-5 text-secondary">
+        <div>
+          <div className="text-[15px] font-semibold text-primary">GIMPshop Web</div>
+          <div className="text-[11px] text-muted">Client-side, WebGL2 photo editor</div>
+        </div>
+        <p>
+          Built with Vite, React 18, TypeScript, Zustand, Tailwind CSS, Radix UI, lucide-react, and a WebGL2 compositor.
+        </p>
+        <p>
+          Blend modes, color operations, filters, selections, and the non-destructive pipeline are modeled after GIMP and GEGL algorithms.
+        </p>
+      </div>
+    </Dialog>
   );
 }

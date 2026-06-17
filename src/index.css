@@ -36,9 +36,19 @@
     font: inherit;
   }
 
-  button {
-    color: inherit;
-  }
+	  button {
+	    color: inherit;
+	  }
+
+	  button,
+	  input,
+	  select,
+	  textarea,
+	  [role='button'],
+	  [role='menuitem'] {
+	    transition-duration: 150ms;
+	    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+	  }
 
   ::selection {
     background: var(--accent-muted);
@@ -89,8 +99,15 @@
     outline: none;
   }
 
-  .focus-ring:focus-visible {
-    box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
-  }
-}
+	  .focus-ring:focus-visible {
+	    box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+	  }
 
+	  .cursor-zoom-tool {
+	    cursor: zoom-in;
+	  }
+
+	  .cursor-picker-tool {
+	    cursor: crosshair;
+	  }
+	}

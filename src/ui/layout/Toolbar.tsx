@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 
 import { type ToolId, useEditorStore } from '@/state/editorStore';
+import { TOOL_SHORTCUTS } from '@/lib/keymap';
 import { IconButton, Tooltip } from '@/ui/primitives';
 
 interface ToolDefinition {
@@ -31,22 +32,22 @@ interface ToolDefinition {
 }
 
 const tools: ToolDefinition[] = [
-  { id: 'move', label: 'Move', shortcut: 'V', icon: Move },
-  { id: 'transform', label: 'Free Transform', shortcut: 'Cmd+T', icon: Frame },
-  { id: 'marquee', label: 'Marquee', shortcut: 'M', icon: SquareDashed },
-  { id: 'lasso', label: 'Lasso', shortcut: 'L', icon: Lasso },
-  { id: 'wand', label: 'Magic Wand', shortcut: 'W', icon: WandSparkles },
-  { id: 'crop', label: 'Crop', shortcut: 'C', icon: Crop },
-  { id: 'brush', label: 'Brush', shortcut: 'B', icon: Brush },
-  { id: 'pencil', label: 'Pencil', shortcut: 'N', icon: Pencil },
-  { id: 'eraser', label: 'Eraser', shortcut: 'E', icon: Eraser },
-  { id: 'bucket', label: 'Bucket Fill', shortcut: 'G', icon: PaintBucket },
-  { id: 'gradient', label: 'Gradient', shortcut: 'Shift+G', icon: Droplets },
-  { id: 'clone', label: 'Clone', shortcut: 'S', icon: Stamp },
-  { id: 'text', label: 'Text', shortcut: 'T', icon: Type },
-  { id: 'picker', label: 'Color Picker', shortcut: 'I', icon: Pipette },
-  { id: 'zoom', label: 'Zoom', shortcut: 'Z', icon: ZoomIn },
-  { id: 'hand', label: 'Hand', shortcut: 'H', icon: Hand },
+  { id: 'move', label: 'Move', shortcut: TOOL_SHORTCUTS.move, icon: Move },
+  { id: 'transform', label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, icon: Frame },
+  { id: 'marquee', label: 'Marquee', shortcut: TOOL_SHORTCUTS.marquee, icon: SquareDashed },
+  { id: 'lasso', label: 'Lasso', shortcut: TOOL_SHORTCUTS.lasso, icon: Lasso },
+  { id: 'wand', label: 'Magic Wand', shortcut: TOOL_SHORTCUTS.wand, icon: WandSparkles },
+  { id: 'crop', label: 'Crop', shortcut: TOOL_SHORTCUTS.crop, icon: Crop },
+  { id: 'brush', label: 'Brush', shortcut: TOOL_SHORTCUTS.brush, icon: Brush },
+  { id: 'pencil', label: 'Pencil', shortcut: TOOL_SHORTCUTS.pencil, icon: Pencil },
+  { id: 'eraser', label: 'Eraser', shortcut: TOOL_SHORTCUTS.eraser, icon: Eraser },
+  { id: 'bucket', label: 'Bucket Fill', shortcut: TOOL_SHORTCUTS.bucket, icon: PaintBucket },
+  { id: 'gradient', label: 'Gradient', shortcut: TOOL_SHORTCUTS.gradient, icon: Droplets },
+  { id: 'clone', label: 'Clone', shortcut: TOOL_SHORTCUTS.clone, icon: Stamp },
+  { id: 'text', label: 'Text', shortcut: TOOL_SHORTCUTS.text, icon: Type },
+  { id: 'picker', label: 'Color Picker', shortcut: TOOL_SHORTCUTS.picker, icon: Pipette },
+  { id: 'zoom', label: 'Zoom', shortcut: TOOL_SHORTCUTS.zoom, icon: ZoomIn },
+  { id: 'hand', label: 'Hand', shortcut: TOOL_SHORTCUTS.hand, icon: Hand },
 ];
 
 export function Toolbar() {

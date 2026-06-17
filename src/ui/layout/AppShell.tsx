@@ -6,8 +6,11 @@ import { StatusBar } from '@/ui/layout/StatusBar';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
 import { TooltipProvider } from '@/ui/primitives';
+import { useEditorStore } from '@/state/editorStore';
 
 export function AppShell() {
+  const showPanels = useEditorStore((state) => state.showPanels);
+
   return (
     <CanvasActionsProvider>
       <TooltipProvider>
@@ -19,11 +22,11 @@ export function AppShell() {
           <ToolOptionsBar />
           <main
             className="grid min-h-0 border-y border-strong"
-            style={{ gridTemplateColumns: 'var(--toolbar-w) minmax(0, 1fr) var(--panel-w)' }}
+            style={{ gridTemplateColumns: showPanels ? 'var(--toolbar-w) minmax(0, 1fr) var(--panel-w)' : 'var(--toolbar-w) minmax(0, 1fr) 0px' }}
           >
             <Toolbar />
             <CanvasView />
-            <PanelDock />
+            {showPanels ? <PanelDock /> : null}
           </main>
           <StatusBar />
         </div>
