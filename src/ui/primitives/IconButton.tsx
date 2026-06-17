@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
@@ -9,7 +9,10 @@ interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   children: ReactNode;
 }
 
-export function IconButton({ active = false, label, size = 'md', className, children, ...props }: IconButtonProps) {
+export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
+  { active = false, label, size = 'md', className, children, ...props },
+  ref,
+) {
   return (
     <button
       aria-label={label}
@@ -20,11 +23,11 @@ export function IconButton({ active = false, label, size = 'md', className, chil
         size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
         className,
       )}
+      ref={ref}
       type="button"
       {...props}
     >
       {children}
     </button>
   );
-}
-
+});

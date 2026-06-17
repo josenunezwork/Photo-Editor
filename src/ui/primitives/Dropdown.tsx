@@ -7,6 +7,7 @@ export interface DropdownItem {
   label: string;
   shortcut?: string;
   disabled?: boolean;
+  onSelect?: () => void;
 }
 
 interface DropdownProps {
@@ -33,6 +34,7 @@ export function Dropdown({ trigger, items, align = 'start' }: DropdownProps) {
                 className="focus-ring flex h-7 cursor-default select-none items-center justify-between gap-8 rounded px-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
                 disabled={item.disabled}
                 key={`${item.label}-${index}`}
+                onSelect={item.onSelect}
               >
                 <span>{item.label}</span>
                 {item.shortcut ? <span className="numeric text-[11px] text-muted">{item.shortcut}</span> : null}
@@ -57,4 +59,3 @@ export function SubmenuIndicator({ children }: SubmenuIndicatorProps) {
     </span>
   );
 }
-

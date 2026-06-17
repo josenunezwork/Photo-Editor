@@ -4,6 +4,14 @@ FIRST re-read `AGENTS.md` (stack, color/pipeline philosophy, directory layout, g
 (scaffold + UI shell + zustand store + primitives) is already in place — BUILD ON IT, do not rewrite
 the UI. This milestone makes the canvas real: load an image and display it correctly, with pan/zoom.
 
+## Pre-step (M0 regression to fix first)
+The dev console floods with React warnings: *"Function components cannot be given refs … Did you
+mean to use React.forwardRef()?"* (50×), originating from `ui/primitives` components used as Radix
+`asChild` triggers (IconButton, and any other primitive passed as a Tooltip/Dropdown/Select trigger).
+Fix by wrapping those primitives in `React.forwardRef` and forwarding `ref` + spreading props onto the
+underlying DOM element, so Radix `asChild` anchoring works and the console is clean. Verify zero such
+warnings remain after your changes (the app must boot with NO console errors/warnings).
+
 ## Architecture (follow precisely — M2–M5 depend on these contracts)
 
 ### Color model (GEGL-faithful)
