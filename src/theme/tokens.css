@@ -1,0 +1,25 @@
+:root {
+  --bg-canvas: #181818;
+  --bg-app: #1f1f22;
+  --bg-panel: #26262b;
+  --bg-panel-raised: #2e2e34;
+  --bg-input: #161618;
+  --bg-hover: #34343c;
+  --bg-active: #3a3a44;
+  --border: #3a3a42;
+  --border-strong: #0e0e10;
+  --text-primary: #ececf0;
+  --text-secondary: #a6a6b0;
+  --text-muted: #6f6f7a;
+  --accent: #3b82f6;
+  --accent-hover: #5a98ff;
+  --accent-muted: #2a4d80;
+  --danger: #ef4444;
+  --radius: 6px;
+  --toolbar-w: 52px;
+  --panel-w: 288px;
+  --topbar-h: 40px;
+  --optionsbar-h: 40px;
+  --statusbar-h: 26px;
+}
+

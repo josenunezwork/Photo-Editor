@@ -1,0 +1,63 @@
+# Build Plan & Milestones
+
+Implementation by **Codex (gpt-5.5)**; planning/research/review by **Claude**.
+Each milestone is handed to Codex as a self-contained spec, then verified before the next.
+
+Status legend: ⬜ todo · 🔵 in progress · ✅ done · ⚠️ needs rework
+
+## M0 — Scaffold & design system  ✅
+(done — clean build, polished shell verified visually. GIMP_ALGORITHMS.md reference written.
+Known follow-up folded into M1: primitives need React.forwardRef for Radix asChild triggers.)
+Vite+React+TS+Tailwind+Radix+Zustand+lucide project. App shell: top menu bar, tool-options bar,
+left toolbar, central canvas area (placeholder), right panel dock (Layers/Properties/History tabs),
+status bar. Dark pro theme via `src/theme/tokens.css`. Themed Radix primitives in `ui/primitives`.
+**Accept:** `npm run build` clean; `npm run dev` boots; shell looks polished & matches tokens;
+panels/menus render with hover/active states; no real editing yet.
+
+## M1 — WebGL2 engine core & document model  ⬜
+GL context + helpers (program/texture/FBO pool/fullscreen quad), RGBA16F intermediates with
+feature-detect fallback, sRGB↔linear helpers. `Document`/`Layer`/`Mask`/`Selection` model.
+Compositor (single layer first), final tonemap+blit with zoom/pan viewport. Load a sample image
+and an opened file into a layer; pan (space-drag / middle-drag) + zoom (wheel, fit, 100%).
+**Accept:** open an image, see it correctly color-managed; smooth pan/zoom; FPS solid; resize-safe.
+
+## M2 — Layers, masks & blend modes  ⬜
+LayersPanel: add/delete/duplicate/reorder (drag), opacity, visibility, lock, rename, groups.
+Layer masks (add/edit/apply/disable). Compositor blends full layer stack. Implement **all GIMP
+blend modes** (Default linear-light + Legacy families) per `GIMP_ALGORITHMS.md`, selectable per layer.
+**Accept:** multi-layer compositing correct; every blend mode visually matches GIMP reference;
+opacity/mask/visibility correct; reorder via drag; undo/redo for layer ops.
+
+## M3 — Adjustments & filters (GEGL-style node graph)  ⬜
+Non-destructive effect stack per layer + adjustment layers. Ops (match `GIMP_ALGORITHMS.md`):
+Curves, Levels, Brightness/Contrast, Hue-Saturation, Color Balance, Exposure, Threshold,
+Invert, Desaturate; Gaussian Blur, Unsharp Mask, Sharpen, (Gaussian) Noise, Pixelize.
+Properties panel edits params live (curves widget, level sliders w/ histogram, etc.).
+**Accept:** each op matches GIMP math; live preview; reorder/toggle nodes; non-destructive; undo/redo.
+
+## M4 — Paint & selection tools  ⬜
+Tools: Brush, Pencil, Eraser, Bucket Fill, Gradient; Rect/Ellipse Marquee, Free/Polygon Lasso,
+Magic Wand (fuzzy select), Crop, Move, Free Transform (scale/rotate/skew w/ handles), Color Picker,
+Zoom/Hand. Brush engine = GPU-stamped dabs along path, size/hardness/opacity/flow/spacing, pressure-ready.
+Selection mask w/ feather+antialias; marching-ants overlay; add/subtract/intersect modes.
+Tool-options bar reflects active tool.
+**Accept:** paint/erase respect selection+mask; wand flood matches GIMP threshold semantics;
+transform is interactive & committed via history; crop works; all undoable.
+
+## M5 — Import/export & history  ⬜
+Open PNG/JPEG/WebP (picker + drag-drop + paste). Export PNG/JPEG/WebP (quality dialog). Native
+project format (.gimpshop = JSON manifest + layer blobs, zipped). Global undo/redo command stack
+with coalescing for strokes; History panel (jump to state). Recent + new-doc dialog (size/preset).
+**Accept:** round-trip open→edit→export; project save/load preserves layers/masks/adjustments;
+undo/redo robust across every op; history panel navigates.
+
+## M6 — Polish & QA  ⬜
+Full keymap (Photoshop-ish), wired menus, performance pass (large images, tiling if needed),
+onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %, dimensions,
+cursor pos, doc size), error toasts, final cross-feature QA.
+**Accept:** feels cohesive & fast; no console errors; shortcuts work; demo-ready.
+
+## Working agreement
+- Codex implements one milestone (or sub-chunk) per handoff at an effort matching its hardest part.
+- After each handoff: Claude inspects diffs, runs `npm run build`, smoke-tests, and either accepts
+  or sends a correction handoff. Update statuses here as we go.
