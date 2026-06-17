@@ -51,6 +51,18 @@ export interface GroupLayerOptions {
   maskLinked?: boolean;
 }
 
+export interface AdjustmentLayerOptions {
+  id?: string;
+  name: string;
+  width: number;
+  height: number;
+  effects: AdjustmentNode[];
+  opacity?: number;
+  locked?: boolean;
+  visible?: boolean;
+  parentId?: string | null;
+}
+
 export function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -124,5 +136,35 @@ export function createGroupLayer({
     effects: [],
     parentId,
     collapsed,
+  };
+}
+
+export function createAdjustmentLayer({
+  id = createId('adjustment'),
+  name,
+  width,
+  height,
+  effects,
+  opacity = 1,
+  locked = false,
+  visible = true,
+  parentId = null,
+}: AdjustmentLayerOptions): Layer {
+  return {
+    id,
+    name,
+    type: 'adjustment',
+    visible,
+    locked,
+    opacity,
+    blendMode: 'normal',
+    offset: { x: 0, y: 0 },
+    size: { w: width, h: height },
+    hasMask: false,
+    maskEnabled: true,
+    maskLinked: true,
+    effects,
+    parentId,
+    collapsed: false,
   };
 }

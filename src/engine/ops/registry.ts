@@ -1,0 +1,379 @@
+import {
+  type AdjustmentNode,
+  type AdjustmentOpType,
+  type AdjustmentParamValue,
+  type CurveChannel,
+  type CurveControlPoint,
+  type CurveMap,
+  type LevelsChannel,
+  type LevelsChannelState,
+  type LevelsMap,
+} from '@/model/AdjustmentNode';
+import { createId } from '@/model/Layer';
+
+export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel';
+export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle';
+
+interface BaseParamSpec {
+  name: string;
+  label: string;
+  kind: ParamKind;
+  defaultValue: AdjustmentParamValue;
+}
+
+export interface SliderParamSpec extends BaseParamSpec {
+  kind: 'slider' | 'angle';
+  min: number;
+  max: number;
+  step: number;
+  suffix?: string;
+}
+
+export interface ChoiceParamSpec extends BaseParamSpec {
+  kind: 'choice';
+  options: Array<{ value: string; label: string }>;
+}
+
+export interface CheckboxParamSpec extends BaseParamSpec {
+  kind: 'checkbox';
+}
+
+export interface CurveParamSpec extends BaseParamSpec {
+  kind: 'curve';
+}
+
+export interface LevelsParamSpec extends BaseParamSpec {
+  kind: 'levels';
+}
+
+export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec;
+
+export interface OpDefinition {
+  type: AdjustmentOpType;
+  label: string;
+  category: OpCategory;
+  params: ParamSpec[];
+}
+
+export const CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
+export const COLOR_CURVE_CHANNELS: CurveChannel[] = ['value', 'red', 'green', 'blue'];
+export const LEVELS_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue', 'alpha'];
+
+export const CHANNEL_LABELS: Record<CurveChannel, string> = {
+  value: 'Value',
+  red: 'Red',
+  green: 'Green',
+  blue: 'Blue',
+  alpha: 'Alpha',
+};
+
+export const HUE_RANGE_LABELS = ['Master', 'Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Magenta'] as const;
+
+export function identityCurve(): CurveControlPoint[] {
+  return [
+    { x: 0, y: 0 },
+    { x: 1, y: 1 },
+  ];
+}
+
+export function defaultCurveMap(): CurveMap {
+  return {
+    value: identityCurve(),
+    red: identityCurve(),
+    green: identityCurve(),
+    blue: identityCurve(),
+    alpha: identityCurve(),
+  };
+}
+
+export function defaultLevelsChannel(): LevelsChannelState {
+  return {
+    lowInput: 0,
+    highInput: 1,
+    gamma: 1,
+    lowOutput: 0,
+    highOutput: 1,
+    clampInput: true,
+    clampOutput: true,
+  };
+}
+
+export function defaultLevelsMap(): LevelsMap {
+  return {
+    value: defaultLevelsChannel(),
+    red: defaultLevelsChannel(),
+    green: defaultLevelsChannel(),
+    blue: defaultLevelsChannel(),
+    alpha: defaultLevelsChannel(),
+  };
+}
+
+function numberArray(length: number, value = 0): number[] {
+  return Array.from({ length }, () => value);
+}
+
+function cloneParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
+  if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+    return value;
+  }
+
+  return JSON.parse(JSON.stringify(value)) as AdjustmentParamValue;
+}
+
+const trcChoice: ChoiceParamSpec = {
+  name: 'space',
+  label: 'TRC',
+  kind: 'choice',
+  defaultValue: 'perceptual',
+  options: [
+    { value: 'perceptual', label: 'Perceptual' },
+    { value: 'linear', label: 'Linear' },
+  ],
+};
+
+export const OP_DEFINITIONS: OpDefinition[] = [
+  {
+    type: 'brightness-contrast',
+    label: 'Brightness-Contrast',
+    category: 'Tone',
+    params: [
+      { name: 'brightness', label: 'Brightness', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'contrast', label: 'Contrast', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'levels',
+    label: 'Levels',
+    category: 'Tone',
+    params: [
+      trcChoice,
+      { name: 'levels', label: 'Levels', kind: 'levels', defaultValue: defaultLevelsMap() },
+    ],
+  },
+  {
+    type: 'curves',
+    label: 'Curves',
+    category: 'Tone',
+    params: [
+      trcChoice,
+      { name: 'curves', label: 'Curves', kind: 'curve', defaultValue: defaultCurveMap() },
+    ],
+  },
+  {
+    type: 'exposure',
+    label: 'Exposure',
+    category: 'Tone',
+    params: [
+      { name: 'blackLevel', label: 'Black level', kind: 'slider', min: -0.25, max: 0.95, step: 0.001, defaultValue: 0 },
+      { name: 'exposure', label: 'Exposure', kind: 'slider', min: -8, max: 8, step: 0.05, suffix: ' stops', defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'threshold',
+    label: 'Threshold',
+    category: 'Tone',
+    params: [
+      { name: 'low', label: 'Low', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0.5 },
+      { name: 'high', label: 'High', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 1 },
+    ],
+  },
+  { type: 'invert-perceptual', label: 'Invert', category: 'Tone', params: [] },
+  { type: 'invert-linear', label: 'Linear Invert', category: 'Tone', params: [] },
+  {
+    type: 'desaturate',
+    label: 'Desaturate',
+    category: 'Tone',
+    params: [
+      {
+        name: 'mode',
+        label: 'Mode',
+        kind: 'choice',
+        defaultValue: 'luminance',
+        options: [
+          { value: 'luminance', label: 'Luminance' },
+          { value: 'luma', label: 'Luma' },
+          { value: 'lightness', label: 'Lightness' },
+          { value: 'average', label: 'Average' },
+          { value: 'value', label: 'Value' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'posterize',
+    label: 'Posterize',
+    category: 'Tone',
+    params: [{ name: 'levels', label: 'Levels', kind: 'slider', min: 1, max: 64, step: 1, defaultValue: 8 }],
+  },
+  {
+    type: 'hue-saturation',
+    label: 'Hue-Saturation',
+    category: 'Color',
+    params: [
+      { name: 'hue', label: 'Hue ranges', kind: 'angle', min: -1, max: 1, step: 0.005, defaultValue: numberArray(7, 0) },
+      { name: 'saturation', label: 'Saturation ranges', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(7, 0) },
+      { name: 'lightness', label: 'Lightness ranges', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(7, 0) },
+      { name: 'overlap', label: 'Overlap', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'color-balance',
+    label: 'Color Balance',
+    category: 'Color',
+    params: [
+      { name: 'cyanRed', label: 'Cyan / Red', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
+      { name: 'magentaGreen', label: 'Magenta / Green', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
+      { name: 'yellowBlue', label: 'Yellow / Blue', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
+      { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
+    ],
+  },
+  {
+    type: 'gaussian-blur',
+    label: 'Gaussian Blur',
+    category: 'Blur',
+    params: [
+      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 1.5 },
+    ],
+  },
+  {
+    type: 'unsharp-mask',
+    label: 'Unsharp Mask',
+    category: 'Sharpen',
+    params: [
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 3 },
+      { name: 'scale', label: 'Amount', kind: 'slider', min: 0, max: 10, step: 0.05, defaultValue: 0.5 },
+      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'sharpen',
+    label: 'Sharpen',
+    category: 'Sharpen',
+    params: [
+      { name: 'stdDev', label: 'Radius', kind: 'slider', min: 0.24, max: 4, step: 0.05, defaultValue: 0.75 },
+      { name: 'scale', label: 'Strength', kind: 'slider', min: 0, max: 3, step: 0.05, defaultValue: 0.6 },
+      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'noise-rgb',
+    label: 'RGB Noise',
+    category: 'Noise',
+    params: [
+      { name: 'red', label: 'Red', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.2 },
+      { name: 'green', label: 'Green', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.2 },
+      { name: 'blue', label: 'Blue', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.2 },
+      { name: 'alpha', label: 'Alpha', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'gaussian', label: 'Gaussian', kind: 'checkbox', defaultValue: true },
+      { name: 'independent', label: 'Independent channels', kind: 'checkbox', defaultValue: true },
+      { name: 'correlated', label: 'Correlated', kind: 'checkbox', defaultValue: false },
+      { name: 'linear', label: 'Linear light', kind: 'checkbox', defaultValue: true },
+      { name: 'seed', label: 'Seed', kind: 'slider', min: 0, max: 10000, step: 1, defaultValue: 1531 },
+    ],
+  },
+  {
+    type: 'noise-hsv',
+    label: 'HSV Noise',
+    category: 'Noise',
+    params: [
+      { name: 'holdness', label: 'Dulling', kind: 'slider', min: 1, max: 8, step: 1, defaultValue: 2 },
+      { name: 'hueDistance', label: 'Hue', kind: 'angle', min: 0, max: 180, step: 1, defaultValue: 3 },
+      { name: 'saturationDistance', label: 'Saturation', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.04 },
+      { name: 'valueDistance', label: 'Value', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.04 },
+      { name: 'seed', label: 'Seed', kind: 'slider', min: 0, max: 10000, step: 1, defaultValue: 421 },
+    ],
+  },
+  {
+    type: 'pixelize',
+    label: 'Pixelize',
+    category: 'Pixel',
+    params: [
+      { name: 'sizeX', label: 'Size X', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
+      { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
+      { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
+      { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
+    ],
+  },
+];
+
+const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
+
+export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
+  const definition = opMap.get(type);
+
+  if (!definition) {
+    throw new Error(`Unknown adjustment op "${type}".`);
+  }
+
+  return definition;
+}
+
+export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: OpDefinition[] }> {
+  const categories: OpCategory[] = ['Tone', 'Color', 'Blur', 'Sharpen', 'Noise', 'Pixel'];
+  return categories.map((category) => ({
+    category,
+    ops: OP_DEFINITIONS.filter((definition) => definition.category === category),
+  }));
+}
+
+export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
+  const definition = getOpDefinition(type);
+  const params: Record<string, AdjustmentParamValue> = {};
+
+  for (const spec of definition.params) {
+    params[spec.name] = cloneParamValue(spec.defaultValue);
+  }
+
+  if (type === 'noise-rgb' || type === 'noise-hsv') {
+    params.seed = Math.floor(Math.random() * 10000);
+  }
+
+  return {
+    id: createId('node'),
+    type,
+    params,
+    enabled: true,
+  };
+}
+
+export function isCurveMap(value: AdjustmentParamValue | undefined): value is CurveMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  return CURVE_CHANNELS.every((channel) => Array.isArray((value as Partial<CurveMap>)[channel]));
+}
+
+export function isLevelsMap(value: AdjustmentParamValue | undefined): value is LevelsMap {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+
+  return LEVELS_CHANNELS.every((channel) => typeof (value as Partial<LevelsMap>)[channel] === 'object');
+}
+
+export function stableParamHash(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => stableParamHash(entry)).join(',')}]`;
+  }
+
+  const object = value as Record<string, unknown>;
+  return `{${Object.keys(object)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableParamHash(object[key])}`)
+    .join(',')}}`;
+}
+
+export function effectsHash(effects: AdjustmentNode[]): string {
+  return stableParamHash(effects.map((effect) => ({
+    id: effect.id,
+    type: effect.type,
+    enabled: effect.enabled,
+    params: effect.params,
+  })));
+}

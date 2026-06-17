@@ -1,0 +1,1145 @@
+import type { AdjustmentNode, AdjustmentParamValue, CurveControlPoint, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+
+import type { GLTextureFormats } from '../gl/context';
+import { FboPool } from '../gl/fboPool';
+import { Framebuffer } from '../gl/framebuffer';
+import { Program } from '../gl/program';
+import { FullscreenQuad } from '../gl/quad';
+import { Texture } from '../gl/texture';
+import { colorManagementGLSL, fullscreenVertexShader } from '../shaders/common';
+import { defaultCurveMap, defaultLevelsMap, effectsHash, isCurveMap, isLevelsMap, stableParamHash } from './registry';
+
+interface CachedLayerEffects {
+  key: string;
+  framebuffer: Framebuffer;
+}
+
+interface LutCacheEntry {
+  key: string;
+  texture: Texture;
+}
+
+export interface EffectResult {
+  texture: Texture;
+  framebuffer: Framebuffer | null;
+}
+
+const copyFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'out vec4 outColor;',
+  'void main() { outColor = texture(uSource, vUv); }',
+].join('\n');
+
+const pointFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float PI = 3.141592653589793;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform int uOp;',
+  'uniform float uBrightness;',
+  'uniform float uContrast;',
+  'uniform float uBlackLevel;',
+  'uniform float uExposure;',
+  'uniform float uLow;',
+  'uniform float uHigh;',
+  'uniform float uLevels;',
+  'uniform int uMode;',
+  'uniform vec4 uAmounts;',
+  'uniform vec4 uFlags;',
+  'uniform float uSeed;',
+  'uniform float uHueDistance;',
+  'uniform float uSaturationDistance;',
+  'uniform float uValueDistance;',
+  'uniform float uHoldness;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'float safe_srgb(float c) { return linear_to_srgb(clamp(c, 0.0, 1.0)); }',
+  'vec3 safe_srgb(vec3 c) { return vec3(safe_srgb(c.r), safe_srgb(c.g), safe_srgb(c.b)); }',
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > 1e-7) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  'float hue2cpn(float p, float q, float h) {',
+  '  if (h < 0.0) h += 1.0;',
+  '  if (h > 1.0) h -= 1.0;',
+  '  if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h;',
+  '  if (h < 1.0 / 2.0) return q;',
+  '  if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  float h = fract(hsl.x);',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  if (s < 1e-7) return vec3(L);',
+  '  float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s;',
+  '  float p = 2.0 * L - q;',
+  '  return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0));',
+  '}',
+  'vec3 rgb2hsv(vec3 c) {',
+  '  float v;',
+  '  float mn;',
+  '  if (c.r > c.g) { v = max(c.r, c.b); mn = min(c.g, c.b); }',
+  '  else { v = max(c.g, c.b); mn = min(c.r, c.b); }',
+  '  float chroma = v - mn;',
+  '  float s = (v < EPSILON) ? 0.0 : chroma / v;',
+  '  float h = 0.0;',
+  '  if (s >= EPSILON) {',
+  '    if (abs(c.r - v) < EPSILON) { h = (c.g - c.b) / chroma; if (h < 0.0) h += 6.0; }',
+  '    else if (abs(c.g - v) < EPSILON) h = 2.0 + (c.b - c.r) / chroma;',
+  '    else h = 4.0 + (c.r - c.g) / chroma;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, v);',
+  '}',
+  'vec3 hsv2rgb(vec3 hsv) {',
+  '  float chroma = hsv.y * hsv.z;',
+  '  float h = fract(hsv.x) * 6.0;',
+  '  float x = chroma * (1.0 - abs(mod(h, 2.0) - 1.0));',
+  '  vec3 rgb = vec3(0.0);',
+  '  if (h < 1.0) rgb = vec3(chroma, x, 0.0);',
+  '  else if (h < 2.0) rgb = vec3(x, chroma, 0.0);',
+  '  else if (h < 3.0) rgb = vec3(0.0, chroma, x);',
+  '  else if (h < 4.0) rgb = vec3(0.0, x, chroma);',
+  '  else if (h < 5.0) rgb = vec3(x, 0.0, chroma);',
+  '  else rgb = vec3(chroma, 0.0, x);',
+  '  return rgb + (hsv.z - chroma);',
+  '}',
+  'float hash12(vec2 p) {',
+  '  vec3 p3 = fract(vec3(p.xyx) * 0.1031 + uSeed * 0.017);',
+  '  p3 += dot(p3, p3.yzx + 33.33);',
+  '  return fract((p3.x + p3.y) * p3.z);',
+  '}',
+  'float randomSigned(vec2 p) { return hash12(p) * 2.0 - 1.0; }',
+  'float gaussianNoise(vec2 p) {',
+  '  float u1 = max(hash12(p), 1e-6);',
+  '  float u2 = hash12(p + vec2(19.19, 73.37));',
+  '  return sqrt(-2.0 * log(u1)) * cos(2.0 * PI * u2);',
+  '}',
+  'float minHoldRandom(vec2 p, float holdness) {',
+  '  float value = 1.0;',
+  '  for (int i = 0; i < 8; i++) {',
+  '    if (float(i) < holdness) value = min(value, hash12(p + vec2(float(i) * 17.0, float(i) * 29.0)));',
+  '  }',
+  '  return value;',
+  '}',
+  'vec4 brightnessContrast(vec4 source) {',
+  '  vec3 rgb = safe_srgb(source.rgb);',
+  '  float b = uBrightness * 0.5;',
+  '  float slant = tan((uContrast + 1.0) * PI / 4.0);',
+  '  rgb = mix(rgb * (1.0 + b), rgb + (1.0 - rgb) * b, step(0.0, b));',
+  '  rgb = (rgb - 0.5) * slant + 0.5;',
+  '  return vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',
+  '}',
+  'vec4 exposureMap(vec4 source) {',
+  '  float white = exp2(-uExposure);',
+  '  float gain = 1.0 / max(white - uBlackLevel, 1e-6);',
+  '  return vec4((source.rgb - vec3(uBlackLevel)) * gain, source.a);',
+  '}',
+  'vec4 thresholdMap(vec4 source) {',
+  '  vec3 rgb = safe_srgb(source.rgb);',
+  '  float yp = dot(rgb, vec3(0.2126, 0.7152, 0.0722));',
+  '  float v = (yp >= uLow && yp <= uHigh) ? 1.0 : 0.0;',
+  '  return vec4(vec3(v), source.a);',
+  '}',
+  'vec4 invertMap(vec4 source, bool perceptual) {',
+  '  if (perceptual) return vec4(srgb_to_linear(clamp(1.0 - safe_srgb(source.rgb), 0.0, 1.0)), source.a);',
+  '  return vec4(1.0 - source.rgb, source.a);',
+  '}',
+  'vec4 desaturateMap(vec4 source) {',
+  '  if (uMode == 0) {',
+  '    float v = dot(source.rgb, vec3(0.2126, 0.7152, 0.0722));',
+  '    return vec4(vec3(v), source.a);',
+  '  }',
+  '  vec3 rgb = safe_srgb(source.rgb);',
+  '  float mx = max(rgb.r, max(rgb.g, rgb.b));',
+  '  float mn = min(rgb.r, min(rgb.g, rgb.b));',
+  '  float v = 0.0;',
+  '  if (uMode == 1) v = dot(rgb, vec3(0.2126, 0.7152, 0.0722));',
+  '  else if (uMode == 2) v = 0.5 * (mx + mn);',
+  '  else if (uMode == 3) v = (rgb.r + rgb.g + rgb.b) / 3.0;',
+  '  else v = mx;',
+  '  return vec4(srgb_to_linear(vec3(clamp(v, 0.0, 1.0))), source.a);',
+  '}',
+  'vec4 posterizeMap(vec4 source) {',
+  '  vec3 rgb = safe_srgb(source.rgb);',
+  '  float levels = max(1.0, uLevels);',
+  '  rgb = floor(rgb * levels + 0.5) / levels;',
+  '  return vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',
+  '}',
+  'vec4 noiseRgbMap(vec4 source) {',
+  '  bool gaussian = uFlags.x > 0.5;',
+  '  bool independent = uFlags.y > 0.5;',
+  '  bool correlated = uFlags.z > 0.5;',
+  '  bool linear = uFlags.w > 0.5;',
+  '  vec4 color = linear ? source : vec4(safe_srgb(source.rgb), source.a);',
+  '  vec4 noise;',
+  '  if (independent) {',
+  '    noise = vec4(',
+  '      gaussian ? gaussianNoise(gl_FragCoord.xy + vec2(1.0, 7.0)) : randomSigned(gl_FragCoord.xy + vec2(1.0, 7.0)),',
+  '      gaussian ? gaussianNoise(gl_FragCoord.xy + vec2(13.0, 3.0)) : randomSigned(gl_FragCoord.xy + vec2(13.0, 3.0)),',
+  '      gaussian ? gaussianNoise(gl_FragCoord.xy + vec2(5.0, 17.0)) : randomSigned(gl_FragCoord.xy + vec2(5.0, 17.0)),',
+  '      gaussian ? gaussianNoise(gl_FragCoord.xy + vec2(23.0, 11.0)) : randomSigned(gl_FragCoord.xy + vec2(23.0, 11.0))',
+  '    );',
+  '  } else {',
+  '    float shared = gaussian ? gaussianNoise(gl_FragCoord.xy) : randomSigned(gl_FragCoord.xy);',
+  '    noise = vec4(shared);',
+  '  }',
+  '  vec4 delta = uAmounts * noise;',
+  '  color = correlated ? color + color * delta : color + delta;',
+  '  color = clamp(color, 0.0, 1.0);',
+  '  if (!linear) color.rgb = srgb_to_linear(color.rgb);',
+  '  return color;',
+  '}',
+  'vec4 noiseHsvMap(vec4 source) {',
+  '  vec3 hsv = rgb2hsv(safe_srgb(source.rgb));',
+  '  float hr = minHoldRandom(gl_FragCoord.xy + vec2(11.0, 3.0), uHoldness);',
+  '  float sr = minHoldRandom(gl_FragCoord.xy + vec2(31.0, 5.0), uHoldness);',
+  '  float vr = minHoldRandom(gl_FragCoord.xy + vec2(17.0, 29.0), uHoldness);',
+  '  float hs = hash12(gl_FragCoord.xy + vec2(61.0, 43.0)) < 0.5 ? -1.0 : 1.0;',
+  '  float ss = hash12(gl_FragCoord.xy + vec2(71.0, 47.0)) < 0.5 ? -1.0 : 1.0;',
+  '  float vs = hash12(gl_FragCoord.xy + vec2(83.0, 53.0)) < 0.5 ? -1.0 : 1.0;',
+  '  hsv.x = fract(hsv.x + hs * hr * (uHueDistance / 360.0));',
+  '  hsv.y = clamp(hsv.y + ss * sr * uSaturationDistance, 0.0, 1.0);',
+  '  hsv.z = clamp(hsv.z + vs * vr * uValueDistance, 0.0, 1.0);',
+  '  return vec4(srgb_to_linear(hsv2rgb(hsv)), source.a);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  if (uOp == 0) outColor = brightnessContrast(source);',
+  '  else if (uOp == 1) outColor = exposureMap(source);',
+  '  else if (uOp == 2) outColor = thresholdMap(source);',
+  '  else if (uOp == 3) outColor = invertMap(source, true);',
+  '  else if (uOp == 4) outColor = invertMap(source, false);',
+  '  else if (uOp == 5) outColor = desaturateMap(source);',
+  '  else if (uOp == 6) outColor = posterizeMap(source);',
+  '  else if (uOp == 7) outColor = noiseRgbMap(source);',
+  '  else if (uOp == 8) outColor = noiseHsvMap(source);',
+  '  else outColor = source;',
+  '}',
+].join('\n');
+
+const levelsFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform int uPerceptual;',
+  'uniform float uLevels[25];',
+  'uniform float uClampIn[5];',
+  'uniform float uClampOut[5];',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'float mapLevel(float v, int channel) {',
+  '  int base = channel * 5;',
+  '  float lowIn = uLevels[base];',
+  '  float highIn = uLevels[base + 1];',
+  '  float invGamma = uLevels[base + 2];',
+  '  float lowOut = uLevels[base + 3];',
+  '  float highOut = uLevels[base + 4];',
+  '  if (highIn != lowIn) v = (v - lowIn) / (highIn - lowIn);',
+  '  if (uClampIn[channel] > 0.5) v = clamp(v, 0.0, 1.0);',
+  '  if (invGamma != 1.0 && v > 0.0) v = pow(v, invGamma);',
+  '  if (highOut >= lowOut) v = v * (highOut - lowOut) + lowOut;',
+  '  if (uClampOut[channel] > 0.5) v = clamp(v, 0.0, 1.0);',
+  '  return v;',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec4 color = source;',
+  '  if (uPerceptual == 1) color.rgb = linear_to_srgb(clamp(color.rgb, 0.0, 1.0));',
+  '  color.r = mapLevel(mapLevel(color.r, 1), 0);',
+  '  color.g = mapLevel(mapLevel(color.g, 2), 0);',
+  '  color.b = mapLevel(mapLevel(color.b, 3), 0);',
+  '  color.a = mapLevel(color.a, 4);',
+  '  if (uPerceptual == 1) color.rgb = srgb_to_linear(clamp(color.rgb, 0.0, 1.0));',
+  '  outColor = color;',
+  '}',
+].join('\n');
+
+const curvesFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform sampler2D uCurveLut;',
+  'uniform int uPerceptual;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'float lutChannel(vec4 row0, vec4 row1, int channel) {',
+  '  if (channel == 0) return row0.r;',
+  '  if (channel == 1) return row0.g;',
+  '  if (channel == 2) return row0.b;',
+  '  if (channel == 3) return row0.a;',
+  '  return row1.r;',
+  '}',
+  'float curveMap(float v, int channel) {',
+  '  float x = clamp(v, 0.0, 1.0) * 255.0;',
+  '  float i = floor(min(x, 254.0));',
+  '  float f = x - i;',
+  '  float u0 = (i + 0.5) / 256.0;',
+  '  float u1 = (i + 1.5) / 256.0;',
+  '  vec4 rowA0 = texture(uCurveLut, vec2(u0, 0.25));',
+  '  vec4 rowA1 = texture(uCurveLut, vec2(u1, 0.25));',
+  '  vec4 rowB0 = texture(uCurveLut, vec2(u0, 0.75));',
+  '  vec4 rowB1 = texture(uCurveLut, vec2(u1, 0.75));',
+  '  return mix(lutChannel(rowA0, rowB0, channel), lutChannel(rowA1, rowB1, channel), f);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec4 color = source;',
+  '  if (uPerceptual == 1) color.rgb = linear_to_srgb(clamp(color.rgb, 0.0, 1.0));',
+  '  color.r = curveMap(curveMap(color.r, 1), 0);',
+  '  color.g = curveMap(curveMap(color.g, 2), 0);',
+  '  color.b = curveMap(curveMap(color.b, 3), 0);',
+  '  color.a = curveMap(color.a, 4);',
+  '  color = clamp(color, 0.0, 1.0);',
+  '  if (uPerceptual == 1) color.rgb = srgb_to_linear(color.rgb);',
+  '  outColor = color;',
+  '}',
+].join('\n');
+
+const hueSaturationFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uHue[7];',
+  'uniform float uSaturation[7];',
+  'uniform float uLightness[7];',
+  'uniform float uOverlap;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  'float hue2cpn(float p, float q, float h) {',
+  '  if (h < 0.0) h += 1.0;',
+  '  if (h > 1.0) h -= 1.0;',
+  '  if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h;',
+  '  if (h < 1.0 / 2.0) return q;',
+  '  if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  float h = fract(hsl.x);',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  if (s < 1e-7) return vec3(L);',
+  '  float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s;',
+  '  float p = 2.0 * L - q;',
+  '  return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0));',
+  '}',
+  'vec3 hueSaturation(vec3 hsl) {',
+  '  float h6 = hsl.x * 6.0;',
+  '  int prim = 0;',
+  '  int sec = 0;',
+  '  float pI = 1.0;',
+  '  float sI = 0.0;',
+  '  bool useSec = false;',
+  '  for (int n = 0; n < 7; n++) {',
+  '    float thr = float(n) + 0.5;',
+  '    if (h6 < thr + uOverlap) {',
+  '      prim = n;',
+  '      if (uOverlap > 0.0 && h6 > thr - uOverlap) {',
+  '        useSec = true;',
+  '        sec = n + 1;',
+  '        sI = (h6 - thr + uOverlap) / (2.0 * uOverlap);',
+  '        pI = 1.0 - sI;',
+  '      }',
+  '      break;',
+  '    }',
+  '  }',
+  '  int pr = (prim % 6) + 1;',
+  '  int sr = (sec % 6) + 1;',
+  '  float hv = useSec ? (uHue[pr] * pI + uHue[sr] * sI) : uHue[pr];',
+  '  float H = fract(hsl.x + (uHue[0] + hv) * 0.5);',
+  '  float S = clamp(hsl.y * (1.0 + uSaturation[0] + uSaturation[pr]), 0.0, 1.0);',
+  '  float lv = uLightness[0] + uLightness[pr];',
+  '  float L = (lv < 0.0) ? hsl.z * (lv + 1.0) : hsl.z + lv * (1.0 - hsl.z);',
+  '  return vec3(H, S, L);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  rgb = hsl2rgb(hueSaturation(rgb2hsl(rgb)));',
+  '  outColor = vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',
+  '}',
+].join('\n');
+
+const colorBalanceFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform vec3 uCyanRed;',
+  'uniform vec3 uMagentaGreen;',
+  'uniform vec3 uYellowBlue;',
+  'uniform int uPreserveLuminosity;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  'float hue2cpn(float p, float q, float h) {',
+  '  if (h < 0.0) h += 1.0;',
+  '  if (h > 1.0) h -= 1.0;',
+  '  if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h;',
+  '  if (h < 1.0 / 2.0) return q;',
+  '  if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  float h = fract(hsl.x);',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  if (s < 1e-7) return vec3(L);',
+  '  float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s;',
+  '  float p = 2.0 * L - q;',
+  '  return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0));',
+  '}',
+  'float cbMap(float v, float L, float sh, float mid, float hi) {',
+  '  const float a = 0.25;',
+  '  const float b = 0.333;',
+  '  const float scale = 0.7;',
+  '  sh *= clamp((L - b) / -a + 0.5, 0.0, 1.0) * scale;',
+  '  mid *= clamp((L - b) / a + 0.5, 0.0, 1.0) * clamp((L + b - 1.0) / -a + 0.5, 0.0, 1.0) * scale;',
+  '  hi *= clamp((L + b - 1.0) / a + 0.5, 0.0, 1.0) * scale;',
+  '  return clamp(v + sh + mid + hi, 0.0, 1.0);',
+  '}',
+  'vec3 colorBalance(vec3 rgb, vec3 cr, vec3 mg, vec3 yb) {',
+  '  float L = rgb2hsl(rgb).z;',
+  '  return vec3(cbMap(rgb.r, L, cr.x, cr.y, cr.z), cbMap(rgb.g, L, mg.x, mg.y, mg.z), cbMap(rgb.b, L, yb.x, yb.y, yb.z));',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  vec3 cb = colorBalance(rgb, uCyanRed, uMagentaGreen, uYellowBlue);',
+  '  if (uPreserveLuminosity == 1) {',
+  '    vec3 adjustedHsl = rgb2hsl(cb);',
+  '    adjustedHsl.z = rgb2hsl(rgb).z;',
+  '    cb = hsl2rgb(adjustedHsl);',
+  '  }',
+  '  outColor = vec4(srgb_to_linear(clamp(cb, 0.0, 1.0)), source.a);',
+  '}',
+].join('\n');
+
+const unsharpFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uBase;',
+  'uniform sampler2D uBlurred;',
+  'uniform float uScale;',
+  'uniform float uThreshold;',
+  'out vec4 outColor;',
+  'void main() {',
+  '  vec4 base = texture(uBase, vUv);',
+  '  vec4 blurred = texture(uBlurred, vUv);',
+  '  vec3 diff = base.rgb - blurred.rgb;',
+  '  vec3 gate = (uThreshold <= 0.0) ? vec3(1.0) : step(vec3(uThreshold), abs(diff));',
+  '  outColor = vec4(base.rgb + uScale * diff * gate, base.a);',
+  '}',
+].join('\n');
+
+function gaussianFragmentShader(half: number): string {
+  return [
+    '#version 300 es',
+    'precision highp float;',
+    'precision highp sampler2D;',
+    '#define HALF ' + half.toString(),
+    'in vec2 vUv;',
+    'uniform sampler2D uSource;',
+    'uniform vec2 uTexel;',
+    'uniform vec2 uDir;',
+    'uniform float uSigma;',
+    'uniform int uPremultiplyInput;',
+    'uniform int uUnpremultiplyOutput;',
+    'out vec4 outColor;',
+    'void main() {',
+    '  if (uSigma <= 0.000001) { outColor = texture(uSource, vUv); return; }',
+    '  vec4 acc = vec4(0.0);',
+    '  float wsum = 0.0;',
+    '  float inv2s2 = 1.0 / (2.0 * uSigma * uSigma);',
+    '  for (int i = -HALF; i <= HALF; i++) {',
+    '    float fi = float(i);',
+    '    float w = exp(-(fi * fi) * inv2s2);',
+    '    vec4 sampleColor = texture(uSource, vUv + uDir * uTexel * fi);',
+    '    if (uPremultiplyInput == 1) sampleColor.rgb *= sampleColor.a;',
+    '    acc += sampleColor * w;',
+    '    wsum += w;',
+    '  }',
+    '  vec4 result = acc / max(wsum, 0.000001);',
+    '  if (uUnpremultiplyOutput == 1 && result.a > 0.000001) result.rgb /= result.a;',
+    '  outColor = result;',
+    '}',
+  ].join('\n');
+}
+
+function pixelizeFragmentShader(blockX: number, blockY: number): string {
+  return [
+    '#version 300 es',
+    'precision highp float;',
+    'precision highp sampler2D;',
+    '#define BLOCK_X ' + blockX.toString(),
+    '#define BLOCK_Y ' + blockY.toString(),
+    'in vec2 vUv;',
+    'uniform sampler2D uSource;',
+    'uniform vec2 uResolution;',
+    'uniform vec2 uOffset;',
+    'out vec4 outColor;',
+    'void main() {',
+    '  vec2 px = vUv * uResolution;',
+    '  vec2 blockSize = vec2(float(BLOCK_X), float(BLOCK_Y));',
+    '  vec2 origin = floor((px - uOffset) / blockSize) * blockSize + uOffset;',
+    '  vec4 acc = vec4(0.0);',
+    '  float count = 0.0;',
+    '  for (int y = 0; y < BLOCK_Y; y++) {',
+    '    for (int x = 0; x < BLOCK_X; x++) {',
+    '      vec2 samplePx = clamp(origin + vec2(float(x) + 0.5, float(y) + 0.5), vec2(0.5), uResolution - vec2(0.5));',
+    '      vec4 sampleColor = texture(uSource, samplePx / uResolution);',
+    '      sampleColor.rgb *= sampleColor.a;',
+    '      acc += sampleColor;',
+    '      count += 1.0;',
+    '    }',
+    '  }',
+    '  vec4 result = acc / max(count, 1.0);',
+    '  if (result.a > 0.000001) result.rgb /= result.a;',
+    '  outColor = result;',
+    '}',
+  ].join('\n');
+}
+
+export class OpExecutor {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly formats: GLTextureFormats;
+  private readonly pool: FboPool;
+  private readonly quad: FullscreenQuad;
+  private readonly programs = new Map<string, Program>();
+  private readonly layerCache = new Map<string, CachedLayerEffects>();
+  private readonly lutCache = new Map<string, LutCacheEntry>();
+
+  constructor(gl: WebGL2RenderingContext, formats: GLTextureFormats, pool: FboPool, quad: FullscreenQuad) {
+    this.gl = gl;
+    this.formats = formats;
+    this.pool = pool;
+    this.quad = quad;
+  }
+
+  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number): Texture {
+    const enabled = effects.filter((effect) => effect.enabled);
+
+    if (enabled.length === 0) {
+      this.invalidateLayer(layerId);
+      return source;
+    }
+
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled);
+    const cached = this.layerCache.get(layerId);
+
+    if (cached && cached.key === key) {
+      return cached.framebuffer.texture;
+    }
+
+    const result = this.applyEffects(source, enabled, source.width, source.height);
+    const framebuffer = cached?.framebuffer ?? this.createFramebuffer(source.width, source.height);
+
+    if (framebuffer.texture.width !== source.width || framebuffer.texture.height !== source.height) {
+      framebuffer.setSize(source.width, source.height);
+    }
+
+    this.copyInto(result.texture, framebuffer);
+    this.release(result);
+    this.layerCache.set(layerId, { key, framebuffer });
+
+    return framebuffer.texture;
+  }
+
+  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number): EffectResult {
+    let current = source;
+    let owned: Framebuffer | null = null;
+
+    for (const effect of effects) {
+      if (!effect.enabled) {
+        continue;
+      }
+
+      const next = this.applyNode(effect, current, width, height);
+
+      if (owned) {
+        this.pool.release(owned);
+      }
+
+      owned = next;
+      current = next.texture;
+    }
+
+    return { texture: current, framebuffer: owned };
+  }
+
+  release(result: EffectResult): void {
+    if (result.framebuffer) {
+      this.pool.release(result.framebuffer);
+    }
+  }
+
+  invalidateLayer(layerId: string): void {
+    const cached = this.layerCache.get(layerId);
+
+    if (!cached) {
+      return;
+    }
+
+    cached.framebuffer.destroy();
+    this.layerCache.delete(layerId);
+  }
+
+  invalidateAll(): void {
+    for (const cached of this.layerCache.values()) {
+      cached.framebuffer.destroy();
+    }
+
+    this.layerCache.clear();
+  }
+
+  dispose(): void {
+    this.invalidateAll();
+
+    for (const entry of this.lutCache.values()) {
+      entry.texture.destroy();
+    }
+
+    this.lutCache.clear();
+
+    for (const program of this.programs.values()) {
+      program.destroy();
+    }
+
+    this.programs.clear();
+  }
+
+  private applyNode(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    switch (node.type) {
+      case 'brightness-contrast':
+        return this.applyPoint(node, source, width, height, 0);
+      case 'exposure':
+        return this.applyPoint(node, source, width, height, 1);
+      case 'threshold':
+        return this.applyPoint(node, source, width, height, 2);
+      case 'invert-perceptual':
+        return this.applyPoint(node, source, width, height, 3);
+      case 'invert-linear':
+        return this.applyPoint(node, source, width, height, 4);
+      case 'desaturate':
+        return this.applyPoint(node, source, width, height, 5);
+      case 'posterize':
+        return this.applyPoint(node, source, width, height, 6);
+      case 'noise-rgb':
+        return this.applyPoint(node, source, width, height, 7);
+      case 'noise-hsv':
+        return this.applyPoint(node, source, width, height, 8);
+      case 'levels':
+        return this.applyLevels(node, source, width, height);
+      case 'curves':
+        return this.applyCurves(node, source, width, height);
+      case 'hue-saturation':
+        return this.applyHueSaturation(node, source, width, height);
+      case 'color-balance':
+        return this.applyColorBalance(node, source, width, height);
+      case 'gaussian-blur':
+        return this.applyGaussianBlur(source, width, height, numberParam(node, 'stdDevX', 1.5), numberParam(node, 'stdDevY', 1.5));
+      case 'unsharp-mask':
+        return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 3), numberParam(node, 'scale', 0.5), numberParam(node, 'threshold', 0));
+      case 'sharpen':
+        return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0));
+      case 'pixelize':
+        return this.applyPixelize(node, source, width, height);
+      default:
+        return this.copyToTemp(source, width, height);
+    }
+  }
+
+  private applyPoint(node: AdjustmentNode, source: Texture, width: number, height: number, op: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('point', pointFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uOp', { kind: 'int', value: op });
+    program.setUniform('uBrightness', numberParam(node, 'brightness', 0));
+    program.setUniform('uContrast', numberParam(node, 'contrast', 0));
+    program.setUniform('uBlackLevel', numberParam(node, 'blackLevel', 0));
+    program.setUniform('uExposure', numberParam(node, 'exposure', 0));
+    program.setUniform('uLow', numberParam(node, 'low', 0.5));
+    program.setUniform('uHigh', numberParam(node, 'high', 1));
+    program.setUniform('uLevels', numberParam(node, 'levels', 8));
+    program.setUniform('uMode', { kind: 'int', value: desaturateMode(node.params.mode) });
+    program.setUniform('uSeed', numberParam(node, 'seed', 0));
+    program.setUniform('uHueDistance', numberParam(node, 'hueDistance', 3));
+    program.setUniform('uSaturationDistance', numberParam(node, 'saturationDistance', 0.04));
+    program.setUniform('uValueDistance', numberParam(node, 'valueDistance', 0.04));
+    program.setUniform('uHoldness', numberParam(node, 'holdness', 2));
+    program.setUniform('uAmounts', [
+      numberParam(node, 'red', 0.2),
+      numberParam(node, 'green', 0.2),
+      numberParam(node, 'blue', 0.2),
+      numberParam(node, 'alpha', 0),
+    ]);
+    program.setUniform('uFlags', [
+      booleanParam(node, 'gaussian', true) ? 1 : 0,
+      booleanParam(node, 'independent', true) ? 1 : 0,
+      booleanParam(node, 'correlated', false) ? 1 : 0,
+      booleanParam(node, 'linear', true) ? 1 : 0,
+    ]);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyLevels(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const levels = levelsParam(node.params.levels);
+    const values = new Float32Array(25);
+    const clampIn = new Float32Array(5);
+    const clampOut = new Float32Array(5);
+    const channels = ['value', 'red', 'green', 'blue', 'alpha'] as const;
+
+    channels.forEach((channel, index) => {
+      const level = levels[channel];
+      const offset = index * 5;
+      values[offset] = level.lowInput;
+      values[offset + 1] = level.highInput;
+      values[offset + 2] = 1 / Math.max(level.gamma, 1e-6);
+      values[offset + 3] = level.lowOutput;
+      values[offset + 4] = level.highOutput;
+      clampIn[index] = level.clampInput ? 1 : 0;
+      clampOut[index] = level.clampOutput ? 1 : 0;
+    });
+
+    target.bind();
+    const program = this.program('levels', levelsFragmentShader);
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
+    program.setUniform('uLevels', { kind: 'floatArray', value: values });
+    program.setUniform('uClampIn', { kind: 'floatArray', value: clampIn });
+    program.setUniform('uClampOut', { kind: 'floatArray', value: clampOut });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyCurves(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const lut = this.curveLut(node);
+    target.bind();
+    const program = this.program('curves', curvesFragmentShader);
+    program.use();
+    source.bind(0);
+    lut.bind(1);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uCurveLut', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uPerceptual', { kind: 'int', value: stringParam(node, 'space', 'perceptual') === 'linear' ? 0 : 1 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyHueSaturation(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    target.bind();
+    const program = this.program('hue-saturation', hueSaturationFragmentShader);
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uHue', { kind: 'floatArray', value: floatArrayParam(node, 'hue', 7) });
+    program.setUniform('uSaturation', { kind: 'floatArray', value: floatArrayParam(node, 'saturation', 7) });
+    program.setUniform('uLightness', { kind: 'floatArray', value: floatArrayParam(node, 'lightness', 7) });
+    program.setUniform('uOverlap', numberParam(node, 'overlap', 0));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyColorBalance(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    target.bind();
+    const program = this.program('color-balance', colorBalanceFragmentShader);
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uCyanRed', tuple3Param(node, 'cyanRed'));
+    program.setUniform('uMagentaGreen', tuple3Param(node, 'magentaGreen'));
+    program.setUniform('uYellowBlue', tuple3Param(node, 'yellowBlue'));
+    program.setUniform('uPreserveLuminosity', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyGaussianBlur(source: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
+    const xSigma = Math.max(0, sigmaX);
+    const ySigma = Math.max(0, sigmaY);
+
+    if (xSigma <= 1e-6 && ySigma <= 1e-6) {
+      return this.copyToTemp(source, width, height);
+    }
+
+    let current: Texture = source;
+    let owned: Framebuffer | null = null;
+
+    if (xSigma > 1e-6) {
+      owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], true, ySigma <= 1e-6);
+      current = owned.texture;
+    }
+
+    if (ySigma > 1e-6) {
+      const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], owned === null, true);
+
+      if (owned) {
+        this.pool.release(owned);
+      }
+
+      owned = pass;
+    }
+
+    return owned ?? this.copyToTemp(source, width, height);
+  }
+
+  private applyGaussianPass(
+    source: Texture,
+    width: number,
+    height: number,
+    sigma: number,
+    dir: readonly [number, number],
+    premultiplyInput: boolean,
+    unpremultiplyOutput: boolean,
+  ): Framebuffer {
+    const half = gaussianHalf(sigma);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('gaussian-' + half.toString(), gaussianFragmentShader(half));
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uDir', dir);
+    program.setUniform('uSigma', sigma);
+    program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+    program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyUnsharp(source: Texture, width: number, height: number, stdDev: number, scale: number, threshold: number): Framebuffer {
+    const blurred = this.applyGaussianBlur(source, width, height, stdDev, stdDev);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('unsharp', unsharpFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    blurred.texture.bind(1);
+    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uScale', scale);
+    program.setUniform('uThreshold', threshold);
+    this.quad.drawFullscreen(program);
+    this.pool.release(blurred);
+    return target;
+  }
+
+  private applyPixelize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const sizeX = Math.max(1, Math.min(96, Math.round(numberParam(node, 'sizeX', 16))));
+    const sizeY = Math.max(1, Math.min(96, Math.round(numberParam(node, 'sizeY', 16))));
+    const target = this.pool.acquire(width, height);
+    const program = this.program('pixelize-' + sizeX.toString() + 'x' + sizeY.toString(), pixelizeFragmentShader(sizeX, sizeY));
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uOffset', [numberParam(node, 'offsetX', 0), numberParam(node, 'offsetY', 0)]);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private copyToTemp(source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    this.copyInto(source, target);
+    return target;
+  }
+
+  private copyInto(source: Texture, target: Framebuffer): void {
+    const program = this.program('copy', copyFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(program);
+  }
+
+  private curveLut(node: AdjustmentNode): Texture {
+    const curves = curveParam(node.params.curves);
+    const key = stableParamHash(curves);
+    const cached = this.lutCache.get(node.id);
+
+    if (cached && cached.key === key) {
+      return cached.texture;
+    }
+
+    const data = buildCurveLut(curves);
+    const texture = cached?.texture ?? new Texture(this.gl, {
+      width: 256,
+      height: 2,
+      internalFormat: this.gl.RGBA32F,
+      format: this.gl.RGBA,
+      type: this.gl.FLOAT,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    texture.uploadPixels(data, this.gl.RGBA, this.gl.FLOAT);
+    this.lutCache.set(node.id, { key, texture });
+
+    return texture;
+  }
+
+  private createFramebuffer(width: number, height: number): Framebuffer {
+    return Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.formats.internalFormat,
+      format: this.formats.format,
+      type: this.formats.type,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  private program(key: string, fragmentShader: string): Program {
+    const cached = this.programs.get(key);
+
+    if (cached) {
+      return cached;
+    }
+
+    const program = new Program(this.gl, fullscreenVertexShader, fragmentShader);
+    this.programs.set(key, program);
+    return program;
+  }
+}
+
+function numberParam(node: AdjustmentNode, name: string, fallback: number): number {
+  const value = node.params[name];
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function stringParam(node: AdjustmentNode, name: string, fallback: string): string {
+  const value = node.params[name];
+  return typeof value === 'string' ? value : fallback;
+}
+
+function booleanParam(node: AdjustmentNode, name: string, fallback: boolean): boolean {
+  const value = node.params[name];
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function floatArrayParam(node: AdjustmentNode, name: string, length: number): Float32Array {
+  const value = node.params[name];
+  const result = new Float32Array(length);
+
+  if (Array.isArray(value)) {
+    for (let index = 0; index < length; index += 1) {
+      const item = value[index];
+      result[index] = typeof item === 'number' && Number.isFinite(item) ? item : 0;
+    }
+  }
+
+  return result;
+}
+
+function tuple3Param(node: AdjustmentNode, name: string): readonly [number, number, number] {
+  const value = node.params[name];
+
+  if (!Array.isArray(value)) {
+    return [0, 0, 0];
+  }
+
+  return [
+    typeof value[0] === 'number' ? value[0] : 0,
+    typeof value[1] === 'number' ? value[1] : 0,
+    typeof value[2] === 'number' ? value[2] : 0,
+  ];
+}
+
+function desaturateMode(value: AdjustmentParamValue | undefined): number {
+  if (value === 'luma') return 1;
+  if (value === 'lightness') return 2;
+  if (value === 'average') return 3;
+  if (value === 'value') return 4;
+  return 0;
+}
+
+function levelsParam(value: AdjustmentParamValue | undefined): LevelsMap {
+  return isLevelsMap(value) ? value : defaultLevelsMap();
+}
+
+function curveParam(value: AdjustmentParamValue | undefined): CurveMap {
+  return isCurveMap(value) ? value : defaultCurveMap();
+}
+
+function gaussianHalf(sigma: number): number {
+  if (sigma <= 1e-6) {
+    return 0;
+  }
+
+  let clen = Math.ceil(sigma * 6.5);
+  clen += (clen + 1) % 2;
+  return Math.min(160, Math.max(1, Math.floor((clen - 1) / 2)));
+}
+
+function buildCurveLut(curves: CurveMap): Float32Array {
+  const data = new Float32Array(256 * 2 * 4);
+  const value = bakeCurve(curves.value);
+  const red = bakeCurve(curves.red);
+  const green = bakeCurve(curves.green);
+  const blue = bakeCurve(curves.blue);
+  const alpha = bakeCurve(curves.alpha);
+
+  for (let index = 0; index < 256; index += 1) {
+    const row0 = index * 4;
+    const row1 = 256 * 4 + index * 4;
+    data[row0] = value[index] ?? index / 255;
+    data[row0 + 1] = red[index] ?? index / 255;
+    data[row0 + 2] = green[index] ?? index / 255;
+    data[row0 + 3] = blue[index] ?? index / 255;
+    data[row1] = alpha[index] ?? index / 255;
+    data[row1 + 1] = 0;
+    data[row1 + 2] = 0;
+    data[row1 + 3] = 1;
+  }
+
+  return data;
+}
+
+function bakeCurve(points: CurveControlPoint[]): Float32Array {
+  const sorted = normalizedPoints(points);
+  const lut = new Float32Array(256);
+
+  for (let index = 0; index < 256; index += 1) {
+    const x = index / 255;
+    let segment = 0;
+
+    while (segment < sorted.length - 2 && x > sorted[segment + 1]!.x) {
+      segment += 1;
+    }
+
+    const p0 = sorted[segment]!;
+    const p3 = sorted[Math.min(segment + 1, sorted.length - 1)]!;
+    const dx = Math.max(p3.x - p0.x, 1e-6);
+    const t = Math.min(1, Math.max(0, (x - p0.x) / dx));
+    const prev = sorted[Math.max(0, segment - 1)]!;
+    const next = sorted[Math.min(sorted.length - 1, segment + 2)]!;
+    const slope0 = slope(prev, p3);
+    const slope3 = slope(p0, next);
+    const x1 = p0.x + dx / 3;
+    const x2 = p0.x + (2 * dx) / 3;
+    const y1 = p0.y + slope0 * (x1 - p0.x);
+    const y2 = p3.y - slope3 * (p3.x - x2);
+    lut[index] = clamp01(cubic(p0.y, y1, y2, p3.y, t));
+  }
+
+  return lut;
+}
+
+function normalizedPoints(points: CurveControlPoint[]): CurveControlPoint[] {
+  const valid = points
+    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+    .map((point) => ({ x: clamp01(point.x), y: clamp01(point.y) }))
+    .sort((a, b) => a.x - b.x);
+  const deduped: CurveControlPoint[] = [];
+
+  for (const point of valid) {
+    const last = deduped[deduped.length - 1];
+
+    if (last && Math.abs(last.x - point.x) < 1e-6) {
+      deduped[deduped.length - 1] = point;
+    } else {
+      deduped.push(point);
+    }
+  }
+
+  if (deduped.length === 0 || deduped[0]!.x > 0) {
+    deduped.unshift({ x: 0, y: deduped[0]?.y ?? 0 });
+  }
+
+  if (deduped[deduped.length - 1]!.x < 1) {
+    deduped.push({ x: 1, y: deduped[deduped.length - 1]?.y ?? 1 });
+  }
+
+  return deduped.length >= 2 ? deduped : [{ x: 0, y: 0 }, { x: 1, y: 1 }];
+}
+
+function slope(a: CurveControlPoint, b: CurveControlPoint): number {
+  return (b.y - a.y) / Math.max(b.x - a.x, 1e-6);
+}
+
+function cubic(y0: number, y1: number, y2: number, y3: number, t: number): number {
+  const omt = 1 - t;
+  return y0 * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + y3 * t * t * t;
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}

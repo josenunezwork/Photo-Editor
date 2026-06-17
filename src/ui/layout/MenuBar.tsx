@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Box } from 'lucide-react';
 
+import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { Dropdown, type DropdownItem } from '@/ui/primitives';
 import { Dialog, NumberInput, Select } from '@/ui/primitives';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -17,11 +18,18 @@ export function MenuBar() {
   const addLayer = useEditorStore((state) => state.addLayer);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
+  const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const hasDocument = document !== null;
+  const hasActiveRasterLayer = document?.layers.some((layer) => layer.id === document.activeLayerId && layer.type === 'raster') ?? false;
+  const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => ({
+    label,
+    disabled: !hasActiveRasterLayer,
+    onSelect: () => addEffectToActiveLayer(type),
+  });
   const menus: Array<{ label: string; items: DropdownItem[] }> = [
     {
       label: 'File',
@@ -55,6 +63,16 @@ export function MenuBar() {
         { label: 'Canvas Size...', disabled: true },
         { label: 'Crop to Selection', disabled: true },
         { label: 'Rotate Canvas', disabled: true },
+        { label: '-' },
+        addEffectItem('Adjustments: Brightness-Contrast', 'brightness-contrast'),
+        addEffectItem('Adjustments: Levels', 'levels'),
+        addEffectItem('Adjustments: Curves', 'curves'),
+        addEffectItem('Adjustments: Exposure', 'exposure'),
+        addEffectItem('Adjustments: Hue-Saturation', 'hue-saturation'),
+        addEffectItem('Adjustments: Color Balance', 'color-balance'),
+        addEffectItem('Adjustments: Threshold', 'threshold'),
+        addEffectItem('Adjustments: Posterize', 'posterize'),
+        addEffectItem('Adjustments: Invert', 'invert-perceptual'),
       ],
     },
     {
@@ -79,10 +97,12 @@ export function MenuBar() {
     {
       label: 'Filter',
       items: [
-        { label: 'Gaussian Blur...', disabled: true },
-        { label: 'Unsharp Mask...', disabled: true },
-        { label: 'Pixelize...', disabled: true },
-        { label: 'Noise...', disabled: true },
+        addEffectItem('Gaussian Blur...', 'gaussian-blur'),
+        addEffectItem('Unsharp Mask...', 'unsharp-mask'),
+        addEffectItem('Sharpen...', 'sharpen'),
+        addEffectItem('Pixelize...', 'pixelize'),
+        addEffectItem('RGB Noise...', 'noise-rgb'),
+        addEffectItem('HSV Noise...', 'noise-hsv'),
       ],
     },
     {

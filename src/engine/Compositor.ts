@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 
@@ -10,6 +11,7 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { getTexImageSourceSize, Texture } from './gl/texture';
+import { OpExecutor } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader, utilityGLSL } from './shaders/common';
 
@@ -172,6 +174,36 @@ void main() {
 }
 `;
 
+const adjustmentMixFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uBase;',
+  'uniform sampler2D uAdjusted;',
+  'uniform float uOpacity;',
+  'out vec4 outColor;',
+  'void main() {',
+  '  vec4 base = texture(uBase, vUv);',
+  '  vec4 adjusted = texture(uAdjusted, vUv);',
+  '  outColor = mix(base, adjusted, clamp(uOpacity, 0.0, 1.0));',
+  '}',
+].join('\n');
+
+const histogramFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  outColor = vec4(linear_to_srgb(clamp(source.rgb, 0.0, 1.0)), source.a);',
+  '}',
+].join('\n');
+
 export class Compositor {
   readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
@@ -185,12 +217,16 @@ export class Compositor {
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
   private readonly presentProgram: Program;
+  private readonly adjustmentMixProgram: Program;
+  private readonly histogramProgram: Program;
+  private readonly ops: OpExecutor;
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
   private cachedRevision = -1;
   private cachedWidth = 0;
   private cachedHeight = 0;
+  private readonly sourceRevisions = new Map<string, number>();
 
   constructor(canvas: HTMLCanvasElement) {
     const context = createGL(canvas);
@@ -206,6 +242,9 @@ export class Compositor {
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
     this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
+    this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
+    this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
+    this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
   }
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
@@ -237,7 +276,7 @@ export class Compositor {
     this.quad.drawFullscreen(this.convertProgram);
     target.destroy();
     temp.destroy();
-    this.invalidate();
+    this.bumpLayerSourceRevision(layerId);
   }
 
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
@@ -252,7 +291,7 @@ export class Compositor {
     this.gl.clearColor(color[0], color[1], color[2], color[3]);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
     target.destroy();
-    this.invalidate();
+    this.bumpLayerSourceRevision(layerId);
   }
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
@@ -333,6 +372,9 @@ export class Compositor {
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
     this.presentProgram.destroy();
+    this.adjustmentMixProgram.destroy();
+    this.histogramProgram.destroy();
+    this.ops.dispose();
     this.quad.destroy();
   }
 
@@ -359,6 +401,7 @@ export class Compositor {
 
     const destination = this.resources.createLayerTexture(target.id, target.size.w, target.size.h);
     this.copyTexture(source, destination);
+    this.bumpLayerSourceRevision(target.id);
 
     const sourceMask = this.resources.getMask(sourceId);
 
@@ -390,7 +433,7 @@ export class Compositor {
 
     const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
     this.copyTexture(source, destination);
-    this.invalidate();
+    this.bumpLayerSourceRevision(targetId);
   }
 
   restoreLayerTexture(sourceId: string, targetId: string): void {
@@ -402,7 +445,7 @@ export class Compositor {
     }
 
     this.copyTexture(source, destination);
-    this.invalidate();
+    this.bumpLayerSourceRevision(targetId);
   }
 
   applyMaskToLayer(layerId: string): void {
@@ -423,7 +466,7 @@ export class Compositor {
     this.quad.drawFullscreen(this.applyMaskProgram);
     this.copyTexture(temp.texture, layerTexture);
     this.pool.release(temp);
-    this.invalidate();
+    this.bumpLayerSourceRevision(layerId);
   }
 
   captureLayerThumbnail(layer: Layer, maskOnly = false, width = 40, height = 32): string | null {
@@ -475,6 +518,48 @@ export class Compositor {
     return canvas.toDataURL('image/png');
   }
 
+  captureLayerHistogram(layer: Layer, bins = 256, maxSampleEdge = 192): HistogramData | null {
+    if (layer.type !== 'raster') {
+      return null;
+    }
+
+    const source = this.resources.getTexture(layer.id);
+
+    if (!source) {
+      return null;
+    }
+
+    const texture = this.ops.applyLayerEffects(
+      layer.id,
+      source,
+      layer.effects,
+      this.sourceRevisions.get(layer.id) ?? 0,
+    );
+    const scale = Math.min(1, maxSampleEdge / Math.max(texture.width, texture.height));
+    const width = Math.max(1, Math.round(texture.width * scale));
+    const height = Math.max(1, Math.round(texture.height * scale));
+    const target = Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    target.bind();
+    this.histogramProgram.use();
+    texture.bind(0);
+    this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.quad.drawFullscreen(this.histogramProgram);
+
+    const pixels = new Uint8Array(width * height * 4);
+    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    target.destroy();
+
+    return histogramFromPixels(pixels, bins);
+  }
+
   private renderLayerSequence(layers: Layer[], document: Document, initialRead: Framebuffer, initialWrite: Framebuffer): Framebuffer {
     let read = initialRead;
     let write = initialWrite;
@@ -486,7 +571,9 @@ export class Compositor {
 
       const didDraw = layer.type === 'group'
         ? this.drawGroup(read, write, layer, document)
-        : this.drawLayer(read, write, layer, document);
+        : layer.type === 'adjustment'
+          ? this.drawAdjustmentLayer(read, write, layer, document)
+          : this.drawLayer(read, write, layer, document);
 
       if (didDraw) {
         const nextRead = write;
@@ -511,10 +598,31 @@ export class Compositor {
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
     const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
-    const didDraw = this.drawTextureLayer(base, target, result.texture, group, document, true);
+    const effectedTexture = this.ops.applyLayerEffects(group.id, result.texture, group.effects, document.revision);
+    const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true);
     this.pool.release(groupRead);
     this.pool.release(groupWrite);
     return didDraw;
+  }
+
+  private drawAdjustmentLayer(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document): boolean {
+    const enabledEffects = layer.effects.filter((effect) => effect.enabled);
+
+    if (enabledEffects.length === 0) {
+      return false;
+    }
+
+    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height);
+    target.bind();
+    this.adjustmentMixProgram.use();
+    base.texture.bind(0);
+    result.texture.bind(1);
+    this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+    this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
+    this.quad.drawFullscreen(this.adjustmentMixProgram);
+    this.ops.release(result);
+    return true;
   }
 
   private drawLayer(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document): boolean {
@@ -524,7 +632,14 @@ export class Compositor {
       return false;
     }
 
-    return this.drawTextureLayer(base, target, layerTexture, layer, document, false);
+    const effectedTexture = this.ops.applyLayerEffects(
+      layer.id,
+      layerTexture,
+      layer.effects,
+      this.sourceRevisions.get(layer.id) ?? 0,
+    );
+
+    return this.drawTextureLayer(base, target, effectedTexture, layer, document, false);
   }
 
   private drawTextureLayer(
@@ -607,4 +722,49 @@ export class Compositor {
     this.cachedWidth = width;
     this.cachedHeight = height;
   }
+
+  private bumpLayerSourceRevision(layerId: string): void {
+    this.sourceRevisions.set(layerId, (this.sourceRevisions.get(layerId) ?? 0) + 1);
+    this.ops.invalidateLayer(layerId);
+    this.invalidate();
+  }
+}
+
+function histogramFromPixels(pixels: Uint8Array, bins: number): HistogramData {
+  const histogram = emptyHistogramData(bins);
+  const maxBin = bins - 1;
+
+  for (let index = 0; index < pixels.length; index += 4) {
+    const alpha = pixels[index + 3] ?? 0;
+
+    if (alpha === 0) {
+      continue;
+    }
+
+    const red = pixels[index] ?? 0;
+    const green = pixels[index + 1] ?? 0;
+    const blue = pixels[index + 2] ?? 0;
+    const lum = Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue);
+    const rBin = Math.min(maxBin, Math.round((red / 255) * maxBin));
+    const gBin = Math.min(maxBin, Math.round((green / 255) * maxBin));
+    const bBin = Math.min(maxBin, Math.round((blue / 255) * maxBin));
+    const lBin = Math.min(maxBin, Math.round((lum / 255) * maxBin));
+    histogram.red[rBin] += 1;
+    histogram.green[gBin] += 1;
+    histogram.blue[bBin] += 1;
+    histogram.luminance[lBin] += 1;
+    histogram.sampleCount += 1;
+  }
+
+  for (let index = 0; index < bins; index += 1) {
+    histogram.max = Math.max(
+      histogram.max,
+      histogram.red[index] ?? 0,
+      histogram.green[index] ?? 0,
+      histogram.blue[index] ?? 0,
+      histogram.luminance[index] ?? 0,
+    );
+  }
+
+  return histogram;
 }
