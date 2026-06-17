@@ -10,6 +10,7 @@ export interface Layer {
   opacity: number;
   blendMode: BlendMode;
   offset: Point;
+  rotation: number;
   size: Size;
   hasMask: boolean;
   maskEnabled: boolean;
@@ -25,6 +26,7 @@ export interface RasterLayerOptions {
   width: number;
   height: number;
   offset?: Point;
+  rotation?: number;
   opacity?: number;
   blendMode?: BlendMode;
   locked?: boolean;
@@ -46,6 +48,7 @@ export interface GroupLayerOptions {
   visible?: boolean;
   parentId?: string | null;
   collapsed?: boolean;
+  rotation?: number;
   hasMask?: boolean;
   maskEnabled?: boolean;
   maskLinked?: boolean;
@@ -61,6 +64,7 @@ export interface AdjustmentLayerOptions {
   locked?: boolean;
   visible?: boolean;
   parentId?: string | null;
+  rotation?: number;
 }
 
 export function createId(prefix: string): string {
@@ -77,6 +81,7 @@ export function createRasterLayer({
   width,
   height,
   offset = { x: 0, y: 0 },
+  rotation = 0,
   opacity = 1,
   blendMode = 'normal',
   locked = false,
@@ -95,6 +100,7 @@ export function createRasterLayer({
     opacity,
     blendMode,
     offset,
+    rotation,
     size: { w: width, h: height },
     hasMask,
     maskEnabled,
@@ -116,6 +122,7 @@ export function createGroupLayer({
   visible = true,
   parentId = null,
   collapsed = false,
+  rotation = 0,
   hasMask = false,
   maskEnabled = true,
   maskLinked = true,
@@ -129,6 +136,7 @@ export function createGroupLayer({
     opacity,
     blendMode,
     offset: { x: 0, y: 0 },
+    rotation,
     size: { w: width, h: height },
     hasMask,
     maskEnabled,
@@ -149,6 +157,7 @@ export function createAdjustmentLayer({
   locked = false,
   visible = true,
   parentId = null,
+  rotation = 0,
 }: AdjustmentLayerOptions): Layer {
   return {
     id,
@@ -159,6 +168,7 @@ export function createAdjustmentLayer({
     opacity,
     blendMode: 'normal',
     offset: { x: 0, y: 0 },
+    rotation,
     size: { w: width, h: height },
     hasMask: false,
     maskEnabled: true,

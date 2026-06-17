@@ -12,7 +12,7 @@ import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
 import { getTexImageSourceSize, Texture } from './gl/texture';
-import { OpExecutor } from './ops/executor';
+import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
 import { colorManagementGLSL, fullscreenVertexShader, utilityGLSL } from './shaders/common';
 
@@ -56,6 +56,7 @@ uniform sampler2D uMask;
 uniform vec2 uDocumentSize;
 uniform vec2 uLayerOffset;
 uniform vec2 uLayerSize;
+uniform float uLayerRotation;
 uniform float uOpacity;
 uniform int uHasMask;
 uniform int uLayerIsDocument;
@@ -69,6 +70,12 @@ out vec4 outColor;
 ${colorManagementGLSL}
 ${blendModeGLSL}
 
+vec2 rotatePoint(vec2 p, float angle) {
+  float s = sin(angle);
+  float c = cos(angle);
+  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
 void main() {
   vec4 base = texture(uBase, vUv);
   vec2 docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);
@@ -77,7 +84,8 @@ void main() {
   if (uLayerIsDocument == 1) {
     layerUv = vUv;
   } else {
-    vec2 layerPx = docPx - uLayerOffset;
+    vec2 layerCenter = uLayerOffset + uLayerSize * 0.5;
+    vec2 layerPx = rotatePoint(docPx - layerCenter, -uLayerRotation) + uLayerSize * 0.5;
 
     if (layerPx.x < 0.0 || layerPx.y < 0.0 || layerPx.x >= uLayerSize.x || layerPx.y >= uLayerSize.y) {
       outColor = base;
@@ -924,7 +932,13 @@ export class Compositor {
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
     const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
-    const effectedTexture = this.ops.applyLayerEffects(group.id, result.texture, group.effects, document.revision);
+    const effectedTexture = this.ops.applyLayerEffects(
+      group.id,
+      result.texture,
+      group.effects,
+      document.revision,
+      this.selectionClip(document, group, true),
+    );
     const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true);
     this.pool.release(groupRead);
     this.pool.release(groupWrite);
@@ -938,7 +952,7 @@ export class Compositor {
       return false;
     }
 
-    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height);
+    const result = this.ops.applyEffects(base.texture, enabledEffects, document.width, document.height, this.selectionClip(document, layer, true));
     target.bind();
     this.adjustmentMixProgram.use();
     base.texture.bind(0);
@@ -963,6 +977,7 @@ export class Compositor {
       layerTexture,
       layer.effects,
       this.sourceRevisions.get(layer.id) ?? 0,
+      this.selectionClip(document, layer, false),
     );
 
     return this.drawTextureLayer(base, target, effectedTexture, layer, document, false);
@@ -981,6 +996,8 @@ export class Compositor {
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();
+    const rotated = Math.abs(layer.rotation) > 1e-6 && !layerIsDocument;
+    layerTexture.setFilter(rotated ? this.gl.LINEAR : this.gl.NEAREST);
     base.texture.bind(0);
     layerTexture.bind(1);
     this.compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
@@ -988,6 +1005,7 @@ export class Compositor {
     this.compositeProgram.setUniform('uDocumentSize', [document.width, document.height]);
     this.compositeProgram.setUniform('uLayerOffset', [layer.offset.x, layer.offset.y]);
     this.compositeProgram.setUniform('uLayerSize', [layer.size.w, layer.size.h]);
+    this.compositeProgram.setUniform('uLayerRotation', layer.rotation);
     this.compositeProgram.setUniform('uOpacity', layer.opacity);
     this.compositeProgram.setUniform('uLayerIsDocument', { kind: 'int', value: layerIsDocument ? 1 : 0 });
     this.compositeProgram.setUniform('uFIndex', { kind: 'int', value: mode.fIndex });
@@ -997,6 +1015,7 @@ export class Compositor {
     this.compositeProgram.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
 
     if (mask) {
+      mask.setFilter(rotated ? this.gl.LINEAR : this.gl.NEAREST);
       mask.bind(2);
       this.compositeProgram.setUniform('uMask', { kind: 'sampler2D', value: 2 });
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
@@ -1043,6 +1062,37 @@ export class Compositor {
     this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
     target.destroy();
     return { width, height, data };
+  }
+
+  private selectionClip(document: Document, layer: Layer, layerIsDocument: boolean): SelectionClip | null {
+    const selection = document.selection;
+    const texture = this.resources.getSelectionTexture();
+
+    if (!selection || !texture) {
+      return null;
+    }
+
+    const rotation = layerIsDocument ? 0 : layer.rotation;
+    const offset: readonly [number, number] = layerIsDocument ? [0, 0] : [layer.offset.x, layer.offset.y];
+    const size: readonly [number, number] = layerIsDocument ? [document.width, document.height] : [layer.size.w, layer.size.h];
+
+    return {
+      texture,
+      documentSize: [document.width, document.height],
+      layerOffset: offset,
+      layerSize: size,
+      layerRotation: rotation,
+      layerIsDocument,
+      cacheKey: [
+        selection.id,
+        layerIsDocument ? 'document' : 'layer',
+        offset[0].toFixed(3),
+        offset[1].toFixed(3),
+        size[0].toFixed(3),
+        size[1].toFixed(3),
+        rotation.toFixed(6),
+      ].join(':'),
+    };
   }
 
   private syncSelection(document: Document): void {

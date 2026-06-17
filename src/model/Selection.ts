@@ -402,7 +402,9 @@ function morphVertical(
 }
 
 function gaussianKernel(sigma: number): Float32Array {
-  const radius = Math.max(1, Math.ceil(sigma * 3));
+  let length = Math.ceil(sigma * 6.5);
+  length += (length + 1) % 2;
+  const radius = Math.max(1, Math.floor((length - 1) / 2));
   const kernel = new Float32Array(radius * 2 + 1);
   let sum = 0;
 

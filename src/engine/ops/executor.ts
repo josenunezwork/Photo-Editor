@@ -24,6 +24,16 @@ export interface EffectResult {
   framebuffer: Framebuffer | null;
 }
 
+export interface SelectionClip {
+  texture: Texture;
+  documentSize: readonly [number, number];
+  layerOffset: readonly [number, number];
+  layerSize: readonly [number, number];
+  layerRotation: number;
+  layerIsDocument: boolean;
+  cacheKey: string;
+}
+
 const copyFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -32,6 +42,48 @@ const copyFragmentShader = [
   'uniform sampler2D uSource;',
   'out vec4 outColor;',
   'void main() { outColor = texture(uSource, vUv); }',
+].join('\n');
+
+const selectionClipFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uOriginal;',
+  'uniform sampler2D uAdjusted;',
+  'uniform sampler2D uSelection;',
+  'uniform vec2 uSourceSize;',
+  'uniform vec2 uDocumentSize;',
+  'uniform vec2 uLayerOffset;',
+  'uniform vec2 uLayerSize;',
+  'uniform float uLayerRotation;',
+  'uniform int uLayerIsDocument;',
+  'out vec4 outColor;',
+  'vec2 rotatePoint(vec2 p, float angle) {',
+  '  float s = sin(angle);',
+  '  float c = cos(angle);',
+  '  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);',
+  '}',
+  'float selectionCoverage() {',
+  '  vec2 docPx;',
+  '  if (uLayerIsDocument == 1) {',
+  '    docPx = vec2(vUv.x * uDocumentSize.x, (1.0 - vUv.y) * uDocumentSize.y);',
+  '  } else {',
+  '    vec2 localPx = vec2(vUv.x * uSourceSize.x, (1.0 - vUv.y) * uSourceSize.y);',
+  '    vec2 center = uLayerOffset + uLayerSize * 0.5;',
+  '    docPx = center + rotatePoint(localPx - uLayerSize * 0.5, uLayerRotation);',
+  '  }',
+  '  if (docPx.x < 0.0 || docPx.y < 0.0 || docPx.x >= uDocumentSize.x || docPx.y >= uDocumentSize.y) {',
+  '    return 0.0;',
+  '  }',
+  '  vec2 selectionUv = vec2(docPx.x / uDocumentSize.x, 1.0 - docPx.y / uDocumentSize.y);',
+  '  return texture(uSelection, selectionUv).r;',
+  '}',
+  'void main() {',
+  '  vec4 original = texture(uOriginal, vUv);',
+  '  vec4 adjusted = texture(uAdjusted, vUv);',
+  '  outColor = mix(original, adjusted, clamp(selectionCoverage(), 0.0, 1.0));',
+  '}',
 ].join('\n');
 
 const pointFragmentShader = [
@@ -542,11 +594,19 @@ function pixelizeFragmentShader(blockX: number, blockY: number): string {
     'uniform sampler2D uSource;',
     'uniform vec2 uResolution;',
     'uniform vec2 uOffset;',
+    'uniform vec2 uRatio;',
     'out vec4 outColor;',
     'void main() {',
     '  vec2 px = vUv * uResolution;',
     '  vec2 blockSize = vec2(float(BLOCK_X), float(BLOCK_Y));',
     '  vec2 origin = floor((px - uOffset) / blockSize) * blockSize + uOffset;',
+    '  vec2 local = px - origin;',
+    '  vec2 paintedSize = max(vec2(0.01), uRatio) * blockSize;',
+    '  vec2 margin = (blockSize - paintedSize) * 0.5;',
+    '  if (local.x < margin.x || local.y < margin.y || local.x >= margin.x + paintedSize.x || local.y >= margin.y + paintedSize.y) {',
+    '    outColor = texture(uSource, vUv);',
+    '    return;',
+    '  }',
     '  vec4 acc = vec4(0.0);',
     '  float count = 0.0;',
     '  for (int y = 0; y < BLOCK_Y; y++) {',
@@ -581,7 +641,7 @@ export class OpExecutor {
     this.quad = quad;
   }
 
-  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number): Texture {
+  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number, selectionClip: SelectionClip | null = null): Texture {
     const enabled = effects.filter((effect) => effect.enabled);
 
     if (enabled.length === 0) {
@@ -589,14 +649,15 @@ export class OpExecutor {
       return source;
     }
 
-    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled);
+    const selectionKey = selectionClip ? ':selection:' + selectionClip.cacheKey : ':selection:none';
+    const key = String(sourceRevision) + ':' + String(source.width) + 'x' + String(source.height) + ':' + effectsHash(enabled) + selectionKey;
     const cached = this.layerCache.get(layerId);
 
     if (cached && cached.key === key) {
       return cached.framebuffer.texture;
     }
 
-    const result = this.applyEffects(source, enabled, source.width, source.height);
+    const result = this.applyEffects(source, enabled, source.width, source.height, selectionClip);
     const framebuffer = cached?.framebuffer ?? this.createFramebuffer(source.width, source.height);
 
     if (framebuffer.texture.width !== source.width || framebuffer.texture.height !== source.height) {
@@ -610,7 +671,7 @@ export class OpExecutor {
     return framebuffer.texture;
   }
 
-  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number): EffectResult {
+  applyEffects(source: Texture, effects: AdjustmentNode[], width: number, height: number, selectionClip: SelectionClip | null = null): EffectResult {
     let current = source;
     let owned: Framebuffer | null = null;
 
@@ -619,7 +680,14 @@ export class OpExecutor {
         continue;
       }
 
-      const next = this.applyNode(effect, current, width, height);
+      const adjusted = this.applyNode(effect, current, width, height);
+      const next = selectionClip
+        ? this.applySelectionClip(current, adjusted.texture, width, height, selectionClip)
+        : adjusted;
+
+      if (selectionClip) {
+        this.pool.release(adjusted);
+      }
 
       if (owned) {
         this.pool.release(owned);
@@ -911,6 +979,10 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uOffset', [numberParam(node, 'offsetX', 0), numberParam(node, 'offsetY', 0)]);
+    program.setUniform('uRatio', [
+      Math.max(0.01, Math.min(1, numberParam(node, 'ratioX', 1))),
+      Math.max(0.01, Math.min(1, numberParam(node, 'ratioY', 1))),
+    ]);
     this.quad.drawFullscreen(program);
     return target;
   }
@@ -928,6 +1000,27 @@ export class OpExecutor {
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.quad.drawFullscreen(program);
+  }
+
+  private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('selection-clip', selectionClipFragmentShader);
+    target.bind();
+    program.use();
+    original.bind(0);
+    adjusted.bind(1);
+    selectionClip.texture.bind(2);
+    program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uSelection', { kind: 'sampler2D', value: 2 });
+    program.setUniform('uSourceSize', [width, height]);
+    program.setUniform('uDocumentSize', selectionClip.documentSize);
+    program.setUniform('uLayerOffset', selectionClip.layerOffset);
+    program.setUniform('uLayerSize', selectionClip.layerSize);
+    program.setUniform('uLayerRotation', selectionClip.layerRotation);
+    program.setUniform('uLayerIsDocument', { kind: 'int', value: selectionClip.layerIsDocument ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
   }
 
   private curveLut(node: AdjustmentNode): Texture {

@@ -139,7 +139,7 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
       const current = stroke.coverage[index] ?? 0;
 
       if (flow > current) {
-        stroke.coverage[index] = current + (flow - current) * dab * flow;
+        stroke.coverage[index] = Math.min(flow, current + (flow - current) * dab);
       }
 
       extendBounds(stroke, x, y);
