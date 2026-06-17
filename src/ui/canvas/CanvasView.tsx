@@ -17,9 +17,10 @@ import {
 } from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
 import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
-import { useEditorStore, type LayerThumbnail } from '@/state/editorStore';
+import { useEditorStore, type CursorPosition, type LayerThumbnail } from '@/state/editorStore';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color';
+import { isEditableTarget } from '@/lib/keymap';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
@@ -32,7 +33,7 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
-import { useCanvasActionsRegistry, type ExportRequest, type NewDocumentRequest } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, type ExportRequest, type NewDocumentRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 
 interface LocalPoint {
   x: number;
@@ -104,21 +105,18 @@ interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
 }
 
+interface ToastMessage {
+  id: number;
+  message: string;
+  tone: ToastTone;
+}
+
 interface DrawableTarget {
   layer: Layer;
   kind: 'layer' | 'mask';
   width: number;
   height: number;
   offset: LocalPoint;
-}
-
-function isEditableTarget(target: EventTarget | null): boolean {
-  return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
-  );
 }
 
 function firstImageFile(fileList: FileList | File[]): File | null {
@@ -381,8 +379,12 @@ export function CanvasView() {
   const panRef = useRef<PanState | null>(null);
   const strokeRef = useRef<StrokeSession | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
+  const commitCropRef = useRef<((rect: RectShape) => void) | null>(null);
+  const brushCursorRef = useRef<LocalPoint | null>(null);
+  const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
+  const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -395,6 +397,7 @@ export function CanvasView() {
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
+  const showRulers = useEditorStore((state) => state.showRulers);
   const setDocument = useEditorStore((state) => state.setDocument);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -402,6 +405,7 @@ export function CanvasView() {
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
+  const resizeCanvasInStore = useEditorStore((state) => state.resizeCanvas);
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
@@ -413,23 +417,18 @@ export function CanvasView() {
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const applySelection = useEditorStore((state) => state.applySelection);
-  const selectAll = useEditorStore((state) => state.selectAll);
-  const selectNone = useEditorStore((state) => state.selectNone);
-  const invertSelection = useEditorStore((state) => state.invertSelection);
   const previewDocument = useEditorStore((state) => state.previewDocument);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const commitCompletedResourceCommand = useEditorStore((state) => state.commitCompletedResourceCommand);
   const commitCompletedDocumentResourceCommand = useEditorStore((state) => state.commitCompletedDocumentResourceCommand);
   const markDocumentDirty = useEditorStore((state) => state.markDocumentDirty);
-  const undo = useEditorStore((state) => state.undo);
-  const redo = useEditorStore((state) => state.redo);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
   const [dragActive, setDragActive] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
 
   useEffect(() => {
@@ -439,7 +438,7 @@ export function CanvasView() {
 
   useEffect(() => {
     const titleName = document?.name ?? 'GIMPshop Web';
-    window.document.title = document ? `${dirty ? '* ' : ''}${titleName} - GIMPshop Web` : 'GIMPshop Web';
+    window.document.title = document ? `${titleName}${dirty ? '*' : ''} — GIMPshop Web` : 'GIMPshop Web';
   }, [dirty, document]);
 
   useEffect(() => {
@@ -721,20 +720,35 @@ export function CanvasView() {
         context.stroke();
       } else if (interaction?.type === 'transform') {
         drawTransformedRect(interaction.rect, interaction.rotation, '#5a98ff');
-      } else if (activeTool === 'transform' && document) {
-        const layer = activeRasterLayer(document);
+	      } else if (activeTool === 'transform' && document) {
+	        const layer = activeRasterLayer(document);
 
-        if (layer) {
-          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
-        }
-      }
+	        if (layer) {
+	          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
+	        }
+	      }
 
-      frame = window.requestAnimationFrame(draw);
-    };
+	      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') && brushCursorRef.current && document) {
+	        const cursor = brushCursorRef.current;
+	        const radius = Math.max(0.5, (toolOptions.brushSize * viewport.zoom) / 2);
+	        context.setLineDash([]);
+	        context.lineWidth = 1;
+	        context.strokeStyle = activeTool === 'eraser' ? 'rgba(239,68,68,0.95)' : 'rgba(236,236,240,0.95)';
+	        context.beginPath();
+	        context.arc(cursor.x, cursor.y, radius, 0, Math.PI * 2);
+	        context.stroke();
+	        context.strokeStyle = 'rgba(0,0,0,0.7)';
+	        context.beginPath();
+	        context.arc(cursor.x, cursor.y, radius + 1, 0, Math.PI * 2);
+	        context.stroke();
+	      }
+
+	      frame = window.requestAnimationFrame(draw);
+	    };
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, viewport]);
+	  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, toolOptions.brushSize, viewport]);
 
   useEffect(() => {
     const compositor = compositorRef.current;
@@ -772,9 +786,13 @@ export function CanvasView() {
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
 
-  const showNotice = useCallback((message: string) => {
-    setNotice(message);
-    window.setTimeout(() => setNotice((current) => (current === message ? null : current)), 3600);
+  const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
+    toastIdRef.current += 1;
+    const id = toastIdRef.current;
+    setToasts((current) => [...current.slice(-3), { id, message, tone }]);
+    window.setTimeout(() => {
+      setToasts((current) => current.filter((toast) => toast.id !== id));
+    }, tone === 'error' ? 5200 : 3600);
   }, []);
 
   const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {
@@ -823,7 +841,7 @@ export function CanvasView() {
         rememberRecentFile(file.name, 'image');
 
         if (warning) {
-          showNotice(warning);
+          showToast(warning, 'info');
         }
 
         return;
@@ -862,10 +880,10 @@ export function CanvasView() {
       rememberRecentFile(file.name, 'image');
 
       if (warning) {
-        showNotice(warning);
+        showToast(warning, 'info');
       }
     },
-    [commitDocumentChange, confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showNotice],
+    [commitDocumentChange, confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
   );
 
   const openProject = useCallback(
@@ -932,9 +950,9 @@ export function CanvasView() {
       setLoadedDocument({ ...project.document, selection }, { dirty: false, savedProjectName: file.name });
       setViewport(project.viewport);
       rememberRecentFile(file.name, 'project');
-      showNotice(`Opened ${file.name}`);
+      showToast(`Opened ${file.name}`, 'success');
     },
-    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showNotice],
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showToast],
   );
 
   const createNewDocument = useCallback(
@@ -974,8 +992,9 @@ export function CanvasView() {
       compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
       compositor.clearLayer(layer.id, fillColor);
       setLoadedDocument(nextDocument, { dirty: true, savedProjectName: null });
+      showToast('Created new document', 'success');
     },
-    [confirmDiscardIfNeeded, setLoadedDocument],
+    [confirmDiscardIfNeeded, setLoadedDocument, showToast],
   );
 
   const createSample = useCallback(async () => {
@@ -996,7 +1015,8 @@ export function CanvasView() {
       compositor.uploadImageToLayer(layerId, source);
     });
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
-  }, [confirmDiscardIfNeeded, setLoadedDocument]);
+    showToast('Opened sample document', 'success');
+  }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
 
   const openFilePicker = useCallback(async () => {
     filePickerModeRef.current = 'open';
@@ -1016,18 +1036,22 @@ export function CanvasView() {
       return;
     }
 
-    const archive = await createGimpshopArchive({
-      document: currentDocument,
-      viewport: useEditorStore.getState().viewport,
-      readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-      readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-    });
-    const fileName = projectDownloadName(currentDocument);
-    downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
-    markDocumentSaved(fileName);
-    rememberRecentFile(fileName, 'project');
-    showNotice(`Saved ${fileName}`);
-  }, [markDocumentSaved, rememberRecentFile, showNotice]);
+    try {
+      const archive = await createGimpshopArchive({
+        document: currentDocument,
+        viewport: useEditorStore.getState().viewport,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+      });
+      const fileName = projectDownloadName(currentDocument);
+      downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+      markDocumentSaved(fileName);
+      rememberRecentFile(fileName, 'project');
+      showToast(`Saved ${fileName}`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Save failed.', 'error');
+    }
+  }, [markDocumentSaved, rememberRecentFile, showToast]);
 
   const exportComposite = useCallback(
     async ({ format, quality }: ExportRequest) => {
@@ -1038,37 +1062,247 @@ export function CanvasView() {
         return;
       }
 
-      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
-      const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255] });
-      const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
-      downloadBlob(blob, fileName);
-      rememberRecentFile(fileName, 'export');
-      showNotice(`Exported ${fileName}`);
+      try {
+        const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+        const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255] });
+        const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
+        downloadBlob(blob, fileName);
+        rememberRecentFile(fileName, 'export');
+        showToast(`Exported ${fileName}`, 'success');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+      }
     },
-    [rememberRecentFile, showNotice],
+    [rememberRecentFile, showToast],
   );
 
   const quickExportPng = useCallback(async () => {
     await exportComposite({ format: 'png', quality: 1 });
   }, [exportComposite]);
 
-  const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode) => {
-      if (isGimpshopProjectFile(file)) {
-        if (mode === 'place') {
-          showNotice('Project files cannot be placed as layers.');
-          return;
-        }
+  const resizeCanvasAction = useCallback(
+    ({ width, height }: SizeRequest) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
 
-        await openProject(file);
+      if (!currentDocument || !compositor) {
         return;
       }
 
-      if (isSupportedImageFile(file)) {
-        await openImage(file, mode);
+      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
+        showToast(`Canvas size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
+        return;
+      }
+
+      resizeCanvasInStore(safeWidth, safeHeight);
+      showToast(`Canvas resized to ${safeWidth} x ${safeHeight}px`, 'success');
+    },
+    [resizeCanvasInStore, showToast],
+  );
+
+  const scaleImage = useCallback(
+    ({ width, height }: SizeRequest) => {
+      const compositor = compositorRef.current;
+      const bridge = useEditorStore.getState().resourceBridge;
+      const currentDocument = useEditorStore.getState().document;
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+
+      if (!compositor || !bridge || !currentDocument) {
+        return;
+      }
+
+      if (safeWidth === currentDocument.width && safeHeight === currentDocument.height) {
+        return;
+      }
+
+      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
+        showToast(`Image size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
+        return;
+      }
+
+      const scaleX = safeWidth / currentDocument.width;
+      const scaleY = safeHeight / currentDocument.height;
+      const backups: Array<{ layer: Layer; layerBackup: string; maskBackup?: string }> = [];
+
+      for (const layer of currentDocument.layers) {
+        if (layer.type !== 'raster') {
+          continue;
+        }
+
+        const layerBackup = createId('scale-layer-backup');
+        bridge.copyLayer(layer.id, layerBackup);
+        const entry: { layer: Layer; layerBackup: string; maskBackup?: string } = { layer, layerBackup };
+
+        if (layer.hasMask) {
+          const maskBackup = createId('scale-mask-backup');
+          bridge.copyMask(layer.id, maskBackup);
+          entry.maskBackup = maskBackup;
+        }
+
+        backups.push(entry);
+      }
+
+      const resample = () => {
+        for (const entry of backups) {
+          const nextWidth = Math.max(1, Math.round(entry.layer.size.w * scaleX));
+          const nextHeight = Math.max(1, Math.round(entry.layer.size.h * scaleY));
+          bridge.resampleDrawable(entry.layer.id, 'layer', { x: 0, y: 0, w: entry.layer.size.w, h: entry.layer.size.h }, nextWidth, nextHeight);
+
+          if (entry.layer.hasMask) {
+            bridge.resampleDrawable(entry.layer.id, 'mask', { x: 0, y: 0, w: entry.layer.size.w, h: entry.layer.size.h }, nextWidth, nextHeight);
+          }
+        }
+      };
+      const restore = () => {
+        for (const entry of backups) {
+          bridge.replaceLayer(entry.layerBackup, entry.layer.id);
+
+          if (entry.maskBackup) {
+            bridge.replaceMask(entry.maskBackup, entry.layer.id);
+          }
+        }
+      };
+
+      resample();
+
+      const afterLayers = currentDocument.layers.map((layer) => ({
+        ...layer,
+        offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
+        size: { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) },
+      }));
+      const after = {
+        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
+        width: safeWidth,
+        height: safeHeight,
+        selection: null,
+      };
+
+      commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore);
+      showToast(`Image scaled to ${safeWidth} x ${safeHeight}px`, 'success');
+    },
+    [commitCompletedDocumentResourceCommand, showToast],
+  );
+
+  const cropToSelection = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+    const bounds = currentDocument?.selection?.bounds;
+
+    if (!currentDocument || !bounds) {
+      showToast('No active selection to crop.', 'error');
+      return;
+    }
+
+    commitCropRef.current?.({ x: bounds.x, y: bounds.y, w: bounds.w, h: bounds.h });
+    showToast('Cropped to selection', 'success');
+  }, [showToast]);
+
+  const flattenImage = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    compositor.invalidate();
+    const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+    const layer = createRasterLayer({
+      name: 'Background',
+      width: currentDocument.width,
+      height: currentDocument.height,
+    });
+    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+    const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
+
+    commitCompletedDocumentResourceCommand(
+      'Flatten image',
+      currentDocument,
+      after,
+      () => compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+      () => compositor.invalidate(),
+    );
+    showToast('Image flattened', 'success');
+  }, [commitCompletedDocumentResourceCommand, showToast]);
+
+  const mergeDown = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument?.activeLayerId) {
+      return;
+    }
+
+    const activeIndex = currentDocument.layers.findIndex((layer) => layer.id === currentDocument.activeLayerId);
+    const active = currentDocument.layers[activeIndex] ?? null;
+    const lowerIndex = active
+      ? currentDocument.layers
+          .slice(0, activeIndex)
+          .map((layer, index) => ({ layer, index }))
+          .reverse()
+          .find((entry) => entry.layer.parentId === active.parentId)?.index ?? -1
+      : -1;
+    const lower = lowerIndex >= 0 ? currentDocument.layers[lowerIndex] ?? null : null;
+
+    if (!active || !lower || active.type === 'group' || lower.type === 'group') {
+      showToast('Merge Down is available for raster or adjustment layers above a non-group layer.', 'error');
+      return;
+    }
+
+    compositor.invalidate();
+    const previewDocument = {
+      ...currentDocument,
+      layers: [lower, active],
+      activeLayerId: active.id,
+      selection: null,
+      revision: currentDocument.revision + 1000003,
+    };
+    const pixels = compositor.readCompositePixelsSrgb(previewDocument);
+    const mergedLayer = createRasterLayer({
+      name: lower.name + ' merged',
+      width: currentDocument.width,
+      height: currentDocument.height,
+      parentId: lower.parentId,
+    });
+    compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
+
+    const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
+    afterLayers.splice(lowerIndex, 0, mergedLayer);
+    const after = replaceLayers(currentDocument, afterLayers, mergedLayer.id);
+
+    commitCompletedDocumentResourceCommand(
+      'Merge down',
+      currentDocument,
+      after,
+      () => compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
+      () => compositor.invalidate(),
+    );
+    showToast('Merged layer down', 'success');
+  }, [commitCompletedDocumentResourceCommand, showToast]);
+
+  const openFileByMode = useCallback(
+    async (file: File, mode: FilePickerMode) => {
+      try {
+        if (isGimpshopProjectFile(file)) {
+          if (mode === 'place') {
+            showToast('Project files cannot be placed as layers.', 'error');
+            return;
+          }
+
+          await openProject(file);
+          return;
+        }
+
+        if (isSupportedImageFile(file)) {
+          await openImage(file, mode);
+        }
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : `Could not open ${file.name}.`, 'error');
       }
     },
-    [openImage, openProject, showNotice],
+    [openImage, openProject, showToast],
   );
 
   useEffect(() => {
@@ -1082,6 +1316,12 @@ export function CanvasView() {
       saveProject,
       exportComposite,
       quickExportPng,
+      resizeCanvas: resizeCanvasAction,
+      scaleImage,
+      cropToSelection,
+      flattenImage,
+      mergeDown,
+      showToast,
       fitToWindow,
       actualSize,
     });
@@ -1091,15 +1331,21 @@ export function CanvasView() {
     actualSize,
     createNewDocument,
     createSample,
+    cropToSelection,
     exportComposite,
     fitToWindow,
+    flattenImage,
+    mergeDown,
     openFilePicker,
     openImage,
     openProject,
     placeFilePicker,
     quickExportPng,
+    resizeCanvasAction,
     saveProject,
+    scaleImage,
     setCanvasActions,
+    showToast,
   ]);
 
   useEffect(() => {
@@ -1108,67 +1354,9 @@ export function CanvasView() {
         return;
       }
 
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
-        if (event.shiftKey) {
-          redo();
-        } else {
-          undo();
-        }
-
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-        void saveProject();
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
-        void openFilePicker();
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
-        selectAll();
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
-        selectNone();
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'i') {
-        invertSelection();
-        event.preventDefault();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 't') {
-        useEditorStore.getState().setActiveTool('transform');
-        event.preventDefault();
-        return;
-      }
-
       if (event.code === 'Space') {
         spacePressedRef.current = true;
         setSpacePanning(true);
-        event.preventDefault();
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key === '0') {
-        fitToWindow();
-        event.preventDefault();
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key === '1') {
-        actualSize();
-        showZoomReadout(1);
         event.preventDefault();
       }
     };
@@ -1211,7 +1399,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [actualSize, fitToWindow, invertSelection, openFilePicker, openImage, redo, saveProject, selectAll, selectNone, showZoomReadout, undo]);
+  }, [openImage]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -1226,25 +1414,38 @@ export function CanvasView() {
     };
   }, []);
 
-  const updateCursor = useCallback(
-    (point: LocalPoint) => {
-      if (!document) {
-        setCursor(null);
-        return;
-      }
+	  const updateCursor = useCallback(
+	    (point: LocalPoint) => {
+	      brushCursorRef.current = point;
+
+	      if (!document) {
+	        if (lastCursorRef.current !== null) {
+	          lastCursorRef.current = null;
+	          setCursor(null);
+	        }
+	        return;
+	      }
 
       const x = (point.x - viewport.panX) / viewport.zoom;
       const y = (point.y - viewport.panY) / viewport.zoom;
 
-      if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
-        setCursor(null);
-        return;
-      }
+	      if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
+	        if (lastCursorRef.current !== null) {
+	          lastCursorRef.current = null;
+	          setCursor(null);
+	        }
+	        return;
+	      }
 
-      setCursor({ x: Math.floor(x), y: Math.floor(y) });
-    },
-    [document, setCursor, viewport.panX, viewport.panY, viewport.zoom],
-  );
+	      const next = { x: Math.floor(x), y: Math.floor(y) };
+
+	      if (!lastCursorRef.current || lastCursorRef.current.x !== next.x || lastCursorRef.current.y !== next.y) {
+	        lastCursorRef.current = next;
+	        setCursor(next);
+	      }
+	    },
+	    [document, setCursor, viewport.panX, viewport.panY, viewport.zoom],
+	  );
 
   const screenToDocument = useCallback(
     (point: LocalPoint): LocalPoint => ({
@@ -1596,8 +1797,8 @@ export function CanvasView() {
     ],
   );
 
-  const commitCrop = useCallback(
-    (rect: RectShape) => {
+	  const commitCrop = useCallback(
+	    (rect: RectShape) => {
       const bridge = useEditorStore.getState().resourceBridge;
       const currentDocument = useEditorStore.getState().document;
 
@@ -1660,6 +1861,7 @@ export function CanvasView() {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
         width: Math.max(1, Math.round(crop.w)),
         height: Math.max(1, Math.round(crop.h)),
+        selection: null,
       };
       commitCompletedDocumentResourceCommand(
         'Crop',
@@ -1698,10 +1900,11 @@ export function CanvasView() {
       );
       setInteraction(null);
     },
-    [commitCompletedDocumentResourceCommand],
-  );
+	    [commitCompletedDocumentResourceCommand],
+	  );
+	  commitCropRef.current = commitCrop;
 
-  const commitTransform = useCallback(
+	  const commitTransform = useCallback(
     (rect: RectShape) => {
       const bridge = useEditorStore.getState().resourceBridge;
       const currentDocument = useEditorStore.getState().document;
@@ -2169,7 +2372,15 @@ export function CanvasView() {
     ? 'cursor-grabbing'
     : activeTool === 'hand' || spacePanning
       ? 'cursor-grab'
-      : 'cursor-crosshair';
+      : activeTool === 'move' || activeTool === 'transform'
+        ? 'cursor-move'
+        : activeTool === 'zoom'
+          ? 'cursor-zoom-tool'
+          : activeTool === 'picker'
+            ? 'cursor-picker-tool'
+            : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+              ? 'cursor-crosshair'
+              : 'cursor-default';
 
   return (
     <section
@@ -2197,7 +2408,11 @@ export function CanvasView() {
       }}
       onPointerCancel={endPointer}
       onPointerDown={onPointerDown}
-      onPointerLeave={() => setCursor(null)}
+      onPointerLeave={() => {
+        brushCursorRef.current = null;
+        lastCursorRef.current = null;
+        setCursor(null);
+      }}
       onPointerMove={onPointerMove}
       onPointerUp={endPointer}
       onWheel={onWheel}
@@ -2220,24 +2435,28 @@ export function CanvasView() {
         ref={fileInputRef}
         type="file"
       />
-      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 border-b border-strong bg-panel/80 backdrop-blur-sm">
-        <div className="numeric flex h-full items-center gap-6 pl-9 text-[10px] text-muted">
-          <span>0</span>
-          <span>256</span>
-          <span>512</span>
-          <span>768</span>
-          <span>1024</span>
-          <span>1280</span>
-        </div>
-      </div>
-      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 border-r border-strong bg-panel/80 backdrop-blur-sm">
-        <div className="numeric flex h-full flex-col items-center gap-12 pt-8 text-[10px] text-muted">
-          <span>0</span>
-          <span className="-rotate-90">256</span>
-          <span className="-rotate-90">512</span>
-          <span className="-rotate-90">768</span>
-        </div>
-      </div>
+      {showRulers ? (
+        <>
+          <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 border-b border-strong bg-panel/80 backdrop-blur-sm">
+            <div className="numeric flex h-full items-center gap-6 pl-9 text-[10px] text-muted">
+              <span>0</span>
+              <span>256</span>
+              <span>512</span>
+              <span>768</span>
+              <span>1024</span>
+              <span>1280</span>
+            </div>
+          </div>
+          <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 border-r border-strong bg-panel/80 backdrop-blur-sm">
+            <div className="numeric flex h-full flex-col items-center gap-12 pt-8 text-[10px] text-muted">
+              <span>0</span>
+              <span className="-rotate-90">256</span>
+              <span className="-rotate-90">512</span>
+              <span className="-rotate-90">768</span>
+            </div>
+          </div>
+        </>
+      ) : null}
       {!document ? (
         <div className="relative z-20 flex h-full items-center justify-center p-8">
           <div className="w-[440px] rounded border border-border bg-panel/95 shadow-2xl shadow-black/35">
@@ -2288,9 +2507,20 @@ export function CanvasView() {
           Drop to open or place
         </div>
       ) : null}
-      {notice ? (
-        <div className="pointer-events-none absolute left-1/2 top-20 z-30 max-w-[520px] -translate-x-1/2 rounded border border-border bg-panel/95 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30">
-          {notice}
+      {toasts.length > 0 ? (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2">
+          {toasts.map((toast) => (
+            <div
+              className={toast.tone === 'error'
+                ? 'rounded border border-danger bg-danger/20 px-3 py-2 text-center text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+                : toast.tone === 'success'
+                  ? 'rounded border border-accent-muted bg-accent-muted/60 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+                  : 'rounded border border-border bg-panel/95 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
+              key={toast.id}
+            >
+              {toast.message}
+            </div>
+          ))}
         </div>
       ) : null}
       {engineError ? (

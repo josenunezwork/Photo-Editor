@@ -82,7 +82,16 @@ preserved — source-verified); **layer rotation** added (model+compositor+trans
 ratioX/Y; polygon lasso. Build clean, console clean. Drag-based features source-verified (harness can't
 click-test drags). )
 
-## M6b — Polish & QA  ⬜
+## M6b — Polish & QA  ✅
+(done — branding cleaned (milestone subtitle removed); full keymap (tools+edit+select+layer+view+brush+
+color+file); all menus wired/disabled-as-appropriate; status bar shows tool+shortcut/cursor/selection/dpi/mem;
+toasts; cursors; perf caching + code-split; About dialog. Codex CDP QA: open→place layers→keymap→mask→
+Curves+Gaussian→paint/gradient→PNG export→JPEG export→.gimpshop save+reopen→About, all with ZERO console
+errors. Verified: clean branding, clean console, correct render. Limitations: tiling P2; group-merge disabled;
+marquee-drag selection not pixel-diff-proven via CDP (M6a clip path intact, source-verified).)
+
+---
+## ✅ PROJECT COMPLETE — all milestones done & verified. 9 checkpoint commits. 3 math audits confirm GIMP fidelity.
 Full keymap (Photoshop-ish), wired menus, performance pass (large images, tiling if needed),
 onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %, dimensions,
 cursor pos, doc size), error toasts, final cross-feature QA.

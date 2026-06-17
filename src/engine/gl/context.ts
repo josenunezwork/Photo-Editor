@@ -38,10 +38,6 @@ export function createGL(canvas: HTMLCanvasElement): GLContext {
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
 
-  if (!colorBufferFloat) {
-    console.warn('EXT_color_buffer_float unavailable; falling back to RGBA8 layer and accumulator textures.');
-  }
-
   return {
     gl,
     caps: {

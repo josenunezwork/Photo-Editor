@@ -451,6 +451,8 @@ interface EditorState {
   backgroundColor: string;
   toolOptions: ToolOptionsState;
   collapsedPanels: Record<PanelId, boolean>;
+  showRulers: boolean;
+  showPanels: boolean;
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
@@ -472,6 +474,8 @@ interface EditorState {
   setBackgroundColor: (color: string) => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
   togglePanel: (panel: PanelId) => void;
+  toggleRulers: () => void;
+  togglePanels: () => void;
   setDocument: (document: Document | null, options?: { dirty?: boolean; savedProjectName?: string | null }) => void;
   previewDocument: (document: Document) => void;
   commitDocumentChange: (label: string, before: Document, after: Document) => void;
@@ -487,6 +491,7 @@ interface EditorState {
   markDocumentSaved: (projectName?: string | null) => void;
   rememberRecentFile: (name: string, kind: RecentFileKind) => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
+  resizeCanvas: (width: number, height: number) => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
@@ -616,6 +621,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       history: false,
       color: false,
     },
+    showRulers: true,
+    showPanels: true,
     document: null,
     dirty: false,
     savedProjectName: null,
@@ -649,6 +656,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           [panel]: !state.collapsedPanels[panel],
         },
       })),
+    toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })),
+    togglePanels: () => set((state) => ({ showPanels: !state.showPanels })),
     setDocument: (document, options) =>
       set((state) => {
         const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
@@ -733,6 +742,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
+      });
+    },
+    resizeCanvas: (width, height) => {
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+      runDocumentCommand('Canvas size', (document) => {
+        if (document.width === safeWidth && document.height === safeHeight) {
+          return document;
+        }
+
+        return bumpRevision({
+          ...document,
+          width: safeWidth,
+          height: safeHeight,
+          selection: document.selection && document.selection.width === safeWidth && document.selection.height === safeHeight
+            ? document.selection
+            : null,
+        });
       });
     },
     setViewport: (viewport) =>
