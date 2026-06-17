@@ -1,0 +1,130 @@
+# GIMPshop Web — Project Spec & Conventions (read this first)
+
+A browser-based, Photoshop-class photo editor whose **image-processing core faithfully
+ports GIMP / GEGL algorithms** (blend modes, tone/color ops, spatial filters, selections,
+color management). 100% client-side. No backend. Works offline.
+
+> This file is the **contract** for all implementation work. Read it fully before editing.
+> A companion file `GIMP_ALGORITHMS.md` (when present) is the authoritative math reference —
+> match its formulas exactly. `PLAN.md` tracks milestones.
+
+## Product north star
+A pro-grade, *real-time* editor that feels like Photoshop/GIMP in the browser, with an
+**amazing, polished UI**: dark pro theme, dockable panels, fast canvas, fluid interactions.
+Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
+
+## Tech stack (do NOT change without updating this file)
+- **Build/dev:** Vite + React 18 + TypeScript (strict).
+- **State:** Zustand (with a custom undo/redo / command-history layer). Immer allowed.
+- **UI:** Tailwind CSS for layout/styling + Radix UI primitives (menus, dropdowns, sliders,
+  dialogs, tooltips, context menus, tabs) for accessible, polished components.
+  `lucide-react` for icons.
+- **Rendering engine:** **WebGL2** compositor + GPU shader filters. No canvas2d for compositing
+  (canvas2d only for incidental UI like marching-ants overlay if convenient).
+- **No WASM build step** for now (no toolchain). CPU ops that aren't GPU-friendly (flood fill,
+  histogram) are TypeScript, written to be hot-path efficient (typed arrays, no per-pixel allocs).
+- Package manager: **npm**. Node 26 is available.
+
+## Color & pipeline philosophy (match GEGL/GIMP)
+- Composite and filter in **linear-light RGB**; convert sRGB→linear on input, linear→sRGB for
+  display. Provide `srgb_to_linear`/`linear_to_srgb` GLSL helpers used everywhere.
+- Alpha is **non-premultiplied** in the layer model; premultiply inside blend math where the
+  GIMP formula requires it, then un-premultiply. Follow `GIMP_ALGORITHMS.md`.
+- Internal working precision: **float (RGBA16F textures)** for layers/intermediates to avoid
+  banding; display target is 8-bit. Fall back to RGBA8 only if FLOAT color-renderable is
+  unsupported (feature-detect `EXT_color_buffer_float`).
+- Blend modes have **two families** like GIMP: **Default (linear-light)** and **Legacy
+  (perceptual/gamma)**. Implement both; default to Default. See `GIMP_ALGORITHMS.md`.
+
+## Core architecture (GEGL-inspired, non-destructive)
+- `Document` → ordered `Layer[]` (+ groups). Each `Layer` has: pixel source (RGBA16F texture),
+  optional **mask** (single-channel texture), `opacity`, `blendMode`, `visible`, `locked`,
+  a **non-destructive effect stack** (`AdjustmentNode[]` = the GEGL-style op graph), and a
+  transform (offset/scale/rotation for the layer within the doc).
+- **Compositor**: bottom→top. For each visible layer: render source → apply its effect-stack
+  passes (ping-pong FBOs) → modulate by mask × opacity → blend onto accumulator using the
+  layer's blend mode. Output accumulator → tonemap/sRGB → screen, with viewport (zoom/pan)
+  applied at the final blit.
+- **Adjustments/filters are nodes**, not baked pixels. Each node = `{ type, params, enabled }`
+  and compiles to one or more shader passes. Editing a param re-renders live.
+- **Selections**: a document-wide selection **mask** (single-channel float, 0..1 for feather/AA).
+  Tools edit this mask. Paint/fill/filters respect it.
+- **History**: every mutating action is a reversible command pushed to a history stack
+  (undo/redo). Prefer storing diffs/inverse-ops; for raster strokes, snapshot affected tiles.
+
+## Directory layout (target)
+```
+src/
+  main.tsx, App.tsx
+  engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
+    gl/              # low-level GL helpers (program, texture, framebuffer, quad)
+    shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
+    compositor.ts
+    ops/             # adjustment/filter node definitions + their shader wiring
+  model/             # Document, Layer, Mask, Selection, types
+  state/             # zustand stores, history/command system
+  tools/             # brush, eraser, bucket, gradient, marquee, lasso, wand, crop, transform
+  ui/                # React components
+    layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
+    panels/          # LayersPanel, AdjustmentsPanel/Properties, HistoryPanel, ColorPanel, NavigatorPanel
+    canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
+    primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
+  lib/               # file io (open/export), image decode, color utils, math, keymap
+  theme/             # design tokens (CSS vars), tailwind config glue
+```
+
+## Design system (the "amazing UI" — adhere to these tokens)
+Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
+```
+--bg-canvas:        #181818;   /* image viewport backdrop */
+--bg-app:           #1f1f22;   /* app chrome */
+--bg-panel:         #26262b;   /* panels */
+--bg-panel-raised:  #2e2e34;   /* headers, raised */
+--bg-input:         #161618;
+--bg-hover:         #34343c;
+--bg-active:        #3a3a44;
+--border:           #3a3a42;
+--border-strong:    #0e0e10;   /* grooves/separators */
+--text-primary:     #ececf0;
+--text-secondary:   #a6a6b0;
+--text-muted:       #6f6f7a;
+--accent:           #3b82f6;   /* selection / primary action (refined blue) */
+--accent-hover:     #5a98ff;
+--accent-muted:     #2a4d80;
+--danger:           #ef4444;
+--radius:           6px;
+--toolbar-w:        52px;
+--panel-w:          288px;
+--topbar-h:         40px;
+--optionsbar-h:     40px;
+--statusbar-h:      26px;
+font: Inter / system-ui; UI text 12–13px; numeric inputs tabular-nums.
+```
+Principles: crisp 1px borders, subtle depth (no heavy shadows), 150ms ease micro-interactions,
+hover/active states on every control, keyboard-accessible (Radix), tooltips with shortcut hints,
+empty-state and drag-drop affordances. No layout shift; panels scroll independently.
+
+## Conventions
+- TypeScript strict; no `any` in committed code (use precise types/`unknown`+narrowing).
+- Pure functions for math/color; keep GL side-effects in `engine/`.
+- Name shaders and ops after their GIMP/GEGL counterparts where applicable.
+- Performance: never allocate per-pixel in JS hot paths; reuse FBOs via a pool; throttle live
+  re-renders to rAF; debounce expensive recompiles.
+- Accessibility: every interactive control reachable by keyboard; aria via Radix.
+
+## Verification (run after each milestone)
+```
+npm install
+npm run build        # must pass tsc + vite build with no errors
+npm run dev          # app boots at the printed localhost URL
+```
+Lint/typecheck must be clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
+
+## Guardrails (do NOT)
+- Do NOT introduce a backend/server, Electron, or native deps.
+- Do NOT swap the stack (React/Vite/TS/Tailwind/Radix/Zustand/WebGL2) without updating this file.
+- Do NOT use canvas2d for layer compositing or filters.
+- Do NOT bake adjustments destructively into pixels (keep them as nodes) unless an op is
+  inherently destructive (paint strokes, crop, flatten) — those go through history snapshots.
+- Do NOT commit secrets; there are none needed.
+- Keep `AGENTS.md`, `GIMP_ALGORITHMS.md`, `PLAN.md` authoritative — if you must deviate, update them.
