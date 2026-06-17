@@ -1,10 +1,504 @@
+export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect';
+
+export interface SelectionBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface Selection {
   id: string;
-  bounds: {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-  };
+  width: number;
+  height: number;
+  data: Float32Array;
+  bounds: SelectionBounds | null;
   feather: number;
+}
+
+export interface RasterShapeOptions {
+  width: number;
+  height: number;
+  antialias?: boolean;
+}
+
+export interface RectShape {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PointShape {
+  x: number;
+  y: number;
+}
+
+const AA_SAMPLES: readonly PointShape[] = [
+  { x: 0.25, y: 0.25 },
+  { x: 0.75, y: 0.25 },
+  { x: 0.25, y: 0.75 },
+  { x: 0.75, y: 0.75 },
+];
+
+function createSelectionId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return `selection-${crypto.randomUUID()}`;
+  }
+
+  return `selection-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+export function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+export function cloneSelection(selection: Selection): Selection {
+  return {
+    ...selection,
+    id: createSelectionId(),
+    data: new Float32Array(selection.data),
+  };
+}
+
+export function selectionValueAt(selection: Selection | null, x: number, y: number): number {
+  if (!selection) {
+    return 1;
+  }
+
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+
+  if (ix < 0 || iy < 0 || ix >= selection.width || iy >= selection.height) {
+    return 0;
+  }
+
+  return selection.data[iy * selection.width + ix] ?? 0;
+}
+
+export function selectionHasPixels(selection: Selection | null): boolean {
+  return selection?.bounds !== null && selection !== null;
+}
+
+export function createSelectionFromMask(
+  width: number,
+  height: number,
+  data: Float32Array,
+  feather = 0,
+): Selection {
+  if (data.length !== width * height) {
+    throw new Error('Selection mask size does not match its dimensions.');
+  }
+
+  const clamped = new Float32Array(data.length);
+
+  for (let index = 0; index < data.length; index += 1) {
+    clamped[index] = clamp01(data[index] ?? 0);
+  }
+
+  return {
+    id: createSelectionId(),
+    width,
+    height,
+    data: clamped,
+    bounds: boundsFromMask(width, height, clamped),
+    feather,
+  };
+}
+
+export function createFullSelection(width: number, height: number): Selection {
+  return createSelectionFromMask(width, height, new Float32Array(width * height).fill(1));
+}
+
+export function createEmptySelection(width: number, height: number): Selection {
+  return createSelectionFromMask(width, height, new Float32Array(width * height));
+}
+
+export function boundsFromMask(width: number, height: number, data: Float32Array): SelectionBounds | null {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      if ((data[row + x] ?? 0) <= 0) {
+        continue;
+      }
+
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return null;
+  }
+
+  return {
+    x: minX,
+    y: minY,
+    w: maxX - minX + 1,
+    h: maxY - minY + 1,
+  };
+}
+
+export function combineSelections(
+  current: Selection | null,
+  addOn: Selection,
+  mode: SelectionCombineMode,
+  width: number,
+  height: number,
+): Selection | null {
+  if (mode === 'replace') {
+    return cloneSelection(addOn);
+  }
+
+  if (!current) {
+    if (mode === 'subtract') {
+      return createEmptySelection(width, height);
+    }
+
+    return cloneSelection(addOn);
+  }
+
+  const result = new Float32Array(width * height);
+
+  for (let index = 0; index < result.length; index += 1) {
+    const m = current.data[index] ?? 0;
+    const a = addOn.data[index] ?? 0;
+    const value = mode === 'add'
+      ? m + a
+      : mode === 'subtract'
+        ? m - a
+        : Math.min(m, a);
+    result[index] = clamp01(value);
+  }
+
+  return createSelectionFromMask(width, height, result);
+}
+
+export function invertSelection(selection: Selection | null, width: number, height: number): Selection {
+  const result = new Float32Array(width * height);
+
+  if (!selection) {
+    return createEmptySelection(width, height);
+  }
+
+  for (let index = 0; index < result.length; index += 1) {
+    result[index] = 1 - (selection.data[index] ?? 0);
+  }
+
+  return createSelectionFromMask(width, height, result, selection.feather);
+}
+
+export function rasterizeRectangle(
+  rect: RectShape,
+  { width, height, antialias = true }: RasterShapeOptions,
+): Selection {
+  const data = new Float32Array(width * height);
+  const x0 = Math.min(rect.x, rect.x + rect.w);
+  const y0 = Math.min(rect.y, rect.y + rect.h);
+  const x1 = Math.max(rect.x, rect.x + rect.w);
+  const y1 = Math.max(rect.y, rect.y + rect.h);
+  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let inside = 0;
+
+      for (const sample of samples) {
+        const sx = x + sample.x;
+        const sy = y + sample.y;
+
+        if (sx >= x0 && sx < x1 && sy >= y0 && sy < y1) {
+          inside += 1;
+        }
+      }
+
+      data[row + x] = inside / samples.length;
+    }
+  }
+
+  return createSelectionFromMask(width, height, data);
+}
+
+export function rasterizeEllipse(
+  rect: RectShape,
+  { width, height, antialias = true }: RasterShapeOptions,
+): Selection {
+  const data = new Float32Array(width * height);
+  const x0 = Math.min(rect.x, rect.x + rect.w);
+  const y0 = Math.min(rect.y, rect.y + rect.h);
+  const x1 = Math.max(rect.x, rect.x + rect.w);
+  const y1 = Math.max(rect.y, rect.y + rect.h);
+  const rx = Math.max(0.0001, (x1 - x0) * 0.5);
+  const ry = Math.max(0.0001, (y1 - y0) * 0.5);
+  const cx = x0 + rx;
+  const cy = y0 + ry;
+  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let inside = 0;
+
+      for (const sample of samples) {
+        const dx = (x + sample.x - cx) / rx;
+        const dy = (y + sample.y - cy) / ry;
+
+        if (dx * dx + dy * dy <= 1) {
+          inside += 1;
+        }
+      }
+
+      data[row + x] = inside / samples.length;
+    }
+  }
+
+  return createSelectionFromMask(width, height, data);
+}
+
+export function rasterizePolygon(
+  points: readonly PointShape[],
+  { width, height, antialias = true }: RasterShapeOptions,
+): Selection {
+  const data = new Float32Array(width * height);
+
+  if (points.length < 3) {
+    return createEmptySelection(width, height);
+  }
+
+  const samples = antialias ? AA_SAMPLES : [{ x: 0.5, y: 0.5 }];
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let inside = 0;
+
+      for (const sample of samples) {
+        if (pointInPolygon(x + sample.x, y + sample.y, points)) {
+          inside += 1;
+        }
+      }
+
+      data[row + x] = inside / samples.length;
+    }
+  }
+
+  return createSelectionFromMask(width, height, data);
+}
+
+export function featherSelection(selection: Selection, radius: number, edgeLock = true): Selection {
+  const sigma = Math.max(0, radius) / 3.5;
+
+  if (sigma <= 0) {
+    return cloneSelection(selection);
+  }
+
+  const kernel = gaussianKernel(sigma);
+  const temp = convolveHorizontal(selection.data, selection.width, selection.height, kernel, edgeLock);
+  const blurred = convolveVertical(temp, selection.width, selection.height, kernel, edgeLock);
+  return createSelectionFromMask(selection.width, selection.height, blurred, radius);
+}
+
+export function growSelection(selection: Selection, radius: number): Selection {
+  return morphSelection(selection, Math.max(0, Math.round(radius)), 'max', false);
+}
+
+export function shrinkSelection(selection: Selection, radius: number, edgeLock = true): Selection {
+  return morphSelection(selection, Math.max(0, Math.round(radius)), 'min', edgeLock);
+}
+
+export function borderSelection(selection: Selection, radius: number, feathered = false): Selection {
+  const grow = growSelection(selection, radius);
+  const shrink = shrinkSelection(selection, radius, true);
+  const data = new Float32Array(selection.width * selection.height);
+
+  for (let index = 0; index < data.length; index += 1) {
+    data[index] = clamp01((grow.data[index] ?? 0) - (shrink.data[index] ?? 0));
+  }
+
+  const border = createSelectionFromMask(selection.width, selection.height, data);
+  return feathered ? featherSelection(border, radius, true) : border;
+}
+
+function morphSelection(selection: Selection, radius: number, mode: 'max' | 'min', edgeLock: boolean): Selection {
+  if (radius <= 0) {
+    return cloneSelection(selection);
+  }
+
+  const horizontal = morphHorizontal(selection.data, selection.width, selection.height, radius, mode, edgeLock);
+  const vertical = morphVertical(horizontal, selection.width, selection.height, radius, mode, edgeLock);
+  return createSelectionFromMask(selection.width, selection.height, vertical, selection.feather);
+}
+
+function morphHorizontal(
+  source: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+  mode: 'max' | 'min',
+  edgeLock: boolean,
+): Float32Array {
+  const result = new Float32Array(source.length);
+  const outside = mode === 'min' && edgeLock ? 1 : 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let value = mode === 'max' ? 0 : 1;
+
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const nx = x + dx;
+        const sample = nx < 0 || nx >= width ? outside : source[row + nx] ?? 0;
+        value = mode === 'max' ? Math.max(value, sample) : Math.min(value, sample);
+      }
+
+      result[row + x] = value;
+    }
+  }
+
+  return result;
+}
+
+function morphVertical(
+  source: Float32Array,
+  width: number,
+  height: number,
+  radius: number,
+  mode: 'max' | 'min',
+  edgeLock: boolean,
+): Float32Array {
+  const result = new Float32Array(source.length);
+  const outside = mode === 'min' && edgeLock ? 1 : 0;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let value = mode === 'max' ? 0 : 1;
+
+      for (let dy = -radius; dy <= radius; dy += 1) {
+        const ny = y + dy;
+        const sample = ny < 0 || ny >= height ? outside : source[ny * width + x] ?? 0;
+        value = mode === 'max' ? Math.max(value, sample) : Math.min(value, sample);
+      }
+
+      result[row + x] = value;
+    }
+  }
+
+  return result;
+}
+
+function gaussianKernel(sigma: number): Float32Array {
+  const radius = Math.max(1, Math.ceil(sigma * 3));
+  const kernel = new Float32Array(radius * 2 + 1);
+  let sum = 0;
+
+  for (let index = -radius; index <= radius; index += 1) {
+    const value = Math.exp(-(index * index) / (2 * sigma * sigma));
+    kernel[index + radius] = value;
+    sum += value;
+  }
+
+  for (let index = 0; index < kernel.length; index += 1) {
+    kernel[index] = (kernel[index] ?? 0) / sum;
+  }
+
+  return kernel;
+}
+
+function convolveHorizontal(
+  source: Float32Array,
+  width: number,
+  height: number,
+  kernel: Float32Array,
+  edgeLock: boolean,
+): Float32Array {
+  const result = new Float32Array(source.length);
+  const radius = (kernel.length - 1) / 2;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let value = 0;
+
+      for (let k = -radius; k <= radius; k += 1) {
+        const nx = x + k;
+        const sampleX = edgeLock ? Math.min(width - 1, Math.max(0, nx)) : nx;
+        const sample = sampleX < 0 || sampleX >= width ? 0 : source[row + sampleX] ?? 0;
+        value += sample * (kernel[k + radius] ?? 0);
+      }
+
+      result[row + x] = clamp01(value);
+    }
+  }
+
+  return result;
+}
+
+function convolveVertical(
+  source: Float32Array,
+  width: number,
+  height: number,
+  kernel: Float32Array,
+  edgeLock: boolean,
+): Float32Array {
+  const result = new Float32Array(source.length);
+  const radius = (kernel.length - 1) / 2;
+
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+
+    for (let x = 0; x < width; x += 1) {
+      let value = 0;
+
+      for (let k = -radius; k <= radius; k += 1) {
+        const ny = y + k;
+        const sampleY = edgeLock ? Math.min(height - 1, Math.max(0, ny)) : ny;
+        const sample = sampleY < 0 || sampleY >= height ? 0 : source[sampleY * width + x] ?? 0;
+        value += sample * (kernel[k + radius] ?? 0);
+      }
+
+      result[row + x] = clamp01(value);
+    }
+  }
+
+  return result;
+}
+
+function pointInPolygon(x: number, y: number, points: readonly PointShape[]): boolean {
+  let inside = false;
+  let previous = points.length - 1;
+
+  for (let current = 0; current < points.length; current += 1) {
+    const a = points[current];
+    const b = points[previous];
+
+    if (!a || !b) {
+      continue;
+    }
+
+    const intersects = (a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x;
+
+    if (intersects) {
+      inside = !inside;
+    }
+
+    previous = current;
+  }
+
+  return inside;
 }

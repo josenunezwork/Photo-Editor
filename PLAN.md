@@ -47,7 +47,13 @@ Invert, Desaturate; Gaussian Blur, Unsharp Mask, Sharpen, (Gaussian) Noise, Pixe
 Properties panel edits params live (curves widget, level sliders w/ histogram, etc.).
 **Accept:** each op matches GIMP math; live preview; reorder/toggle nodes; non-destructive; undo/redo.
 
-## M4 — Paint & selection tools  ⬜
+## M4 — Paint & selection tools  ✅
+(done — selection mask model + replace/add/sub/intersect; rect/ellipse marquee, freehand lasso, fuzzy
+select/select-by-color (scanline flood, verified faithful), all/none/invert/feather/grow/shrink/border,
+marching ants; brush/pencil/eraser (GIMP dab engine w/ spacing+hardness falloff, verified), bucket,
+gradient, color picker, mask-edit target; move+arrow nudge, crop, scale transform; undo via GPU snapshots.
+Build clean, rendering verified. Gaps→M6: selection doesn't clip adjustments yet; transform=scale-only
+(no rotation, model lacks field); no lasso-polygon; paint blend modes exposed but normal applied.)
 Tools: Brush, Pencil, Eraser, Bucket Fill, Gradient; Rect/Ellipse Marquee, Free/Polygon Lasso,
 Magic Wand (fuzzy select), Crop, Move, Free Transform (scale/rotate/skew w/ handles), Color Picker,
 Zoom/Hand. Brush engine = GPU-stamped dabs along path, size/hardness/opacity/flow/spacing, pressure-ready.

@@ -3,11 +3,26 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type Wheel
 import { FilePlus2, FolderOpen, Maximize2, Sparkles } from 'lucide-react';
 
 import { Compositor } from '@/engine/Compositor';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import { createId, type Layer } from '@/model/Layer';
+import {
+  featherSelection,
+  createSelectionFromMask,
+  rasterizeEllipse,
+  rasterizePolygon,
+  rasterizeRectangle,
+  type PointShape,
+  type RectShape,
+  type Selection,
+} from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
 import { decodeToDocument } from '@/lib/image/open';
 import { useEditorStore, type LayerThumbnail, type NewDocumentFill } from '@/state/editorStore';
 import { IconButton, Tooltip } from '@/ui/primitives';
+import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color';
+import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
+import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
+import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
 import { useCanvasActionsRegistry, type NewDocumentRequest } from './CanvasActionsContext';
 
 interface LocalPoint {
@@ -23,6 +38,52 @@ interface PanState {
   panY: number;
 }
 
+interface StrokeSession {
+  pointerId: number;
+  layerId: string;
+  targetKind: 'layer' | 'mask';
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: BrushStroke;
+}
+
+interface MoveSession {
+  pointerId: number;
+  before: EditorDocument;
+  layerId: string;
+  start: LocalPoint;
+  offset: LocalPoint;
+}
+
+interface RectInteraction {
+  type: 'marquee' | 'crop' | 'transform';
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+}
+
+interface LassoInteraction {
+  type: 'lasso';
+  points: PointShape[];
+}
+
+interface GradientInteraction {
+  type: 'gradient';
+  start: LocalPoint;
+  current: LocalPoint;
+}
+
+type CanvasInteraction = RectInteraction | LassoInteraction | GradientInteraction | null;
+
+interface DrawableTarget {
+  layer: Layer;
+  kind: 'layer' | 'mask';
+  width: number;
+  height: number;
+  offset: LocalPoint;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -36,12 +97,174 @@ function firstImageFile(fileList: FileList | File[]): File | null {
   return Array.from(fileList).find((file) => file.type.startsWith('image/')) ?? null;
 }
 
+function activeRasterLayer(document: EditorDocument | null): Layer | null {
+  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  return layer?.type === 'raster' && !layer.locked ? layer : null;
+}
+
+function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean): RectShape {
+  let x0 = a.x;
+  let y0 = a.y;
+  let x1 = b.x;
+  let y1 = b.y;
+
+  if (shiftKey) {
+    const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    x1 = x0 + Math.sign(x1 - x0 || 1) * size;
+    y1 = y0 + Math.sign(y1 - y0 || 1) * size;
+  }
+
+  if (altKey) {
+    x0 = a.x - (x1 - a.x);
+    y0 = a.y - (y1 - a.y);
+  }
+
+  const x = Math.min(x0, x1);
+  const y = Math.min(y0, y1);
+  return {
+    x,
+    y,
+    w: Math.abs(x1 - x0),
+    h: Math.abs(y1 - y0),
+  };
+}
+
+function clampRectToDocument(rect: RectShape, document: EditorDocument): RectShape {
+  const x0 = Math.max(0, Math.min(document.width, rect.x));
+  const y0 = Math.max(0, Math.min(document.height, rect.y));
+  const x1 = Math.max(0, Math.min(document.width, rect.x + rect.w));
+  const y1 = Math.max(0, Math.min(document.height, rect.y + rect.h));
+
+  return {
+    x: Math.min(x0, x1),
+    y: Math.min(y0, y1),
+    w: Math.abs(x1 - x0),
+    h: Math.abs(y1 - y0),
+  };
+}
+
+function rectHasArea(rect: RectShape): boolean {
+  return rect.w >= 1 && rect.h >= 1;
+}
+
+function selectionValue(selection: Selection | null, x: number, y: number): number {
+  if (!selection) {
+    return 1;
+  }
+
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+
+  if (ix < 0 || iy < 0 || ix >= selection.width || iy >= selection.height) {
+    return 0;
+  }
+
+  return selection.data[iy * selection.width + ix] ?? 0;
+}
+
+function coverageFromSelection(
+  target: DrawableTarget,
+  region: Selection,
+  documentSelection: Selection | null,
+  regionIsDocumentSized: boolean,
+): Uint8Array {
+  const data = new Float32Array(target.width * target.height);
+
+  for (let y = 0; y < target.height; y += 1) {
+    for (let x = 0; x < target.width; x += 1) {
+      const docX = target.offset.x + x;
+      const docY = target.offset.y + y;
+      const regionValue = regionIsDocumentSized
+        ? selectionValue(region, docX, docY)
+        : selectionValue(region, x, y);
+      data[y * target.width + x] = regionValue * selectionValue(documentSelection, docX, docY);
+    }
+  }
+
+  return coverageToTextureBytes(data);
+}
+
+function updateLayerOffset(document: EditorDocument, layerId: string, offset: LocalPoint): EditorDocument {
+  return updateLayer(document, layerId, (layer) => ({ ...layer, offset }));
+}
+
+function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
+  const data = new Float32Array(document.width * document.height);
+
+  for (let y = 0; y < selection.height; y += 1) {
+    const docY = Math.floor(layer.offset.y + y);
+
+    if (docY < 0 || docY >= document.height) {
+      continue;
+    }
+
+    for (let x = 0; x < selection.width; x += 1) {
+      const docX = Math.floor(layer.offset.x + x);
+
+      if (docX < 0 || docX >= document.width) {
+        continue;
+      }
+
+      data[docY * document.width + docX] = selection.data[y * selection.width + x] ?? 0;
+    }
+  }
+
+  return createSelectionFromMask(document.width, document.height, data, selection.feather);
+}
+
+function drawMarchingAnts(
+  context: CanvasRenderingContext2D,
+  selection: Selection,
+  viewport: { zoom: number; panX: number; panY: number },
+  phase: number,
+): void {
+  const drawSegments = (strokeStyle: string, offset: number) => {
+    context.save();
+    context.strokeStyle = strokeStyle;
+    context.lineWidth = 1;
+    context.setLineDash([4, 4]);
+    context.lineDashOffset = -phase + offset;
+    context.beginPath();
+
+    for (let y = 0; y < selection.height; y += 1) {
+      for (let x = 0; x < selection.width; x += 1) {
+        const value = (selection.data[y * selection.width + x] ?? 0) >= 0.5;
+        const right = x + 1 < selection.width ? (selection.data[y * selection.width + x + 1] ?? 0) >= 0.5 : false;
+        const down = y + 1 < selection.height ? (selection.data[(y + 1) * selection.width + x] ?? 0) >= 0.5 : false;
+        const sx = viewport.panX + x * viewport.zoom;
+        const sy = viewport.panY + y * viewport.zoom;
+
+        if (value !== right) {
+          const px = sx + viewport.zoom;
+          context.moveTo(px, sy);
+          context.lineTo(px, sy + viewport.zoom);
+        }
+
+        if (value !== down) {
+          const py = sy + viewport.zoom;
+          context.moveTo(sx, py);
+          context.lineTo(sx + viewport.zoom, py);
+        }
+      }
+    }
+
+    context.stroke();
+    context.restore();
+  };
+
+  drawSegments('rgba(0,0,0,0.9)', 0);
+  drawSegments('rgba(255,255,255,0.95)', 4);
+}
+
 export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const compositorRef = useRef<Compositor | null>(null);
   const panRef = useRef<PanState | null>(null);
+  const strokeRef = useRef<StrokeSession | null>(null);
+  const moveRef = useRef<MoveSession | null>(null);
   const spacePressedRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const dirtyRef = useRef(true);
@@ -64,8 +287,24 @@ export function CanvasView() {
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
   const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
+  const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
+  const toolOptions = useEditorStore((state) => state.toolOptions);
+  const foregroundColor = useEditorStore((state) => state.foregroundColor);
+  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
+  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+  const applySelection = useEditorStore((state) => state.applySelection);
+  const selectAll = useEditorStore((state) => state.selectAll);
+  const selectNone = useEditorStore((state) => state.selectNone);
+  const invertSelection = useEditorStore((state) => state.invertSelection);
+  const previewDocument = useEditorStore((state) => state.previewDocument);
+  const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
+  const commitCompletedResourceCommand = useEditorStore((state) => state.commitCompletedResourceCommand);
+  const commitCompletedDocumentResourceCommand = useEditorStore((state) => state.commitCompletedDocumentResourceCommand);
+  const markDocumentDirty = useEditorStore((state) => state.markDocumentDirty);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
+  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
   const [dragActive, setDragActive] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
@@ -93,7 +332,18 @@ export function CanvasView() {
         createMask: (layer, fill) => compositor.createMask(layer, fill),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
+        copyMask: (layerId, targetId) => compositor.copyMaskTexture(layerId, targetId),
+        restoreMask: (sourceId, layerId) => compositor.restoreMaskTexture(sourceId, layerId),
+        replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
+        uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase) =>
+          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase),
+        applyImage: (layerId, kind, width, height, pixels, opacity) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
+        resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
+          compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
       });
     } catch (error) {
@@ -110,8 +360,9 @@ export function CanvasView() {
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
+    const overlay = overlayRef.current;
 
-    if (!container || !canvas) {
+    if (!container || !canvas || !overlay) {
       return undefined;
     }
 
@@ -128,8 +379,15 @@ export function CanvasView() {
         canvas.height = pixelHeight;
       }
 
+      if (overlay.width !== pixelWidth || overlay.height !== pixelHeight) {
+        overlay.width = pixelWidth;
+        overlay.height = pixelHeight;
+      }
+
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      overlay.style.width = canvas.style.width;
+      overlay.style.height = canvas.style.height;
       setCanvasSize({ width, height, dpr });
       dirtyRef.current = true;
     };
@@ -170,6 +428,117 @@ export function CanvasView() {
 
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    const overlay = overlayRef.current;
+    const context = overlay?.getContext('2d');
+
+    if (!overlay || !context) {
+      return undefined;
+    }
+
+    const toScreen = (point: LocalPoint): LocalPoint => ({
+      x: viewport.panX + point.x * viewport.zoom,
+      y: viewport.panY + point.y * viewport.zoom,
+    });
+
+    const drawRect = (rect: RectShape, accent = '#3b82f6') => {
+      const a = toScreen({ x: rect.x, y: rect.y });
+      const w = rect.w * viewport.zoom;
+      const h = rect.h * viewport.zoom;
+      context.strokeStyle = accent;
+      context.lineWidth = 1;
+      context.setLineDash([]);
+      context.strokeRect(a.x, a.y, w, h);
+
+      for (const handle of [
+        [a.x, a.y],
+        [a.x + w / 2, a.y],
+        [a.x + w, a.y],
+        [a.x, a.y + h / 2],
+        [a.x + w, a.y + h / 2],
+        [a.x, a.y + h],
+        [a.x + w / 2, a.y + h],
+        [a.x + w, a.y + h],
+      ] as const) {
+        context.fillStyle = '#1f1f22';
+        context.strokeStyle = accent;
+        context.fillRect(handle[0] - 4, handle[1] - 4, 8, 8);
+        context.strokeRect(handle[0] - 4, handle[1] - 4, 8, 8);
+      }
+    };
+
+    const draw = () => {
+      context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
+      context.clearRect(0, 0, canvasSize.width, canvasSize.height);
+
+      if (document?.selection?.bounds) {
+        drawMarchingAnts(context, document.selection, viewport, performance.now() / 80);
+      }
+
+      if (interaction?.type === 'marquee') {
+        drawRect(interaction.rect);
+      } else if (interaction?.type === 'lasso') {
+        context.setLineDash([]);
+        context.strokeStyle = '#5a98ff';
+        context.lineWidth = 1;
+        context.beginPath();
+        interaction.points.forEach((point, index) => {
+          const screen = toScreen(point);
+
+          if (index === 0) {
+            context.moveTo(screen.x, screen.y);
+          } else {
+            context.lineTo(screen.x, screen.y);
+          }
+        });
+        context.stroke();
+      } else if (interaction?.type === 'gradient') {
+        const start = toScreen(interaction.start);
+        const end = toScreen(interaction.current);
+        context.setLineDash([]);
+        context.strokeStyle = '#5a98ff';
+        context.lineWidth = 1;
+        context.beginPath();
+        context.moveTo(start.x, start.y);
+        context.lineTo(end.x, end.y);
+        context.stroke();
+        context.fillStyle = '#3b82f6';
+        context.fillRect(start.x - 3, start.y - 3, 6, 6);
+        context.fillRect(end.x - 3, end.y - 3, 6, 6);
+      } else if (interaction?.type === 'crop') {
+        drawRect(interaction.rect, '#5a98ff');
+        const a = toScreen({ x: interaction.rect.x, y: interaction.rect.y });
+        const w = interaction.rect.w * viewport.zoom;
+        const h = interaction.rect.h * viewport.zoom;
+        context.strokeStyle = 'rgba(236,236,240,0.45)';
+        context.beginPath();
+        context.moveTo(a.x + w / 3, a.y);
+        context.lineTo(a.x + w / 3, a.y + h);
+        context.moveTo(a.x + (w * 2) / 3, a.y);
+        context.lineTo(a.x + (w * 2) / 3, a.y + h);
+        context.moveTo(a.x, a.y + h / 3);
+        context.lineTo(a.x + w, a.y + h / 3);
+        context.moveTo(a.x, a.y + (h * 2) / 3);
+        context.lineTo(a.x + w, a.y + (h * 2) / 3);
+        context.stroke();
+      } else if (interaction?.type === 'transform') {
+        drawRect(interaction.rect, '#5a98ff');
+      } else if (activeTool === 'transform' && document) {
+        const layer = activeRasterLayer(document);
+
+        if (layer) {
+          drawRect({ x: layer.offset.x, y: layer.offset.y, w: layer.size.w, h: layer.size.h }, '#5a98ff');
+        }
+      }
+
+      frame = window.requestAnimationFrame(draw);
+    };
+
+    frame = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, viewport]);
 
   useEffect(() => {
     const compositor = compositorRef.current;
@@ -301,6 +670,30 @@ export function CanvasView() {
         return;
       }
 
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        selectAll();
+        event.preventDefault();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') {
+        selectNone();
+        event.preventDefault();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'i') {
+        invertSelection();
+        event.preventDefault();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 't') {
+        useEditorStore.getState().setActiveTool('transform');
+        event.preventDefault();
+        return;
+      }
+
       if (event.code === 'Space') {
         spacePressedRef.current = true;
         setSpacePanning(true);
@@ -357,7 +750,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [actualSize, fitToWindow, openImage, redo, showZoomReadout, undo]);
+  }, [actualSize, fitToWindow, invertSelection, openImage, redo, selectAll, selectNone, showZoomReadout, undo]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -392,27 +785,636 @@ export function CanvasView() {
     [document, setCursor, viewport.panX, viewport.panY, viewport.zoom],
   );
 
+  const screenToDocument = useCallback(
+    (point: LocalPoint): LocalPoint => ({
+      x: (point.x - viewport.panX) / viewport.zoom,
+      y: (point.y - viewport.panY) / viewport.zoom,
+    }),
+    [viewport.panX, viewport.panY, viewport.zoom],
+  );
+
+  const getDrawableTarget = useCallback((): DrawableTarget | null => {
+    const layer = activeRasterLayer(document);
+
+    if (!document || !layer) {
+      return null;
+    }
+
+    const kind = activeEditTarget?.layerId === layer.id && activeEditTarget.kind === 'mask' && layer.hasMask ? 'mask' : 'layer';
+    return {
+      layer,
+      kind,
+      width: layer.size.w,
+      height: layer.size.h,
+      offset: layer.offset,
+    };
+  }, [activeEditTarget, document]);
+
+  const copyTarget = useCallback(
+    (target: DrawableTarget, backupId: string) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      if (target.kind === 'mask') {
+        bridge?.copyMask(target.layer.id, backupId);
+      } else {
+        bridge?.copyLayer(target.layer.id, backupId);
+      }
+    },
+    [],
+  );
+
+  const restoreTarget = useCallback(
+    (target: DrawableTarget, backupId: string) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      if (target.kind === 'mask') {
+        bridge?.restoreMask(backupId, target.layer.id);
+      } else {
+        bridge?.restoreLayer(backupId, target.layer.id);
+      }
+    },
+    [],
+  );
+
+  const applyCoverage = useCallback(
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean) => {
+      const fg = hexToRgba(foregroundColor);
+      const maskValue = lumaSrgb(fg);
+      const color = target.kind === 'mask'
+        ? [maskValue, maskValue, maskValue, 1] as const
+        : rgbaToLinearTuple(fg);
+      useEditorStore.getState().resourceBridge?.applyCoverage(
+        target.layer.id,
+        target.kind,
+        target.width,
+        target.height,
+        coverage,
+        color,
+        toolOptions.brushOpacity / 100,
+        erase,
+      );
+      dirtyRef.current = true;
+    },
+    [foregroundColor, toolOptions.brushOpacity],
+  );
+
+  const applyImage = useCallback(
+    (target: DrawableTarget, pixels: Uint8Array, opacity: number) => {
+      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity);
+      dirtyRef.current = true;
+    },
+    [],
+  );
+
+  const beginPaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const target = getDrawableTarget();
+
+      if (!target) {
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      const backupId = createId('paint-backup');
+      copyTarget(target, backupId);
+      const stroke = beginBrushStroke(
+        target.width,
+        target.height,
+        target.offset,
+        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        {
+          size: toolOptions.brushSize,
+          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        },
+        document?.selection ?? null,
+      );
+      strokeRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        targetKind: target.kind,
+        width: target.width,
+        height: target.height,
+        backupId,
+        stroke,
+      };
+      applyCoverage(target, coverageToTextureBytes(stroke.coverage), activeTool === 'eraser');
+      return true;
+    },
+    [activeTool, applyCoverage, copyTarget, document, getDrawableTarget, toolOptions],
+  );
+
+  const continuePaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = strokeRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || session.pointerId !== event.pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      extendBrushStroke(
+        session.stroke,
+        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        {
+          size: toolOptions.brushSize,
+          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        },
+        document?.selection ?? null,
+      );
+      restoreTarget(target, session.backupId);
+      applyCoverage(target, coverageToTextureBytes(session.stroke.coverage), activeTool === 'eraser');
+      return true;
+    },
+    [activeTool, applyCoverage, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const finishPaint = useCallback(
+    (pointerId: number) => {
+      const session = strokeRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || session.pointerId !== pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        return;
+      }
+
+      const finalId = createId('paint-final');
+      copyTarget(target, finalId);
+      const backupId = session.backupId;
+      const label = activeTool === 'eraser' ? 'Erase stroke' : activeTool === 'pencil' ? 'Pencil stroke' : 'Brush stroke';
+      commitCompletedResourceCommand(
+        label,
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+      );
+      strokeRef.current = null;
+    },
+    [activeTool, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+  );
+
+  const runBucketFill = useCallback(
+    (docPoint: LocalPoint) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+
+      if (!compositor || !currentDocument || !target) {
+        return;
+      }
+
+      const sourceIsDocument = toolOptions.bucketSampleMerged;
+      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
+
+      if (!sourcePixels) {
+        return;
+      }
+
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(docPoint.x - target.offset.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(docPoint.y - target.offset.y);
+
+      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
+        return;
+      }
+
+      const pixelBuffer: PixelBuffer = sourcePixels;
+      const region = toolOptions.bucketContiguous
+        ? fuzzySelect(pixelBuffer, sx, sy, {
+            threshold: toolOptions.bucketThreshold,
+            criterion: toolOptions.bucketCriterion,
+            antialias: toolOptions.bucketAntialias,
+            diagonal: false,
+          })
+        : selectByColor(pixelBuffer, sy * sourcePixels.width + sx, {
+            threshold: toolOptions.bucketThreshold,
+            criterion: toolOptions.bucketCriterion,
+            antialias: toolOptions.bucketAntialias,
+          });
+      const coverage = coverageFromSelection(target, region, currentDocument.selection, sourceIsDocument);
+      const backupId = createId('bucket-backup');
+      const finalId = createId('bucket-final');
+      copyTarget(target, backupId);
+      applyCoverage(target, coverage, false);
+      copyTarget(target, finalId);
+      commitCompletedResourceCommand(
+        'Bucket fill',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+      );
+    },
+    [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const runWandSelect = useCallback(
+    (docPoint: LocalPoint) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!compositor || !currentDocument || !layer) {
+        return;
+      }
+
+      const sourceIsDocument = toolOptions.wandSampleMerged;
+      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(layer);
+
+      if (!sourcePixels) {
+        return;
+      }
+
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(docPoint.x - layer.offset.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(docPoint.y - layer.offset.y);
+
+      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
+        return;
+      }
+
+      const rawSelection = toolOptions.wandContiguous
+        ? fuzzySelect(sourcePixels, sx, sy, {
+            threshold: toolOptions.wandThreshold,
+            criterion: toolOptions.wandCriterion,
+            antialias: toolOptions.wandAntialias,
+            diagonal: false,
+          })
+        : selectByColor(sourcePixels, sy * sourcePixels.width + sx, {
+            threshold: toolOptions.wandThreshold,
+            criterion: toolOptions.wandCriterion,
+            antialias: toolOptions.wandAntialias,
+          });
+      const selection = sourceIsDocument ? rawSelection : layerSelectionToDocument(currentDocument, layer, rawSelection);
+      applySelection(toolOptions.wandFeather > 0 ? featherSelection(selection, toolOptions.wandFeather, true) : selection, toolOptions.selectionMode, 'Fuzzy select');
+    },
+    [applySelection, toolOptions],
+  );
+
+  const runPicker = useCallback(
+    (docPoint: LocalPoint, background: boolean) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!compositor || !currentDocument) {
+        return;
+      }
+
+      const color = compositor.sampleCompositePixel(currentDocument, Math.floor(docPoint.x), Math.floor(docPoint.y));
+
+      if (!color) {
+        return;
+      }
+
+      if (background) {
+        setBackgroundColor(rgbaToHex(color));
+      } else {
+        setForegroundColor(rgbaToHex(color));
+      }
+    },
+    [setBackgroundColor, setForegroundColor],
+  );
+
+  const commitGradient = useCallback(
+    (line: GradientLine) => {
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+
+      if (!currentDocument || !target) {
+        return;
+      }
+
+      const layerLine = {
+        start: { x: line.start.x - target.offset.x, y: line.start.y - target.offset.y },
+        end: { x: line.end.x - target.offset.x, y: line.end.y - target.offset.y },
+      };
+      const pixels = createGradientPixels(
+        target.width,
+        target.height,
+        target.offset,
+        layerLine,
+        foregroundColor,
+        backgroundColor,
+        {
+          shape: toolOptions.gradientShape,
+          colorMode: toolOptions.gradientColorMode,
+          blendSpace: toolOptions.gradientBlendSpace,
+          reverse: toolOptions.gradientReverse,
+          dither: toolOptions.gradientDither,
+        },
+        currentDocument.selection,
+      );
+      const backupId = createId('gradient-backup');
+      const finalId = createId('gradient-final');
+      copyTarget(target, backupId);
+      applyImage(target, pixels, toolOptions.brushOpacity / 100);
+      copyTarget(target, finalId);
+      commitCompletedResourceCommand(
+        'Gradient fill',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+      );
+    },
+    [
+      applyImage,
+      backgroundColor,
+      commitCompletedResourceCommand,
+      copyTarget,
+      foregroundColor,
+      getDrawableTarget,
+      restoreTarget,
+      toolOptions,
+    ],
+  );
+
+  const commitCrop = useCallback(
+    (rect: RectShape) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!bridge || !currentDocument) {
+        return;
+      }
+
+      const crop = clampRectToDocument(rect, currentDocument);
+
+      if (!rectHasArea(crop)) {
+        return;
+      }
+
+      const backups: Array<{ layer: Layer; layerBackup?: string; maskBackup?: string }> = [];
+
+      for (const layer of currentDocument.layers) {
+        if (layer.type !== 'raster') {
+          continue;
+        }
+
+        const layerBackup = createId('crop-layer-backup');
+        bridge.copyLayer(layer.id, layerBackup);
+        const entry: { layer: Layer; layerBackup?: string; maskBackup?: string } = { layer, layerBackup };
+
+        if (layer.hasMask) {
+          const maskBackup = createId('crop-mask-backup');
+          bridge.copyMask(layer.id, maskBackup);
+          entry.maskBackup = maskBackup;
+        }
+
+        backups.push(entry);
+      }
+
+      for (const entry of backups) {
+        bridge.resampleDrawable(
+          entry.layer.id,
+          'layer',
+          { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
+          Math.max(1, Math.round(crop.w)),
+          Math.max(1, Math.round(crop.h)),
+        );
+
+        if (entry.layer.hasMask) {
+          bridge.resampleDrawable(
+            entry.layer.id,
+            'mask',
+            { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
+            Math.max(1, Math.round(crop.w)),
+            Math.max(1, Math.round(crop.h)),
+          );
+        }
+      }
+
+      const afterLayers = currentDocument.layers.map((layer) => ({
+        ...layer,
+        size: { w: Math.max(1, Math.round(crop.w)), h: Math.max(1, Math.round(crop.h)) },
+        offset: { x: 0, y: 0 },
+      }));
+      const after = {
+        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
+        width: Math.max(1, Math.round(crop.w)),
+        height: Math.max(1, Math.round(crop.h)),
+      };
+      commitCompletedDocumentResourceCommand(
+        'Crop',
+        currentDocument,
+        after,
+        () => {
+          for (const entry of backups) {
+            if (entry.layerBackup) bridge.replaceLayer(entry.layerBackup, entry.layer.id);
+            if (entry.maskBackup) bridge.replaceMask(entry.maskBackup, entry.layer.id);
+          }
+          for (const entry of backups) {
+            bridge.resampleDrawable(
+              entry.layer.id,
+              'layer',
+              { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
+              Math.max(1, Math.round(crop.w)),
+              Math.max(1, Math.round(crop.h)),
+            );
+            if (entry.layer.hasMask) {
+              bridge.resampleDrawable(
+                entry.layer.id,
+                'mask',
+                { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
+                Math.max(1, Math.round(crop.w)),
+                Math.max(1, Math.round(crop.h)),
+              );
+            }
+          }
+        },
+        () => {
+          for (const entry of backups) {
+            if (entry.layerBackup) bridge.replaceLayer(entry.layerBackup, entry.layer.id);
+            if (entry.maskBackup) bridge.replaceMask(entry.maskBackup, entry.layer.id);
+          }
+        },
+      );
+      setInteraction(null);
+    },
+    [commitCompletedDocumentResourceCommand],
+  );
+
+  const commitTransform = useCallback(
+    (rect: RectShape) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const currentDocument = useEditorStore.getState().document;
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!bridge || !currentDocument || !layer || !rectHasArea(rect)) {
+        return;
+      }
+
+      const layerBackup = createId('transform-layer-backup');
+      const maskBackup = layer.hasMask ? createId('transform-mask-backup') : null;
+      bridge.copyLayer(layer.id, layerBackup);
+
+      if (maskBackup) {
+        bridge.copyMask(layer.id, maskBackup);
+      }
+
+      const nextWidth = Math.max(1, Math.round(rect.w));
+      const nextHeight = Math.max(1, Math.round(rect.h));
+      bridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
+
+      if (layer.hasMask) {
+        bridge.resampleDrawable(layer.id, 'mask', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
+      }
+
+      const after = updateLayer(currentDocument, layer.id, (current) => ({
+        ...current,
+        offset: { x: Math.round(rect.x), y: Math.round(rect.y) },
+        size: { w: nextWidth, h: nextHeight },
+      }));
+      commitCompletedDocumentResourceCommand(
+        'Free transform',
+        currentDocument,
+        after,
+        () => {
+          bridge.replaceLayer(layerBackup, layer.id);
+          if (maskBackup) bridge.replaceMask(maskBackup, layer.id);
+          bridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
+          if (layer.hasMask) {
+            bridge.resampleDrawable(layer.id, 'mask', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
+          }
+        },
+        () => {
+          bridge.replaceLayer(layerBackup, layer.id);
+          if (maskBackup) bridge.replaceMask(maskBackup, layer.id);
+        },
+      );
+      setInteraction(null);
+    },
+    [commitCompletedDocumentResourceCommand],
+  );
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!document) {
       return;
     }
 
     const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
+    const point = getLocalPoint(event.clientX, event.clientY);
 
-    if (!shouldPan) {
+    if (shouldPan) {
+      panRef.current = {
+        pointerId: event.pointerId,
+        startX: point.x,
+        startY: point.y,
+        panX: viewport.panX,
+        panY: viewport.panY,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setIsPanning(true);
+      event.preventDefault();
       return;
     }
 
-    const point = getLocalPoint(event.clientX, event.clientY);
-    panRef.current = {
-      pointerId: event.pointerId,
-      startX: point.x,
-      startY: point.y,
-      panX: viewport.panX,
-      panY: viewport.panY,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setIsPanning(true);
+    const docPoint = screenToDocument(point);
+
+    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+      return;
+    }
+
+    if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
+      if (beginPaint(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'bucket') {
+      runBucketFill(docPoint);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'wand') {
+      runWandSelect(docPoint);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'picker') {
+      runPicker(docPoint, event.altKey);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'move') {
+      const layer = activeRasterLayer(document);
+
+      if (!layer) {
+        return;
+      }
+
+      moveRef.current = {
+        pointerId: event.pointerId,
+        before: document,
+        layerId: layer.id,
+        start: docPoint,
+        offset: layer.offset,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'marquee' || activeTool === 'crop') {
+      setInteraction({
+        type: activeTool,
+        start: docPoint,
+        current: docPoint,
+        rect: normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey),
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'lasso') {
+      setInteraction({ type: 'lasso', points: [docPoint] });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'gradient') {
+      setInteraction({ type: 'gradient', start: docPoint, current: docPoint });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'transform') {
+      const layer = activeRasterLayer(document);
+
+      if (!layer) {
+        return;
+      }
+
+      setInteraction({
+        type: 'transform',
+        start: { x: layer.offset.x, y: layer.offset.y },
+        current: docPoint,
+        rect: {
+          x: layer.offset.x,
+          y: layer.offset.y,
+          w: Math.max(1, docPoint.x - layer.offset.x),
+          h: Math.max(1, docPoint.y - layer.offset.y),
+        },
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
     event.preventDefault();
   };
 
@@ -430,22 +1432,166 @@ export function CanvasView() {
     }
 
     updateCursor(point);
-  };
+    const docPoint = screenToDocument(point);
 
-  const endPan = (event: PointerEvent<HTMLElement>) => {
-    const pan = panRef.current;
-
-    if (!pan || pan.pointerId !== event.pointerId) {
+    if (continuePaint(event, docPoint)) {
+      event.preventDefault();
       return;
     }
 
-    panRef.current = null;
-    setIsPanning(false);
+    const move = moveRef.current;
+
+    if (move && move.pointerId === event.pointerId && document) {
+      const dx = docPoint.x - move.start.x;
+      const dy = docPoint.y - move.start.y;
+      previewDocument(updateLayerOffset(move.before, move.layerId, { x: move.offset.x + dx, y: move.offset.y + dy }));
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'marquee' || interaction?.type === 'crop') {
+      setInteraction({
+        ...interaction,
+        current: docPoint,
+        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+      });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'transform') {
+      setInteraction({
+        ...interaction,
+        current: docPoint,
+        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
+      });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'lasso') {
+      const last = interaction.points[interaction.points.length - 1];
+
+      if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
+        setInteraction({ type: 'lasso', points: [...interaction.points, docPoint] });
+      }
+
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'gradient') {
+      setInteraction({ ...interaction, current: docPoint });
+      event.preventDefault();
+    }
+  };
+
+  const endPointer = (event: PointerEvent<HTMLElement>) => {
+    const pan = panRef.current;
+
+    if (pan && pan.pointerId === event.pointerId) {
+      panRef.current = null;
+      setIsPanning(false);
+
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      return;
+    }
+
+    finishPaint(event.pointerId);
+
+    const move = moveRef.current;
+
+    if (move && move.pointerId === event.pointerId) {
+      const after = useEditorStore.getState().document;
+      moveRef.current = null;
+
+      if (after && after !== move.before) {
+        commitDocumentChange('Move layer', move.before, after);
+      }
+    }
+
+    if (document && interaction?.type === 'marquee') {
+      const rect = clampRectToDocument(interaction.rect, document);
+
+      if (rectHasArea(rect)) {
+        const selection = toolOptions.marqueeShape === 'ellipse'
+          ? rasterizeEllipse(rect, { width: document.width, height: document.height, antialias: true })
+          : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
+        applySelection(
+          toolOptions.featherRadius > 0 ? featherSelection(selection, toolOptions.featherRadius, true) : selection,
+          toolOptions.selectionMode,
+          'Marquee select',
+        );
+      }
+
+      setInteraction(null);
+    } else if (document && interaction?.type === 'lasso') {
+      if (interaction.points.length >= 3) {
+        applySelection(
+          rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true }),
+          toolOptions.selectionMode,
+          'Lasso select',
+        );
+      }
+
+      setInteraction(null);
+    } else if (interaction?.type === 'gradient') {
+      commitGradient({ start: interaction.start, end: interaction.current });
+      setInteraction(null);
+    }
 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform')) {
+        setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'crop') {
+        commitCrop(interaction.rect);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'transform') {
+        commitTransform(interaction.rect);
+        event.preventDefault();
+        return;
+      }
+
+      if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        const currentDocument = useEditorStore.getState().document;
+        const layer = activeRasterLayer(currentDocument);
+
+        if (!currentDocument || !layer) {
+          return;
+        }
+
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const after = updateLayerOffset(currentDocument, layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy });
+        commitDocumentChange('Nudge layer', currentDocument, after);
+        event.preventDefault();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTool, commitCrop, commitDocumentChange, commitTransform, interaction]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -490,15 +1636,16 @@ export function CanvasView() {
           void openImage(file);
         }
       }}
-      onPointerCancel={endPan}
+      onPointerCancel={endPointer}
       onPointerDown={onPointerDown}
       onPointerLeave={() => setCursor(null)}
       onPointerMove={onPointerMove}
-      onPointerUp={endPan}
+      onPointerUp={endPointer}
       onWheel={onWheel}
       ref={containerRef}
     >
       <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
+      <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
       <input
         accept="image/png,image/jpeg,image/webp,image/*"
         className="hidden"

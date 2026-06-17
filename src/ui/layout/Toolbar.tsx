@@ -5,6 +5,7 @@ import {
   Crop,
   Droplets,
   Eraser,
+  Frame,
   Hand,
   Lasso,
   MousePointer2,
@@ -31,6 +32,7 @@ interface ToolDefinition {
 
 const tools: ToolDefinition[] = [
   { id: 'move', label: 'Move', shortcut: 'V', icon: Move },
+  { id: 'transform', label: 'Free Transform', shortcut: 'Cmd+T', icon: Frame },
   { id: 'marquee', label: 'Marquee', shortcut: 'M', icon: SquareDashed },
   { id: 'lasso', label: 'Lasso', shortcut: 'L', icon: Lasso },
   { id: 'wand', label: 'Magic Wand', shortcut: 'W', icon: WandSparkles },
@@ -52,6 +54,8 @@ export function Toolbar() {
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
+  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
 
   return (
     <aside className="flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2">
@@ -81,16 +85,30 @@ export function Toolbar() {
         })}
       </div>
       <div className="relative mb-1 mt-2 h-10 w-10">
-        <div
+        <label
           aria-label="Background color"
-          className="absolute bottom-0 right-0 h-6 w-6 rounded border border-strong shadow-sm"
+          className="focus-ring absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm"
           style={{ backgroundColor }}
-        />
-        <div
+        >
+          <input
+            className="h-full w-full cursor-pointer opacity-0"
+            onChange={(event) => setBackgroundColor(event.currentTarget.value)}
+            type="color"
+            value={backgroundColor}
+          />
+        </label>
+        <label
           aria-label="Foreground color"
-          className="absolute left-0 top-0 h-7 w-7 rounded border border-primary shadow-sm"
+          className="focus-ring absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm"
           style={{ backgroundColor: foregroundColor }}
-        />
+        >
+          <input
+            className="h-full w-full cursor-pointer opacity-0"
+            onChange={(event) => setForegroundColor(event.currentTarget.value)}
+            type="color"
+            value={foregroundColor}
+          />
+        </label>
         <MousePointer2 aria-hidden="true" className="absolute bottom-0 left-0 h-3 w-3 text-muted" />
       </div>
     </aside>

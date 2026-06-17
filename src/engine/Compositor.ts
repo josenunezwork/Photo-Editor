@@ -2,6 +2,7 @@ import type { Document } from '@/model/Document';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
+import type { RgbaColor } from '@/lib/color';
 
 import { getBlendModeDefinition } from './blendModes';
 import { ResourceManager } from './ResourceManager';
@@ -204,6 +205,96 @@ const histogramFragmentShader = [
   '}',
 ].join('\n');
 
+const paintCoverageFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform sampler2D uCoverage;',
+  'uniform vec4 uColor;',
+  'uniform float uOpacity;',
+  'uniform int uMode;',
+  'out vec4 outColor;',
+  'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
+  '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
+  '  float outA = srcA + dst.a * (1.0 - srcA);',
+  '  vec3 premul = src.rgb * srcA + dst.rgb * dst.a * (1.0 - srcA);',
+  '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
+  '  return vec4(rgb, outA);',
+  '}',
+  'void main() {',
+  '  vec4 dst = texture(uSource, vUv);',
+  '  float cov = texture(uCoverage, vec2(vUv.x, 1.0 - vUv.y)).r * clamp(uOpacity, 0.0, 1.0);',
+  '  if (uMode == 1) {',
+  '    outColor = vec4(dst.rgb, dst.a * (1.0 - cov));',
+  '  } else if (uMode == 2) {',
+  '    float value = mix(dst.r, uColor.r, cov);',
+  '    outColor = vec4(vec3(value), 1.0);',
+  '  } else {',
+  '    outColor = srcOver(dst, uColor, cov);',
+  '  }',
+  '}',
+].join('\n');
+
+const paintImageFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform sampler2D uPaint;',
+  'uniform float uOpacity;',
+  'uniform int uMode;',
+  'out vec4 outColor;',
+  'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
+  '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
+  '  float outA = srcA + dst.a * (1.0 - srcA);',
+  '  vec3 premul = src.rgb * srcA + dst.rgb * dst.a * (1.0 - srcA);',
+  '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
+  '  return vec4(rgb, outA);',
+  '}',
+  'void main() {',
+  '  vec4 dst = texture(uSource, vUv);',
+  '  vec4 paint = texture(uPaint, vec2(vUv.x, 1.0 - vUv.y));',
+  '  if (uMode == 2) {',
+  '    float value = mix(dst.r, dot(paint.rgb, vec3(0.2126, 0.7152, 0.0722)), paint.a * clamp(uOpacity, 0.0, 1.0));',
+  '    outColor = vec4(vec3(value), 1.0);',
+  '  } else {',
+  '    outColor = srcOver(dst, paint, clamp(uOpacity, 0.0, 1.0));',
+  '  }',
+  '}',
+].join('\n');
+
+const resampleFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform vec2 uSourceSize;',
+  'uniform vec4 uSourceRect;',
+  'out vec4 outColor;',
+  'void main() {',
+  '  vec2 targetPx = vec2(vUv.x * uSourceRect.z, (1.0 - vUv.y) * uSourceRect.w);',
+  '  vec2 sourcePx = uSourceRect.xy + targetPx;',
+  '  if (sourcePx.x < 0.0 || sourcePx.y < 0.0 || sourcePx.x >= uSourceSize.x || sourcePx.y >= uSourceSize.y) {',
+  '    outColor = vec4(0.0);',
+  '    return;',
+  '  }',
+  '  vec2 sourceUv = vec2(sourcePx.x / uSourceSize.x, 1.0 - sourcePx.y / uSourceSize.y);',
+  '  outColor = texture(uSource, sourceUv);',
+  '}',
+].join('\n');
+
+export type DrawableKind = 'layer' | 'mask';
+
+export interface ReadbackPixels {
+  width: number;
+  height: number;
+  data: Uint8Array;
+}
+
 export class Compositor {
   readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
@@ -219,6 +310,9 @@ export class Compositor {
   private readonly presentProgram: Program;
   private readonly adjustmentMixProgram: Program;
   private readonly histogramProgram: Program;
+  private readonly paintCoverageProgram: Program;
+  private readonly paintImageProgram: Program;
+  private readonly resampleProgram: Program;
   private readonly ops: OpExecutor;
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
@@ -227,6 +321,7 @@ export class Compositor {
   private cachedWidth = 0;
   private cachedHeight = 0;
   private readonly sourceRevisions = new Map<string, number>();
+  private syncedSelectionId: string | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     const context = createGL(canvas);
@@ -244,6 +339,9 @@ export class Compositor {
     this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
     this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
     this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
+    this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
+    this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
+    this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
     this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
   }
 
@@ -295,11 +393,13 @@ export class Compositor {
   }
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    this.syncSelection(document);
     const accumulator = this.composite(document);
     this.present(accumulator, viewport, canvasSize, document);
   }
 
   composite(document: Document): Framebuffer {
+    this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
 
     if (
@@ -374,6 +474,9 @@ export class Compositor {
     this.presentProgram.destroy();
     this.adjustmentMixProgram.destroy();
     this.histogramProgram.destroy();
+    this.paintCoverageProgram.destroy();
+    this.paintImageProgram.destroy();
+    this.resampleProgram.destroy();
     this.ops.dispose();
     this.quad.destroy();
   }
@@ -448,6 +551,18 @@ export class Compositor {
     this.bumpLayerSourceRevision(targetId);
   }
 
+  replaceLayerTexture(sourceId: string, targetId: string): void {
+    const source = this.resources.getTexture(sourceId);
+
+    if (!source) {
+      return;
+    }
+
+    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
+    this.copyTexture(source, destination);
+    this.bumpLayerSourceRevision(targetId);
+  }
+
   applyMaskToLayer(layerId: string): void {
     const layerTexture = this.resources.getTexture(layerId);
     const mask = this.resources.getMask(layerId);
@@ -466,6 +581,203 @@ export class Compositor {
     this.quad.drawFullscreen(this.applyMaskProgram);
     this.copyTexture(temp.texture, layerTexture);
     this.pool.release(temp);
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  copyMaskTexture(layerId: string, targetId: string): void {
+    const source = this.resources.getMask(layerId);
+
+    if (!source) {
+      return;
+    }
+
+    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
+    this.copyTexture(source, destination);
+    this.bumpLayerSourceRevision(targetId);
+  }
+
+  restoreMaskTexture(sourceId: string, layerId: string): void {
+    const source = this.resources.getTexture(sourceId);
+    const layerTexture = this.resources.getTexture(layerId);
+
+    if (!source || !layerTexture) {
+      return;
+    }
+
+    const destination = this.resources.getMask(layerId) ?? this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyTexture(source, destination);
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  replaceMaskTexture(sourceId: string, layerId: string): void {
+    const source = this.resources.getTexture(sourceId);
+    const layerTexture = this.resources.getTexture(layerId);
+
+    if (!source || !layerTexture) {
+      return;
+    }
+
+    const destination = this.resources.createMaskTexture(layerId, source.width, source.height);
+    this.copyTexture(source, destination);
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  applyCoverageToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase = false,
+  ): void {
+    const destination = this.drawableTexture(layerId, kind);
+
+    if (!destination || destination.width !== width || destination.height !== height) {
+      return;
+    }
+
+    const coverageTexture = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    coverageTexture.uploadPixels(coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+
+    const temp = this.pool.acquire(width, height);
+    temp.bind();
+    this.paintCoverageProgram.use();
+    destination.bind(0);
+    coverageTexture.bind(1);
+    this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+    this.paintCoverageProgram.setUniform('uColor', color);
+    this.paintCoverageProgram.setUniform('uOpacity', opacity);
+    this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+    this.quad.drawFullscreen(this.paintCoverageProgram);
+    this.copyTexture(temp.texture, destination);
+    this.pool.release(temp);
+    coverageTexture.destroy();
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  applyImageToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    pixels: Uint8Array,
+    opacity: number,
+  ): void {
+    const destination = this.drawableTexture(layerId, kind);
+
+    if (!destination || destination.width !== width || destination.height !== height) {
+      return;
+    }
+
+    const paintTexture = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    paintTexture.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+
+    const temp = this.pool.acquire(width, height);
+    temp.bind();
+    this.paintImageProgram.use();
+    destination.bind(0);
+    paintTexture.bind(1);
+    this.paintImageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.paintImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+    this.paintImageProgram.setUniform('uOpacity', opacity);
+    this.paintImageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : 0 });
+    this.quad.drawFullscreen(this.paintImageProgram);
+    this.copyTexture(temp.texture, destination);
+    this.pool.release(temp);
+    paintTexture.destroy();
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  readLayerPixelsSrgb(layer: Layer): ReadbackPixels | null {
+    if (layer.type !== 'raster') {
+      return null;
+    }
+
+    const texture = this.resources.getTexture(layer.id);
+
+    if (!texture) {
+      return null;
+    }
+
+    return this.readTextureSrgb(texture, layer.size.w, layer.size.h, false);
+  }
+
+  readCompositePixelsSrgb(document: Document): ReadbackPixels {
+    const composite = this.composite(document);
+    return this.readTextureSrgb(composite.texture, document.width, document.height, false);
+  }
+
+  sampleCompositePixel(document: Document, x: number, y: number): RgbaColor | null {
+    if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
+      return null;
+    }
+
+    const pixels = this.readCompositePixelsSrgb(document);
+    const offset = (Math.floor(y) * pixels.width + Math.floor(x)) * 4;
+
+    return {
+      r: (pixels.data[offset] ?? 0) / 255,
+      g: (pixels.data[offset + 1] ?? 0) / 255,
+      b: (pixels.data[offset + 2] ?? 0) / 255,
+      a: (pixels.data[offset + 3] ?? 255) / 255,
+    };
+  }
+
+  resampleDrawableToLayer(
+    layerId: string,
+    kind: DrawableKind,
+    sourceRect: { x: number; y: number; w: number; h: number },
+    nextWidth: number,
+    nextHeight: number,
+  ): void {
+    const source = this.drawableTexture(layerId, kind);
+
+    if (!source) {
+      return;
+    }
+
+    const rendered = Framebuffer.create(this.gl, {
+      width: nextWidth,
+      height: nextHeight,
+      internalFormat: kind === 'mask' ? this.gl.RGBA8 : this.formats.internalFormat,
+      format: this.gl.RGBA,
+      type: kind === 'mask' ? this.gl.UNSIGNED_BYTE : this.formats.type,
+      filter: this.gl.LINEAR,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    rendered.bind();
+    this.resampleProgram.use();
+    source.setFilter(this.gl.LINEAR);
+    source.bind(0);
+    this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.resampleProgram.setUniform('uSourceSize', [source.width, source.height]);
+    this.resampleProgram.setUniform('uSourceRect', [sourceRect.x, sourceRect.y, sourceRect.w, sourceRect.h]);
+    this.quad.drawFullscreen(this.resampleProgram);
+    source.setFilter(this.gl.NEAREST);
+    const destination = kind === 'mask'
+      ? this.resources.createMaskTexture(layerId, nextWidth, nextHeight)
+      : this.resources.createLayerTexture(layerId, nextWidth, nextHeight);
+    this.copyTexture(rendered.texture, destination);
+    rendered.destroy();
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -690,6 +1002,53 @@ export class Compositor {
     this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.quad.drawFullscreen(this.copyProgram);
     target.destroy();
+  }
+
+  private drawableTexture(layerId: string, kind: DrawableKind): Texture | null {
+    return kind === 'mask' ? this.resources.getMask(layerId) : this.resources.getTexture(layerId);
+  }
+
+  private readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
+    const target = Framebuffer.create(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    target.bind();
+    this.thumbnailProgram.use();
+    texture.bind(0);
+    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+    this.quad.drawFullscreen(this.thumbnailProgram);
+
+    const data = new Uint8Array(width * height * 4);
+    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+    target.destroy();
+    return { width, height, data };
+  }
+
+  private syncSelection(document: Document): void {
+    const selection = document.selection;
+
+    if (!selection) {
+      if (this.syncedSelectionId !== null) {
+        this.resources.updateSelectionTexture(document.width, document.height, null);
+        this.syncedSelectionId = null;
+      }
+
+      return;
+    }
+
+    if (selection.id === this.syncedSelectionId) {
+      return;
+    }
+
+    this.resources.updateSelectionTexture(selection.width, selection.height, selection.data);
+    this.syncedSelectionId = selection.id;
   }
 
   private ensureCompositeTargets(width: number, height: number): void {
