@@ -25,6 +25,7 @@ import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type Brush
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
 import { downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import {
   createGimpshopArchive,
   isGimpshopProjectFile,
@@ -119,12 +120,30 @@ interface DrawableTarget {
   offset: LocalPoint;
 }
 
+interface LoadedProjectMask {
+  width: number;
+  height: number;
+  data: Float32Array;
+}
+
+interface LoadedProjectLayer {
+  layer: Layer;
+  bitmap: ImageBitmap | null;
+  mask: LoadedProjectMask | null;
+}
+
 function firstImageFile(fileList: FileList | File[]): File | null {
   return Array.from(fileList).find(isSupportedImageFile) ?? null;
 }
 
 function firstOpenableFile(fileList: FileList | File[]): File | null {
   return Array.from(fileList).find((file) => isGimpshopProjectFile(file) || isSupportedImageFile(file)) ?? null;
+}
+
+function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
+  for (const layer of layers) {
+    layer.bitmap?.close();
+  }
 }
 
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
@@ -386,6 +405,7 @@ export function CanvasView() {
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  const renderHaltedRef = useRef(false);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     viewport: useEditorStore.getState().viewport,
@@ -462,13 +482,33 @@ export function CanvasView() {
       return undefined;
     }
 
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      renderHaltedRef.current = true;
+      dirtyRef.current = false;
+      compositorRef.current = null;
+      setResourceBridge(null);
+      setEngineError('WebGL context was lost. Reload the page or reopen the document to continue editing.');
+    };
+    const handleContextRestored = () => {
+      renderHaltedRef.current = true;
+      setEngineError('WebGL context was restored, but layer GPU resources need to be rebuilt. Reopen the document to continue editing.');
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored);
+
     try {
       const compositor = new Compositor(canvas);
+      renderHaltedRef.current = false;
       compositorRef.current = compositor;
+      setEngineError(null);
       setResourceBridge({
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
+        disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
+        deleteMask: (layerId) => compositor.deleteMaskResource(layerId),
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         replaceLayer: (sourceId, targetId) => compositor.replaceLayerTexture(sourceId, targetId),
@@ -483,13 +523,18 @@ export function CanvasView() {
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
+        invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
+        invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
       });
     } catch (error) {
+      renderHaltedRef.current = true;
       setEngineError(error instanceof Error ? error.message : 'Unable to initialize WebGL2.');
     }
 
     return () => {
+      canvas.removeEventListener('webglcontextlost', handleContextLost);
+      canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       setResourceBridge(null);
       compositorRef.current?.dispose();
       compositorRef.current = null;
@@ -548,16 +593,21 @@ export function CanvasView() {
     const render = () => {
       const compositor = compositorRef.current;
 
-      if (compositor && dirtyRef.current) {
+      if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost()) {
         const latest = latestRef.current;
 
-        if (latest.document) {
-          compositor.render(latest.document, latest.viewport, latest.canvasSize);
-        } else {
-          compositor.clear(latest.canvasSize);
-        }
+        try {
+          if (latest.document) {
+            compositor.render(latest.document, latest.viewport, latest.canvasSize);
+          } else {
+            compositor.clear(latest.canvasSize);
+          }
 
-        dirtyRef.current = false;
+          dirtyRef.current = false;
+        } catch (error) {
+          renderHaltedRef.current = true;
+          setEngineError(error instanceof Error ? error.message : 'Rendering failed.');
+        }
       }
 
       frame = window.requestAnimationFrame(render);
@@ -828,7 +878,6 @@ export function CanvasView() {
           return;
         }
 
-        compositor.resources.disposeAll();
         const { document: nextDocument, warning } = await decodeToDocument(
           file,
           compositor.resources,
@@ -901,56 +950,92 @@ export function CanvasView() {
       }
 
       const project = await parseGimpshopProject(file);
-      compositor.resources.disposeAll();
       const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
+      const loadedLayers: LoadedProjectLayer[] = [];
+      let selection: Selection | null = null;
 
-      for (const layer of project.document.layers) {
-        if (layer.type !== 'raster') {
-          continue;
-        }
+      try {
+        for (const layer of project.document.layers) {
+          if (layer.type !== 'raster') {
+            continue;
+          }
 
-        const asset = layerAssets.get(layer.id)?.rasterAsset;
-        compositor.resources.createLayerTexture(layer.id, layer.size.w, layer.size.h);
-
-        if (asset) {
-          const blob = projectAssetBlob(project, asset);
-          const bitmap = await createImageBitmap(blob, {
-            colorSpaceConversion: 'none',
-            imageOrientation: 'from-image',
-            premultiplyAlpha: 'none',
-          });
+          const manifestLayer = layerAssets.get(layer.id);
+          const asset = manifestLayer?.rasterAsset;
+          let bitmap = asset
+            ? await createImageBitmap(projectAssetBlob(project, asset), {
+                colorSpaceConversion: 'none',
+                imageOrientation: 'from-image',
+                premultiplyAlpha: 'none',
+              })
+            : null;
 
           try {
-            compositor.uploadImageToLayer(layer.id, bitmap);
+            const maskAsset = manifestLayer?.maskAsset;
+            const maskImage = layer.hasMask && maskAsset
+              ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
+              : null;
+
+            loadedLayers.push({
+              layer,
+              bitmap,
+              mask: maskImage
+                ? {
+                    width: maskImage.width,
+                    height: maskImage.height,
+                    data: imageDataToMask(maskImage),
+                  }
+                : null,
+            });
+            bitmap = null;
           } finally {
-            bitmap.close();
+            bitmap?.close();
           }
-        } else {
-          compositor.clearLayer(layer.id, [0, 0, 0, 0]);
         }
 
-        const maskAsset = layerAssets.get(layer.id)?.maskAsset;
-
-        if (layer.hasMask && maskAsset) {
-          const imageData = await decodeBlobToImageData(projectAssetBlob(project, maskAsset));
-          compositor.resources.uploadMaskData(layer.id, imageData.width, imageData.height, imageDataToMask(imageData));
-        }
+        const selectionManifest = project.manifest.document.selection;
+        selection = selectionManifest
+          ? createSelectionFromMask(
+              selectionManifest.width,
+              selectionManifest.height,
+              imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, selectionManifest.asset))),
+              selectionManifest.feather,
+            )
+          : null;
+      } catch (error) {
+        closeLoadedProjectLayers(loadedLayers);
+        throw error;
       }
 
-      const selectionManifest = project.manifest.document.selection;
-      const selection = selectionManifest
-        ? createSelectionFromMask(
-            selectionManifest.width,
-            selectionManifest.height,
-            imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, selectionManifest.asset))),
-            selectionManifest.feather,
-          )
-        : null;
+      try {
+        compositor.resources.disposeAll();
 
-      setLoadedDocument({ ...project.document, selection }, { dirty: false, savedProjectName: file.name });
-      setViewport(project.viewport);
-      rememberRecentFile(file.name, 'project');
-      showToast(`Opened ${file.name}`, 'success');
+        for (const loadedLayer of loadedLayers) {
+          compositor.resources.createLayerTexture(loadedLayer.layer.id, loadedLayer.layer.size.w, loadedLayer.layer.size.h);
+
+          if (loadedLayer.bitmap) {
+            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+          } else {
+            compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
+          }
+
+          if (loadedLayer.mask) {
+            compositor.resources.uploadMaskData(
+              loadedLayer.layer.id,
+              loadedLayer.mask.width,
+              loadedLayer.mask.height,
+              loadedLayer.mask.data,
+            );
+          }
+        }
+
+        setLoadedDocument({ ...project.document, selection }, { dirty: false, savedProjectName: file.name });
+        setViewport(project.viewport);
+        rememberRecentFile(file.name, 'project');
+        showToast('Opened ' + file.name, 'success');
+      } finally {
+        closeLoadedProjectLayers(loadedLayers);
+      }
     },
     [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showToast],
   );
@@ -1063,6 +1148,7 @@ export function CanvasView() {
       }
 
       try {
+        checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Export image');
         const pixels = compositor.readCompositePixelsSrgb(currentDocument);
         const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255] });
         const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
@@ -2250,6 +2336,12 @@ export function CanvasView() {
 
     if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
+    } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
+      if (rectHasArea(interaction.rect)) {
+        commitTransform(interaction.rect);
+      } else {
+        setInteraction(null);
+      }
     } else if (document && interaction?.type === 'marquee') {
       const rect = clampRectToDocument(interaction.rect, document);
 
@@ -2278,6 +2370,12 @@ export function CanvasView() {
     } else if (interaction?.type === 'gradient') {
       commitGradient({ start: interaction.start, end: interaction.current });
       setInteraction(null);
+    } else if (interaction?.type === 'crop') {
+      if (rectHasArea(interaction.rect)) {
+        commitCrop(interaction.rect);
+      } else {
+        setInteraction(null);
+      }
     }
 
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {

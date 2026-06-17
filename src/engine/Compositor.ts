@@ -3,6 +3,7 @@ import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 import type { RgbaColor } from '@/lib/color';
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { getBlendModeDefinition } from './blendModes';
 import { ResourceManager } from './ResourceManager';
@@ -513,6 +514,32 @@ export class Compositor {
     this.resampleProgram.destroy();
     this.ops.dispose();
     this.quad.destroy();
+  }
+
+  isContextLost(): boolean {
+    return this.gl.isContextLost();
+  }
+
+  disposeLayerResource(layerId: string): void {
+    this.resources.dispose(layerId);
+    this.sourceRevisions.delete(layerId);
+    this.ops.invalidateLayer(layerId);
+    this.invalidate();
+  }
+
+  deleteMaskResource(layerId: string): void {
+    this.resources.setMask(layerId, undefined);
+    this.invalidate();
+  }
+
+  invalidateEffectCache(nodeId: string): void {
+    this.ops.invalidateEffectCache(nodeId);
+    this.invalidate();
+  }
+
+  invalidateEffectCaches(nodeIds: Iterable<string>): void {
+    this.ops.invalidateEffectCaches(nodeIds);
+    this.invalidate();
   }
 
   createLayerTexture(layer: Layer, fill: readonly [number, number, number, number] = [0, 0, 0, 0]): void {
@@ -1068,6 +1095,7 @@ export class Compositor {
   }
 
   private readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
+    const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
     const target = Framebuffer.create(this.gl, {
       width,
       height,
@@ -1084,7 +1112,7 @@ export class Compositor {
     this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
     this.quad.drawFullscreen(this.thumbnailProgram);
 
-    const data = new Uint8Array(width * height * 4);
+    const data = new Uint8Array(byteLength);
     this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
     target.destroy();
     return { width, height, data };

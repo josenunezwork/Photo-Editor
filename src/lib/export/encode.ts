@@ -1,3 +1,5 @@
+import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+
 export type ExportFormat = 'png' | 'jpeg' | 'webp';
 
 export interface PixelBuffer {
@@ -11,6 +13,10 @@ export interface EncodeOptions {
   quality?: number;
   matte?: readonly [number, number, number];
 }
+
+const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000;
+const pendingDownloadUrls = new Set<string>();
+let downloadUnloadHandlerRegistered = false;
 
 export function exportMimeType(format: ExportFormat): string {
   if (format === 'jpeg') {
@@ -29,6 +35,12 @@ export function exportExtension(format: ExportFormat): string {
 }
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
+  const expectedLength = checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
+
+  if (pixels.data.byteLength !== expectedLength) {
+    throw new Error('Pixel buffer size does not match export dimensions.');
+  }
+
   const imageData = new ImageData(
     new Uint8ClampedArray(
       options.format === 'jpeg'
@@ -81,13 +93,25 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
 export function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
+  let revoked = false;
+  const revoke = () => {
+    if (revoked) {
+      return;
+    }
+
+    revoked = true;
+    URL.revokeObjectURL(url);
+    pendingDownloadUrls.delete(url);
+  };
+
+  registerDownloadUrl(url);
   anchor.href = url;
   anchor.download = fileName;
   anchor.rel = 'noopener';
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  window.setTimeout(revoke, DOWNLOAD_URL_REVOKE_DELAY_MS);
 }
 
 export async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
@@ -112,6 +136,7 @@ export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
   try {
     const width = getImageSourceWidth(source);
     const height = getImageSourceHeight(source);
+    checkedRgba8BufferByteLength(width, height, 'Decoded image');
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -131,7 +156,8 @@ export async function decodeBlobToImageData(blob: Blob): Promise<ImageData> {
 }
 
 export function maskDataToPixels(width: number, height: number, data: Float32Array): PixelBuffer {
-  const pixels = new Uint8Array(width * height * 4);
+  const byteLength = checkedRgba8BufferByteLength(width, height, 'Mask image');
+  const pixels = new Uint8Array(byteLength);
 
   for (let index = 0; index < data.length; index += 1) {
     const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
@@ -143,6 +169,25 @@ export function maskDataToPixels(width: number, height: number, data: Float32Arr
   }
 
   return { width, height, data: pixels };
+}
+
+function registerDownloadUrl(url: string): void {
+  pendingDownloadUrls.add(url);
+
+  if (downloadUnloadHandlerRegistered) {
+    return;
+  }
+
+  downloadUnloadHandlerRegistered = true;
+  window.addEventListener('beforeunload', revokePendingDownloadUrls);
+}
+
+function revokePendingDownloadUrls(): void {
+  for (const url of pendingDownloadUrls) {
+    URL.revokeObjectURL(url);
+  }
+
+  pendingDownloadUrls.clear();
 }
 
 export function imageDataToMask(imageData: ImageData): Float32Array {

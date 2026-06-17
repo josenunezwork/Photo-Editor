@@ -84,9 +84,13 @@ export async function decodeToDocument(
     activeLayerId: layer.id,
   });
 
-  resources.createLayerTexture(layer.id, opened.width, opened.height);
-  uploadToLayer(layer.id, opened.bitmap);
-  closeBitmap(opened.bitmap);
+  try {
+    resources.disposeAll();
+    resources.createLayerTexture(layer.id, opened.width, opened.height);
+    uploadToLayer(layer.id, opened.bitmap);
+  } finally {
+    closeBitmap(opened.bitmap);
+  }
 
   return {
     document,
@@ -111,9 +115,12 @@ export async function decodeToLayer(
     offset,
   });
 
-  resources.createLayerTexture(layer.id, opened.width, opened.height);
-  uploadToLayer(layer.id, opened.bitmap);
-  closeBitmap(opened.bitmap);
+  try {
+    resources.createLayerTexture(layer.id, opened.width, opened.height);
+    uploadToLayer(layer.id, opened.bitmap);
+  } finally {
+    closeBitmap(opened.bitmap);
+  }
 
   return {
     layer,

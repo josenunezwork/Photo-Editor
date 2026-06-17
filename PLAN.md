@@ -90,8 +90,19 @@ Curves+Gaussian→paint/gradient→PNG export→JPEG export→.gimpshop save+reo
 errors. Verified: clean branding, clean console, correct render. Limitations: tiling P2; group-merge disabled;
 marquee-drag selection not pixel-diff-proven via CDP (M6a clip path intact, source-verified).)
 
+## M7 — Robustness fixes (final bug-hunt)  ✅
+(done — 14 confirmed bugs fixed: GPU texture/mask/LUT leaks on layer/mask/effect delete now disposed
+undo-safely (backup→dispose→restore); FBO pool capped at 10/bucket; WebGL context-loss handled; transform
+scale + crop now commit on pointer release; export buffer-size + ImageData dimension validation; blob-URL
+revocation race; .gimpshop missing-asset graceful handling; stale activeEditTarget guard; FBO/texture dim
+validation. Build clean, console clean (CDP + manual), deleteActiveLayer undo-safe disposal source-verified.)
+
 ---
-## ✅ PROJECT COMPLETE — all milestones done & verified. 9 checkpoint commits. 3 math audits confirm GIMP fidelity.
+## ✅ PROJECT COMPLETE — all milestones + robustness pass done & verified.
+- 10 checkpoint commits (M0→M7).
+- 4 adversarial audits: blend §1, adjustments §2-4, selection/paint §5-6 (GIMP fidelity), + holistic
+  robustness bug-hunt (19 agents → 14 real bugs found & fixed).
+- Faithful (matches GIMP_ALGORITHMS.md) AND durable (no GPU leaks, graceful edge-case handling).
 Full keymap (Photoshop-ish), wired menus, performance pass (large images, tiling if needed),
 onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %, dimensions,
 cursor pos, doc size), error toasts, final cross-feature QA.

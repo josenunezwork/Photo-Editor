@@ -717,6 +717,23 @@ export class OpExecutor {
     this.layerCache.delete(layerId);
   }
 
+  invalidateEffectCache(nodeId: string): void {
+    const cached = this.lutCache.get(nodeId);
+
+    if (!cached) {
+      return;
+    }
+
+    cached.texture.destroy();
+    this.lutCache.delete(nodeId);
+  }
+
+  invalidateEffectCaches(nodeIds: Iterable<string>): void {
+    for (const nodeId of nodeIds) {
+      this.invalidateEffectCache(nodeId);
+    }
+  }
+
   invalidateAll(): void {
     for (const cached of this.layerCache.values()) {
       cached.framebuffer.destroy();
