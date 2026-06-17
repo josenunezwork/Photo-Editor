@@ -6,7 +6,7 @@ import { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
 import { createSampleDocument } from '@/lib/image/sample';
 import { decodeToDocument } from '@/lib/image/open';
-import { useEditorStore, type NewDocumentFill } from '@/state/editorStore';
+import { useEditorStore, type LayerThumbnail, type NewDocumentFill } from '@/state/editorStore';
 import { IconButton, Tooltip } from '@/ui/primitives';
 import { useCanvasActionsRegistry, type NewDocumentRequest } from './CanvasActionsContext';
 
@@ -62,6 +62,10 @@ export function CanvasView() {
   const actualSize = useEditorStore((state) => state.actualSize);
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
+  const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
+  const setLayerThumbnails = useEditorStore((state) => state.setLayerThumbnails);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
   const [dragActive, setDragActive] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
@@ -81,16 +85,26 @@ export function CanvasView() {
     }
 
     try {
-      compositorRef.current = new Compositor(canvas);
+      const compositor = new Compositor(canvas);
+      compositorRef.current = compositor;
+      setResourceBridge({
+        createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
+        duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
+        createMask: (layer, fill) => compositor.createMask(layer, fill),
+        copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
+        restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
+        applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+      });
     } catch (error) {
       setEngineError(error instanceof Error ? error.message : 'Unable to initialize WebGL2.');
     }
 
     return () => {
+      setResourceBridge(null);
       compositorRef.current?.dispose();
       compositorRef.current = null;
     };
-  }, []);
+  }, [setResourceBridge]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -155,6 +169,32 @@ export function CanvasView() {
 
     return () => window.cancelAnimationFrame(frame);
   }, []);
+
+  useEffect(() => {
+    const compositor = compositorRef.current;
+
+    if (!compositor || !document) {
+      setLayerThumbnails({});
+      return undefined;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      const thumbnails: Record<string, LayerThumbnail> = {};
+
+      for (const layer of document.layers) {
+        const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
+        const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
+        thumbnails[layer.id] = {
+          layer: layerThumb ?? undefined,
+          mask: maskThumb ?? undefined,
+        };
+      }
+
+      setLayerThumbnails(thumbnails);
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [document, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
     setZoomReadout(zoom);
@@ -249,6 +289,17 @@ export function CanvasView() {
         return;
       }
 
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
+        if (event.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+
+        event.preventDefault();
+        return;
+      }
+
       if (event.code === 'Space') {
         spacePressedRef.current = true;
         setSpacePanning(true);
@@ -305,7 +356,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [actualSize, fitToWindow, openImage, showZoomReadout]);
+  }, [actualSize, fitToWindow, openImage, redo, showZoomReadout, undo]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();

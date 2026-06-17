@@ -11,6 +11,12 @@ export function MenuBar() {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const viewport = useEditorStore((state) => state.viewport);
+  const undo = useEditorStore((state) => state.undo);
+  const redo = useEditorStore((state) => state.redo);
+  const history = useEditorStore((state) => state.history);
+  const addLayer = useEditorStore((state) => state.addLayer);
+  const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
+  const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
@@ -32,8 +38,8 @@ export function MenuBar() {
     {
       label: 'Edit',
       items: [
-        { label: 'Undo', shortcut: 'Cmd+Z', disabled: true },
-        { label: 'Redo', shortcut: 'Shift+Cmd+Z', disabled: true },
+        { label: 'Undo', shortcut: 'Cmd+Z', disabled: history.undoStack.length === 0, onSelect: undo },
+        { label: 'Redo', shortcut: 'Shift+Cmd+Z', disabled: history.redoStack.length === 0, onSelect: redo },
         { label: '-' },
         { label: 'Cut', shortcut: 'Cmd+X', disabled: true },
         { label: 'Copy', shortcut: 'Cmd+C', disabled: true },
@@ -54,9 +60,9 @@ export function MenuBar() {
     {
       label: 'Layer',
       items: [
-        { label: 'New Layer...', shortcut: 'Shift+Cmd+N', disabled: true },
-        { label: 'Duplicate Layer', shortcut: 'Cmd+J', disabled: true },
-        { label: 'Add Layer Mask', disabled: true },
+        { label: 'New Layer...', shortcut: 'Shift+Cmd+N', disabled: !hasDocument, onSelect: addLayer },
+        { label: 'Duplicate Layer', shortcut: 'Cmd+J', disabled: !hasDocument, onSelect: duplicateActiveLayer },
+        { label: 'Add Layer Mask', disabled: !hasDocument, onSelect: () => addLayerMask('white') },
         { label: '-' },
         { label: 'Merge Down', shortcut: 'Cmd+E', disabled: true },
       ],
@@ -120,7 +126,7 @@ export function MenuBar() {
           </div>
           <div className="leading-none">
             <div className="text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
-            <div className="text-[10px] text-muted">M1 Engine</div>
+            <div className="text-[10px] text-muted">M2 Layers</div>
           </div>
         </div>
         <nav className="flex h-full items-center px-1" aria-label="Application menus">

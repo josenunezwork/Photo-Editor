@@ -24,7 +24,11 @@ Compositor (single layer first), final tonemap+blit with zoom/pan viewport. Load
 and an opened file into a layer; pan (space-drag / middle-drag) + zoom (wheel, fit, 100%).
 **Accept:** open an image, see it correctly color-managed; smooth pan/zoom; FPS solid; resize-safe.
 
-## M2 — Layers, masks & blend modes  ⬜
+## M2 — Layers, masks & blend modes  ✅
+(done — 54 blend modes Default+Legacy incl. LCh; verified in-browser: Multiply darkens / Screen
+lightens correctly in linear space; multi-layer compositing; layers panel with live thumbnails,
+duplicate/opacity/lock/blend-select; command/history undo-redo (all layer ops undoable); masks wired;
+fit-on-load fixed. Deferred: pass-through groups→isolated fallback, merge-down, structural modes.)
 LayersPanel: add/delete/duplicate/reorder (drag), opacity, visibility, lock, rename, groups.
 Layer masks (add/edit/apply/disable). Compositor blends full layer stack. Implement **all GIMP
 blend modes** (Default linear-light + Legacy families) per `GIMP_ALGORITHMS.md`, selectable per layer.

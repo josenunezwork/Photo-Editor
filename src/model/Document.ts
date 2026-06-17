@@ -61,6 +61,18 @@ export function bumpRevision(document: Document): Document {
   return { ...document, revision: document.revision + 1 };
 }
 
+export function replaceLayers(
+  document: Document,
+  layers: Layer[],
+  activeLayerId = document.activeLayerId,
+): Document {
+  return bumpRevision({
+    ...document,
+    layers,
+    activeLayerId: activeLayerId && layers.some((layer) => layer.id === activeLayerId) ? activeLayerId : layers[layers.length - 1]?.id ?? null,
+  });
+}
+
 export function addLayer(document: Document, layer: Layer): Document {
   return bumpRevision({
     ...document,
@@ -70,7 +82,8 @@ export function addLayer(document: Document, layer: Layer): Document {
 }
 
 export function removeLayer(document: Document, layerId: string): Document {
-  const layers = document.layers.filter((layer) => layer.id !== layerId);
+  const ids = getLayerAndDescendantIds(document, layerId);
+  const layers = document.layers.filter((layer) => !ids.has(layer.id));
   const activeLayerId = document.activeLayerId === layerId
     ? layers.length > 0
       ? layers[layers.length - 1].id
@@ -82,6 +95,80 @@ export function removeLayer(document: Document, layerId: string): Document {
     layers,
     activeLayerId,
   });
+}
+
+export function updateLayer(document: Document, layerId: string, updater: (layer: Layer) => Layer): Document {
+  let changed = false;
+  const layers = document.layers.map((layer) => {
+    if (layer.id !== layerId) {
+      return layer;
+    }
+
+    changed = true;
+    return updater(layer);
+  });
+
+  return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
+}
+
+export function getLayerAndDescendantIds(document: Document, layerId: string): Set<string> {
+  const ids = new Set<string>([layerId]);
+  let changed = true;
+
+  while (changed) {
+    changed = false;
+
+    for (const layer of document.layers) {
+      if (layer.parentId && ids.has(layer.parentId) && !ids.has(layer.id)) {
+        ids.add(layer.id);
+        changed = true;
+      }
+    }
+  }
+
+  return ids;
+}
+
+export function getLayerDepth(document: Document, layer: Layer): number {
+  let depth = 0;
+  let parentId = layer.parentId;
+
+  while (parentId) {
+    const parent = document.layers.find((candidate) => candidate.id === parentId);
+
+    if (!parent) {
+      break;
+    }
+
+    depth += 1;
+    parentId = parent.parentId;
+  }
+
+  return depth;
+}
+
+export function getLayerChildren(document: Document, parentId: string | null): Layer[] {
+  return document.layers.filter((layer) => layer.parentId === parentId);
+}
+
+export function flattenLayerTreeTopDown(document: Document): Layer[] {
+  const result: Layer[] = [];
+
+  const visit = (parentId: string | null) => {
+    const children = getLayerChildren(document, parentId);
+
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const layer = children[index];
+      result.push(layer);
+
+      if (layer.type === 'group' && !layer.collapsed) {
+        visit(layer.id);
+      }
+    }
+  };
+
+  visit(null);
+  return result;
 }
 
 export function reorderLayer(document: Document, layerId: string, toIndex: number): Document {

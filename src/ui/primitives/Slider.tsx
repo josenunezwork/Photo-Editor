@@ -7,15 +7,17 @@ interface SliderProps {
   step?: number;
   label: string;
   onChange?: (value: number) => void;
+  onCommit?: (value: number) => void;
 }
 
-export function Slider({ value, min = 0, max = 100, step = 1, label, onChange }: SliderProps) {
+export function Slider({ value, min = 0, max = 100, step = 1, label, onChange, onCommit }: SliderProps) {
   return (
     <SliderPrimitive.Root
       aria-label={label}
       className="relative flex h-5 w-full touch-none select-none items-center"
       max={max}
       min={min}
+      onValueCommit={(next) => onCommit?.(next[0] ?? value)}
       onValueChange={(next) => onChange?.(next[0] ?? value)}
       step={step}
       value={[value]}
@@ -27,4 +29,3 @@ export function Slider({ value, min = 0, max = 100, step = 1, label, onChange }:
     </SliderPrimitive.Root>
   );
 }
-
