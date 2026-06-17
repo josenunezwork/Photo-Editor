@@ -235,6 +235,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     opacity: numberValue(record.opacity, 1),
     blendMode: stringValue(record.blendMode, 'normal') as BlendMode,
     offset: parsePoint(record.offset),
+    rotation: numberValue(record.rotation, 0),
     size: parseSize(record.size),
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),
@@ -249,7 +250,10 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
 
 function layerManifestToLayer(layer: GimpshopLayerManifest): Layer {
   const { rasterAsset: _rasterAsset, maskAsset: _maskAsset, ...modelLayer } = layer;
-  return modelLayer;
+  return {
+    ...modelLayer,
+    rotation: typeof modelLayer.rotation === 'number' && Number.isFinite(modelLayer.rotation) ? modelLayer.rotation : 0,
+  };
 }
 
 function parseSelectionManifest(value: unknown): GimpshopSelectionManifest | null {

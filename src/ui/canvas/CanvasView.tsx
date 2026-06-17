@@ -66,15 +66,29 @@ interface MoveSession {
 }
 
 interface RectInteraction {
-  type: 'marquee' | 'crop' | 'transform';
+  type: 'marquee' | 'crop';
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
 }
 
+interface TransformInteraction {
+  type: 'transform';
+  mode: 'scale' | 'rotate';
+  layerId: string;
+  before: EditorDocument;
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+  startRotation: number;
+  rotation: number;
+}
+
 interface LassoInteraction {
   type: 'lasso';
+  mode: 'freehand' | 'polygon';
   points: PointShape[];
+  preview?: PointShape;
 }
 
 interface GradientInteraction {
@@ -83,7 +97,7 @@ interface GradientInteraction {
   current: LocalPoint;
 }
 
-type CanvasInteraction = RectInteraction | LassoInteraction | GradientInteraction | null;
+type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteraction | GradientInteraction | null;
 type FilePickerMode = 'open' | 'place';
 
 interface ConfirmDiscardState {
@@ -145,6 +159,89 @@ function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey:
     w: Math.abs(x1 - x0),
     h: Math.abs(y1 - y0),
   };
+}
+
+function layerRect(layer: Layer): RectShape {
+  return {
+    x: layer.offset.x,
+    y: layer.offset.y,
+    w: layer.size.w,
+    h: layer.size.h,
+  };
+}
+
+function rectCenter(rect: RectShape): LocalPoint {
+  return {
+    x: rect.x + rect.w * 0.5,
+    y: rect.y + rect.h * 0.5,
+  };
+}
+
+function rotateAround(point: LocalPoint, center: LocalPoint, angle: number): LocalPoint {
+  const s = Math.sin(angle);
+  const c = Math.cos(angle);
+  const x = point.x - center.x;
+  const y = point.y - center.y;
+
+  return {
+    x: center.x + c * x - s * y,
+    y: center.y + s * x + c * y,
+  };
+}
+
+function rotatedRectCorners(rect: RectShape, rotation: number): LocalPoint[] {
+  const center = rectCenter(rect);
+  return [
+    rotateAround({ x: rect.x, y: rect.y }, center, rotation),
+    rotateAround({ x: rect.x + rect.w, y: rect.y }, center, rotation),
+    rotateAround({ x: rect.x + rect.w, y: rect.y + rect.h }, center, rotation),
+    rotateAround({ x: rect.x, y: rect.y + rect.h }, center, rotation),
+  ];
+}
+
+function pointInTransformedRect(point: LocalPoint, rect: RectShape, rotation: number): boolean {
+  const center = rectCenter(rect);
+  const local = rotateAround(point, center, -rotation);
+  return local.x >= rect.x && local.y >= rect.y && local.x <= rect.x + rect.w && local.y <= rect.y + rect.h;
+}
+
+function rotateHandlePoints(rect: RectShape, rotation: number, zoom: number): LocalPoint[] {
+  const center = rectCenter(rect);
+  const distance = 24 / Math.max(zoom, 0.001);
+
+  return rotatedRectCorners(rect, rotation).map((corner) => {
+    const dx = corner.x - center.x;
+    const dy = corner.y - center.y;
+    const length = Math.max(1e-6, Math.hypot(dx, dy));
+
+    return {
+      x: corner.x + (dx / length) * distance,
+      y: corner.y + (dy / length) * distance,
+    };
+  });
+}
+
+function shouldRotateTransform(layer: Layer, point: LocalPoint, zoom: number): boolean {
+  const rect = layerRect(layer);
+  const rotation = layer.rotation;
+  const hitRadius = 12 / Math.max(zoom, 0.001);
+  const cornerRadius = 44 / Math.max(zoom, 0.001);
+
+  if (rotateHandlePoints(rect, rotation, zoom).some((handle) => Math.hypot(point.x - handle.x, point.y - handle.y) <= hitRadius)) {
+    return true;
+  }
+
+  return !pointInTransformedRect(point, rect, rotation) &&
+    rotatedRectCorners(rect, rotation).some((corner) => Math.hypot(point.x - corner.x, point.y - corner.y) <= cornerRadius);
+}
+
+function snappedRotation(angle: number, shiftKey: boolean): number {
+  if (!shiftKey) {
+    return angle;
+  }
+
+  const step = Math.PI / 12;
+  return Math.round(angle / step) * step;
 }
 
 function clampRectToDocument(rect: RectShape, document: EditorDocument): RectShape {
@@ -512,6 +609,48 @@ export function CanvasView() {
       }
     };
 
+    const drawTransformedRect = (rect: RectShape, rotation: number, accent = '#5a98ff') => {
+      const corners = rotatedRectCorners(rect, rotation).map(toScreen);
+      const first = corners[0];
+
+      if (!first) {
+        return;
+      }
+
+      context.strokeStyle = accent;
+      context.lineWidth = 1;
+      context.setLineDash([]);
+      context.beginPath();
+      context.moveTo(first.x, first.y);
+
+      for (let index = 1; index < corners.length; index += 1) {
+        const corner = corners[index];
+
+        if (corner) {
+          context.lineTo(corner.x, corner.y);
+        }
+      }
+
+      context.closePath();
+      context.stroke();
+
+      for (const corner of corners) {
+        context.fillStyle = '#1f1f22';
+        context.strokeStyle = accent;
+        context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
+        context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
+      }
+
+      for (const handle of rotateHandlePoints(rect, rotation, viewport.zoom).map(toScreen)) {
+        context.beginPath();
+        context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
+        context.fillStyle = '#1f1f22';
+        context.strokeStyle = 'rgba(236,236,240,0.85)';
+        context.fill();
+        context.stroke();
+      }
+    };
+
     const draw = () => {
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
@@ -536,7 +675,21 @@ export function CanvasView() {
             context.lineTo(screen.x, screen.y);
           }
         });
+        if (interaction.mode === 'polygon' && interaction.preview && interaction.points.length > 0) {
+          const preview = toScreen(interaction.preview);
+          context.lineTo(preview.x, preview.y);
+        }
         context.stroke();
+
+        if (interaction.mode === 'polygon') {
+          context.fillStyle = '#1f1f22';
+          context.strokeStyle = '#5a98ff';
+          for (const point of interaction.points) {
+            const screen = toScreen(point);
+            context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
+            context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+          }
+        }
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
@@ -567,12 +720,12 @@ export function CanvasView() {
         context.lineTo(a.x + w, a.y + (h * 2) / 3);
         context.stroke();
       } else if (interaction?.type === 'transform') {
-        drawRect(interaction.rect, '#5a98ff');
+        drawTransformedRect(interaction.rect, interaction.rotation, '#5a98ff');
       } else if (activeTool === 'transform' && document) {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawRect({ x: layer.offset.x, y: layer.offset.y, w: layer.size.w, h: layer.size.h }, '#5a98ff');
+          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
         }
       }
 
@@ -1601,6 +1754,25 @@ export function CanvasView() {
     [commitCompletedDocumentResourceCommand],
   );
 
+  const commitRotation = useCallback(
+    (draft: TransformInteraction) => {
+      if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
+        previewDocument(draft.before);
+        setInteraction(null);
+        return;
+      }
+
+      const after = updateLayer(draft.before, draft.layerId, (layer) => ({
+        ...layer,
+        rotation: draft.rotation,
+      }));
+
+      commitDocumentChange('Free transform', draft.before, after);
+      setInteraction(null);
+    },
+    [commitDocumentChange, previewDocument],
+  );
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!document) {
       return;
@@ -1687,7 +1859,23 @@ export function CanvasView() {
     }
 
     if (activeTool === 'lasso') {
-      setInteraction({ type: 'lasso', points: [docPoint] });
+      if (toolOptions.lassoMode === 'polygon') {
+        const existing = interaction?.type === 'lasso' && interaction.mode === 'polygon' ? interaction : null;
+        const points = existing ? [...existing.points, docPoint] : [docPoint];
+
+        if (event.detail >= 2 && points.length >= 3) {
+          applySelection(
+            rasterizePolygon(points, { width: document.width, height: document.height, antialias: true }),
+            toolOptions.selectionMode,
+            'Polygon lasso select',
+          );
+          setInteraction(null);
+        } else {
+          setInteraction({ type: 'lasso', mode: 'polygon', points, preview: docPoint });
+        }
+      } else {
+        setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
+      }
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
@@ -1707,16 +1895,27 @@ export function CanvasView() {
         return;
       }
 
+      const rotate = shouldRotateTransform(layer, docPoint, viewport.zoom);
+      const rect = layerRect(layer);
+      const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
+
       setInteraction({
         type: 'transform',
-        start: { x: layer.offset.x, y: layer.offset.y },
+        mode: rotate ? 'rotate' : 'scale',
+        layerId: layer.id,
+        before: document,
+        start,
         current: docPoint,
-        rect: {
-          x: layer.offset.x,
-          y: layer.offset.y,
-          w: Math.max(1, docPoint.x - layer.offset.x),
-          h: Math.max(1, docPoint.y - layer.offset.y),
-        },
+        rect: rotate
+          ? rect
+          : {
+              x: layer.offset.x,
+              y: layer.offset.y,
+              w: Math.max(1, docPoint.x - layer.offset.x),
+              h: Math.max(1, docPoint.y - layer.offset.y),
+            },
+        startRotation: layer.rotation,
+        rotation: layer.rotation,
       });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -1768,6 +1967,25 @@ export function CanvasView() {
     }
 
     if (interaction?.type === 'transform') {
+      if (interaction.mode === 'rotate') {
+        const center = rectCenter(interaction.rect);
+        const startAngle = Math.atan2(interaction.start.y - center.y, interaction.start.x - center.x);
+        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
+        const rotation = snappedRotation(interaction.startRotation + currentAngle - startAngle, event.shiftKey);
+
+        setInteraction({
+          ...interaction,
+          current: docPoint,
+          rotation,
+        });
+        previewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
+          ...layer,
+          rotation,
+        })));
+        event.preventDefault();
+        return;
+      }
+
       setInteraction({
         ...interaction,
         current: docPoint,
@@ -1778,10 +1996,16 @@ export function CanvasView() {
     }
 
     if (interaction?.type === 'lasso') {
+      if (interaction.mode === 'polygon') {
+        setInteraction({ ...interaction, preview: docPoint });
+        event.preventDefault();
+        return;
+      }
+
       const last = interaction.points[interaction.points.length - 1];
 
       if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
-        setInteraction({ type: 'lasso', points: [...interaction.points, docPoint] });
+        setInteraction({ type: 'lasso', mode: 'freehand', points: [...interaction.points, docPoint] });
       }
 
       event.preventDefault();
@@ -1821,7 +2045,9 @@ export function CanvasView() {
       }
     }
 
-    if (document && interaction?.type === 'marquee') {
+    if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
+      commitRotation(interaction);
+    } else if (document && interaction?.type === 'marquee') {
       const rect = clampRectToDocument(interaction.rect, document);
 
       if (rectHasArea(rect)) {
@@ -1836,7 +2062,7 @@ export function CanvasView() {
       }
 
       setInteraction(null);
-    } else if (document && interaction?.type === 'lasso') {
+    } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
       if (interaction.points.length >= 3) {
         applySelection(
           rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true }),
@@ -1862,7 +2088,11 @@ export function CanvasView() {
         return;
       }
 
-      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform')) {
+      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
+        if (interaction.type === 'transform' && interaction.mode === 'rotate') {
+          previewDocument(interaction.before);
+        }
+
         setInteraction(null);
         event.preventDefault();
         return;
@@ -1875,7 +2105,28 @@ export function CanvasView() {
       }
 
       if (event.key === 'Enter' && interaction?.type === 'transform') {
-        commitTransform(interaction.rect);
+        if (interaction.mode === 'rotate') {
+          commitRotation(interaction);
+        } else {
+          commitTransform(interaction.rect);
+        }
+
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {
+        const currentDocument = useEditorStore.getState().document;
+
+        if (currentDocument && interaction.points.length >= 3) {
+          applySelection(
+            rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true }),
+            toolOptions.selectionMode,
+            'Polygon lasso select',
+          );
+        }
+
+        setInteraction(null);
         event.preventDefault();
         return;
       }
@@ -1899,7 +2150,7 @@ export function CanvasView() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, commitCrop, commitDocumentChange, commitTransform, interaction]);
+  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, interaction, previewDocument, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {

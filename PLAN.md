@@ -74,7 +74,15 @@ with coalescing for strokes; History panel (jump to state). Recent + new-doc dia
 **Accept:** round-trip open→edit→export; project save/load preserves layers/masks/adjustments;
 undo/redo robust across every op; history panel navigates.
 
-## M6 — Polish & QA  ⬜
+## M6a — Correctness fixes & functional completeness  ✅
+(done — gradient dither→symmetric; gradient color-space confirmed correct (linear-byte paint contract,
+documented — audit "double-gamma" was a false positive); brush flow build-up fixed; feather kernel
+6.5σ; **selections now clip adjustment/filter nodes** (mix(original,adjusted,coverage); no-selection path
+preserved — source-verified); **layer rotation** added (model+compositor+transform handles+undo); pixelize
+ratioX/Y; polygon lasso. Build clean, console clean. Drag-based features source-verified (harness can't
+click-test drags). )
+
+## M6b — Polish & QA  ⬜
 Full keymap (Photoshop-ish), wired menus, performance pass (large images, tiling if needed),
 onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %, dimensions,
 cursor pos, doc size), error toasts, final cross-feature QA.

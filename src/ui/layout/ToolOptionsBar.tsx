@@ -4,7 +4,7 @@ import type { BlendMode } from '@/model/types';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
 import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
-import { type MarqueeShape, type ToolId, useEditorStore } from '@/state/editorStore';
+import { type LassoMode, type MarqueeShape, type ToolId, useEditorStore } from '@/state/editorStore';
 import { NumberInput, Select, Separator, Slider, ToggleGroup } from '@/ui/primitives';
 
 const toolNames: Record<ToolId, string> = {
@@ -76,6 +76,17 @@ export function ToolOptionsBar() {
               label="Marquee shape"
               onValueChange={(value) => updateToolOptions({ marqueeShape: value as MarqueeShape })}
               value={options.marqueeShape}
+            />
+          ) : null}
+          {activeTool === 'lasso' ? (
+            <ToggleGroup
+              items={[
+                { value: 'freehand', label: 'Free' },
+                { value: 'polygon', label: 'Poly' },
+              ]}
+              label="Lasso mode"
+              onValueChange={(value) => updateToolOptions({ lassoMode: value as LassoMode })}
+              value={options.lassoMode}
             />
           ) : null}
           {activeTool === 'wand' ? (

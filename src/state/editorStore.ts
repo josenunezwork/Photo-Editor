@@ -82,6 +82,7 @@ export type NewDocumentFill = 'transparent' | 'white' | 'foreground' | 'backgrou
 export type MaskFill = 'white' | 'black' | 'selection';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
 export type MarqueeShape = 'rectangle' | 'ellipse';
+export type LassoMode = 'freehand' | 'polygon';
 
 export interface ActiveEditTarget {
   kind: DrawableKind;
@@ -91,6 +92,7 @@ export interface ActiveEditTarget {
 export interface ToolOptionsState {
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
+  lassoMode: LassoMode;
   featherRadius: number;
   wandThreshold: number;
   wandCriterion: SelectCriterion;
@@ -173,6 +175,7 @@ const MIN_MEASURED_CANVAS_EDGE = 32;
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   selectionMode: 'replace',
   marqueeShape: 'rectangle',
+  lassoMode: 'freehand',
   featherRadius: 0,
   wandThreshold: 15,
   wandCriterion: 'composite',

@@ -293,6 +293,8 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'sizeY', label: 'Size Y', kind: 'slider', min: 1, max: 96, step: 1, defaultValue: 16 },
       { name: 'offsetX', label: 'Offset X', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
       { name: 'offsetY', label: 'Offset Y', kind: 'slider', min: -96, max: 96, step: 1, defaultValue: 0 },
+      { name: 'ratioX', label: 'Ratio X', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
+      { name: 'ratioY', label: 'Ratio Y', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
 ];

@@ -58,6 +58,7 @@ export function createGradientPixels(
         ratio = 1 - ratio;
       }
 
+      // Gradient paint RGBA8 is stored as linear-light bytes; applyImageToDrawable samples it directly into layer storage.
       const color = interpolate(fg, bg, Math.min(1, Math.max(0, ratio)), options.blendSpace);
       const noise = options.dither ? ditherNoise(x, y) : 0;
       const offset = (y * width + x) * 4;
@@ -134,7 +135,7 @@ function interpolate(
 function ditherNoise(x: number, y: number): number {
   const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
   const random = hash - Math.floor(hash);
-  return random / 65536 - 0.5 / 256;
+  return (random - 0.5) / 256;
 }
 
 function toByte(linearValue: number): number {
