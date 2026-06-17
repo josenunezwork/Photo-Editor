@@ -84,8 +84,10 @@ function contextMenuItems(layer: Layer) {
 export function LayersPanel() {
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
+  const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const thumbnails = useEditorStore((state) => state.layerThumbnails);
   const setActiveLayer = useEditorStore((state) => state.setActiveLayer);
+  const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
@@ -258,8 +260,12 @@ export function LayersPanel() {
                 }}
                 onRenameValueChange={setRenameValue}
                 onSelect={() => setActiveLayer(layer.id)}
+                onSelectMask={() => {
+                  setActiveLayer(layer.id);
+                  setActiveEditTarget({ kind: 'mask', layerId: layer.id });
+                }}
                 onToggleCollapse={() => toggleGroupCollapsed(layer.id)}
-                onToggleMask={() => toggleLayerMaskEnabled(layer.id)}
+                maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === layer.id}
                 onToggleVisibility={() => setLayerVisibility(layer.id, !layer.visible)}
                 renaming={renamingLayerId === layer.id}
                 renameValue={renameValue}
@@ -306,9 +312,10 @@ interface LayerRowProps {
   onRenameStart: () => void;
   onRenameValueChange: (value: string) => void;
   onSelect: () => void;
+  onSelectMask: () => void;
   onToggleCollapse: () => void;
-  onToggleMask: () => void;
   onToggleVisibility: () => void;
+  maskActive: boolean;
 }
 
 function LayerRow({
@@ -330,9 +337,10 @@ function LayerRow({
   onRenameStart,
   onRenameValueChange,
   onSelect,
+  onSelectMask,
   onToggleCollapse,
-  onToggleMask,
   onToggleVisibility,
+  maskActive,
 }: LayerRowProps) {
   const depth = getLayerDepth(document, layer);
   const VisibilityIcon = layer.visible ? Eye : EyeOff;
@@ -436,11 +444,13 @@ function LayerRow({
             <button
               className={clsx(
                 'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded border checkerboard',
-                layer.maskEnabled ? 'border-border' : 'border-danger opacity-55',
+                maskActive && 'border-accent shadow-[0_0_0_1px_var(--accent)]',
+                !maskActive && layer.maskEnabled && 'border-border',
+                !layer.maskEnabled && 'border-danger opacity-55',
               )}
               onClick={(event) => {
                 event.stopPropagation();
-                onToggleMask();
+                onSelectMask();
               }}
               type="button"
             >

@@ -203,3 +203,10 @@ export function setDocumentActiveLayer(document: Document, layerId: string): Doc
 export function findActiveLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 }
+
+export function setDocumentSelection(document: Document, selection: Selection | null): Document {
+  return bumpRevision({
+    ...document,
+    selection,
+  });
+}

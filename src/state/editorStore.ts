@@ -3,16 +3,32 @@ import { create } from 'zustand';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import {
+  bumpRevision,
   createBlankDocument,
   getLayerAndDescendantIds,
   replaceLayers,
   setDocumentActiveLayer,
+  setDocumentSelection,
   updateLayer,
   type Document,
 } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode } from '@/model/types';
+import {
+  borderSelection,
+  combineSelections,
+  createFullSelection,
+  featherSelection,
+  growSelection,
+  invertSelection as invertSelectionMask,
+  shrinkSelection,
+  type Selection,
+  type SelectionCombineMode,
+} from '@/model/Selection';
+import type { DrawableKind } from '@/engine/Compositor';
+import type { SelectCriterion } from '@/tools/select/fuzzy';
+import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
 
 import {
   createHistoryState,
@@ -25,6 +41,7 @@ import {
 
 export type ToolId =
   | 'move'
+  | 'transform'
   | 'marquee'
   | 'lasso'
   | 'wand'
@@ -62,6 +79,40 @@ export interface CursorPosition {
 export type NewDocumentFill = 'transparent' | 'white';
 export type MaskFill = 'white' | 'black' | 'selection';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
+export type MarqueeShape = 'rectangle' | 'ellipse';
+
+export interface ActiveEditTarget {
+  kind: DrawableKind;
+  layerId: string;
+}
+
+export interface ToolOptionsState {
+  selectionMode: SelectionCombineMode;
+  marqueeShape: MarqueeShape;
+  featherRadius: number;
+  wandThreshold: number;
+  wandCriterion: SelectCriterion;
+  wandContiguous: boolean;
+  wandSampleMerged: boolean;
+  wandAntialias: boolean;
+  wandFeather: number;
+  brushSize: number;
+  brushHardness: number;
+  brushOpacity: number;
+  brushFlow: number;
+  brushSpacing: number;
+  paintBlendMode: BlendMode;
+  bucketThreshold: number;
+  bucketCriterion: SelectCriterion;
+  bucketContiguous: boolean;
+  bucketSampleMerged: boolean;
+  bucketAntialias: boolean;
+  gradientShape: GradientShape;
+  gradientColorMode: GradientColorMode;
+  gradientBlendSpace: GradientBlendSpace;
+  gradientDither: boolean;
+  gradientReverse: boolean;
+}
 
 export interface LayerThumbnail {
   layer?: string;
@@ -74,7 +125,30 @@ export interface LayerResourceBridge {
   createMask: (layer: Layer, fill: number) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
   restoreLayer: (sourceId: string, targetId: string) => void;
+  replaceLayer: (sourceId: string, targetId: string) => void;
+  copyMask: (layerId: string, targetId: string) => void;
+  restoreMask: (sourceId: string, layerId: string) => void;
+  replaceMask: (sourceId: string, layerId: string) => void;
+  uploadMask: (layerId: string, width: number, height: number, data: Float32Array) => void;
   applyMask: (layerId: string) => void;
+  applyCoverage: (
+    layerId: string,
+    kind: DrawableKind,
+    width: number,
+    height: number,
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+  ) => void;
+  applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number) => void;
+  resampleDrawable: (
+    layerId: string,
+    kind: DrawableKind,
+    sourceRect: { x: number; y: number; w: number; h: number },
+    nextWidth: number,
+    nextHeight: number,
+  ) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
 }
 
@@ -93,6 +167,34 @@ const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
 const FIT_MARGIN = 56;
 const MIN_MEASURED_CANVAS_EDGE = 32;
+
+const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
+  selectionMode: 'replace',
+  marqueeShape: 'rectangle',
+  featherRadius: 0,
+  wandThreshold: 15,
+  wandCriterion: 'composite',
+  wandContiguous: true,
+  wandSampleMerged: false,
+  wandAntialias: true,
+  wandFeather: 0,
+  brushSize: 48,
+  brushHardness: 80,
+  brushOpacity: 100,
+  brushFlow: 35,
+  brushSpacing: 10,
+  paintBlendMode: 'normal',
+  bucketThreshold: 15,
+  bucketCriterion: 'composite',
+  bucketContiguous: true,
+  bucketSampleMerged: false,
+  bucketAntialias: true,
+  gradientShape: 'linear',
+  gradientColorMode: 'fg-bg',
+  gradientBlendSpace: 'perceptual',
+  gradientDither: true,
+  gradientReverse: false,
+};
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -342,6 +444,7 @@ interface EditorState {
   activeTool: ToolId;
   foregroundColor: string;
   backgroundColor: string;
+  toolOptions: ToolOptionsState;
   collapsedPanels: Record<PanelId, boolean>;
   document: Document | null;
   viewport: Viewport;
@@ -354,10 +457,25 @@ interface EditorState {
   opacityDraft: OpacityDraft | null;
   effectDraft: EffectDraft | null;
   selectedEffectId: string | null;
+  activeEditTarget: ActiveEditTarget | null;
   resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
+  setForegroundColor: (color: string) => void;
+  setBackgroundColor: (color: string) => void;
+  updateToolOptions: (options: Partial<ToolOptionsState>) => void;
   togglePanel: (panel: PanelId) => void;
   setDocument: (document: Document | null) => void;
+  previewDocument: (document: Document) => void;
+  commitDocumentChange: (label: string, before: Document, after: Document) => void;
+  commitCompletedDocumentResourceCommand: (
+    label: string,
+    before: Document,
+    after: Document,
+    redo: () => void,
+    undo: () => void,
+  ) => void;
+  commitCompletedResourceCommand: (label: string, redo: () => void, undo: () => void) => void;
+  markDocumentDirty: () => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
@@ -369,6 +487,16 @@ interface EditorState {
   setCursor: (cursor: CursorPosition | null) => void;
   setResourceBridge: (bridge: LayerResourceBridge | null) => void;
   setLayerThumbnails: (thumbnails: Record<string, LayerThumbnail>) => void;
+  setActiveEditTarget: (target: ActiveEditTarget | null) => void;
+  applySelection: (selection: Selection, mode?: SelectionCombineMode, label?: string) => void;
+  setSelectionDirect: (selection: Selection | null, label?: string) => void;
+  selectAll: () => void;
+  selectNone: () => void;
+  invertSelection: () => void;
+  featherActiveSelection: (radius: number) => void;
+  growActiveSelection: (radius: number) => void;
+  shrinkActiveSelection: (radius: number) => void;
+  borderActiveSelection: (radius: number) => void;
   undo: () => void;
   redo: () => void;
   addLayer: () => void;
@@ -416,6 +544,21 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }));
   };
 
+  const pushCompletedCommand = (command: Command) => {
+    set((state) => ({
+      document: state.document ? bumpRevision(state.document) : state.document,
+      history: pushCommand(state.history, command),
+      pendingInitialFit: false,
+    }));
+  };
+
+  const bumpCurrentDocument = () => {
+    set((state) => ({
+      document: state.document ? bumpRevision(state.document) : state.document,
+      pendingInitialFit: false,
+    }));
+  };
+
   const runDocumentCommand = (
     label: string,
     buildNext: (document: Document) => Document,
@@ -451,6 +594,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     activeTool: 'move',
     foregroundColor: '#f2f2f4',
     backgroundColor: '#17171a',
+    toolOptions: DEFAULT_TOOL_OPTIONS,
     collapsedPanels: {
       layers: false,
       properties: false,
@@ -468,8 +612,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
     opacityDraft: null,
     effectDraft: null,
     selectedEffectId: null,
+    activeEditTarget: null,
     resourceBridge: null,
     setActiveTool: (tool) => set({ activeTool: tool }),
+    setForegroundColor: (color) => set({ foregroundColor: color }),
+    setBackgroundColor: (color) => set({ backgroundColor: color }),
+    updateToolOptions: (options) =>
+      set((state) => ({
+        toolOptions: {
+          ...state.toolOptions,
+          ...options,
+        },
+      })),
     togglePanel: (panel) =>
       set((state) => ({
         collapsedPanels: {
@@ -490,10 +644,49 @@ export const useEditorStore = create<EditorState>((set, get) => {
           opacityDraft: null,
           effectDraft: null,
           selectedEffectId: null,
+          activeEditTarget: document?.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
       }),
+    previewDocument: (document) => set(setDocumentForLayerMutation(document)),
+    commitDocumentChange: (label, before, after) => {
+      const command: Command = {
+        label,
+        do: () => setDocumentFromCommand(after),
+        undo: () => setDocumentFromCommand(before),
+      };
+      pushCompletedCommand(command);
+      setDocumentFromCommand(after);
+    },
+    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo) => {
+      pushCompletedCommand({
+        label,
+        do: () => {
+          redo();
+          setDocumentFromCommand(after);
+        },
+        undo: () => {
+          undo();
+          setDocumentFromCommand(before);
+        },
+      });
+      setDocumentFromCommand(after);
+    },
+    commitCompletedResourceCommand: (label, redo, undo) => {
+      pushCompletedCommand({
+        label,
+        do: () => {
+          redo();
+          bumpCurrentDocument();
+        },
+        undo: () => {
+          undo();
+          bumpCurrentDocument();
+        },
+      });
+    },
+    markDocumentDirty: bumpCurrentDocument,
     newDocument: (width, height) => {
       const document = createBlankDocument(width, height);
       set((state) => {
@@ -508,6 +701,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           opacityDraft: null,
           effectDraft: null,
           selectedEffectId: null,
+          activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
@@ -576,6 +770,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return {
           document,
           activeLayerId: document.activeLayerId,
+          activeEditTarget: { kind: 'layer', layerId },
         };
       }),
     setCanvasSize: (canvasSize) =>
@@ -591,6 +786,87 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setCursor: (cursor) => set({ cursor }),
     setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
     setLayerThumbnails: (thumbnails) => set({ layerThumbnails: thumbnails }),
+    setActiveEditTarget: (target) => set({ activeEditTarget: target }),
+    applySelection: (selection, mode, label = 'Change selection') => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const combined = combineSelections(before.selection, selection, mode ?? get().toolOptions.selectionMode, before.width, before.height);
+      const after = setDocumentSelection(before, combined);
+
+      executeCommand({
+        label,
+        do: () => setDocumentFromCommand(after),
+        undo: () => setDocumentFromCommand(before),
+      });
+    },
+    setSelectionDirect: (selection, label = 'Change selection') => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const after = setDocumentSelection(before, selection);
+
+      executeCommand({
+        label,
+        do: () => setDocumentFromCommand(after),
+        undo: () => setDocumentFromCommand(before),
+      });
+    },
+    selectAll: () => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      get().setSelectionDirect(createFullSelection(document.width, document.height), 'Select all');
+    },
+    selectNone: () => {
+      get().setSelectionDirect(null, 'Select none');
+    },
+    invertSelection: () => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      get().setSelectionDirect(invertSelectionMask(document.selection, document.width, document.height), 'Invert selection');
+    },
+    featherActiveSelection: (radius) => {
+      const selection = get().document?.selection;
+
+      if (selection) {
+        get().setSelectionDirect(featherSelection(selection, radius, true), 'Feather selection');
+      }
+    },
+    growActiveSelection: (radius) => {
+      const selection = get().document?.selection;
+
+      if (selection) {
+        get().setSelectionDirect(growSelection(selection, radius), 'Grow selection');
+      }
+    },
+    shrinkActiveSelection: (radius) => {
+      const selection = get().document?.selection;
+
+      if (selection) {
+        get().setSelectionDirect(shrinkSelection(selection, radius, true), 'Shrink selection');
+      }
+    },
+    borderActiveSelection: (radius) => {
+      const selection = get().document?.selection;
+
+      if (selection) {
+        get().setSelectionDirect(borderSelection(selection, radius, true), 'Border selection');
+      }
+    },
     undo: () => {
       const result = undoCommand(get().history);
 
@@ -912,7 +1188,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
             maskEnabled: true,
             maskLinked: true,
           })),
-        () => get().resourceBridge?.createMask(layer, fillValue),
+        () => {
+          get().resourceBridge?.createMask(layer, fillValue);
+
+          if (fill === 'selection' && before.selection) {
+            get().resourceBridge?.uploadMask(layer.id, before.selection.width, before.selection.height, before.selection.data);
+          }
+        },
       );
     },
     deleteLayerMask: (layerId) => {

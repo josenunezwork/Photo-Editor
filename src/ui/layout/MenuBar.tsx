@@ -19,6 +19,14 @@ export function MenuBar() {
   const duplicateActiveLayer = useEditorStore((state) => state.duplicateActiveLayer);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
+  const setActiveTool = useEditorStore((state) => state.setActiveTool);
+  const selectAll = useEditorStore((state) => state.selectAll);
+  const selectNone = useEditorStore((state) => state.selectNone);
+  const invertSelection = useEditorStore((state) => state.invertSelection);
+  const featherSelection = useEditorStore((state) => state.featherActiveSelection);
+  const growSelection = useEditorStore((state) => state.growActiveSelection);
+  const shrinkSelection = useEditorStore((state) => state.shrinkActiveSelection);
+  const borderSelection = useEditorStore((state) => state.borderActiveSelection);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
@@ -52,6 +60,8 @@ export function MenuBar() {
         { label: 'Cut', shortcut: 'Cmd+X', disabled: true },
         { label: 'Copy', shortcut: 'Cmd+C', disabled: true },
         { label: 'Paste', shortcut: 'Cmd+V', disabled: true },
+        { label: '-' },
+        { label: 'Free Transform', shortcut: 'Cmd+T', disabled: !hasActiveRasterLayer, onSelect: () => setActiveTool('transform') },
         { label: '-' },
         { label: 'Preferences...', disabled: true },
       ],
@@ -88,10 +98,14 @@ export function MenuBar() {
     {
       label: 'Select',
       items: [
-        { label: 'All', shortcut: 'Cmd+A', disabled: true },
-        { label: 'None', shortcut: 'Cmd+D', disabled: true },
-        { label: 'Invert', shortcut: 'Shift+Cmd+I', disabled: true },
-        { label: 'Feather...', disabled: true },
+        { label: 'All', shortcut: 'Cmd+A', disabled: !hasDocument, onSelect: selectAll },
+        { label: 'None', shortcut: 'Cmd+D', disabled: !hasDocument, onSelect: selectNone },
+        { label: 'Invert', shortcut: 'Shift+Cmd+I', disabled: !hasDocument, onSelect: invertSelection },
+        { label: '-' },
+        { label: 'Feather 12 px', disabled: !document?.selection, onSelect: () => featherSelection(12) },
+        { label: 'Grow 8 px', disabled: !document?.selection, onSelect: () => growSelection(8) },
+        { label: 'Shrink 8 px', disabled: !document?.selection, onSelect: () => shrinkSelection(8) },
+        { label: 'Border 6 px', disabled: !document?.selection, onSelect: () => borderSelection(6) },
       ],
     },
     {
@@ -146,7 +160,7 @@ export function MenuBar() {
           </div>
           <div className="leading-none">
             <div className="text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
-            <div className="text-[10px] text-muted">M2 Layers</div>
+            <div className="text-[10px] text-muted">M4 Tools</div>
           </div>
         </div>
         <nav className="flex h-full items-center px-1" aria-label="Application menus">
