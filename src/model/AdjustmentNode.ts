@@ -1,8 +1,49 @@
-export type AdjustmentParamValue = number | number[];
+export type AdjustmentOpType =
+  | 'brightness-contrast'
+  | 'levels'
+  | 'curves'
+  | 'exposure'
+  | 'threshold'
+  | 'invert-perceptual'
+  | 'invert-linear'
+  | 'desaturate'
+  | 'posterize'
+  | 'hue-saturation'
+  | 'color-balance'
+  | 'gaussian-blur'
+  | 'unsharp-mask'
+  | 'sharpen'
+  | 'noise-rgb'
+  | 'noise-hsv'
+  | 'pixelize';
+
+export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
+export type LevelsChannel = CurveChannel;
+
+export interface CurveControlPoint {
+  x: number;
+  y: number;
+}
+
+export type CurveMap = Record<CurveChannel, CurveControlPoint[]>;
+
+export interface LevelsChannelState {
+  lowInput: number;
+  highInput: number;
+  gamma: number;
+  lowOutput: number;
+  highOutput: number;
+  clampInput: boolean;
+  clampOutput: boolean;
+}
+
+export type LevelsMap = Record<LevelsChannel, LevelsChannelState>;
+
+export type AdjustmentParamValue = number | number[] | string | boolean | CurveMap | LevelsMap;
 
 export interface AdjustmentNode {
   id: string;
-  type: string;
+  type: AdjustmentOpType;
   params: Record<string, AdjustmentParamValue>;
   enabled: boolean;
 }

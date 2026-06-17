@@ -4,7 +4,8 @@ export type UniformValue =
   | readonly [number, number, number]
   | readonly [number, number, number, number]
   | Float32Array
-  | { kind: 'int' | 'sampler2D'; value: number };
+  | { kind: 'int' | 'sampler2D'; value: number }
+  | { kind: 'floatArray'; value: Float32Array };
 
 export class Program {
   private readonly gl: WebGL2RenderingContext;
@@ -81,6 +82,11 @@ export class Program {
     }
 
     if (!Array.isArray(value) && 'kind' in value) {
+      if (value.kind === 'floatArray') {
+        this.gl.uniform1fv(location, value.value);
+        return;
+      }
+
       this.gl.uniform1i(location, value.value);
       return;
     }

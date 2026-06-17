@@ -35,7 +35,12 @@ blend modes** (Default linear-light + Legacy families) per `GIMP_ALGORITHMS.md`,
 **Accept:** multi-layer compositing correct; every blend mode visually matches GIMP reference;
 opacity/mask/visibility correct; reorder via drag; undo/redo for layer ops.
 
-## M3 — Adjustments & filters (GEGL-style node graph)  ⬜
+## M3 — Adjustments & filters (GEGL-style node graph)  ✅
+(done — 17 ops: Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Linear Invert,
+Desaturate, Posterize, Hue-Sat, Color Balance, Gaussian Blur, Unsharp, Sharpen, RGB/HSV Noise,
+Pixelize. Verified in-browser: non-destructive 3-node stack, Invert correct, Gaussian Blur, interactive
+Curves widget (TRC linear/perceptual + per-channel + histogram backdrop), live histogram, history logs
+each add. Deferred: adjustment-layer group scoping, large-σ IIR blur, exact GEGL noise RNG.)
 Non-destructive effect stack per layer + adjustment layers. Ops (match `GIMP_ALGORITHMS.md`):
 Curves, Levels, Brightness/Contrast, Hue-Saturation, Color Balance, Exposure, Threshold,
 Invert, Desaturate; Gaussian Blur, Unsharp Mask, Sharpen, (Gaussian) Noise, Pixelize.

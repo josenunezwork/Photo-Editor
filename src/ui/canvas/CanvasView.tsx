@@ -94,6 +94,7 @@ export function CanvasView() {
         copyLayer: (sourceId, targetId) => compositor.copyLayerTexture(sourceId, targetId),
         restoreLayer: (sourceId, targetId) => compositor.restoreLayerTexture(sourceId, targetId),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
+        captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
       });
     } catch (error) {
       setEngineError(error instanceof Error ? error.message : 'Unable to initialize WebGL2.');

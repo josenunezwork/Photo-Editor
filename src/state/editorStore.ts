@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import {
   createBlankDocument,
   getLayerAndDescendantIds,
@@ -8,7 +10,8 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode } from '@/model/types';
 
 import {
@@ -72,10 +75,17 @@ export interface LayerResourceBridge {
   copyLayer: (sourceId: string, targetId: string) => void;
   restoreLayer: (sourceId: string, targetId: string) => void;
   applyMask: (layerId: string) => void;
+  captureHistogram: (layer: Layer) => HistogramData | null;
 }
 
 interface OpacityDraft {
   layerId: string;
+  before: Document;
+}
+
+interface EffectDraft {
+  layerId: string;
+  nodeId: string;
   before: Document;
 }
 
@@ -258,6 +268,76 @@ function moveLayerOneStep(document: Document, layerId: string, direction: -1 | 1
   return replaceLayers(document, nextLayers, layerId);
 }
 
+function updateEffect(
+  document: Document,
+  layerId: string,
+  nodeId: string,
+  updater: (node: Layer['effects'][number]) => Layer['effects'][number],
+): Document {
+  return updateLayer(document, layerId, (layer) => {
+    let changed = false;
+    const effects = layer.effects.map((effect) => {
+      if (effect.id !== nodeId) {
+        return effect;
+      }
+
+      changed = true;
+      return updater(effect);
+    });
+
+    return changed ? { ...layer, effects } : layer;
+  });
+}
+
+function setEffectParamValue(
+  document: Document,
+  layerId: string,
+  nodeId: string,
+  paramName: string,
+  value: AdjustmentParamValue,
+): Document {
+  return updateEffect(document, layerId, nodeId, (node) => ({
+    ...node,
+    params: {
+      ...node.params,
+      [paramName]: value,
+    },
+  }));
+}
+
+function removeEffect(document: Document, layerId: string, nodeId: string): Document {
+  return updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) }));
+}
+
+function reorderEffect(document: Document, layerId: string, nodeId: string, targetNodeId: string): Document {
+  if (nodeId === targetNodeId) {
+    return document;
+  }
+
+  return updateLayer(document, layerId, (layer) => {
+    const fromIndex = layer.effects.findIndex((effect) => effect.id === nodeId);
+    const toIndex = layer.effects.findIndex((effect) => effect.id === targetNodeId);
+
+    if (fromIndex < 0 || toIndex < 0) {
+      return layer;
+    }
+
+    const effects = [...layer.effects];
+    const [effect] = effects.splice(fromIndex, 1);
+
+    if (!effect) {
+      return layer;
+    }
+
+    effects.splice(toIndex, 0, effect);
+    return { ...layer, effects };
+  });
+}
+
+function findLayerEffect(document: Document, layerId: string, nodeId: string) {
+  return document.layers.find((layer) => layer.id === layerId)?.effects.find((effect) => effect.id === nodeId) ?? null;
+}
+
 interface EditorState {
   activeTool: ToolId;
   foregroundColor: string;
@@ -272,6 +352,8 @@ interface EditorState {
   layerThumbnails: Record<string, LayerThumbnail>;
   pendingInitialFit: boolean;
   opacityDraft: OpacityDraft | null;
+  effectDraft: EffectDraft | null;
+  selectedEffectId: string | null;
   resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
   togglePanel: (panel: PanelId) => void;
@@ -303,6 +385,16 @@ interface EditorState {
   previewLayerOpacity: (layerId: string, opacity: number) => void;
   commitLayerOpacityChange: (layerId: string) => void;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void;
+  selectEffect: (nodeId: string | null) => void;
+  addEffectToActiveLayer: (type: AdjustmentOpType) => void;
+  addAdjustmentLayer: (type: AdjustmentOpType) => void;
+  toggleEffect: (layerId: string, nodeId: string) => void;
+  deleteEffect: (layerId: string, nodeId: string) => void;
+  reorderEffect: (layerId: string, nodeId: string, targetNodeId: string) => void;
+  setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
+  beginEffectParamChange: (layerId: string, nodeId: string) => void;
+  previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
+  commitEffectParamChange: (layerId: string, nodeId: string) => void;
   toggleGroupCollapsed: (layerId: string) => void;
   addLayerMask: (fill: MaskFill) => void;
   deleteLayerMask: (layerId: string) => void;
@@ -374,6 +466,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     layerThumbnails: {},
     pendingInitialFit: false,
     opacityDraft: null,
+    effectDraft: null,
+    selectedEffectId: null,
     resourceBridge: null,
     setActiveTool: (tool) => set({ activeTool: tool }),
     togglePanel: (panel) =>
@@ -394,6 +488,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           history: createHistoryState(),
           layerThumbnails: {},
           opacityDraft: null,
+          effectDraft: null,
+          selectedEffectId: null,
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
@@ -410,6 +506,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           history: createHistoryState(),
           layerThumbnails: {},
           opacityDraft: null,
+          effectDraft: null,
+          selectedEffectId: null,
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
@@ -675,6 +773,121 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand('Change blend mode', (document) =>
         updateLayer(document, layerId, (layer) => ({ ...layer, blendMode })),
       );
+    },
+    selectEffect: (nodeId) => set({ selectedEffectId: nodeId }),
+    addEffectToActiveLayer: (type) => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+
+      if (!before || !layer || layer.type === 'group') {
+        return;
+      }
+
+      const node = createAdjustmentNode(type);
+      const label = getOpDefinition(type).label;
+      const after = updateLayer(before, layer.id, (current) => ({
+        ...current,
+        effects: [...current.effects, node],
+      }));
+
+      executeCommand({
+        label: 'Add ' + label,
+        do: () => {
+          setDocumentFromCommand(after);
+          set({ selectedEffectId: node.id });
+        },
+        undo: () => {
+          setDocumentFromCommand(before);
+          set({ selectedEffectId: null });
+        },
+      });
+    },
+    addAdjustmentLayer: (type) => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const node = createAdjustmentNode(type);
+      const label = getOpDefinition(type).label;
+      const layer = createAdjustmentLayer({
+        name: label,
+        width: before.width,
+        height: before.height,
+        effects: [node],
+        parentId: parentForNewLayer(before),
+      });
+      const index = insertionIndexAboveActive(before);
+      const after = insertLayer(before, layer, index);
+
+      executeCommand({
+        label: 'Add ' + label + ' adjustment layer',
+        do: () => {
+          setDocumentFromCommand(after);
+          set({ selectedEffectId: node.id });
+        },
+        undo: () => {
+          setDocumentFromCommand(before);
+          set({ selectedEffectId: null });
+        },
+      });
+    },
+    toggleEffect: (layerId, nodeId) => {
+      runDocumentCommand('Toggle effect', (document) =>
+        updateEffect(document, layerId, nodeId, (node) => ({ ...node, enabled: !node.enabled })),
+      );
+    },
+    deleteEffect: (layerId, nodeId) => {
+      runDocumentCommand('Delete effect', (document) => removeEffect(document, layerId, nodeId));
+      set((state) => ({ selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId }));
+    },
+    reorderEffect: (layerId, nodeId, targetNodeId) => {
+      runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId));
+    },
+    setEffectParam: (layerId, nodeId, paramName, value) => {
+      runDocumentCommand('Change effect parameter', (document) =>
+        setEffectParamValue(document, layerId, nodeId, paramName, value),
+      );
+    },
+    beginEffectParamChange: (layerId, nodeId) => {
+      const document = get().document;
+
+      if (!document || !findLayerEffect(document, layerId, nodeId)) {
+        return;
+      }
+
+      set({ effectDraft: { layerId, nodeId, before: document } });
+    },
+    previewEffectParam: (layerId, nodeId, paramName, value) => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      set(setDocumentForLayerMutation(setEffectParamValue(document, layerId, nodeId, paramName, value)));
+    },
+    commitEffectParamChange: (layerId, nodeId) => {
+      const draft = get().effectDraft;
+      const after = get().document;
+
+      if (!draft || draft.layerId !== layerId || draft.nodeId !== nodeId || !after) {
+        set({ effectDraft: null });
+        return;
+      }
+
+      set({ effectDraft: null });
+
+      if (findLayerEffect(draft.before, layerId, nodeId) === findLayerEffect(after, layerId, nodeId)) {
+        return;
+      }
+
+      executeCommand({
+        label: 'Change effect parameter',
+        do: () => setDocumentFromCommand(after),
+        undo: () => setDocumentFromCommand(draft.before),
+      });
     },
     toggleGroupCollapsed: (layerId) => {
       runDocumentCommand('Toggle group', (document) =>
