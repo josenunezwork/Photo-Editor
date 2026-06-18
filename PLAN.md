@@ -177,3 +177,9 @@ stretch + Auto WB gains computed correctly (in-range, non-NaN), render + console
 ## I10 — Add-menu search  ✅
 Search box at the top of the Properties +Add popover filters the 40+ ops by label (live, case-insensitive,
 hides empty categories, "No matches" hint). Verified: typing "blur" narrows to Gaussian/Box/Motion Blur.
+
+## I11 — Custom presets (save your own look)  ✅
+"+ Save look" captures the active layer's effect stack as a reusable preset (localStorage-persisted); custom
+chips appear in the Presets bar with a × to delete; applyPreset resolves built-in + custom and validates node
+types (hasOp). Verified: save Teal&Orange stack → "Custom 1" with all 4 nodes → persists → re-apply recreates
+the exact stack; console clean.
