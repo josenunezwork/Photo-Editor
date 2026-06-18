@@ -1022,6 +1022,64 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+const gradientMapFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uHighlight;
+uniform float uMix;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  vec3 mapped = mix(uShadow, uHighlight, luma);
+  vec3 o = mix(p, mapped, uMix);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const photoFilterFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uColor;
+uniform float uDensity;
+uniform int uPreserve;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float origLuma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tint = uColor / max(1e-4, dot(uColor, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 tinted = mix(p, p * tint, uDensity);
+  if (uPreserve == 1) {
+    float newLuma = dot(tinted, vec3(0.2126, 0.7152, 0.0722));
+    tinted *= origLuma / max(1e-4, newLuma);
+  }
+  outColor = vec4(srgb_to_linear(clamp(tinted, 0.0, 1.0)), src.a);
+}`;
+
+const colorFillFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uColor;
+uniform float uOpacity;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = mix(p, uColor, uOpacity);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -1223,6 +1281,12 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
       case 'polar-coords':
         return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
+      case 'gradient-map':
+        return this.applyGradientMap(node, source, width, height);
+      case 'photo-filter':
+        return this.applyPhotoFilter(node, source, width, height);
+      case 'color-fill':
+        return this.applyColorFill(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -1713,6 +1777,47 @@ export class OpExecutor {
     return target;
   }
 
+  private applyGradientMap(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('gradient-map', gradientMapFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uShadow', colorParam(node, 'shadow', '#1b1b3a'));
+    program.setUniform('uHighlight', colorParam(node, 'highlight', '#f3d9a4'));
+    program.setUniform('uMix', numberParam(node, 'mix', 1));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyPhotoFilter(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('photo-filter', photoFilterFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uColor', colorParam(node, 'color', '#ec8a00'));
+    program.setUniform('uDensity', numberParam(node, 'density', 0.25));
+    program.setUniform('uPreserve', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyColorFill(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('color-fill', colorFillFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uColor', colorParam(node, 'color', '#3b82f6'));
+    program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
   private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {
     const target = this.pool.acquire(width, height);
     const program = this.program('selection-clip', selectionClipFragmentShader);
@@ -1782,6 +1887,19 @@ export class OpExecutor {
     this.programs.set(key, program);
     return program;
   }
+}
+
+function colorParam(node: AdjustmentNode, name: string, fallback: string): [number, number, number] {
+  const raw = node.params[name];
+  const hex = typeof raw === 'string' ? raw : fallback;
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+
+  if (!match) {
+    return [0, 0, 0];
+  }
+
+  const value = parseInt(match[1], 16);
+  return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255];
 }
 
 function orientationCode(value: string): number {

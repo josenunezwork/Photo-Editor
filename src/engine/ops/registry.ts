@@ -12,7 +12,7 @@ import {
 import { createId } from '@/model/Layer';
 
 export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
-export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle';
+export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle' | 'color';
 
 interface BaseParamSpec {
   name: string;
@@ -46,7 +46,12 @@ export interface LevelsParamSpec extends BaseParamSpec {
   kind: 'levels';
 }
 
-export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec;
+export interface ColorParamSpec extends BaseParamSpec {
+  kind: 'color';
+  defaultValue: string;
+}
+
+export type ParamSpec = SliderParamSpec | ChoiceParamSpec | CheckboxParamSpec | CurveParamSpec | LevelsParamSpec | ColorParamSpec;
 
 export interface OpDefinition {
   type: AdjustmentOpType;
@@ -472,6 +477,35 @@ export const OP_DEFINITIONS: OpDefinition[] = [
           { value: 'polar-to-rect', label: 'Polar → Rectangular' },
         ],
       },
+    ],
+  },
+  {
+    type: 'gradient-map',
+    label: 'Gradient Map',
+    category: 'Color',
+    params: [
+      { name: 'shadow', label: 'Shadow', kind: 'color', defaultValue: '#1b1b3a' },
+      { name: 'highlight', label: 'Highlight', kind: 'color', defaultValue: '#f3d9a4' },
+      { name: 'mix', label: 'Mix', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+    ],
+  },
+  {
+    type: 'photo-filter',
+    label: 'Photo Filter',
+    category: 'Color',
+    params: [
+      { name: 'color', label: 'Color', kind: 'color', defaultValue: '#ec8a00' },
+      { name: 'density', label: 'Density', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.25 },
+      { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
+    ],
+  },
+  {
+    type: 'color-fill',
+    label: 'Color Fill',
+    category: 'Color',
+    params: [
+      { name: 'color', label: 'Color', kind: 'color', defaultValue: '#3b82f6' },
+      { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
 ];

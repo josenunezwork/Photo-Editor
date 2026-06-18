@@ -362,6 +362,25 @@ function ParamControl({ begin, commit, histogram, node, preview, setParam, spec 
     );
   }
 
+  if (spec.kind === 'color') {
+    const hex = typeof value === 'string' ? value : String(spec.defaultValue);
+    return (
+      <div className="grid grid-cols-[78px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">{spec.label}</span>
+        <label className="flex h-8 cursor-pointer items-center gap-2 rounded border border-border bg-canvas px-2">
+          <input
+            aria-label={spec.label}
+            className="h-5 w-7 cursor-pointer rounded border border-border bg-transparent p-0"
+            onChange={(event) => setParam(spec.name, event.currentTarget.value)}
+            type="color"
+            value={hex}
+          />
+          <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
+        </label>
+      </div>
+    );
+  }
+
   if (spec.kind === 'levels') {
     return <LevelsWidget begin={begin} commit={commit} histogram={histogram} levels={isLevelsMap(value) ? value : defaultLevelsMap()} onPreview={(levels) => preview(spec.name, levels)} onSet={(levels) => setParam(spec.name, levels)} />;
   }

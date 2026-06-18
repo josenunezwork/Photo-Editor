@@ -31,7 +31,10 @@ export type AdjustmentOpType =
   | 'twirl'
   | 'ripple'
   | 'pinch'
-  | 'polar-coords';
+  | 'polar-coords'
+  | 'gradient-map'
+  | 'photo-filter'
+  | 'color-fill';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;
