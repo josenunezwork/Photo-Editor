@@ -802,6 +802,226 @@ void main() {
 }`;
 }
 
+const bilinearGLSL = `
+vec4 sampleBilinear(sampler2D tex, vec2 uv, vec2 texel) {
+  vec2 coord = uv / texel - 0.5;
+  vec2 f = fract(coord);
+  vec2 base = (floor(coord) + 0.5) * texel;
+  vec4 a = mix(texture(tex, base), texture(tex, base + vec2(texel.x, 0.0)), f.x);
+  vec4 b = mix(texture(tex, base + vec2(0.0, texel.y)), texture(tex, base + texel), f.x);
+  return mix(a, b, f.y);
+}`;
+
+const embossFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uAzimuth;
+uniform float uElevation;
+uniform float uDepth;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 uv) {
+  return dot(linear_to_srgb(clamp(texture(uSource, uv).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float az = radians(uAzimuth);
+  vec2 dir = vec2(cos(az), sin(az)) * uTexel * uDepth;
+  float g = lumAt(vUv - dir) - lumAt(vUv + dir);
+  float e = 0.5 + g * (0.5 + uElevation / 180.0);
+  outColor = vec4(srgb_to_linear(vec3(clamp(e, 0.0, 1.0))), src.a);
+}`;
+
+const edgeDetectFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+float l(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float gx = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(-1.0, 0.0)) + l(vec2(-1.0, 1.0)) - l(vec2(1.0, -1.0)) - 2.0 * l(vec2(1.0, 0.0)) - l(vec2(1.0, 1.0));
+  float gy = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(0.0, -1.0)) + l(vec2(1.0, -1.0)) - l(vec2(-1.0, 1.0)) - 2.0 * l(vec2(0.0, 1.0)) - l(vec2(1.0, 1.0));
+  float mag = clamp(length(vec2(gx, gy)) * uAmount, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(vec3(mag)), src.a);
+}`;
+
+const halftoneFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uDotSize;
+uniform float uAngle;
+out vec4 outColor;
+${colorManagementGLSL}
+vec2 rot(vec2 p, float a) {
+  float s = sin(a);
+  float c = cos(a);
+  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+  vec2 px = vUv * uResolution;
+  vec2 rp = rot(px, radians(uAngle));
+  vec2 cell = mod(rp, uDotSize) - uDotSize * 0.5;
+  float d = length(cell) / (uDotSize * 0.5 + 1e-5);
+  float radius = sqrt(clamp(1.0 - luma, 0.0, 1.0));
+  float ink = 1.0 - smoothstep(radius - 0.12, radius + 0.12, d);
+  outColor = vec4(srgb_to_linear(vec3(1.0 - ink)), src.a);
+}`;
+
+const brightPassFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uThreshold;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
+  float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.25), luma);
+  outColor = vec4(src.rgb * k, src.a);
+}`;
+
+const glowCompositeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uGlow;
+uniform float uStrength;
+out vec4 outColor;
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec4 glow = texture(uGlow, vUv);
+  vec3 g = glow.rgb * glow.a * uStrength;
+  vec3 o = 1.0 - (1.0 - clamp(base.rgb, 0.0, 1.0)) * (1.0 - clamp(g, 0.0, 1.0));
+  outColor = vec4(o, base.a);
+}`;
+
+const twirlFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAngle;
+uniform float uRadius;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 d = vUv - 0.5;
+  d.x *= aspect;
+  float r = length(d);
+  float maxR = uRadius * 0.5;
+  float frac = 1.0 - clamp(r / maxR, 0.0, 1.0);
+  float a = radians(uAngle) * frac * frac;
+  float s = sin(a);
+  float c = cos(a);
+  vec2 rd = vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+  rd.x /= aspect;
+  vec2 uv = 0.5 + rd;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
+const rippleFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmplitude;
+uniform float uWavelength;
+uniform int uOrient;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  vec2 px = vUv * uResolution;
+  vec2 off = vec2(0.0);
+  if (uOrient == 0 || uOrient == 2) off.x = sin(px.y / uWavelength * TAU) * uAmplitude;
+  if (uOrient == 1 || uOrient == 2) off.y = sin(px.x / uWavelength * TAU) * uAmplitude;
+  vec2 uv = vUv + off / uResolution;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
+const pinchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmount;
+uniform float uRadius;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 d = vUv - 0.5;
+  d.x *= aspect;
+  float r = length(d);
+  float maxR = uRadius * 0.5;
+  if (r < maxR && r > 1e-5) {
+    float pct = r / maxR;
+    d *= pow(pct, uAmount);
+  }
+  d.x /= aspect;
+  vec2 uv = 0.5 + d;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
+const polarFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float PI = 3.141592653589793;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform int uMode;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 uv;
+  if (uMode == 0) {
+    vec2 c = vUv - 0.5;
+    c.x *= aspect;
+    float r = clamp(length(c) * 2.0, 0.0, 1.0);
+    float a = atan(c.y, c.x) / (2.0 * PI) + 0.5;
+    uv = vec2(a, r);
+  } else {
+    float a = (vUv.x - 0.5) * 2.0 * PI;
+    float r = vUv.y * 0.5;
+    vec2 c = vec2(cos(a), sin(a)) * r;
+    c.x /= aspect;
+    uv = c + 0.5;
+  }
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -987,6 +1207,22 @@ export class OpExecutor {
         return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
       case 'vignette':
         return this.applyVignette(node, source, width, height);
+      case 'emboss':
+        return this.applyEmboss(node, source, width, height);
+      case 'edge-detect':
+        return this.applyEdgeDetect(node, source, width, height);
+      case 'glow':
+        return this.applyGlow(node, source, width, height);
+      case 'halftone':
+        return this.applyHalftone(node, source, width, height);
+      case 'twirl':
+        return this.applyDistort(node, source, width, height, 'twirl', twirlFragmentShader);
+      case 'ripple':
+        return this.applyDistort(node, source, width, height, 'ripple', rippleFragmentShader);
+      case 'pinch':
+        return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
+      case 'polar-coords':
+        return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -1377,6 +1613,106 @@ export class OpExecutor {
     return target;
   }
 
+  private applyEmboss(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('emboss', embossFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAzimuth', numberParam(node, 'azimuth', 135));
+    program.setUniform('uElevation', numberParam(node, 'elevation', 45));
+    program.setUniform('uDepth', numberParam(node, 'depth', 2));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyEdgeDetect(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('edge-detect', edgeDetectFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAmount', numberParam(node, 'amount', 1.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyHalftone(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('halftone', halftoneFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uDotSize', Math.max(2, numberParam(node, 'dotSize', 8)));
+    program.setUniform('uAngle', numberParam(node, 'angle', 45));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyGlow(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const radius = numberParam(node, 'radius', 8);
+    const strength = numberParam(node, 'strength', 0.7);
+    const threshold = numberParam(node, 'threshold', 0.4);
+
+    const bright = this.pool.acquire(width, height);
+    const brightProgram = this.program('bright-pass', brightPassFragmentShader);
+    bright.bind();
+    brightProgram.use();
+    source.bind(0);
+    brightProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    brightProgram.setUniform('uThreshold', threshold);
+    this.quad.drawFullscreen(brightProgram);
+
+    const blurred = this.applyGaussianBlur(bright.texture, width, height, radius, radius);
+    this.pool.release(bright);
+
+    const target = this.pool.acquire(width, height);
+    const compositeProgram = this.program('glow-composite', glowCompositeFragmentShader);
+    target.bind();
+    compositeProgram.use();
+    source.bind(0);
+    blurred.texture.bind(1);
+    compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    compositeProgram.setUniform('uGlow', { kind: 'sampler2D', value: 1 });
+    compositeProgram.setUniform('uStrength', strength);
+    this.quad.drawFullscreen(compositeProgram);
+    this.pool.release(blurred);
+    return target;
+  }
+
+  private applyDistort(
+    node: AdjustmentNode,
+    source: Texture,
+    width: number,
+    height: number,
+    key: string,
+    shader: string,
+  ): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program(key, shader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAngle', numberParam(node, 'angle', 180));
+    program.setUniform('uRadius', numberParam(node, 'radius', 0.6));
+    program.setUniform('uAmplitude', numberParam(node, 'amplitude', 10));
+    program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
+    program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
+    program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
+    program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
   private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {
     const target = this.pool.acquire(width, height);
     const program = this.program('selection-clip', selectionClipFragmentShader);
@@ -1446,6 +1782,18 @@ export class OpExecutor {
     this.programs.set(key, program);
     return program;
   }
+}
+
+function orientationCode(value: string): number {
+  if (value === 'vertical') {
+    return 1;
+  }
+
+  if (value === 'both') {
+    return 2;
+  }
+
+  return 0;
 }
 
 function numberParam(node: AdjustmentNode, name: string, fallback: number): number {

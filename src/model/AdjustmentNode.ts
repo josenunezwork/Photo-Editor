@@ -23,7 +23,15 @@ export type AdjustmentOpType =
   | 'solarize'
   | 'box-blur'
   | 'motion-blur'
-  | 'vignette';
+  | 'vignette'
+  | 'emboss'
+  | 'edge-detect'
+  | 'glow'
+  | 'halftone'
+  | 'twirl'
+  | 'ripple'
+  | 'pinch'
+  | 'polar-coords';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;
