@@ -528,6 +528,44 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
   },
+  {
+    type: 'chromatic-aberration',
+    label: 'Chromatic Aberration',
+    category: 'Distort',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 30, step: 0.5, suffix: ' px', defaultValue: 6 },
+      {
+        name: 'mode',
+        label: 'Mode',
+        kind: 'choice',
+        defaultValue: 'radial',
+        options: [
+          { value: 'radial', label: 'Radial' },
+          { value: 'linear', label: 'Linear' },
+        ],
+      },
+      { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'film-grain',
+    label: 'Film Grain',
+    category: 'Noise',
+    params: [
+      { name: 'intensity', label: 'Intensity', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.15 },
+      { name: 'size', label: 'Size', kind: 'slider', min: 0.5, max: 5, step: 0.1, defaultValue: 1 },
+      { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: true },
+    ],
+  },
+  {
+    type: 'kaleidoscope',
+    label: 'Kaleidoscope',
+    category: 'Distort',
+    params: [
+      { name: 'segments', label: 'Segments', kind: 'slider', min: 3, max: 24, step: 1, defaultValue: 6 },
+      { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
@@ -562,7 +600,7 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     params[spec.name] = cloneParamValue(spec.defaultValue);
   }
 
-  if (type === 'noise-rgb' || type === 'noise-hsv') {
+  if (type === 'noise-rgb' || type === 'noise-hsv' || type === 'film-grain') {
     params.seed = Math.floor(Math.random() * 10000);
   }
 
