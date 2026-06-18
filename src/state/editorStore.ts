@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { getLayerStylePreset, instantiateStylePreset } from '@/engine/layerStylePresets';
 import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -562,6 +563,7 @@ interface EditorState {
   toggleLayerStyle: (styleId: string) => void;
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
   deleteLayerStyle: (styleId: string) => void;
+  applyLayerStylePreset: (presetId: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -1450,6 +1452,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         return updateLayer(document, layer.id, (current) => ({ ...current, styles: current.styles.filter((style) => style.id !== styleId) }));
+      });
+    },
+    applyLayerStylePreset: (presetId) => {
+      const preset = getLayerStylePreset(presetId);
+
+      if (!preset) {
+        return;
+      }
+
+      const styles = instantiateStylePreset(preset);
+      runDocumentCommand('Apply ' + preset.label, (document) => {
+        const layer = activeLayer(document);
+
+        if (!layer || layer.type === 'group') {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
       });
     },
     addAdjustmentLayer: (type) => {

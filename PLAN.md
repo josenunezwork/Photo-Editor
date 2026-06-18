@@ -208,3 +208,8 @@ use the existing path (zero regression). LayerStyle model + store actions (add/t
 + .gimpshop persistence + a full Styles editor in the Properties panel (per-style cards: color/opacity/distance/
 angle/size/width/placement controls, enable/delete). Verified in-browser on a stamped test circle: all 4 styles
 render + compose correctly, live param edits, undo logged, background layer unaffected, console clean.
+
+## I15 — Layer-style presets  ✅
+One-click style combos (Soft/Hard Shadow, Outline, Neon Glow, Sticker, Glow Pop) — data + applyLayerStylePreset
+store action (undoable) + chip row in the Layer Effects section. Verified: "Sticker" applies white outline +
+drop shadow correctly; console clean.
