@@ -46,6 +46,7 @@ export function MenuBar() {
   const applyAutoColor = useEditorStore((state) => state.applyAutoColor);
   const applyAutoContrast = useEditorStore((state) => state.applyAutoContrast);
   const applyAutoWhiteBalance = useEditorStore((state) => state.applyAutoWhiteBalance);
+  const flipDocument = useEditorStore((state) => state.flipDocument);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
@@ -216,6 +217,8 @@ export function MenuBar() {
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Canvas Size...', disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+        { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => flipDocument('horizontal') },
+        { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => flipDocument('vertical') },
         { label: 'Crop to Selection', disabled: !hasSelection, onSelect: () => actions?.cropToSelection() },
         { label: 'Flatten Image', disabled: !hasDocument, onSelect: () => actions?.flattenImage() },
         { label: '-' },
