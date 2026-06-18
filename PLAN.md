@@ -254,3 +254,9 @@ Rotate audit: 0 findings (FBO/resource correct, mask captured before dispose, sh
 geometrically correct even for offset layers, undo inverse correct). Added 3 style presets showcasing the full
 7-style set: Embossed (inner-glow+inner-shadow), Chrome (gradient-overlay+inner-shadow+stroke), Frosted Glass
 (inner-glow+stroke+drop-shadow). Verified Chrome on test circle; console clean.
+
+## I21 — Oil Paint, Tilt-Shift, Scanlines, High Pass  ✅
+4 creative ops: Oil Paint (Kuwahara 4-quadrant min-variance, baked-radius single pass), Tilt-Shift (gaussian
+blur + focus-band mix, multi-pass), Scanlines/CRT (line darken + horizontal RGB shift), High Pass (base − blur
++ 0.5 in perceptual, multi-pass — frequency separation/sharpening). Multi-pass ops reuse the audited blur→
+composite→release pattern. Verified: all render + console clean; Scanlines visibly correct (CRT lines + RGB split).

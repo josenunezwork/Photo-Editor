@@ -566,6 +566,52 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
     ],
   },
+  {
+    type: 'oil-paint',
+    label: 'Oil Paint',
+    category: 'Stylize',
+    params: [
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, defaultValue: 4 },
+    ],
+  },
+  {
+    type: 'tilt-shift',
+    label: 'Tilt-Shift',
+    category: 'Blur',
+    params: [
+      { name: 'blur', label: 'Blur', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 14 },
+      { name: 'center', label: 'Focus center', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'width', label: 'Focus width', kind: 'slider', min: 0.02, max: 1, step: 0.01, defaultValue: 0.22 },
+      {
+        name: 'orientation',
+        label: 'Orientation',
+        kind: 'choice',
+        defaultValue: 'horizontal',
+        options: [
+          { value: 'horizontal', label: 'Horizontal' },
+          { value: 'vertical', label: 'Vertical' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'scanlines',
+    label: 'Scanlines (CRT)',
+    category: 'Stylize',
+    params: [
+      { name: 'intensity', label: 'Intensity', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
+      { name: 'lineSize', label: 'Line size', kind: 'slider', min: 1, max: 6, step: 1, suffix: ' px', defaultValue: 2 },
+      { name: 'rgbOffset', label: 'RGB shift', kind: 'slider', min: 0, max: 6, step: 0.5, suffix: ' px', defaultValue: 1.5 },
+    ],
+  },
+  {
+    type: 'high-pass',
+    label: 'High Pass',
+    category: 'Sharpen',
+    params: [
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 10 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));

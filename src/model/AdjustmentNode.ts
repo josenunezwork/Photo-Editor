@@ -39,7 +39,11 @@ export type AdjustmentOpType =
   | 'split-toning'
   | 'chromatic-aberration'
   | 'film-grain'
-  | 'kaleidoscope';
+  | 'kaleidoscope'
+  | 'oil-paint'
+  | 'tilt-shift'
+  | 'scanlines'
+  | 'high-pass';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

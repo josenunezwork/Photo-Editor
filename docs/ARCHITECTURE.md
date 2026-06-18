@@ -1,0 +1,142 @@
+# Architecture
+
+This guide explains how the project is organized and how a user action becomes rendered pixels. The binding contract remains [../AGENTS.md](../AGENTS.md); this file is a contributor map.
+
+## Design Goals
+
+GIMPshop Web is a single-page, offline-capable image editor. The app is designed around four constraints:
+
+- The document model is non-destructive by default.
+- Pixel compositing and filters run through WebGL2, not Canvas2D.
+- Color operations must respect the linear/perceptual distinctions documented in [../GIMP_ALGORITHMS.md](../GIMP_ALGORITHMS.md).
+- UI behavior should feel like a professional desktop editor while staying accessible through React, Tailwind, and Radix primitives.
+
+## Main Data Types
+
+The document model lives under src/model/.
+
+- Document: canvas dimensions, DPI, ordered layer list, active layer, selection mask metadata, and revision tracking.
+- Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state, effect stack, style stack, text content, and group parent/collapsed state.
+- AdjustmentNode: a non-destructive operation with type, params, and enabled.
+- Selection: document-wide mask data and bounds, with helpers for combine, feather, grow, shrink, invert, and border operations.
+- HistogramData: histogram readback data used by panels and auto-enhance actions.
+
+The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
+
+## State And Commands
+
+src/state/editorStore.ts is the central Zustand store. It owns:
+
+- The current Document.
+- Tool options and active tool.
+- Active edit target, panels, rulers, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
+- A LayerResourceBridge supplied by the canvas implementation.
+
+Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
+
+When adding a new mutating feature:
+
+1. Add precise model types if needed.
+2. Add a store action that validates the active document/layer state.
+3. Push a named command with undo and redo behavior.
+4. Invalidate effect caches or thumbnails when the result can affect rendering.
+5. Mark the document dirty when the change affects saved output.
+
+## Rendering Pipeline
+
+The compositor and WebGL helpers live under src/engine/.
+
+Important pieces:
+
+- Compositor.ts: document rendering, layer traversal, blend/style/effect composition, selection and viewport handling.
+- ResourceManager.ts: GPU resource ownership and bridge operations for layer textures, masks, selections, caches, and thumbnails.
+- gl/: context, program, texture, framebuffer, FBO pool, and quad helpers.
+- shaders/: shared GLSL helpers and blend shader code.
+- ops/: operation definitions, shader wiring, executor logic, and presets.
+
+The typical frame:
+
+1. Ensure the active document has GPU resources for each visible drawable layer.
+2. Traverse layers from bottom to top, respecting groups and visibility.
+3. Render a layer source into an intermediate target.
+4. Execute enabled AdjustmentNode passes, using cached outputs where possible.
+5. Apply masks, selections, opacity, transforms, and layer styles.
+6. Blend the result into the accumulator with the selected blend mode.
+7. Final-blit the accumulator into the canvas with viewport pan/zoom and linear-to-sRGB conversion.
+
+The layer model uses straight alpha. Blend/composite code premultiplies only where the GIMP/GEGL math requires it.
+
+## Effects And Filters
+
+src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
+
+Current operation categories include:
+
+- Tone: brightness/contrast, levels, curves, exposure, threshold, invert, desaturate, posterize, clarity.
+- Color: hue/saturation, color balance, vibrance, temperature, black and white, channel mixer, gradient map, photo filter, color fill, split toning.
+- Blur and sharpen: gaussian blur, box blur, motion blur, unsharp mask, sharpen.
+- Noise and pixel: RGB/HSV noise, film grain, pixelize.
+- Stylize and distort: solarize, vignette, emboss, edge detect, glow, halftone, twirl, ripple, pinch/bulge, polar coordinates, chromatic aberration, kaleidoscope.
+
+Adding an operation usually means:
+
+1. Add the AdjustmentOpType union member in src/model/AdjustmentNode.ts.
+2. Add an OP_DEFINITIONS entry with typed params and safe defaults.
+3. Wire the shader/pass implementation in the op executor.
+4. Make sure alpha, color space, selection clipping, and FBO release behavior match existing patterns.
+5. Verify that Properties, Filter/Image menus, presets, serialization, and project load paths continue to work.
+
+## File IO
+
+File and project IO lives under src/lib/.
+
+- image/open.ts: decode browser images and produce source pixels.
+- export/encode.ts: WebGL readback and PNG/JPEG/WebP encoding.
+- project/gimpshop.ts: native .gimpshop zip format with manifest and image assets.
+- recent.ts: local recent-file metadata. Browser security still requires re-picking real files.
+
+Project save/load should preserve document dimensions, layer metadata, masks, selection, effect stacks, layer styles, text layers, and pixel assets. Unknown or missing assets should fail gracefully with a user-facing error instead of corrupting the document.
+
+## UI Layout
+
+The React UI lives under src/ui/.
+
+- layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
+- canvas/: WebGL canvas host, pointer handling, overlays, rulers, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
+- panels/: layers, properties, history, and color panels.
+- primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+
+UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.
+
+## Tooling And Interaction
+
+Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer handling. Algorithmic helpers live under src/tools/.
+
+Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element.
+
+When adding a tool:
+
+1. Extend ToolId and default tool options.
+2. Add toolbar/menu/keymap affordances.
+3. Implement pointer behavior in the canvas path.
+4. Route destructive pixel writes through bridge methods and history commands.
+5. Respect active layer lock state, masks, selections, and active edit target.
+
+## Verification Checklist
+
+Before handing off a documentation-adjacent code change, run:
+
+~~~bash
+npm run build
+npm run typecheck
+~~~
+
+For rendering, filter, import/export, or UI work, also run npm run dev and smoke-test in the browser:
+
+- Open the sample.
+- Add or duplicate a layer.
+- Apply an effect and edit its params.
+- Try undo/redo.
+- Export PNG or save/reopen a .gimpshop project.
+- Confirm the console is clean.
+
