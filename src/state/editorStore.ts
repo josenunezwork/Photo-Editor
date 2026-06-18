@@ -15,7 +15,8 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, type Layer, type LayerStyleType } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, type Layer, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { renderTextToPixels } from '@/lib/text';
 import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode } from '@/model/types';
 import {
@@ -131,6 +132,7 @@ export interface LayerResourceBridge {
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
   deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
@@ -564,6 +566,8 @@ interface EditorState {
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
   deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string) => void;
+  addTextLayer: () => void;
+  setTextContent: (layerId: string, partial: Partial<TextContent>) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -1471,6 +1475,49 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
         return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
       });
+    },
+    addTextLayer: () => {
+      const before = get().document;
+
+      if (!before) {
+        return;
+      }
+
+      const text = createTextContent(before.width, before.height);
+      const layer = createRasterLayer({ name: 'Text', width: before.width, height: before.height, parentId: parentForNewLayer(before) });
+      layer.text = text;
+      const index = insertionIndexAboveActive(before);
+
+      runDocumentCommand(
+        'Add text layer',
+        (document) => insertLayer(document, layer, index),
+        () => {
+          get().resourceBridge?.createLayer(layer);
+          get().resourceBridge?.applyImage(layer.id, 'layer', before.width, before.height, renderTextToPixels(text, before.width, before.height), 1);
+        },
+      );
+
+      set({ activeLayerId: layer.id, selectedEffectId: null });
+    },
+    setTextContent: (layerId, partial) => {
+      runDocumentCommand(
+        'Edit text',
+        (document) => updateLayer(document, layerId, (current) => (current.text ? { ...current, text: { ...current.text, ...partial } } : current)),
+        (_before, after) => {
+          const layer = after.layers.find((entry) => entry.id === layerId);
+          if (layer?.text) {
+            get().resourceBridge?.clearLayer(layerId);
+            get().resourceBridge?.applyImage(layerId, 'layer', after.width, after.height, renderTextToPixels(layer.text, after.width, after.height), 1);
+          }
+        },
+        (beforeDoc) => {
+          const layer = beforeDoc.layers.find((entry) => entry.id === layerId);
+          if (layer?.text) {
+            get().resourceBridge?.clearLayer(layerId);
+            get().resourceBridge?.applyImage(layerId, 'layer', beforeDoc.width, beforeDoc.height, renderTextToPixels(layer.text, beforeDoc.width, beforeDoc.height), 1);
+          }
+        },
+      );
     },
     addAdjustmentLayer: (type) => {
       const before = get().document;

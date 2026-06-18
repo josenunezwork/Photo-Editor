@@ -213,3 +213,11 @@ render + compose correctly, live param edits, undo logged, background layer unaf
 One-click style combos (Soft/Hard Shadow, Outline, Neon Glow, Sticker, Glow Pop) — data + applyLayerStylePreset
 store action (undoable) + chip row in the Layer Effects section. Verified: "Sticker" applies white outline +
 drop shadow correctly; console clean.
+
+## I16 — Text layers  ✅
+Editable text layers: TextContent model + canvas2d→texture renderer (src/lib/text.ts) + addTextLayer /
+setTextContent store actions (clear-before-rerender, undoable) + Properties text editor (content textarea,
+font, size, align, color, bold/italic) + Layer▸Add Text Layer menu + .gimpshop persistence (parseTextContent).
+Text layers are raster-backed so they compose, take blend modes, AND layer effects. Verified in-browser:
+add → edit content/size/color cleanly (no ghosting after fix) → drop-shadow on text → undo logged → console clean.
+Known limits: edit via Properties (no on-canvas inline editing); re-render per change; text rasterized.

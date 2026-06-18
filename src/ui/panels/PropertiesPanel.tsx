@@ -278,7 +278,80 @@ export function PropertiesPanel() {
         </div>
       )}
 
+      {activeLayer.text ? <TextEditorSection layer={activeLayer} /> : null}
       {activeLayer.type === 'raster' ? <LayerStylesSection layer={activeLayer} /> : null}
+    </div>
+  );
+}
+
+const TEXT_FONTS = [
+  { value: 'Inter, system-ui, sans-serif', label: 'Sans (Inter)' },
+  { value: 'Georgia, "Times New Roman", serif', label: 'Serif' },
+  { value: '"JetBrains Mono", ui-monospace, monospace', label: 'Mono' },
+  { value: 'Impact, "Arial Black", sans-serif', label: 'Display' },
+];
+
+const TEXT_ALIGN_OPTIONS = [
+  { value: 'left', label: 'Left' },
+  { value: 'center', label: 'Center' },
+  { value: 'right', label: 'Right' },
+];
+
+function TextEditorSection({ layer }: { layer: Layer }) {
+  const setTextContent = useEditorStore((state) => state.setTextContent);
+  const text = layer.text;
+
+  if (!text) {
+    return null;
+  }
+
+  const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
+
+  return (
+    <div className="space-y-2 border-t border-border pt-2">
+      <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
+      <textarea
+        className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
+        onChange={(event) => update({ content: event.currentTarget.value })}
+        spellCheck={false}
+        value={text.content}
+      />
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Font</span>
+        <Select label="Font" onChange={(value) => update({ fontFamily: value })} options={TEXT_FONTS} value={text.fontFamily} />
+      </div>
+      <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2">
+        <span className="text-[11px] text-muted">Size</span>
+        <input className="h-1.5 w-full cursor-pointer accent-[var(--accent)]" max={400} min={6} onChange={(event) => update({ fontSize: Number(event.currentTarget.value) })} step={1} type="range" value={text.fontSize} />
+        <span className="text-right text-[11px] tabular-nums text-secondary">{Math.round(text.fontSize)}</span>
+      </div>
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Align</span>
+        <Select label="Align" onChange={(value) => update({ align: value as NonNullable<Layer['text']>['align'] })} options={TEXT_ALIGN_OPTIONS} value={text.align} />
+      </div>
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+        <span className="text-[11px] text-muted">Color</span>
+        <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
+          <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => update({ color: event.currentTarget.value })} type="color" value={text.color} />
+          <span className="font-mono text-[11px] uppercase text-secondary">{text.color}</span>
+        </label>
+      </div>
+      <div className="flex gap-1">
+        <button
+          className={clsx('focus-ring h-7 flex-1 rounded border text-[12px] font-bold transition-colors duration-150 ease-pro', text.bold ? 'border-accent bg-accent-muted text-primary' : 'border-border bg-input text-secondary hover:text-primary')}
+          onClick={() => update({ bold: !text.bold })}
+          type="button"
+        >
+          B
+        </button>
+        <button
+          className={clsx('focus-ring h-7 flex-1 rounded border text-[12px] italic transition-colors duration-150 ease-pro', text.italic ? 'border-accent bg-accent-muted text-primary' : 'border-border bg-input text-secondary hover:text-primary')}
+          onClick={() => update({ italic: !text.italic })}
+          type="button"
+        >
+          I
+        </button>
+      </div>
     </div>
   );
 }
