@@ -11,7 +11,7 @@ import {
 } from '@/model/AdjustmentNode';
 import { createId } from '@/model/Layer';
 
-export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel';
+export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize';
 export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle';
 
 interface BaseParamSpec {
@@ -297,6 +297,91 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'ratioY', label: 'Ratio Y', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
+  {
+    type: 'vibrance',
+    label: 'Vibrance',
+    category: 'Color',
+    params: [
+      { name: 'vibrance', label: 'Vibrance', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'saturation', label: 'Saturation', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'color-temperature',
+    label: 'Color Temperature',
+    category: 'Color',
+    params: [
+      { name: 'temperature', label: 'Temperature', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'tint', label: 'Tint', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'black-white',
+    label: 'Black & White',
+    category: 'Color',
+    params: [
+      { name: 'red', label: 'Reds', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.4 },
+      { name: 'yellow', label: 'Yellows', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.6 },
+      { name: 'green', label: 'Greens', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.4 },
+      { name: 'cyan', label: 'Cyans', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.6 },
+      { name: 'blue', label: 'Blues', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.2 },
+      { name: 'magenta', label: 'Magentas', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.8 },
+    ],
+  },
+  {
+    type: 'channel-mixer',
+    label: 'Channel Mixer',
+    category: 'Color',
+    params: [
+      { name: 'rr', label: 'Red ← Red', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 1 },
+      { name: 'rg', label: 'Red ← Green', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'rb', label: 'Red ← Blue', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'gr', label: 'Green ← Red', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'gg', label: 'Green ← Green', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 1 },
+      { name: 'gb', label: 'Green ← Blue', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'br', label: 'Blue ← Red', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'bg', label: 'Blue ← Green', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 0 },
+      { name: 'bb', label: 'Blue ← Blue', kind: 'slider', min: -2, max: 2, step: 0.01, defaultValue: 1 },
+      { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: false },
+    ],
+  },
+  {
+    type: 'solarize',
+    label: 'Solarize',
+    category: 'Tone',
+    params: [
+      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.005, defaultValue: 0.5 },
+    ],
+  },
+  {
+    type: 'box-blur',
+    label: 'Box Blur',
+    category: 'Blur',
+    params: [
+      { name: 'radiusX', label: 'Radius X', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+      { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
+    ],
+  },
+  {
+    type: 'motion-blur',
+    label: 'Motion Blur',
+    category: 'Blur',
+    params: [
+      { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1, suffix: ' px', defaultValue: 20 },
+      { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
+    ],
+  },
+  {
+    type: 'vignette',
+    label: 'Vignette',
+    category: 'Stylize',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: -0.5 },
+      { name: 'midpoint', label: 'Midpoint', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'roundness', label: 'Roundness', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
@@ -312,7 +397,7 @@ export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
 }
 
 export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: OpDefinition[] }> {
-  const categories: OpCategory[] = ['Tone', 'Color', 'Blur', 'Sharpen', 'Noise', 'Pixel'];
+  const categories: OpCategory[] = ['Tone', 'Color', 'Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize'];
   return categories.map((category) => ({
     category,
     ops: OP_DEFINITIONS.filter((definition) => definition.category === category),

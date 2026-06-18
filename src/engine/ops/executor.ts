@@ -625,6 +625,183 @@ function pixelizeFragmentShader(blockX: number, blockY: number): string {
   ].join('\n');
 }
 
+const vibranceFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uVibrance;
+uniform float uSaturation;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  float sat = max(p.r, max(p.g, p.b)) - min(p.r, min(p.g, p.b));
+  float amt = uSaturation + uVibrance * (1.0 - clamp(sat, 0.0, 1.0));
+  vec3 o = mix(vec3(luma), p, max(0.0, 1.0 + amt));
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const colorTemperatureFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uTemperature;
+uniform float uTint;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float t = uTemperature;
+  float ti = uTint;
+  vec3 gain = vec3(1.0 + 0.30 * t + 0.06 * ti, 1.0 - 0.12 * ti, 1.0 - 0.30 * t + 0.06 * ti);
+  outColor = vec4(max(src.rgb * gain, 0.0), src.a);
+}`;
+
+const blackWhiteFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uWeights[6];
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float mx = max(p.r, max(p.g, p.b));
+  float mn = min(p.r, min(p.g, p.b));
+  float c = mx - mn;
+  float hue = 0.0;
+  if (c > 1e-6) {
+    if (mx == p.r) hue = mod((p.g - p.b) / c, 6.0);
+    else if (mx == p.g) hue = (p.b - p.r) / c + 2.0;
+    else hue = (p.r - p.g) / c + 4.0;
+    if (hue < 0.0) hue += 6.0;
+  }
+  int i0 = int(floor(hue));
+  i0 = i0 - 6 * (i0 / 6);
+  int i1 = i0 + 1;
+  if (i1 > 5) i1 = 0;
+  float hw = mix(uWeights[i0], uWeights[i1], fract(hue));
+  float gray = clamp(mn + c * hw, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(vec3(gray)), src.a);
+}`;
+
+const channelMixerFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uRowR;
+uniform vec3 uRowG;
+uniform vec3 uRowB;
+uniform int uMono;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = vec3(dot(uRowR, p), dot(uRowG, p), dot(uRowB, p));
+  if (uMono == 1) {
+    o = vec3(dot(uRowR, p));
+  }
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const solarizeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uThreshold;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = mix(p, 1.0 - p, step(vec3(uThreshold), p));
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const vignetteFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uAmount;
+uniform float uMidpoint;
+uniform float uRoundness;
+uniform float uFeather;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec2 uv = vUv - 0.5;
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  uv.x *= mix(aspect, 1.0, clamp(uRoundness, 0.0, 1.0));
+  float d = length(uv) * 1.41421356;
+  float inner = uMidpoint;
+  float outer = uMidpoint + max(0.001, uFeather);
+  float v = 1.0 - smoothstep(inner, outer, d);
+  float factor = 1.0 + uAmount * (1.0 - v);
+  outColor = vec4(src.rgb * max(0.0, factor), src.a);
+}`;
+
+function boxBlurFragmentShader(radius: number): string {
+  const r = Math.max(1, Math.round(radius));
+  return `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform vec2 uDir;
+uniform int uPremultiplyInput;
+uniform int uUnpremultiplyOutput;
+out vec4 outColor;
+void main() {
+  vec4 acc = vec4(0.0);
+  float n = 0.0;
+  for (int i = -${r}; i <= ${r}; i++) {
+    vec4 s = texture(uSource, vUv + uDir * uTexel * float(i));
+    if (uPremultiplyInput == 1) s.rgb *= s.a;
+    acc += s;
+    n += 1.0;
+  }
+  vec4 r = acc / n;
+  if (uUnpremultiplyOutput == 1 && r.a > 1e-6) r.rgb /= r.a;
+  outColor = r;
+}`;
+}
+
+function motionBlurFragmentShader(taps: number): string {
+  const t = Math.max(1, Math.round(taps));
+  return `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uDelta;
+out vec4 outColor;
+void main() {
+  vec4 acc = vec4(0.0);
+  float n = 0.0;
+  for (int i = 0; i < ${t}; i++) {
+    float k = float(i) - float(${t} - 1) * 0.5;
+    vec4 s = texture(uSource, vUv + uDelta * k);
+    s.rgb *= s.a;
+    acc += s;
+    n += 1.0;
+  }
+  vec4 r = acc / n;
+  if (r.a > 1e-6) r.rgb /= r.a;
+  outColor = r;
+}`;
+}
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -794,6 +971,22 @@ export class OpExecutor {
         return this.applyUnsharp(source, width, height, numberParam(node, 'stdDev', 0.75), numberParam(node, 'scale', 0.6), numberParam(node, 'threshold', 0));
       case 'pixelize':
         return this.applyPixelize(node, source, width, height);
+      case 'vibrance':
+        return this.applyVibrance(node, source, width, height);
+      case 'color-temperature':
+        return this.applyColorTemperature(node, source, width, height);
+      case 'black-white':
+        return this.applyBlackWhite(node, source, width, height);
+      case 'channel-mixer':
+        return this.applyChannelMixer(node, source, width, height);
+      case 'solarize':
+        return this.applySolarize(node, source, width, height);
+      case 'box-blur':
+        return this.applyBoxBlur(source, width, height, numberParam(node, 'radiusX', 4), numberParam(node, 'radiusY', 4));
+      case 'motion-blur':
+        return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
+      case 'vignette':
+        return this.applyVignette(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -1017,6 +1210,171 @@ export class OpExecutor {
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     this.quad.drawFullscreen(program);
+  }
+
+  private applyVibrance(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('vibrance', vibranceFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uVibrance', numberParam(node, 'vibrance', 0));
+    program.setUniform('uSaturation', numberParam(node, 'saturation', 0));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyColorTemperature(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('color-temperature', colorTemperatureFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTemperature', numberParam(node, 'temperature', 0));
+    program.setUniform('uTint', numberParam(node, 'tint', 0));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyBlackWhite(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('black-white', blackWhiteFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uWeights', {
+      kind: 'floatArray',
+      value: new Float32Array([
+        numberParam(node, 'red', 0.4),
+        numberParam(node, 'yellow', 0.6),
+        numberParam(node, 'green', 0.4),
+        numberParam(node, 'cyan', 0.6),
+        numberParam(node, 'blue', 0.2),
+        numberParam(node, 'magenta', 0.8),
+      ]),
+    });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyChannelMixer(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('channel-mixer', channelMixerFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uRowR', [numberParam(node, 'rr', 1), numberParam(node, 'rg', 0), numberParam(node, 'rb', 0)]);
+    program.setUniform('uRowG', [numberParam(node, 'gr', 0), numberParam(node, 'gg', 1), numberParam(node, 'gb', 0)]);
+    program.setUniform('uRowB', [numberParam(node, 'br', 0), numberParam(node, 'bg', 0), numberParam(node, 'bb', 1)]);
+    program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', false) ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySolarize(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('solarize', solarizeFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uThreshold', numberParam(node, 'threshold', 0.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyBoxBlur(source: Texture, width: number, height: number, radiusX: number, radiusY: number): Framebuffer {
+    const rx = Math.max(0, Math.min(50, Math.round(radiusX)));
+    const ry = Math.max(0, Math.min(50, Math.round(radiusY)));
+
+    if (rx <= 0 && ry <= 0) {
+      return this.copyToTemp(source, width, height);
+    }
+
+    let current: Texture = source;
+    let owned: Framebuffer | null = null;
+
+    if (rx > 0) {
+      owned = this.applyBoxPass(current, width, height, rx, [1, 0], true, ry <= 0);
+      current = owned.texture;
+    }
+
+    if (ry > 0) {
+      const pass = this.applyBoxPass(current, width, height, ry, [0, 1], owned === null, true);
+
+      if (owned) {
+        this.pool.release(owned);
+      }
+
+      owned = pass;
+    }
+
+    return owned ?? this.copyToTemp(source, width, height);
+  }
+
+  private applyBoxPass(
+    source: Texture,
+    width: number,
+    height: number,
+    radius: number,
+    dir: readonly [number, number],
+    premultiplyInput: boolean,
+    unpremultiplyOutput: boolean,
+  ): Framebuffer {
+    const r = Math.max(1, Math.round(radius));
+    const target = this.pool.acquire(width, height);
+    const program = this.program('box-' + r.toString(), boxBlurFragmentShader(r));
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uDir', dir);
+    program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+    program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyMotionBlur(source: Texture, width: number, height: number, distance: number, angle: number): Framebuffer {
+    const dist = Math.max(0, distance);
+
+    if (dist < 0.5) {
+      return this.copyToTemp(source, width, height);
+    }
+
+    const taps = Math.max(2, Math.min(128, Math.round(dist) + 1));
+    const target = this.pool.acquire(width, height);
+    const program = this.program('motion-' + taps.toString(), motionBlurFragmentShader(taps));
+    const rad = (angle * Math.PI) / 180;
+    const stepPx = dist / (taps - 1);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uDelta', [(Math.cos(rad) * stepPx) / width, (Math.sin(rad) * stepPx) / height]);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyVignette(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('vignette', vignetteFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uAmount', numberParam(node, 'amount', -0.5));
+    program.setUniform('uMidpoint', numberParam(node, 'midpoint', 0.5));
+    program.setUniform('uRoundness', numberParam(node, 'roundness', 0.5));
+    program.setUniform('uFeather', numberParam(node, 'feather', 0.4));
+    this.quad.drawFullscreen(program);
+    return target;
   }
 
   private applySelectionClip(original: Texture, adjusted: Texture, width: number, height: number, selectionClip: SelectionClip): Framebuffer {

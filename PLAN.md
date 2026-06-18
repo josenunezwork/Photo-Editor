@@ -112,3 +112,13 @@ cursor pos, doc size), error toasts, final cross-feature QA.
 - Codex implements one milestone (or sub-chunk) per handoff at an effort matching its hardest part.
 - After each handoff: Claude inspects diffs, runs `npm run build`, smoke-tests, and either accepts
   or sends a correction handoff. Update statuses here as we go.
+
+---
+# Improvement phase (Claude-implemented directly, no Codex)
+
+## I1 — New filters & adjustments  ✅
+Added 8 non-destructive ops to the GEGL-style node graph (+ new "Stylize" category): Vibrance,
+Color Temperature, Black & White (6-channel hue-weighted mono), Channel Mixer (3×3 + monochrome),
+Solarize, Box Blur (separable), Motion Blur (directional, premultiplied), Vignette. Engine-only +
+registry; fully additive. Verified in-browser: all 8 shaders compile (clean console), B&W→grayscale,
+Vignette→edge falloff, Motion Blur→clean directional smear; Properties renders all new params.
