@@ -54,6 +54,18 @@ export function PropertiesPanel() {
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
   const categories = useMemo(opDefinitionsByCategory, []);
+  const [opSearch, setOpSearch] = useState('');
+  const filteredCategories = useMemo(() => {
+    const query = opSearch.trim().toLowerCase();
+
+    if (!query) {
+      return categories;
+    }
+
+    return categories
+      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.label.toLowerCase().includes(query)) }))
+      .filter((group) => group.ops.length > 0);
+  }, [categories, opSearch]);
 
   useEffect(() => {
     if (!selectedEffectId && activeLayer?.effects[0]) {
@@ -112,8 +124,17 @@ export function PropertiesPanel() {
                 className="z-50 w-[260px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
                 sideOffset={6}
               >
+                <input
+                  className="focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
+                  onChange={(event) => setOpSearch(event.currentTarget.value)}
+                  placeholder="Search filters & adjustments…"
+                  value={opSearch}
+                />
                 <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
-                  {categories.map((category) => (
+                  {filteredCategories.length === 0 ? (
+                    <div className="px-1 py-3 text-center text-[11px] text-muted">No matches</div>
+                  ) : null}
+                  {filteredCategories.map((category) => (
                     <div key={category.category}>
                       <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-muted">{category.category}</div>
                       <div className="space-y-1">

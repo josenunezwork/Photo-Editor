@@ -173,3 +173,7 @@ Histogram-driven one-click corrections (Image menu): Auto Levels (per-channel cl
 Balance (gray-world gains via Channel Mixer). Each analyzes the active layer histogram (bridge.captureHistogram)
 and appends a configured, still-editable Levels/Channel-Mixer node (one undoable command). Verified: Auto Levels
 stretch + Auto WB gains computed correctly (in-range, non-NaN), render + console clean.
+
+## I10 — Add-menu search  ✅
+Search box at the top of the Properties +Add popover filters the 40+ ops by label (live, case-insensitive,
+hides empty categories, "No matches" hint). Verified: typing "blur" narrows to Gaussian/Box/Motion Blur.
