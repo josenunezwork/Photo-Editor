@@ -361,6 +361,7 @@ const STYLE_LABELS: Record<LayerStyleType, string> = {
   'outer-glow': 'Outer Glow',
   stroke: 'Stroke',
   'color-overlay': 'Color Overlay',
+  'gradient-overlay': 'Gradient Overlay',
 };
 
 interface StyleParamSpec {
@@ -405,6 +406,12 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
     { name: 'color', label: 'Color', kind: 'color' },
     { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
   ],
+  'gradient-overlay': [
+    { name: 'color1', label: 'Color 1', kind: 'color' },
+    { name: 'color2', label: 'Color 2', kind: 'color' },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+  ],
 };
 
 function LayerStylesSection({ layer }: { layer: Layer }) {
@@ -414,7 +421,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
   const styles = layer.styles ?? [];
-  const types: LayerStyleType[] = ['drop-shadow', 'outer-glow', 'stroke', 'color-overlay'];
+  const types: LayerStyleType[] = ['drop-shadow', 'outer-glow', 'stroke', 'color-overlay', 'gradient-overlay'];
 
   return (
     <div className="space-y-2 border-t border-border pt-2">

@@ -14,7 +14,7 @@ export interface TextContent {
   y: number;
 }
 
-export type LayerStyleType = 'drop-shadow' | 'outer-glow' | 'stroke' | 'color-overlay';
+export type LayerStyleType = 'drop-shadow' | 'outer-glow' | 'stroke' | 'color-overlay' | 'gradient-overlay';
 
 export interface LayerStyle {
   id: string;
@@ -112,6 +112,7 @@ export function createLayerStyle(type: LayerStyleType): LayerStyle {
     'outer-glow': { color: '#ffd24d', opacity: 0.6, size: 16 },
     stroke: { color: '#ffffff', opacity: 1, width: 3, placement: 'outside' },
     'color-overlay': { color: '#3b82f6', opacity: 0.5 },
+    'gradient-overlay': { color1: '#ff5e7a', color2: '#5b8cff', angle: 90, opacity: 0.85 },
   };
 
   return { id: createId('style'), type, enabled: true, params: { ...defaults[type] } };
