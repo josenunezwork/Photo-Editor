@@ -134,3 +134,9 @@ Added a reusable `color` ParamKind (color-swatch + hex picker rendered in Proper
 Gradient Map (luma→2-color gradient), Photo Filter (luminance-normalized tint + density + preserve-luminosity),
 Color Fill (solid tint at opacity, preserves layer alpha). Verified in-browser: Gradient Map→sepia duotone
 correct, color pickers render with swatch+hex, console clean. 19 new ops total (I1+I2+I3).
+
+## I4 — One-click presets  ✅
+10 curated looks built from the op graph (Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade,
+B&W Film, Sepia, Dreamy Glow, Cross Process). `applyPreset` store action appends a configured node stack as ONE
+undoable command; Presets chip bar in the Properties panel. Verified in-browser: Vintage→warm/faded/vignette/
+grain stack of 4 nodes, all editable + non-destructive, console clean.
