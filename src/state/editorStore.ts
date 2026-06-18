@@ -433,6 +433,19 @@ function setEffectParamValue(
   }));
 }
 
+function setEffectOpacityValue(
+  document: Document,
+  layerId: string,
+  nodeId: string,
+  value: number,
+): Document {
+  const clamped = Math.min(1, Math.max(0, value));
+  return updateEffect(document, layerId, nodeId, (node) => ({
+    ...node,
+    opacity: clamped,
+  }));
+}
+
 function removeEffect(document: Document, layerId: string, nodeId: string): Document {
   return updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) }));
 }
@@ -575,6 +588,8 @@ interface EditorState {
   deleteEffect: (layerId: string, nodeId: string) => void;
   reorderEffect: (layerId: string, nodeId: string, targetNodeId: string) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
+  setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
+  previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   beginEffectParamChange: (layerId: string, nodeId: string) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
@@ -1599,6 +1614,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand('Change effect parameter', (document) =>
         setEffectParamValue(document, layerId, nodeId, paramName, value),
       );
+    },
+    setEffectOpacity: (layerId, nodeId, value) => {
+      runDocumentCommand('Change effect opacity', (document) =>
+        setEffectOpacityValue(document, layerId, nodeId, value),
+      );
+    },
+    previewEffectOpacity: (layerId, nodeId, value) => {
+      const document = get().document;
+
+      if (!document) {
+        return;
+      }
+
+      set((state) => setDocumentForLayerMutation(setEffectOpacityValue(document, layerId, nodeId, value), state));
     },
     beginEffectParamChange: (layerId, nodeId) => {
       const document = get().document;

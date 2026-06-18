@@ -79,4 +79,6 @@ export interface AdjustmentNode {
   type: AdjustmentOpType;
   params: Record<string, AdjustmentParamValue>;
   enabled: boolean;
+  /** Effect strength 0..1 — mixes the node's output with its input (Photoshop "Fade"). Defaults to 1. */
+  opacity?: number;
 }

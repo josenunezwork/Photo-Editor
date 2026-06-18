@@ -407,6 +407,7 @@ function parseEffects(value: unknown): AdjustmentNode[] {
       type: requiredString(record.type, 'effect.type') as AdjustmentOpType,
       params,
       enabled: booleanValue(record.enabled, true),
+      opacity: Math.min(1, Math.max(0, numberValue(record.opacity, 1))),
     };
   });
 }
