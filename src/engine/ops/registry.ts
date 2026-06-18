@@ -703,6 +703,7 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     type,
     params,
     enabled: true,
+    opacity: 1,
   };
 }
 
@@ -743,6 +744,7 @@ export function effectsHash(effects: AdjustmentNode[]): string {
     id: effect.id,
     type: effect.type,
     enabled: effect.enabled,
+    opacity: effect.opacity ?? 1,
     params: effect.params,
   })));
 }

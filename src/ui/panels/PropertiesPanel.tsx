@@ -51,6 +51,8 @@ export function PropertiesPanel() {
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
   const reorderEffect = useEditorStore((state) => state.reorderEffect);
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
+  const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
+  const previewEffectOpacity = useEditorStore((state) => state.previewEffectOpacity);
   const beginEffectParamChange = useEditorStore((state) => state.beginEffectParamChange);
   const previewEffectParam = useEditorStore((state) => state.previewEffectParam);
   const commitEffectParamChange = useEditorStore((state) => state.commitEffectParamChange);
@@ -269,7 +271,9 @@ export function PropertiesPanel() {
           histogram={histogram}
           layerId={activeLayer.id}
           node={selectedNode}
+          previewEffectOpacity={previewEffectOpacity}
           previewEffectParam={previewEffectParam}
+          setEffectOpacity={setEffectOpacity}
           setEffectParam={setEffectParam}
         />
       ) : (
@@ -621,7 +625,9 @@ interface NodeEditorProps {
   histogram: HistogramData | null;
   layerId: string;
   node: AdjustmentNode;
+  previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
+  setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
 }
 
@@ -631,7 +637,9 @@ function NodeEditor({
   histogram,
   layerId,
   node,
+  previewEffectOpacity,
   previewEffectParam,
+  setEffectOpacity,
   setEffectParam,
 }: NodeEditorProps) {
   const definition = getOpDefinition(node.type);
@@ -639,12 +647,41 @@ function NodeEditor({
   const commit = () => commitEffectParamChange(layerId, node.id);
   const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
+  const opacityPercent = Math.round((node.opacity ?? 1) * 100);
 
   return (
     <div className="min-h-0 rounded border border-border bg-input">
       <div className="border-b border-border bg-panel-raised px-3 py-2">
         <div className="text-[12px] font-medium text-primary">{definition.label}</div>
         <div className="text-[10px] uppercase tracking-normal text-muted">{definition.category}</div>
+      </div>
+      <div className="border-b border-border px-3 py-2">
+        <div className="flex items-center justify-between text-[11px] text-muted">
+          <span>Effect Opacity</span>
+          <span className="numeric text-secondary">{opacityPercent}%</span>
+        </div>
+        <div
+          className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2"
+          onPointerDown={begin}
+        >
+          <Slider
+            label="Effect opacity"
+            max={1}
+            min={0}
+            onChange={(value) => previewEffectOpacity(layerId, node.id, value)}
+            onCommit={commit}
+            step={0.01}
+            value={node.opacity ?? 1}
+          />
+          <NumberInput
+            label=""
+            max={100}
+            min={0}
+            onChange={(event) => setEffectOpacity(layerId, node.id, clamp(Number(event.currentTarget.value), 0, 100) / 100)}
+            step={1}
+            value={opacityPercent}
+          />
+        </div>
       </div>
       <div className="space-y-3 p-3">
         {definition.params.length === 0 ? (

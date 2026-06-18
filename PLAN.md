@@ -275,3 +275,13 @@ console clean (no shader-compile errors).
 - Light Leak: angled directional warm gradient (angle/coverage) screen-blended over the image; color param.
 Verified on the generated sample: flare shows core+halo+streak+ghosts, leak washes the angled corner; console
 clean. Audit caught + fixed one color-space slip (streak constant now srgb_to_linear before additive blend).
+
+## I24 — Per-effect opacity / Fade  ✅
+Node-level `opacity` (0..1, default 1) on every adjustment node — a force-multiplier that lets any of the
+~40 filters be dialed back (Photoshop "Fade" / smart-filter opacity). Pipeline mixes each node's output with
+its input in linear light via a new `effect-fade` shader + `mixTextures`, composing correctly with selection
+clipping (opacity = strength, selection = spatial mask). Wiring: model field + effectsHash (cache-correct) +
+createAdjustmentNode default + store setEffectOpacity/previewEffectOpacity (reuses param begin/commit draft for
+undo) + NodeEditor "Effect Opacity" slider + .gimpshop parse (defaults to 1 for old files). FBO accounting
+leak-free (opacity===1 path byte-identical to before). Verified on invert: 1.0=full, 0.5=half-muted, 0.0=pristine
+original; build + console clean.

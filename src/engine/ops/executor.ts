@@ -1333,6 +1333,20 @@ void main() {
   outColor = vec4(outc, src.a);
 }`;
 
+const effectFadeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uInput;
+uniform sampler2D uAdjusted;
+uniform float uMix;
+out vec4 outColor;
+void main() {
+  vec4 a = texture(uInput, vUv);
+  vec4 b = texture(uAdjusted, vUv);
+  outColor = mix(a, b, clamp(uMix, 0.0, 1.0));
+}`;
+
 function oilPaintFragmentShader(radius: number): string {
   const r = Math.max(1, Math.round(radius));
   return `#version 300 es
@@ -1479,7 +1493,15 @@ export class OpExecutor {
         continue;
       }
 
-      const adjusted = this.applyNode(effect, current, width, height);
+      const opacity = Math.min(1, Math.max(0, effect.opacity ?? 1));
+      let adjusted = this.applyNode(effect, current, width, height);
+
+      if (opacity < 1) {
+        const faded = this.mixTextures(current, adjusted.texture, width, height, opacity);
+        this.pool.release(adjusted);
+        adjusted = faded;
+      }
+
       const next = selectionClip
         ? this.applySelectionClip(current, adjusted.texture, width, height, selectionClip)
         : adjusted;
@@ -2379,6 +2401,20 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private mixTextures(input: Texture, adjusted: Texture, width: number, height: number, mix: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('effect-fade', effectFadeFragmentShader);
+    target.bind();
+    program.use();
+    input.bind(0);
+    adjusted.bind(1);
+    program.setUniform('uInput', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uMix', mix);
     this.quad.drawFullscreen(program);
     return target;
   }
