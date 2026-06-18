@@ -1323,7 +1323,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         .filter((entry) => hasOp(entry.type))
         .map((entry) => {
           const node = createAdjustmentNode(entry.type);
-          return entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
+          const withParams = entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
+          return typeof entry.opacity === 'number'
+            ? { ...withParams, opacity: Math.min(1, Math.max(0, entry.opacity)) }
+            : withParams;
         });
 
       if (nodes.length === 0) {

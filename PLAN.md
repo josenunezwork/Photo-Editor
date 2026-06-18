@@ -285,3 +285,9 @@ createAdjustmentNode default + store setEffectOpacity/previewEffectOpacity (reus
 undo) + NodeEditor "Effect Opacity" slider + .gimpshop parse (defaults to 1 for old files). FBO accounting
 leak-free (opacity===1 path byte-identical to before). Verified on invert: 1.0=full, 0.5=half-muted, 0.0=pristine
 original; build + console clean.
+
+## I25 — New look presets (showcase new ops + Fade)  ✅
+7 one-click looks built from the I22/I23 ops and per-node opacity: Pencil Sketch, Comic Book, Oil Painting,
+Lomo (light-leak@0.8 + vignette), Tilt-Shift Mini, Cinematic Flare (split-tone + lens-flare@0.85 + vignette),
+Retro Dither. Added optional `opacity` to OpPresetNode, honored (clamped) in applyPreset. Verified Cinematic
+Flare composite renders correctly (teal/orange grade + softened flare + vignette); build + console clean.
