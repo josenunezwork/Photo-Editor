@@ -194,3 +194,9 @@ verified on a single procedural sample; not worth shipping a possibly-mirrored r
 3 creative ops: Chromatic Aberration (radial/linear per-channel RGB split, bilinear), Film Grain (luma-weighted
 mono/color grain w/ size + seed), Kaleidoscope (N-segment radial mirror). Verified: all render, console clean,
 Kaleidoscope visually correct (8-fold symmetry). Improvement phase op total: ~28 ops + 4 auto-enhance + flip.
+
+## Improvement-phase audit #3  ✅
+Audited I9 auto-enhance + I11 custom presets + I12 flip + I13 ops. 1 confirmed (medium): flipLayerResources
+could leak the temp FBO if copyTexture throws → wrapped in try/finally. Refuted (correctly): "undo gets wrong
+document" (involution undo is right), channelStretch NaN (norm clamped 0.05–0.95), meanNorm div-by-zero (bins
+always 256). Custom presets + 3 new ops: no defects (robust storage, FBO-balanced, alpha preserved). Fix verified.
