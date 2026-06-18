@@ -3,6 +3,8 @@ import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentN
 export interface OpPresetNode {
   type: AdjustmentOpType;
   params?: Record<string, AdjustmentParamValue>;
+  /** Optional per-node effect strength 0..1 (Fade). Defaults to 1 when omitted. */
+  opacity?: number;
 }
 
 export interface OpPreset {
@@ -137,6 +139,68 @@ export const OP_PRESETS: OpPreset[] = [
     nodes: [
       { type: 'clarity', params: { amount: 0.6, radius: 50 } },
       { type: 'vibrance', params: { vibrance: 0.25 } },
+    ],
+  },
+  {
+    id: 'pencil-sketch',
+    label: 'Pencil Sketch',
+    nodes: [
+      { type: 'brightness-contrast', params: { contrast: 0.1 } },
+      { type: 'sketch', params: { strength: 2.2 } },
+    ],
+  },
+  {
+    id: 'comic-book',
+    label: 'Comic Book',
+    nodes: [
+      { type: 'vibrance', params: { vibrance: 0.35, saturation: 0.12 } },
+      { type: 'comic', params: { levels: 5, edge: 2.4 } },
+    ],
+  },
+  {
+    id: 'oil-painting',
+    label: 'Oil Painting',
+    nodes: [
+      { type: 'vibrance', params: { vibrance: 0.25 } },
+      { type: 'oil-paint', params: { radius: 4 } },
+      { type: 'clarity', params: { amount: 0.2, radius: 30 } },
+    ],
+  },
+  {
+    id: 'lomo',
+    label: 'Lomo',
+    nodes: [
+      { type: 'vibrance', params: { vibrance: 0.4, saturation: 0.12 } },
+      { type: 'brightness-contrast', params: { contrast: 0.18 } },
+      { type: 'light-leak', params: { angle: 35, intensity: 1, coverage: 0.5, color: '#ff7a3c' }, opacity: 0.8 },
+      { type: 'vignette', params: { amount: -0.6, midpoint: 0.5, feather: 0.55 } },
+    ],
+  },
+  {
+    id: 'tilt-shift-mini',
+    label: 'Tilt-Shift Mini',
+    nodes: [
+      { type: 'vibrance', params: { vibrance: 0.45, saturation: 0.25 } },
+      { type: 'brightness-contrast', params: { contrast: 0.16 } },
+      { type: 'tilt-shift', params: { blur: 16, center: 0.5, width: 0.24, orientation: 'horizontal' } },
+    ],
+  },
+  {
+    id: 'cinematic-flare',
+    label: 'Cinematic Flare',
+    nodes: [
+      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
+      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.85, size: 1.1, color: '#fff0cc' }, opacity: 0.85 },
+      { type: 'vignette', params: { amount: -0.32, feather: 0.5 } },
+    ],
+  },
+  {
+    id: 'retro-dither',
+    label: 'Retro Dither',
+    nodes: [
+      { type: 'brightness-contrast', params: { contrast: 0.12 } },
+      { type: 'vibrance', params: { vibrance: 0.2 } },
+      { type: 'dither', params: { levels: 4 } },
     ],
   },
 ];
