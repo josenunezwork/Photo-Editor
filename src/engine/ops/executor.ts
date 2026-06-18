@@ -1267,6 +1267,72 @@ void main() {
   outColor = vec4(srgb_to_linear(clamp(q, 0.0, 1.0)), src.a);
 }`;
 
+const lensFlareFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uPos;
+uniform float uIntensity;
+uniform float uSize;
+uniform vec3 uColor;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float ar = uResolution.x / max(1.0, uResolution.y);
+  vec2 P = vec2(vUv.x * ar, vUv.y);
+  vec2 F = vec2(uPos.x * ar, uPos.y);
+  vec2 C = vec2(0.5 * ar, 0.5);
+  float s = max(0.05, uSize);
+  vec3 tint = srgb_to_linear(clamp(uColor, 0.0, 1.0));
+  float d = length(P - F);
+  float core = 0.5 / (1.0 + d * d * 120.0 / (s * s));
+  float ring = 0.18 * exp(-pow((d - 0.32 * s) / (0.06 * s), 2.0));
+  vec2 axis = C - F;
+  vec3 ghosts = vec3(0.0);
+  for (int i = 1; i <= 6; i++) {
+    float fi = float(i);
+    vec2 gp = F + axis * (fi * 0.32);
+    float gd = length(P - gp);
+    float gs = (0.035 + 0.02 * float(i - (i / 3) * 3)) * s;
+    float g = 0.10 / (1.0 + (gd * gd) / (gs * gs));
+    vec3 gc = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + fi * 1.3);
+    ghosts += g * gc;
+  }
+  float sy = P.y - F.y;
+  float sx = P.x - F.x;
+  float streak = 0.16 * exp(-(sy * sy) / (0.0008 * s)) * exp(-abs(sx) * 2.2);
+  vec3 light = (tint * (core + ring) + ghosts * tint * 0.8 + srgb_to_linear(vec3(0.7, 0.8, 1.0)) * streak) * max(0.0, uIntensity);
+  outColor = vec4(src.rgb + light, src.a);
+}`;
+
+const lightLeakFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uAngle;
+uniform float uIntensity;
+uniform float uCoverage;
+uniform vec3 uColor;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float a = radians(uAngle);
+  vec2 dir = vec2(cos(a), sin(a));
+  float proj = dot(vUv - vec2(0.5), dir) + 0.5;
+  float cov = clamp(uCoverage, 0.05, 1.0);
+  float leak = smoothstep(1.0 - cov, 1.0, proj);
+  leak = pow(leak, 1.5) * max(0.0, uIntensity);
+  vec3 tint = clamp(srgb_to_linear(clamp(uColor, 0.0, 1.0)) * leak, 0.0, 1.0);
+  vec3 base = max(src.rgb, 0.0);
+  vec3 outc = base + tint - base * tint;
+  outColor = vec4(outc, src.a);
+}`;
+
 function oilPaintFragmentShader(radius: number): string {
   const r = Math.max(1, Math.round(radius));
   return `#version 300 es
@@ -1589,6 +1655,10 @@ export class OpExecutor {
         return this.applySketch(node, source, width, height);
       case 'dither':
         return this.applyDither(node, source, width, height);
+      case 'lens-flare':
+        return this.applyLensFlare(node, source, width, height);
+      case 'light-leak':
+        return this.applyLightLeak(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -2309,6 +2379,40 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyLensFlare(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('lens-flare', lensFlareFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uPos', [
+      Math.min(1, Math.max(0, numberParam(node, 'posX', 0.7))),
+      Math.min(1, Math.max(0, numberParam(node, 'posY', 0.3))),
+    ]);
+    program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
+    program.setUniform('uSize', Math.max(0.05, numberParam(node, 'size', 1)));
+    program.setUniform('uColor', colorParam(node, 'color', '#fff0cc'));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyLightLeak(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('light-leak', lightLeakFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uAngle', numberParam(node, 'angle', 45));
+    program.setUniform('uIntensity', Math.max(0, numberParam(node, 'intensity', 1)));
+    program.setUniform('uCoverage', Math.min(1, Math.max(0.05, numberParam(node, 'coverage', 0.5))));
+    program.setUniform('uColor', colorParam(node, 'color', '#ff7a3c'));
     this.quad.drawFullscreen(program);
     return target;
   }

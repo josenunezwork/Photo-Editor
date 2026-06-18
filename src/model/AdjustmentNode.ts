@@ -46,7 +46,9 @@ export type AdjustmentOpType =
   | 'high-pass'
   | 'comic'
   | 'sketch'
-  | 'dither';
+  | 'dither'
+  | 'lens-flare'
+  | 'light-leak';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

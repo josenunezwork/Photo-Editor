@@ -267,3 +267,11 @@ outlines → cartoon/poster look), Sketch (Sobel magnitude → white-paper + pen
 4×4 Bayer-matrix quantization to N levels → retro 1-bit cross-hatch). Verified on the generated sample:
 Comic = flat color bands + ink edges, Sketch = white page w/ outline strokes, Dither = visible Bayer grid;
 console clean (no shader-compile errors).
+
+## I23 — Lens Flare + Light Leak  ✅
+2 procedural "light FX" Stylize ops (single-pass, additive/screen in linear light):
+- Lens Flare: positionable (posX/posY) bright core + halo ring + 6 tinted ghosts along the flare→center
+  axis + anamorphic horizontal streak; aspect-corrected; warm color param; intensity/size controls.
+- Light Leak: angled directional warm gradient (angle/coverage) screen-blended over the image; color param.
+Verified on the generated sample: flare shows core+halo+streak+ghosts, leak washes the angled corner; console
+clean. Audit caught + fixed one color-space slip (streak constant now srgb_to_linear before additive blend).
