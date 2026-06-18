@@ -1203,6 +1203,70 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+const comicFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uLevels;
+uniform float uEdge;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 q = floor(p * uLevels + 0.5) / uLevels;
+  float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
+  float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));
+  float e = clamp(length(vec2(gx, gy)) * uEdge, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(clamp(q * (1.0 - e), 0.0, 1.0)), src.a);
+}`;
+
+const sketchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uStrength;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
+  float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));
+  float ink = smoothstep(0.0, 0.35, length(vec2(gx, gy)) * uStrength);
+  outColor = vec4(srgb_to_linear(vec3(1.0 - ink)), src.a);
+}`;
+
+const ditherFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uLevels;
+out vec4 outColor;
+${colorManagementGLSL}
+const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec2 cell = mod(floor(vUv * uResolution), 4.0);
+  int idx = int(cell.y) * 4 + int(cell.x);
+  float threshold = (bayer[idx] + 0.5) / 16.0 - 0.5;
+  float steps = max(1.0, uLevels - 1.0);
+  vec3 q = floor(p * steps + 0.5 + threshold) / steps;
+  outColor = vec4(srgb_to_linear(clamp(q, 0.0, 1.0)), src.a);
+}`;
+
 function oilPaintFragmentShader(radius: number): string {
   const r = Math.max(1, Math.round(radius));
   return `#version 300 es
@@ -1519,6 +1583,12 @@ export class OpExecutor {
         return this.applyScanlines(node, source, width, height);
       case 'high-pass':
         return this.applyHighPass(node, source, width, height);
+      case 'comic':
+        return this.applyComic(node, source, width, height);
+      case 'sketch':
+        return this.applySketch(node, source, width, height);
+      case 'dither':
+        return this.applyDither(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -2200,6 +2270,46 @@ export class OpExecutor {
     program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
     this.quad.drawFullscreen(program);
     this.pool.release(blurred);
+    return target;
+  }
+
+  private applyComic(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('comic', comicFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 4)));
+    program.setUniform('uEdge', Math.max(0, numberParam(node, 'edge', 2)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySketch(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('sketch', sketchFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uStrength', Math.max(0.01, numberParam(node, 'strength', 2)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyDither(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('dither', ditherFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+    this.quad.drawFullscreen(program);
     return target;
   }
 
