@@ -160,3 +160,9 @@ param). Verified in-browser: both compile + render clean. 21 new ops total acros
 ## I8 — Cinematic presets (Teal & Orange, Bleach Bypass, Clarity Pop)  ✅
 3 presets showcasing Split Toning + Clarity. 13 presets total. Verified: Teal & Orange applies its
 split-toning/vibrance/clarity/vignette stack correctly; new chips appear in the Presets bar.
+
+## Improvement-phase final audit  ✅
+Second adversarial audit (I7 ops + I6 menu + I8 presets): 0 findings. Clarity/Split-Toning FBO-balanced +
+math/color-space correct; menu refactor defensive; all 13 presets validated (types registered, params in range,
+valid hex/tuples). Improvement phase: 21 new ops + color param + 13 presets + registry-driven menus, all
+verified across two clean audits. 9 improvement commits (I1→I8 + audits).
