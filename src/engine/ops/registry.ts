@@ -672,6 +672,16 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'color2', label: 'High Color', kind: 'color', defaultValue: '#e8eefc' },
     ],
   },
+  {
+    type: 'glitch',
+    label: 'Glitch',
+    category: 'Stylize',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'blockSize', label: 'Block Size', kind: 'slider', min: 2, max: 80, step: 1, defaultValue: 24 },
+      { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 8 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
@@ -706,7 +716,7 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     params[spec.name] = cloneParamValue(spec.defaultValue);
   }
 
-  if (type === 'noise-rgb' || type === 'noise-hsv' || type === 'film-grain' || type === 'clouds') {
+  if (type === 'noise-rgb' || type === 'noise-hsv' || type === 'film-grain' || type === 'clouds' || type === 'glitch') {
     params.seed = Math.floor(Math.random() * 10000);
   }
 
