@@ -47,6 +47,7 @@ export function MenuBar() {
   const applyAutoContrast = useEditorStore((state) => state.applyAutoContrast);
   const applyAutoWhiteBalance = useEditorStore((state) => state.applyAutoWhiteBalance);
   const flipDocument = useEditorStore((state) => state.flipDocument);
+  const addTextLayer = useEditorStore((state) => state.addTextLayer);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
@@ -230,6 +231,7 @@ export function MenuBar() {
       items: [
         { label: 'New Layer...', shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: addLayer },
         { label: 'New Group', disabled: !hasDocument, onSelect: addGroup },
+        { label: 'Add Text Layer', disabled: !hasDocument, onSelect: addTextLayer },
         addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
         addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
         { label: 'Duplicate Layer', shortcut: SHORTCUTS.duplicateLayer, disabled: !hasActiveLayer, onSelect: duplicateActiveLayer },

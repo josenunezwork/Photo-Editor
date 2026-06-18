@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { createId, type Layer, type LayerStyle, type LayerStyleType } from '@/model/Layer';
+import { createId, type Layer, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
@@ -244,6 +244,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     maskLinked: booleanValue(record.maskLinked, true),
     effects: parseEffects(record.effects),
     styles: parseLayerStyles(record.styles),
+    text: parseTextContent(record.text),
     parentId: nullableString(record.parentId),
     collapsed: booleanValue(record.collapsed, false),
     rasterAsset: nullableString(record.rasterAsset),
@@ -336,6 +337,26 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
 }
 
 const LAYER_STYLE_TYPES = new Set<LayerStyleType>(['drop-shadow', 'outer-glow', 'stroke', 'color-overlay']);
+
+function parseTextContent(value: unknown): TextContent | undefined {
+  if (!isRecord(value) || typeof value.content !== 'string') {
+    return undefined;
+  }
+
+  const align = value.align === 'center' || value.align === 'right' ? value.align : 'left';
+  return {
+    content: value.content,
+    fontFamily: typeof value.fontFamily === 'string' ? value.fontFamily : 'Inter, system-ui, sans-serif',
+    fontSize: typeof value.fontSize === 'number' ? value.fontSize : 48,
+    color: typeof value.color === 'string' ? value.color : '#ffffff',
+    align,
+    bold: typeof value.bold === 'boolean' ? value.bold : false,
+    italic: typeof value.italic === 'boolean' ? value.italic : false,
+    lineHeight: typeof value.lineHeight === 'number' ? value.lineHeight : 1.25,
+    x: typeof value.x === 'number' ? value.x : 0,
+    y: typeof value.y === 'number' ? value.y : 0,
+  };
+}
 
 function parseLayerStyles(value: unknown): LayerStyle[] {
   if (!Array.isArray(value)) {

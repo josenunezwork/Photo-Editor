@@ -1,6 +1,19 @@
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 
+export interface TextContent {
+  content: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  align: 'left' | 'center' | 'right';
+  bold: boolean;
+  italic: boolean;
+  lineHeight: number;
+  x: number;
+  y: number;
+}
+
 export type LayerStyleType = 'drop-shadow' | 'outer-glow' | 'stroke' | 'color-overlay';
 
 export interface LayerStyle {
@@ -26,8 +39,24 @@ export interface Layer {
   maskLinked: boolean;
   effects: AdjustmentNode[];
   styles: LayerStyle[];
+  text?: TextContent;
   parentId: string | null;
   collapsed: boolean;
+}
+
+export function createTextContent(width: number, height: number): TextContent {
+  return {
+    content: 'Double-click to edit',
+    fontFamily: 'Inter, system-ui, sans-serif',
+    fontSize: Math.max(24, Math.round(height / 9)),
+    color: '#ffffff',
+    align: 'left',
+    bold: true,
+    italic: false,
+    lineHeight: 1.25,
+    x: Math.round(width * 0.08),
+    y: Math.round(height * 0.38),
+  };
 }
 
 export interface RasterLayerOptions {
