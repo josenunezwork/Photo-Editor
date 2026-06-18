@@ -508,6 +508,26 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
+  {
+    type: 'clarity',
+    label: 'Clarity',
+    category: 'Tone',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0.3 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 100, step: 1, defaultValue: 40 },
+    ],
+  },
+  {
+    type: 'split-toning',
+    label: 'Split Toning',
+    category: 'Color',
+    params: [
+      { name: 'shadowColor', label: 'Shadows', kind: 'color', defaultValue: '#1f3a5f' },
+      { name: 'highlightColor', label: 'Highlights', kind: 'color', defaultValue: '#f0c060' },
+      { name: 'balance', label: 'Balance', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
