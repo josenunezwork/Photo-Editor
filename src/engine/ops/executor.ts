@@ -652,12 +652,15 @@ uniform sampler2D uSource;
 uniform float uTemperature;
 uniform float uTint;
 out vec4 outColor;
+${colorManagementGLSL}
 void main() {
   vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
   float t = uTemperature;
   float ti = uTint;
   vec3 gain = vec3(1.0 + 0.30 * t + 0.06 * ti, 1.0 - 0.12 * ti, 1.0 - 0.30 * t + 0.06 * ti);
-  outColor = vec4(max(src.rgb * gain, 0.0), src.a);
+  vec3 o = p * gain;
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
 }`;
 
 const blackWhiteFragmentShader = `#version 300 es

@@ -140,3 +140,9 @@ correct, color pickers render with swatch+hex, console clean. 19 new ops total (
 B&W Film, Sepia, Dreamy Glow, Cross Process). `applyPreset` store action appends a configured node stack as ONE
 undoable command; Presets chip bar in the Properties panel. Verified in-browser: Vintage→warm/faded/vignette/
 grain stack of 4 nodes, all editable + non-destructive, console clean.
+
+## I5 — Adversarial audit of improvement-phase code  ✅
+3-agent + verify audit of all 19 new ops + presets + color param. Clean bill of health: balanced FBO
+acquire/release (no leaks, incl. multi-pass glow/box/motion), correct alpha/premultiply, bounds-checked
+distorts, complete registry, valid presets. 1 confirmed fix: Color Temperature now runs in perceptual space
+(was linear; hand-tuned gains suit perceptual + consistency with other color ops) — verified warm shift correct.
