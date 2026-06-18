@@ -358,7 +358,9 @@ function TextEditorSection({ layer }: { layer: Layer }) {
 
 const STYLE_LABELS: Record<LayerStyleType, string> = {
   'drop-shadow': 'Drop Shadow',
+  'inner-shadow': 'Inner Shadow',
   'outer-glow': 'Outer Glow',
+  'inner-glow': 'Inner Glow',
   stroke: 'Stroke',
   'color-overlay': 'Color Overlay',
   'gradient-overlay': 'Gradient Overlay',
@@ -382,7 +384,19 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
     { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
     { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
+  'inner-shadow': [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1 },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
+  ],
   'outer-glow': [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
+  ],
+  'inner-glow': [
     { name: 'color', label: 'Color', kind: 'color' },
     { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
     { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
@@ -421,7 +435,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
   const styles = layer.styles ?? [];
-  const types: LayerStyleType[] = ['drop-shadow', 'outer-glow', 'stroke', 'color-overlay', 'gradient-overlay'];
+  const types: LayerStyleType[] = ['drop-shadow', 'inner-shadow', 'outer-glow', 'inner-glow', 'stroke', 'color-overlay', 'gradient-overlay'];
 
   return (
     <div className="space-y-2 border-t border-border pt-2">

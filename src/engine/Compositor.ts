@@ -142,6 +142,51 @@ void main() {
 }
 `;
 
+// Inner shadow: coverage inside the shape where the alpha (sampled toward the light) has receded.
+const styleInnerShadowFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform vec2 uOffset;
+uniform float uSize;
+out vec4 outColor;
+void main() {
+  float a = texture(uSource, vUv).a;
+  float s = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float ang = float(i) / 8.0 * TAU;
+    vec2 d = uOffset + vec2(cos(ang), sin(ang)) * uTexel * uSize;
+    s += texture(uSource, vUv + d).a;
+  }
+  s /= 8.0;
+  outColor = vec4(0.0, 0.0, 0.0, clamp(a - s, 0.0, 1.0));
+}
+`;
+
+// Inner glow: coverage inside the shape near any edge (a ring neighbour falls outside the alpha).
+const styleInnerGlowFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uSize;
+out vec4 outColor;
+void main() {
+  float a = texture(uSource, vUv).a;
+  float mn = 1.0;
+  for (int i = 0; i < 12; i++) {
+    float ang = float(i) / 12.0 * TAU;
+    mn = min(mn, texture(uSource, vUv + vec2(cos(ang), sin(ang)) * uTexel * uSize).a);
+  }
+  outColor = vec4(0.0, 0.0, 0.0, clamp(a * (1.0 - mn), 0.0, 1.0));
+}
+`;
+
 // Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
 const styleGradientOverFragmentShader = `#version 300 es
 precision highp float;
@@ -440,6 +485,8 @@ export class Compositor {
   private readonly styleStrokeProgram: Program;
   private readonly styleOverlayAlphaProgram: Program;
   private readonly styleGradientOverProgram: Program;
+  private readonly styleInnerShadowProgram: Program;
+  private readonly styleInnerGlowProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
@@ -475,6 +522,8 @@ export class Compositor {
     this.styleStrokeProgram = new Program(this.gl, fullscreenVertexShader, styleStrokeFragmentShader);
     this.styleOverlayAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleOverlayAlphaFragmentShader);
     this.styleGradientOverProgram = new Program(this.gl, fullscreenVertexShader, styleGradientOverFragmentShader);
+    this.styleInnerShadowProgram = new Program(this.gl, fullscreenVertexShader, styleInnerShadowFragmentShader);
+    this.styleInnerGlowProgram = new Program(this.gl, fullscreenVertexShader, styleInnerGlowFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
@@ -642,6 +691,8 @@ export class Compositor {
     this.styleStrokeProgram.destroy();
     this.styleOverlayAlphaProgram.destroy();
     this.styleGradientOverProgram.destroy();
+    this.styleInnerShadowProgram.destroy();
+    this.styleInnerGlowProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
@@ -1235,6 +1286,23 @@ export class Compositor {
       this.styleStrokeProgram.setUniform('uWidth', Math.max(1, Number(style.params.width ?? 3)));
       this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
       this.quad.drawFullscreen(this.styleStrokeProgram);
+    } else if (style.type === 'inner-shadow') {
+      const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
+      const distance = Number(style.params.distance ?? 8);
+      this.styleInnerShadowProgram.use();
+      effected.bind(0);
+      this.styleInnerShadowProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.styleInnerShadowProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleInnerShadowProgram.setUniform('uOffset', [(Math.cos(rad) * distance) / width, (-Math.sin(rad) * distance) / height]);
+      this.styleInnerShadowProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 6)));
+      this.quad.drawFullscreen(this.styleInnerShadowProgram);
+    } else if (style.type === 'inner-glow') {
+      this.styleInnerGlowProgram.use();
+      effected.bind(0);
+      this.styleInnerGlowProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.styleInnerGlowProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleInnerGlowProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 14)));
+      this.quad.drawFullscreen(this.styleInnerGlowProgram);
     } else {
       this.styleOverlayAlphaProgram.use();
       effected.bind(0);
@@ -1284,7 +1352,14 @@ export class Compositor {
     const height = document.height;
     const styles = layer.styles.filter((style) => style.enabled);
     const below = styles.filter((style) => style.type === 'drop-shadow' || style.type === 'outer-glow');
-    const above = styles.filter((style) => style.type === 'stroke' || style.type === 'color-overlay' || style.type === 'gradient-overlay');
+    const above = styles.filter(
+      (style) =>
+        style.type === 'inner-shadow' ||
+        style.type === 'inner-glow' ||
+        style.type === 'stroke' ||
+        style.type === 'color-overlay' ||
+        style.type === 'gradient-overlay',
+    );
 
     let acc: Framebuffer = base;
     const advance = (next: Framebuffer) => {
