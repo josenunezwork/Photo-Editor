@@ -508,6 +508,7 @@ export function CanvasView() {
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
+        rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
         deleteMask: (layerId) => compositor.deleteMaskResource(layerId),

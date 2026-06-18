@@ -132,6 +132,7 @@ export interface LayerResourceBridge {
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
   createMask: (layer: Layer, fill: number) => void;
   deleteMask: (layerId: string) => void;
@@ -561,6 +562,7 @@ interface EditorState {
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
+  rotateDocument: (clockwise: boolean) => void;
   addLayerStyle: (type: LayerStyleType) => void;
   toggleLayerStyle: (styleId: string) => void;
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
@@ -1405,6 +1407,33 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }),
         (before) => flipResources(before),
         (before) => flipResources(before),
+      );
+    },
+    rotateDocument: (clockwise) => {
+      const rotateResources = (target: Document, cw: boolean) => {
+        for (const layer of target.layers) {
+          if (layer.type !== 'group') {
+            get().resourceBridge?.rotateLayer(layer.id, cw);
+          }
+        }
+      };
+
+      runDocumentCommand(
+        clockwise ? 'Rotate 90° CW' : 'Rotate 90° CCW',
+        (document) => ({
+          ...document,
+          width: document.height,
+          height: document.width,
+          layers: document.layers.map((layer) => ({
+            ...layer,
+            size: { w: layer.size.h, h: layer.size.w },
+            offset: clockwise
+              ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
+              : { x: layer.offset.y, y: document.width - layer.offset.x - layer.size.w },
+          })),
+        }),
+        (before) => rotateResources(before, clockwise),
+        (before) => rotateResources(before, !clockwise),
       );
     },
     addLayerStyle: (type) => {
