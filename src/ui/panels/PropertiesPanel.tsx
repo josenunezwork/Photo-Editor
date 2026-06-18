@@ -25,6 +25,7 @@ import type {
   LevelsChannel,
   LevelsMap,
 } from '@/model/AdjustmentNode';
+import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer, LayerStyleType } from '@/model/Layer';
@@ -335,6 +336,7 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
 
 function LayerStylesSection({ layer }: { layer: Layer }) {
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
+  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
   const toggleLayerStyle = useEditorStore((state) => state.toggleLayerStyle);
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
@@ -371,6 +373,19 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
+      </div>
+
+      <div className="flex flex-wrap gap-1">
+        {LAYER_STYLE_PRESETS.map((preset) => (
+          <button
+            className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            key={preset.id}
+            onClick={() => applyLayerStylePreset(preset.id)}
+            type="button"
+          >
+            {preset.label}
+          </button>
+        ))}
       </div>
 
       {styles.length === 0 ? (
