@@ -11,7 +11,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   const ctx = canvas.getContext('2d');
 
   if (!ctx) {
-    return new Uint8Array(width * height * 4);
+    return new Uint8Array(canvas.width * canvas.height * 4);
   }
 
   ctx.clearRect(0, 0, width, height);
