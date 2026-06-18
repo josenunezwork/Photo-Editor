@@ -15,7 +15,15 @@ export type AdjustmentOpType =
   | 'sharpen'
   | 'noise-rgb'
   | 'noise-hsv'
-  | 'pixelize';
+  | 'pixelize'
+  | 'vibrance'
+  | 'color-temperature'
+  | 'black-white'
+  | 'channel-mixer'
+  | 'solarize'
+  | 'box-blur'
+  | 'motion-blur'
+  | 'vignette';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;
