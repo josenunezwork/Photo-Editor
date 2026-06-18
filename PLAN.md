@@ -156,3 +156,7 @@ discoverable from the menu bar and auto-update as ops are added. Verified: Filte
 2 pro adjustments: Clarity (midtone local contrast — gaussian high-pass × midtone-weight, multi-pass with
 proper FBO release) and Split Toning (luma-preserving shadow/highlight color tints + balance, uses the color
 param). Verified in-browser: both compile + render clean. 21 new ops total across the improvement phase.
+
+## I8 — Cinematic presets (Teal & Orange, Bleach Bypass, Clarity Pop)  ✅
+3 presets showcasing Split Toning + Clarity. 13 presets total. Verified: Teal & Orange applies its
+split-toning/vibrance/clarity/vignette stack correctly; new chips appear in the Presets bar.
