@@ -25,6 +25,7 @@ import type {
   LevelsChannel,
   LevelsMap,
 } from '@/model/AdjustmentNode';
+import { OP_PRESETS } from '@/engine/ops/presets';
 import type { HistogramData } from '@/model/Histogram';
 import { useEditorStore } from '@/state/editorStore';
 import { IconButton, NumberInput, Select, Slider, Tooltip } from '@/ui/primitives';
@@ -39,6 +40,7 @@ export function PropertiesPanel() {
   const bridge = useEditorStore((state) => state.resourceBridge);
   const selectEffect = useEditorStore((state) => state.selectEffect);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
+  const applyPreset = useEditorStore((state) => state.applyPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const toggleEffect = useEditorStore((state) => state.toggleEffect);
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
@@ -147,6 +149,22 @@ export function PropertiesPanel() {
               </Popover.Content>
             </Popover.Portal>
           </Popover.Root>
+        </div>
+        <div className="flex items-center gap-2 border-b border-border bg-panel px-3 py-1.5">
+          <span className="shrink-0 text-[10px] uppercase tracking-normal text-muted">Presets</span>
+          <div className="flex flex-wrap gap-1">
+            {OP_PRESETS.map((preset) => (
+              <button
+                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={!canAddToLayer}
+                key={preset.id}
+                onClick={() => applyPreset(preset.id)}
+                type="button"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
         {activeLayer.effects.length === 0 ? (
           <div className="px-3 py-5 text-center text-[12px] text-muted">No adjustment nodes</div>

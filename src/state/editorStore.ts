@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 
+import { getPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import {
@@ -546,6 +547,7 @@ interface EditorState {
   setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void;
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
+  applyPreset: (presetId: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -1215,6 +1217,42 @@ export const useEditorStore = create<EditorState>((set, get) => {
         do: () => {
           setDocumentFromCommand(after);
           set({ selectedEffectId: node.id });
+        },
+        undo: () => {
+          setDocumentFromCommand(before);
+          set({ selectedEffectId: null });
+        },
+      });
+    },
+    applyPreset: (presetId) => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+
+      if (!before || !layer || layer.type === 'group') {
+        return;
+      }
+
+      const preset = getPreset(presetId);
+
+      if (!preset || preset.nodes.length === 0) {
+        return;
+      }
+
+      const nodes = preset.nodes.map((entry) => {
+        const node = createAdjustmentNode(entry.type);
+        return entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
+      });
+      const after = updateLayer(before, layer.id, (current) => ({
+        ...current,
+        effects: [...current.effects, ...nodes],
+      }));
+      const lastId = nodes[nodes.length - 1]?.id ?? null;
+
+      executeCommand({
+        label: 'Apply ' + preset.label,
+        do: () => {
+          setDocumentFromCommand(after);
+          set({ selectedEffectId: lastId });
         },
         undo: () => {
           setDocumentFromCommand(before);
