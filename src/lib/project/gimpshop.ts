@@ -336,7 +336,16 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
   }
 }
 
-const LAYER_STYLE_TYPES = new Set<LayerStyleType>(['drop-shadow', 'outer-glow', 'stroke', 'color-overlay']);
+const LAYER_STYLE_TYPES = new Set<LayerStyleType>([
+  'drop-shadow',
+  'inner-shadow',
+  'outer-glow',
+  'inner-glow',
+  'bevel-emboss',
+  'stroke',
+  'color-overlay',
+  'gradient-overlay',
+]);
 
 function parseTextContent(value: unknown): TextContent | undefined {
   if (!isRecord(value) || typeof value.content !== 'string') {

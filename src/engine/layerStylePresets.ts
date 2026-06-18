@@ -52,6 +52,14 @@ export const LAYER_STYLE_PRESETS: LayerStylePreset[] = [
     ],
   },
   {
+    id: 'beveled-button',
+    label: 'Beveled Button',
+    styles: [
+      { type: 'bevel-emboss', params: { highlightColor: '#ffffff', shadowColor: '#000000', angle: 135, size: 10, depth: 1.4, opacity: 0.85 } },
+      { type: 'drop-shadow', params: { color: '#000000', opacity: 0.4, distance: 5, angle: 135, size: 10 } },
+    ],
+  },
+  {
     id: 'frosted-glass',
     label: 'Frosted Glass',
     styles: [
