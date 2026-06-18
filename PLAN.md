@@ -128,3 +128,9 @@ Added 8 more ops + new "Distort" category. Stylize: Emboss, Edge Detect (Sobel),
 gaussian→screen, multi-pass), Halftone (rotated dot screen). Distort (bilinear-sampled, transparent
 out-of-range): Twirl, Ripple (H/V/both), Pinch/Bulge, Polar Coordinates (rect↔polar). Verified
 in-browser: 8/8 shaders compile clean; Twirl→swirl, Edge Detect→Sobel edges correct. 16 new ops total (I1+I2).
+
+## I3 — Color param kind + creative color ops  ✅
+Added a reusable `color` ParamKind (color-swatch + hex picker rendered in Properties) and 3 ops using it:
+Gradient Map (luma→2-color gradient), Photo Filter (luminance-normalized tint + density + preserve-luminosity),
+Color Fill (solid tint at opacity, preserves layer alpha). Verified in-browser: Gradient Map→sepia duotone
+correct, color pickers render with swatch+hex, console clean. 19 new ops total (I1+I2+I3).
