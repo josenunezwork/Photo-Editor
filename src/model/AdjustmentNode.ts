@@ -36,7 +36,10 @@ export type AdjustmentOpType =
   | 'photo-filter'
   | 'color-fill'
   | 'clarity'
-  | 'split-toning';
+  | 'split-toning'
+  | 'chromatic-aberration'
+  | 'film-grain'
+  | 'kaleidoscope';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

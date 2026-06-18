@@ -1126,6 +1126,83 @@ void main() {
   outColor = vec4(srgb_to_linear(clamp(tinted, 0.0, 1.0)), src.a);
 }`;
 
+const chromaticAberrationFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmount;
+uniform int uMode;
+uniform float uAngle;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  vec2 dir = (uMode == 1) ? vec2(cos(radians(uAngle)), sin(radians(uAngle))) : (vUv - 0.5) * 2.0;
+  vec2 off = dir * (uAmount / uResolution);
+  vec4 base = sampleBilinear(uSource, vUv, uTexel);
+  float r = sampleBilinear(uSource, vUv + off, uTexel).r;
+  float b = sampleBilinear(uSource, vUv - off, uTexel).b;
+  outColor = vec4(r, base.g, b, base.a);
+}`;
+
+const filmGrainFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uIntensity;
+uniform float uSize;
+uniform float uSeed;
+uniform int uMono;
+out vec4 outColor;
+${colorManagementGLSL}
+float grainHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec2 gp = floor(vUv * uResolution / max(0.5, uSize)) + vec2(uSeed);
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  float w = uIntensity * (1.0 - abs(luma * 2.0 - 1.0) * 0.5);
+  vec3 o = (uMono == 1)
+    ? p + (grainHash(gp) - 0.5) * w
+    : p + (vec3(grainHash(gp), grainHash(gp + 11.0), grainHash(gp + 23.0)) - 0.5) * w;
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const kaleidoscopeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float PI = 3.141592653589793;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uSegments;
+uniform float uAngle;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 c = vUv - 0.5;
+  c.x *= aspect;
+  float r = length(c);
+  float a = atan(c.y, c.x) + radians(uAngle);
+  float seg = (2.0 * PI) / max(3.0, uSegments);
+  a = mod(a, seg);
+  a = abs(a - seg * 0.5);
+  vec2 uv = vec2(cos(a), sin(a)) * r;
+  uv.x /= aspect;
+  uv = clamp(uv + 0.5, 0.0, 1.0);
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -1337,6 +1414,12 @@ export class OpExecutor {
         return this.applyClarity(node, source, width, height);
       case 'split-toning':
         return this.applySplitToning(node, source, width, height);
+      case 'chromatic-aberration':
+        return this.applyChromaticAberration(node, source, width, height);
+      case 'film-grain':
+        return this.applyFilmGrain(node, source, width, height);
+      case 'kaleidoscope':
+        return this.applyKaleidoscope(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -1897,6 +1980,53 @@ export class OpExecutor {
     program.setUniform('uHighlight', colorParam(node, 'highlightColor', '#f0c060'));
     program.setUniform('uBalance', numberParam(node, 'balance', 0));
     program.setUniform('uAmount', numberParam(node, 'amount', 0.4));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyChromaticAberration(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('chromatic-aberration', chromaticAberrationFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAmount', numberParam(node, 'amount', 6));
+    program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'radial') === 'linear' ? 1 : 0 });
+    program.setUniform('uAngle', numberParam(node, 'angle', 0));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyFilmGrain(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('film-grain', filmGrainFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uIntensity', numberParam(node, 'intensity', 0.15));
+    program.setUniform('uSize', Math.max(0.5, numberParam(node, 'size', 1)));
+    program.setUniform('uSeed', numberParam(node, 'seed', 0));
+    program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyKaleidoscope(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('kaleidoscope', kaleidoscopeFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uSegments', Math.max(3, numberParam(node, 'segments', 6)));
+    program.setUniform('uAngle', numberParam(node, 'angle', 0));
     this.quad.drawFullscreen(program);
     return target;
   }

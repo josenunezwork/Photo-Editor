@@ -189,3 +189,8 @@ Image menu flip via GPU texture+mask flip (render-flipped → copy back), model 
 via involution (re-flip; no resource backups). Verified: mirror correct, undo restores original, console clean.
 (Rotate 90° intentionally deferred — dim-swap + mask-replacement + GL-orientation correctness can't be fully
 verified on a single procedural sample; not worth shipping a possibly-mirrored rotate.)
+
+## I13 — Chromatic Aberration, Film Grain, Kaleidoscope  ✅
+3 creative ops: Chromatic Aberration (radial/linear per-channel RGB split, bilinear), Film Grain (luma-weighted
+mono/color grain w/ size + seed), Kaleidoscope (N-segment radial mirror). Verified: all render, console clean,
+Kaleidoscope visually correct (8-fold symmetry). Improvement phase op total: ~28 ops + 4 auto-enhance + flip.
