@@ -1108,15 +1108,19 @@ export class Compositor {
       }
 
       const temp = this.pool.acquire(texture.width, texture.height);
-      temp.bind();
-      this.flipProgram.use();
-      texture.bind(0);
-      this.flipProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.flipProgram.setUniform('uFlipH', { kind: 'int', value: horizontal ? 1 : 0 });
-      this.flipProgram.setUniform('uFlipV', { kind: 'int', value: vertical ? 1 : 0 });
-      this.quad.drawFullscreen(this.flipProgram);
-      this.copyTexture(temp.texture, texture);
-      this.pool.release(temp);
+
+      try {
+        temp.bind();
+        this.flipProgram.use();
+        texture.bind(0);
+        this.flipProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.flipProgram.setUniform('uFlipH', { kind: 'int', value: horizontal ? 1 : 0 });
+        this.flipProgram.setUniform('uFlipV', { kind: 'int', value: vertical ? 1 : 0 });
+        this.quad.drawFullscreen(this.flipProgram);
+        this.copyTexture(temp.texture, texture);
+      } finally {
+        this.pool.release(temp);
+      }
     };
 
     flip(this.resources.getTexture(layerId));
