@@ -183,3 +183,9 @@ hides empty categories, "No matches" hint). Verified: typing "blur" narrows to G
 chips appear in the Presets bar with a × to delete; applyPreset resolves built-in + custom and validates node
 types (hasOp). Verified: save Teal&Orange stack → "Custom 1" with all 4 nodes → persists → re-apply recreates
 the exact stack; console clean.
+
+## I12 — Image transforms: Flip Horizontal / Vertical  ✅
+Image menu flip via GPU texture+mask flip (render-flipped → copy back), model offset/rotation update, undo
+via involution (re-flip; no resource backups). Verified: mirror correct, undo restores original, console clean.
+(Rotate 90° intentionally deferred — dim-swap + mask-replacement + GL-orientation correctness can't be fully
+verified on a single procedural sample; not worth shipping a possibly-mirrored rotate.)
