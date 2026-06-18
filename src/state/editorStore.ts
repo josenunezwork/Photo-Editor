@@ -129,6 +129,7 @@ export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
   createMask: (layer: Layer, fill: number) => void;
   deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
@@ -556,6 +557,7 @@ interface EditorState {
   applyAutoColor: () => void;
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
+  flipDocument: (axis: 'horizontal' | 'vertical') => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -1368,6 +1370,32 @@ export const useEditorStore = create<EditorState>((set, get) => {
         node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
         return node;
       });
+    },
+    flipDocument: (axis) => {
+      const horizontal = axis === 'horizontal';
+      const flipResources = (target: Document) => {
+        for (const layer of target.layers) {
+          if (layer.type !== 'group') {
+            get().resourceBridge?.flipLayer(layer.id, horizontal, !horizontal);
+          }
+        }
+      };
+
+      runDocumentCommand(
+        horizontal ? 'Flip Horizontal' : 'Flip Vertical',
+        (document) => ({
+          ...document,
+          layers: document.layers.map((layer) => ({
+            ...layer,
+            offset: horizontal
+              ? { ...layer.offset, x: document.width - layer.offset.x - layer.size.w }
+              : { ...layer.offset, y: document.height - layer.offset.y - layer.size.h },
+            rotation: -layer.rotation,
+          })),
+        }),
+        (before) => flipResources(before),
+        (before) => flipResources(before),
+      );
     },
     addAdjustmentLayer: (type) => {
       const before = get().document;

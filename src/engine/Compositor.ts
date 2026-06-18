@@ -46,6 +46,24 @@ void main() {
 }
 `;
 
+const flipFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform int uFlipH;
+uniform int uFlipV;
+out vec4 outColor;
+
+void main() {
+  vec2 uv = vUv;
+  if (uFlipH == 1) uv.x = 1.0 - uv.x;
+  if (uFlipV == 1) uv.y = 1.0 - uv.y;
+  outColor = texture(uSource, uv);
+}
+`;
+
 const blendCompositeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -313,6 +331,7 @@ export class Compositor {
   private readonly quad: FullscreenQuad;
   private readonly convertProgram: Program;
   private readonly copyProgram: Program;
+  private readonly flipProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
@@ -342,6 +361,7 @@ export class Compositor {
     this.quad = new FullscreenQuad(this.gl);
     this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
     this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
+    this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
@@ -503,6 +523,7 @@ export class Compositor {
     this.accumulatorB?.destroy();
     this.convertProgram.destroy();
     this.copyProgram.destroy();
+    this.flipProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
@@ -1078,6 +1099,30 @@ export class Compositor {
 
     this.quad.drawFullscreen(this.compositeProgram);
     return true;
+  }
+
+  flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean): void {
+    const flip = (texture: Texture | null) => {
+      if (!texture) {
+        return;
+      }
+
+      const temp = this.pool.acquire(texture.width, texture.height);
+      temp.bind();
+      this.flipProgram.use();
+      texture.bind(0);
+      this.flipProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.flipProgram.setUniform('uFlipH', { kind: 'int', value: horizontal ? 1 : 0 });
+      this.flipProgram.setUniform('uFlipV', { kind: 'int', value: vertical ? 1 : 0 });
+      this.quad.drawFullscreen(this.flipProgram);
+      this.copyTexture(temp.texture, texture);
+      this.pool.release(temp);
+    };
+
+    flip(this.resources.getTexture(layerId));
+    flip(this.resources.getMask(layerId));
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
   }
 
   private copyTexture(source: Texture, destination: Texture): void {
