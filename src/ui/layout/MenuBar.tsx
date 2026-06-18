@@ -4,6 +4,7 @@ import { Box } from 'lucide-react';
 
 import type { ExportFormat } from '@/lib/export/encode';
 import { SHORTCUTS, TOOL_SHORTCUTS, useGlobalKeymap } from '@/lib/keymap';
+import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Dropdown, NumberInput, Select, Slider, type DropdownItem } from '@/ui/primitives';
@@ -138,6 +139,23 @@ export function MenuBar() {
     onSelect: () => addAdjustmentLayer(type),
   });
 
+  const opItemsForCategories = (categories: OpCategory[]): DropdownItem[] => {
+    const groups = opDefinitionsByCategory().filter((group) => categories.includes(group.category) && group.ops.length > 0);
+    const items: DropdownItem[] = [];
+
+    groups.forEach((group, index) => {
+      if (index > 0) {
+        items.push({ label: '-' });
+      }
+
+      for (const op of group.ops) {
+        items.push(addEffectItem(op.label, op.type));
+      }
+    });
+
+    return items;
+  };
+
   const maskItem = (label: string, fillMode: MaskFill): DropdownItem => ({
     label,
     disabled: !hasActiveLayer,
@@ -192,15 +210,7 @@ export function MenuBar() {
         { label: 'Crop to Selection', disabled: !hasSelection, onSelect: () => actions?.cropToSelection() },
         { label: 'Flatten Image', disabled: !hasDocument, onSelect: () => actions?.flattenImage() },
         { label: '-' },
-        addEffectItem('Adjustments: Brightness-Contrast', 'brightness-contrast'),
-        addEffectItem('Adjustments: Levels', 'levels'),
-        addEffectItem('Adjustments: Curves', 'curves'),
-        addEffectItem('Adjustments: Exposure', 'exposure'),
-        addEffectItem('Adjustments: Hue-Saturation', 'hue-saturation'),
-        addEffectItem('Adjustments: Color Balance', 'color-balance'),
-        addEffectItem('Adjustments: Threshold', 'threshold'),
-        addEffectItem('Adjustments: Posterize', 'posterize'),
-        addEffectItem('Adjustments: Invert', 'invert-perceptual'),
+        ...opItemsForCategories(['Tone', 'Color']),
       ],
     },
     {
@@ -246,14 +256,7 @@ export function MenuBar() {
     },
     {
       label: 'Filter',
-      items: [
-        addEffectItem('Gaussian Blur...', 'gaussian-blur'),
-        addEffectItem('Unsharp Mask...', 'unsharp-mask'),
-        addEffectItem('Sharpen...', 'sharpen'),
-        addEffectItem('Pixelize...', 'pixelize'),
-        addEffectItem('RGB Noise...', 'noise-rgb'),
-        addEffectItem('HSV Noise...', 'noise-hsv'),
-      ],
+      items: opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
     },
     {
       label: 'View',

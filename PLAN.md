@@ -146,3 +146,8 @@ grain stack of 4 nodes, all editable + non-destructive, console clean.
 acquire/release (no leaks, incl. multi-pass glow/box/motion), correct alpha/premultiply, bounds-checked
 distorts, complete registry, valid presets. 1 confirmed fix: Color Temperature now runs in perceptual space
 (was linear; hand-tuned gains suit perceptual + consistency with other color ops) — verified warm shift correct.
+
+## I6 — Registry-driven Filter / Image menus  ✅
+Top Filter and Image▸Adjustments menus are now generated from `opDefinitionsByCategory()` (grouped by
+category with separators) instead of a hardcoded subset — all 40+ ops (incl. every I1-I3 addition) are now
+discoverable from the menu bar and auto-update as ops are added. Verified: Filter menu lists all 17 filter ops.
