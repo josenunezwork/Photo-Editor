@@ -240,3 +240,11 @@ inner-glow = alpha near any edge), composited on-top via the verified buildStrok
 pipeline (inherited FBO balance). Verified on test circle: cyan inner glow ring + inner shadow depth; console clean.
 **Layer styles now at full Photoshop parity (7): Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Stroke,
 Color Overlay, Gradient Overlay.**
+
+## I19 — Image Rotate 90° CW/CCW  ✅ (rotate no longer deferred)
+Rotate texture+mask into swapped-dim textures (render-rotate → recreate at swapped dims → copy back; masks
+re-created after, since createLayerTexture disposes them), swap doc+layer dims, transform layer offsets; undo
+via inverse rotation (no resource backup). The app already supports dynamic doc dims (Canvas Size), so the swap
+propagates cleanly. Verified with an asymmetric marker: CW top-left→top-right (no mirror, direction fixed after
+first test showed it inverted), undo restores landscape + orientation, dims swap, console clean. Image transforms
+(Flip H/V + Rotate 90° CW/CCW) now complete.

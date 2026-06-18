@@ -64,6 +64,21 @@ void main() {
 }
 `;
 
+const rotateFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform int uClockwise;
+out vec4 outColor;
+
+void main() {
+  vec2 uv = (uClockwise == 1) ? vec2(1.0 - vUv.y, vUv.x) : vec2(vUv.y, 1.0 - vUv.x);
+  outColor = texture(uSource, uv);
+}
+`;
+
 // Layer styles: extract a (possibly offset) alpha-only coverage from the layer, for shadow/glow generation.
 const styleAlphaFragmentShader = `#version 300 es
 precision highp float;
@@ -480,6 +495,7 @@ export class Compositor {
   private readonly convertProgram: Program;
   private readonly copyProgram: Program;
   private readonly flipProgram: Program;
+  private readonly rotateProgram: Program;
   private readonly styleAlphaProgram: Program;
   private readonly styleOverProgram: Program;
   private readonly styleStrokeProgram: Program;
@@ -517,6 +533,7 @@ export class Compositor {
     this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
     this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
     this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
+    this.rotateProgram = new Program(this.gl, fullscreenVertexShader, rotateFragmentShader);
     this.styleAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleAlphaFragmentShader);
     this.styleOverProgram = new Program(this.gl, fullscreenVertexShader, styleOverFragmentShader);
     this.styleStrokeProgram = new Program(this.gl, fullscreenVertexShader, styleStrokeFragmentShader);
@@ -686,6 +703,7 @@ export class Compositor {
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.flipProgram.destroy();
+    this.rotateProgram.destroy();
     this.styleAlphaProgram.destroy();
     this.styleOverProgram.destroy();
     this.styleStrokeProgram.destroy();
@@ -1482,6 +1500,49 @@ export class Compositor {
     flip(this.resources.getMask(layerId));
     this.bumpLayerSourceRevision(layerId);
     this.invalidate();
+  }
+
+  rotateLayerResources(layerId: string, clockwise: boolean): void {
+    const oldTexture = this.resources.getTexture(layerId);
+
+    if (!oldTexture) {
+      return;
+    }
+
+    const oldMask = this.resources.getMask(layerId);
+    const newWidth = oldTexture.height;
+    const newHeight = oldTexture.width;
+
+    const tempTexture = this.pool.acquire(newWidth, newHeight);
+    this.renderRotate(oldTexture, tempTexture, clockwise);
+    const tempMask = oldMask ? this.pool.acquire(oldMask.height, oldMask.width) : null;
+
+    if (oldMask && tempMask) {
+      this.renderRotate(oldMask, tempMask, clockwise);
+    }
+
+    // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
+    const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
+    this.copyTexture(tempTexture.texture, newTexture);
+    this.pool.release(tempTexture);
+
+    if (tempMask) {
+      const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
+      this.copyTexture(tempMask.texture, newMask);
+      this.pool.release(tempMask);
+    }
+
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
+  }
+
+  private renderRotate(source: Texture, target: Framebuffer, clockwise: boolean): void {
+    target.bind();
+    this.rotateProgram.use();
+    source.bind(0);
+    this.rotateProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.rotateProgram.setUniform('uClockwise', { kind: 'int', value: clockwise ? 1 : 0 });
+    this.quad.drawFullscreen(this.rotateProgram);
   }
 
   private copyTexture(source: Texture, destination: Texture): void {
