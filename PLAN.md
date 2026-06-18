@@ -248,3 +248,9 @@ via inverse rotation (no resource backup). The app already supports dynamic doc 
 propagates cleanly. Verified with an asymmetric marker: CW top-left→top-right (no mirror, direction fixed after
 first test showed it inverted), undo restores landscape + orientation, dims swap, console clean. Image transforms
 (Flip H/V + Rotate 90° CW/CCW) now complete.
+
+## I19 audit + I20 — Rotate clean; more layer-style presets  ✅
+Rotate audit: 0 findings (FBO/resource correct, mask captured before dispose, shader math + offset transforms
+geometrically correct even for offset layers, undo inverse correct). Added 3 style presets showcasing the full
+7-style set: Embossed (inner-glow+inner-shadow), Chrome (gradient-overlay+inner-shadow+stroke), Frosted Glass
+(inner-glow+stroke+drop-shadow). Verified Chrome on test circle; console clean.
