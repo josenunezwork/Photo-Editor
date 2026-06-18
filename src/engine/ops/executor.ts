@@ -1203,6 +1203,97 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+function oilPaintFragmentShader(radius: number): string {
+  const r = Math.max(1, Math.round(radius));
+  return `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+out vec4 outColor;
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 m0 = vec3(0.0), m1 = vec3(0.0), m2 = vec3(0.0), m3 = vec3(0.0);
+  float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+  for (int dy = 0; dy <= ${r}; dy++) {
+    for (int dx = 0; dx <= ${r}; dx++) {
+      vec3 c0 = texture(uSource, vUv + vec2(float(-dx), float(-dy)) * uTexel).rgb;
+      vec3 c1 = texture(uSource, vUv + vec2(float(dx), float(-dy)) * uTexel).rgb;
+      vec3 c2 = texture(uSource, vUv + vec2(float(-dx), float(dy)) * uTexel).rgb;
+      vec3 c3 = texture(uSource, vUv + vec2(float(dx), float(dy)) * uTexel).rgb;
+      m0 += c0; s0 += lum(c0) * lum(c0);
+      m1 += c1; s1 += lum(c1) * lum(c1);
+      m2 += c2; s2 += lum(c2) * lum(c2);
+      m3 += c3; s3 += lum(c3) * lum(c3);
+    }
+  }
+  float n = float((${r} + 1) * (${r} + 1));
+  vec3 best = m0 / n;
+  float bestVar = s0 / n - lum(best) * lum(best);
+  vec3 mean = m1 / n; float v = s1 / n - lum(mean) * lum(mean);
+  if (v < bestVar) { bestVar = v; best = mean; }
+  mean = m2 / n; v = s2 / n - lum(mean) * lum(mean);
+  if (v < bestVar) { bestVar = v; best = mean; }
+  mean = m3 / n; v = s3 / n - lum(mean) * lum(mean);
+  if (v < bestVar) { bestVar = v; best = mean; }
+  outColor = vec4(best, src.a);
+}`;
+}
+
+const tiltShiftCompositeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uOriginal;
+uniform sampler2D uBlurred;
+uniform float uCenter;
+uniform float uWidth;
+uniform int uOrient;
+out vec4 outColor;
+void main() {
+  float pos = (uOrient == 0) ? vUv.y : vUv.x;
+  float t = smoothstep(uWidth, uWidth + 0.18, abs(pos - uCenter));
+  outColor = mix(texture(uOriginal, vUv), texture(uBlurred, vUv), t);
+}`;
+
+const scanlinesFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uIntensity;
+uniform float uLineSize;
+uniform float uRgbOffset;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float r = texture(uSource, vUv + vec2(uRgbOffset, 0.0) * uTexel).r;
+  float b = texture(uSource, vUv - vec2(uRgbOffset, 0.0) * uTexel).b;
+  float line = mod(floor(vUv.y * uResolution.y / max(1.0, uLineSize)), 2.0);
+  float dark = mix(1.0, 1.0 - uIntensity, line);
+  outColor = vec4(vec3(r, src.g, b) * dark, src.a);
+}`;
+
+const highPassFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uBlurred;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec3 p = linear_to_srgb(clamp(base.rgb, 0.0, 1.0));
+  vec3 b = linear_to_srgb(clamp(texture(uBlurred, vUv).rgb, 0.0, 1.0));
+  vec3 hp = clamp(p - b + 0.5, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(hp), base.a);
+}`;
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -1420,6 +1511,14 @@ export class OpExecutor {
         return this.applyFilmGrain(node, source, width, height);
       case 'kaleidoscope':
         return this.applyKaleidoscope(node, source, width, height);
+      case 'oil-paint':
+        return this.applyOilPaint(node, source, width, height);
+      case 'tilt-shift':
+        return this.applyTiltShift(node, source, width, height);
+      case 'scanlines':
+        return this.applyScanlines(node, source, width, height);
+      case 'high-pass':
+        return this.applyHighPass(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -2032,6 +2131,75 @@ export class OpExecutor {
     program.setUniform('uSegments', Math.max(3, numberParam(node, 'segments', 6)));
     program.setUniform('uAngle', numberParam(node, 'angle', 0));
     this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyOilPaint(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const radius = Math.max(1, Math.min(6, Math.round(numberParam(node, 'radius', 4))));
+    const target = this.pool.acquire(width, height);
+    const program = this.program('oil-paint-' + radius.toString(), oilPaintFragmentShader(radius));
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyTiltShift(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const blur = Math.max(0, numberParam(node, 'blur', 14));
+
+    if (blur < 0.5) {
+      return this.copyToTemp(source, width, height);
+    }
+
+    const blurred = this.applyGaussianBlur(source, width, height, blur, blur);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('tilt-shift', tiltShiftCompositeFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    blurred.texture.bind(1);
+    program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uCenter', numberParam(node, 'center', 0.5));
+    program.setUniform('uWidth', numberParam(node, 'width', 0.22));
+    program.setUniform('uOrient', { kind: 'int', value: stringParam(node, 'orientation', 'horizontal') === 'vertical' ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    this.pool.release(blurred);
+    return target;
+  }
+
+  private applyScanlines(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('scanlines', scanlinesFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uIntensity', numberParam(node, 'intensity', 0.4));
+    program.setUniform('uLineSize', Math.max(1, numberParam(node, 'lineSize', 2)));
+    program.setUniform('uRgbOffset', numberParam(node, 'rgbOffset', 1.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyHighPass(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const radius = Math.max(0.5, numberParam(node, 'radius', 10));
+    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('high-pass', highPassFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    blurred.texture.bind(1);
+    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+    this.quad.drawFullscreen(program);
+    this.pool.release(blurred);
     return target;
   }
 
