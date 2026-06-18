@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 
+import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
 import { getPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
-import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import {
   bumpRevision,
   createBlankDocument,
@@ -548,6 +549,10 @@ interface EditorState {
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string) => void;
+  applyAutoLevels: () => void;
+  applyAutoColor: () => void;
+  applyAutoContrast: () => void;
+  applyAutoWhiteBalance: () => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -624,6 +629,49 @@ export const useEditorStore = create<EditorState>((set, get) => {
         setDocumentFromCommand(before);
       },
     });
+  };
+
+  const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
+    const before = get().document;
+    const layer = before ? activeLayer(before) : null;
+
+    if (!before || !layer || layer.type === 'group') {
+      return;
+    }
+
+    const after = updateLayer(before, layer.id, (current) => ({
+      ...current,
+      effects: [...current.effects, node],
+    }));
+
+    executeCommand({
+      label,
+      do: () => {
+        setDocumentFromCommand(after);
+        set({ selectedEffectId: node.id });
+      },
+      undo: () => {
+        setDocumentFromCommand(before);
+        set({ selectedEffectId: null });
+      },
+    });
+  };
+
+  const buildAutoNode = (label: string, build: (histogram: import('@/model/Histogram').HistogramData) => AdjustmentNode) => {
+    const document = get().document;
+    const layer = document ? activeLayer(document) : null;
+
+    if (!document || !layer || layer.type === 'group') {
+      return;
+    }
+
+    const histogram = get().resourceBridge?.captureHistogram(layer);
+
+    if (!histogram || histogram.sampleCount === 0) {
+      return;
+    }
+
+    appendConfiguredNode(build(histogram), label);
   };
 
   return {
@@ -1258,6 +1306,35 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before);
           set({ selectedEffectId: null });
         },
+      });
+    },
+    applyAutoLevels: () => {
+      buildAutoNode('Auto Levels', (histogram) => {
+        const node = createAdjustmentNode('levels');
+        node.params = { ...node.params, levels: autoLevelsMap(histogram) };
+        return node;
+      });
+    },
+    applyAutoColor: () => {
+      buildAutoNode('Auto Color', (histogram) => {
+        const node = createAdjustmentNode('levels');
+        node.params = { ...node.params, levels: autoColorMap(histogram) };
+        return node;
+      });
+    },
+    applyAutoContrast: () => {
+      buildAutoNode('Auto Contrast', (histogram) => {
+        const node = createAdjustmentNode('levels');
+        node.params = { ...node.params, levels: autoContrastMap(histogram) };
+        return node;
+      });
+    },
+    applyAutoWhiteBalance: () => {
+      buildAutoNode('Auto White Balance', (histogram) => {
+        const node = createAdjustmentNode('channel-mixer');
+        const gains = autoWhiteBalanceGains(histogram);
+        node.params = { ...node.params, rr: gains.rr, gg: gains.gg, bb: gains.bb };
+        return node;
       });
     },
     addAdjustmentLayer: (type) => {

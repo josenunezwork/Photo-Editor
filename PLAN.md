@@ -166,3 +166,10 @@ Second adversarial audit (I7 ops + I6 menu + I8 presets): 0 findings. Clarity/Sp
 math/color-space correct; menu refactor defensive; all 13 presets validated (types registered, params in range,
 valid hex/tuples). Improvement phase: 21 new ops + color param + 13 presets + registry-driven menus, all
 verified across two clean audits. 9 improvement commits (I1→I8 + audits).
+
+## I9 — Auto-enhance suite  ✅
+Histogram-driven one-click corrections (Image menu): Auto Levels (per-channel clip-stretch), Auto Color
+(per-channel stretch + midtone gamma neutralization), Auto Contrast (luminance→value stretch), Auto White
+Balance (gray-world gains via Channel Mixer). Each analyzes the active layer histogram (bridge.captureHistogram)
+and appends a configured, still-editable Levels/Channel-Mixer node (one undoable command). Verified: Auto Levels
+stretch + Auto WB gains computed correctly (in-range, non-NaN), render + console clean.
