@@ -34,6 +34,32 @@ export const LAYER_STYLE_PRESETS: LayerStylePreset[] = [
       { type: 'outer-glow', params: { color: '#ff3b6b', opacity: 0.7, size: 18 } },
     ],
   },
+  {
+    id: 'embossed',
+    label: 'Embossed',
+    styles: [
+      { type: 'inner-glow', params: { color: '#ffffff', opacity: 0.55, size: 6 } },
+      { type: 'inner-shadow', params: { color: '#000000', opacity: 0.5, distance: 5, angle: 135, size: 5 } },
+    ],
+  },
+  {
+    id: 'chrome',
+    label: 'Chrome',
+    styles: [
+      { type: 'gradient-overlay', params: { color1: '#f4f7fb', color2: '#5b6473', angle: 90, opacity: 1 } },
+      { type: 'inner-shadow', params: { color: '#000000', opacity: 0.35, distance: 4, angle: 90, size: 4 } },
+      { type: 'stroke', params: { color: '#2a2f38', opacity: 1, width: 2, placement: 'outside' } },
+    ],
+  },
+  {
+    id: 'frosted-glass',
+    label: 'Frosted Glass',
+    styles: [
+      { type: 'inner-glow', params: { color: '#ffffff', opacity: 0.5, size: 24 } },
+      { type: 'stroke', params: { color: '#ffffff', opacity: 0.6, width: 2, placement: 'inside' } },
+      { type: 'drop-shadow', params: { color: '#0a1020', opacity: 0.4, distance: 6, angle: 135, size: 16 } },
+    ],
+  },
 ];
 
 const presetMap = new Map<string, LayerStylePreset>(LAYER_STYLE_PRESETS.map((preset) => [preset.id, preset]));
