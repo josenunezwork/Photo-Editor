@@ -200,3 +200,11 @@ Audited I9 auto-enhance + I11 custom presets + I12 flip + I13 ops. 1 confirmed (
 could leak the temp FBO if copyTexture throws → wrapped in try/finally. Refuted (correctly): "undo gets wrong
 document" (involution undo is right), channelStretch NaN (norm clamped 0.05–0.95), meanNorm div-by-zero (bins
 always 256). Custom presets + 3 new ops: no defects (robust storage, FBO-balanced, alpha preserved). Fix verified.
+
+## I14 — Layer effects / styles (Drop Shadow, Outer Glow, Stroke, Color Overlay)  ✅
+Non-destructive per-layer styles, rendered in the compositor (drop-shadow/outer-glow offset+blur behind →
+layer → stroke/color-overlay on top), guarded to doc-sized unrotated raster layers so styleless/offset layers
+use the existing path (zero regression). LayerStyle model + store actions (add/toggle/setParam/delete, undoable)
++ .gimpshop persistence + a full Styles editor in the Properties panel (per-style cards: color/opacity/distance/
+angle/size/width/placement controls, enable/delete). Verified in-browser on a stamped test circle: all 4 styles
+render + compose correctly, live param edits, undo logged, background layer unaffected, console clean.

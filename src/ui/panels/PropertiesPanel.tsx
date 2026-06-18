@@ -27,6 +27,7 @@ import type {
 } from '@/model/AdjustmentNode';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import type { HistogramData } from '@/model/Histogram';
+import type { Layer, LayerStyleType } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { IconButton, NumberInput, Select, Slider, Tooltip } from '@/ui/primitives';
 
@@ -274,6 +275,166 @@ export function PropertiesPanel() {
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center text-[12px] text-muted">
           Select or add an adjustment node
         </div>
+      )}
+
+      {activeLayer.type === 'raster' ? <LayerStylesSection layer={activeLayer} /> : null}
+    </div>
+  );
+}
+
+const STYLE_LABELS: Record<LayerStyleType, string> = {
+  'drop-shadow': 'Drop Shadow',
+  'outer-glow': 'Outer Glow',
+  stroke: 'Stroke',
+  'color-overlay': 'Color Overlay',
+};
+
+interface StyleParamSpec {
+  name: string;
+  label: string;
+  kind: 'color' | 'slider' | 'choice';
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: Array<{ value: string; label: string }>;
+}
+
+const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
+  'drop-shadow': [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'distance', label: 'Distance', kind: 'slider', min: 0, max: 100, step: 1 },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
+  ],
+  'outer-glow': [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
+  ],
+  stroke: [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+    { name: 'width', label: 'Width', kind: 'slider', min: 1, max: 50, step: 1 },
+    {
+      name: 'placement',
+      label: 'Placement',
+      kind: 'choice',
+      options: [
+        { value: 'outside', label: 'Outside' },
+        { value: 'center', label: 'Center' },
+        { value: 'inside', label: 'Inside' },
+      ],
+    },
+  ],
+  'color-overlay': [
+    { name: 'color', label: 'Color', kind: 'color' },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+  ],
+};
+
+function LayerStylesSection({ layer }: { layer: Layer }) {
+  const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
+  const toggleLayerStyle = useEditorStore((state) => state.toggleLayerStyle);
+  const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
+  const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
+  const styles = layer.styles ?? [];
+  const types: LayerStyleType[] = ['drop-shadow', 'outer-glow', 'stroke', 'color-overlay'];
+
+  return (
+    <div className="space-y-2 border-t border-border pt-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] uppercase tracking-normal text-muted">Layer Effects</span>
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <button
+              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              type="button"
+            >
+              <Plus aria-hidden="true" className="h-3 w-3" />
+              Add
+            </button>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content align="end" className="z-50 w-[180px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30" sideOffset={6}>
+              {types.map((type) => (
+                <Popover.Close asChild key={type}>
+                  <button
+                    className="focus-ring block h-7 w-full rounded px-2 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    onClick={() => addLayerStyle(type)}
+                    type="button"
+                  >
+                    {STYLE_LABELS[type]}
+                  </button>
+                </Popover.Close>
+              ))}
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </div>
+
+      {styles.length === 0 ? (
+        <div className="rounded border border-dashed border-border bg-input px-3 py-3 text-center text-[11px] text-muted">No layer effects</div>
+      ) : (
+        styles.map((style) => (
+          <div className="rounded border border-border bg-canvas p-2" key={style.id}>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[12px] font-medium text-primary">{STYLE_LABELS[style.type]}</span>
+              <div className="flex items-center gap-1">
+                <button aria-label="Toggle effect" className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary" onClick={() => toggleLayerStyle(style.id)} type="button">
+                  {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                </button>
+                <button aria-label="Delete effect" className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger" onClick={() => deleteLayerStyle(style.id)} type="button">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {STYLE_PARAM_SPECS[style.type].map((spec) => {
+                const value = style.params[spec.name];
+
+                if (spec.kind === 'color') {
+                  const hex = typeof value === 'string' ? value : '#000000';
+                  return (
+                    <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <span className="text-[11px] text-muted">{spec.label}</span>
+                      <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
+                        <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
+                        <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
+                      </label>
+                    </div>
+                  );
+                }
+
+                if (spec.kind === 'choice') {
+                  return (
+                    <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <span className="text-[11px] text-muted">{spec.label}</span>
+                      <Select label={spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                    </div>
+                  );
+                }
+
+                const numeric = typeof value === 'number' ? value : 0;
+                return (
+                  <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2" key={spec.name}>
+                    <span className="text-[11px] text-muted">{spec.label}</span>
+                    <input
+                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
+                      max={spec.max}
+                      min={spec.min}
+                      onChange={(event) => setLayerStyleParam(style.id, spec.name, Number(event.currentTarget.value))}
+                      step={spec.step}
+                      type="range"
+                      value={numeric}
+                    />
+                    <span className="text-right text-[11px] tabular-nums text-secondary">{spec.step && spec.step < 1 ? numeric.toFixed(2) : Math.round(numeric)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))
       )}
     </div>
   );
