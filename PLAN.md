@@ -302,3 +302,10 @@ angle, size, depth, opacity. New "Beveled Button" style preset (bevel + drop-sha
 inner-shadow / inner-glow / gradient-overlay when loading a .gimpshop project (data loss introduced in I17/I18).
 Now lists all 8 types. Verified bevel on a "BEVEL" text layer: light at 135° = highlight top-left/shadow
 bottom-right; flipped to -45° = highlight bottom-right/shadow top-left; size/depth live-edit; console clean.
+
+## I27 — Clouds (fBm render)  ✅
+First generative/render op: fractal Brownian motion value-noise clouds. Params: scale (base frequency),
+detail (1–8 octaves, dynamic-loop guarded), amount (0..1 blend with the layer below — composes with Fade),
+low/high colors (gradient-mapped in linear), per-instance random seed (like the noise ops) for variation.
+Aspect-corrected. Lets users synthesize fog/smoke/marble/plasma textures + atmospheric overlays. Verified:
+amount=1 = pure cloud texture; amount=0.5/scale=5 = soft fog blended over the image; console clean.
