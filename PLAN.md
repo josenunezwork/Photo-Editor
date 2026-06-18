@@ -221,3 +221,9 @@ font, size, align, color, bold/italic) + Layer▸Add Text Layer menu + .gimpshop
 Text layers are raster-backed so they compose, take blend modes, AND layer effects. Verified in-browser:
 add → edit content/size/color cleanly (no ghosting after fix) → drop-shadow on text → undo logged → console clean.
 Known limits: edit via Properties (no on-canvas inline editing); re-render per change; text rasterized.
+
+## Improvement-phase integration sweep  ✅
+End-to-end regression test of the whole expanded editor together: base layer graded (Teal&Orange preset +
+Auto Contrast = 5 nodes) → text layer "GIMPshop" with Neon Glow style preset → Flip Horizontal (mirrors all
+layers incl. text) → undo×2 (styles correctly removed) → redo×2. Verified in-browser: all features compose
+cohesively, undo/redo correct across feature types, console clean, no regression. 32 commits total.
