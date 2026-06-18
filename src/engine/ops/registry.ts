@@ -11,7 +11,7 @@ import {
 } from '@/model/AdjustmentNode';
 import { createId } from '@/model/Layer';
 
-export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize';
+export type OpCategory = 'Tone' | 'Color' | 'Blur' | 'Sharpen' | 'Noise' | 'Pixel' | 'Stylize' | 'Distort';
 export type ParamKind = 'slider' | 'curve' | 'levels' | 'choice' | 'checkbox' | 'angle';
 
 interface BaseParamSpec {
@@ -382,6 +382,98 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
   },
+  {
+    type: 'emboss',
+    label: 'Emboss',
+    category: 'Stylize',
+    params: [
+      { name: 'azimuth', label: 'Azimuth', kind: 'slider', min: 0, max: 360, step: 1, suffix: '°', defaultValue: 135 },
+      { name: 'elevation', label: 'Elevation', kind: 'slider', min: 0, max: 90, step: 1, suffix: '°', defaultValue: 45 },
+      { name: 'depth', label: 'Depth', kind: 'slider', min: 1, max: 10, step: 0.5, defaultValue: 2 },
+    ],
+  },
+  {
+    type: 'edge-detect',
+    label: 'Edge Detect',
+    category: 'Stylize',
+    params: [
+      { name: 'amount', label: 'Strength', kind: 'slider', min: 0.1, max: 6, step: 0.1, defaultValue: 1.5 },
+    ],
+  },
+  {
+    type: 'glow',
+    label: 'Glow',
+    category: 'Stylize',
+    params: [
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 8 },
+      { name: 'strength', label: 'Strength', kind: 'slider', min: 0, max: 2, step: 0.01, defaultValue: 0.7 },
+      { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
+    ],
+  },
+  {
+    type: 'halftone',
+    label: 'Halftone',
+    category: 'Stylize',
+    params: [
+      { name: 'dotSize', label: 'Dot size', kind: 'slider', min: 2, max: 30, step: 1, suffix: ' px', defaultValue: 8 },
+      { name: 'angle', label: 'Angle', kind: 'slider', min: 0, max: 180, step: 1, suffix: '°', defaultValue: 45 },
+    ],
+  },
+  {
+    type: 'twirl',
+    label: 'Twirl',
+    category: 'Distort',
+    params: [
+      { name: 'angle', label: 'Angle', kind: 'slider', min: -720, max: 720, step: 1, suffix: '°', defaultValue: 180 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 0.05, max: 1, step: 0.01, defaultValue: 0.6 },
+    ],
+  },
+  {
+    type: 'ripple',
+    label: 'Ripple',
+    category: 'Distort',
+    params: [
+      { name: 'amplitude', label: 'Amplitude', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 10 },
+      { name: 'wavelength', label: 'Wavelength', kind: 'slider', min: 4, max: 200, step: 1, suffix: ' px', defaultValue: 40 },
+      {
+        name: 'orientation',
+        label: 'Orientation',
+        kind: 'choice',
+        defaultValue: 'horizontal',
+        options: [
+          { value: 'horizontal', label: 'Horizontal' },
+          { value: 'vertical', label: 'Vertical' },
+          { value: 'both', label: 'Both' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'pinch',
+    label: 'Pinch / Bulge',
+    category: 'Distort',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'radius', label: 'Radius', kind: 'slider', min: 0.05, max: 1, step: 0.01, defaultValue: 0.6 },
+    ],
+  },
+  {
+    type: 'polar-coords',
+    label: 'Polar Coordinates',
+    category: 'Distort',
+    params: [
+      {
+        name: 'mode',
+        label: 'Mode',
+        kind: 'choice',
+        defaultValue: 'rect-to-polar',
+        options: [
+          { value: 'rect-to-polar', label: 'Rectangular → Polar' },
+          { value: 'polar-to-rect', label: 'Polar → Rectangular' },
+        ],
+      },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
@@ -397,7 +489,7 @@ export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
 }
 
 export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: OpDefinition[] }> {
-  const categories: OpCategory[] = ['Tone', 'Color', 'Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize'];
+  const categories: OpCategory[] = ['Tone', 'Color', 'Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort'];
   return categories.map((category) => ({
     category,
     ops: OP_DEFINITIONS.filter((definition) => definition.category === category),

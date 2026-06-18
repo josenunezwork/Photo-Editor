@@ -122,3 +122,9 @@ Color Temperature, Black & White (6-channel hue-weighted mono), Channel Mixer (3
 Solarize, Box Blur (separable), Motion Blur (directional, premultiplied), Vignette. Engine-only +
 registry; fully additive. Verified in-browser: all 8 shaders compile (clean console), B&W→grayscale,
 Vignette→edge falloff, Motion Blur→clean directional smear; Properties renders all new params.
+
+## I2 — Distort & stylize filters  ✅
+Added 8 more ops + new "Distort" category. Stylize: Emboss, Edge Detect (Sobel), Glow (bright-pass→
+gaussian→screen, multi-pass), Halftone (rotated dot screen). Distort (bilinear-sampled, transparent
+out-of-range): Twirl, Ripple (H/V/both), Pinch/Bulge, Polar Coordinates (rect↔polar). Verified
+in-browser: 8/8 shaders compile clean; Twirl→swirl, Edge Detect→Sobel edges correct. 16 new ops total (I1+I2).
