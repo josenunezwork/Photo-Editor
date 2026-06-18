@@ -146,3 +146,41 @@ const presetMap = new Map<string, OpPreset>(OP_PRESETS.map((preset) => [preset.i
 export function getPreset(id: string): OpPreset | undefined {
   return presetMap.get(id);
 }
+
+const CUSTOM_PRESETS_KEY = 'gimpshop:customPresets';
+
+export function loadCustomPresets(): OpPreset[] {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_PRESETS_KEY) : null;
+
+    if (!raw) {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed.filter(
+      (preset): preset is OpPreset =>
+        Boolean(preset) &&
+        typeof (preset as OpPreset).id === 'string' &&
+        typeof (preset as OpPreset).label === 'string' &&
+        Array.isArray((preset as OpPreset).nodes),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function persistCustomPresets(presets: OpPreset[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(presets));
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}

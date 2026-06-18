@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
-import { getPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
+import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
+import { createAdjustmentNode, getOpDefinition, hasOp } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import {
   bumpRevision,
@@ -549,6 +549,9 @@ interface EditorState {
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string) => void;
+  customPresets: OpPreset[];
+  saveCurrentLayerAsPreset: () => void;
+  deleteCustomPreset: (presetId: string) => void;
   applyAutoLevels: () => void;
   applyAutoColor: () => void;
   applyAutoContrast: () => void;
@@ -690,6 +693,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     document: null,
     dirty: false,
     savedProjectName: null,
+    customPresets: loadCustomPresets(),
     recentFiles: loadRecentFiles(),
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
@@ -1280,16 +1284,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const preset = getPreset(presetId);
+      const preset = getPreset(presetId) ?? get().customPresets.find((entry) => entry.id === presetId);
 
       if (!preset || preset.nodes.length === 0) {
         return;
       }
 
-      const nodes = preset.nodes.map((entry) => {
-        const node = createAdjustmentNode(entry.type);
-        return entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
-      });
+      const nodes = preset.nodes
+        .filter((entry) => hasOp(entry.type))
+        .map((entry) => {
+          const node = createAdjustmentNode(entry.type);
+          return entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
+        });
+
+      if (nodes.length === 0) {
+        return;
+      }
       const after = updateLayer(before, layer.id, (current) => ({
         ...current,
         effects: [...current.effects, ...nodes],
@@ -1307,6 +1317,28 @@ export const useEditorStore = create<EditorState>((set, get) => {
           set({ selectedEffectId: null });
         },
       });
+    },
+    saveCurrentLayerAsPreset: () => {
+      const document = get().document;
+      const layer = document ? activeLayer(document) : null;
+
+      if (!document || !layer || layer.type === 'group' || layer.effects.length === 0) {
+        return;
+      }
+
+      const nodes = layer.effects.map((effect) => ({
+        type: effect.type,
+        params: JSON.parse(JSON.stringify(effect.params)) as typeof effect.params,
+      }));
+      const preset: OpPreset = { id: createId('preset'), label: 'Custom ' + String(get().customPresets.length + 1), nodes };
+      const customPresets = [...get().customPresets, preset];
+      persistCustomPresets(customPresets);
+      set({ customPresets });
+    },
+    deleteCustomPreset: (presetId) => {
+      const customPresets = get().customPresets.filter((preset) => preset.id !== presetId);
+      persistCustomPresets(customPresets);
+      set({ customPresets });
     },
     applyAutoLevels: () => {
       buildAutoNode('Auto Levels', (histogram) => {

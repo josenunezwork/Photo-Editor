@@ -532,6 +532,10 @@ export const OP_DEFINITIONS: OpDefinition[] = [
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
 
+export function hasOp(type: string): type is AdjustmentOpType {
+  return opMap.has(type as AdjustmentOpType);
+}
+
 export function getOpDefinition(type: AdjustmentOpType): OpDefinition {
   const definition = opMap.get(type);
 

@@ -41,6 +41,9 @@ export function PropertiesPanel() {
   const selectEffect = useEditorStore((state) => state.selectEffect);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const applyPreset = useEditorStore((state) => state.applyPreset);
+  const customPresets = useEditorStore((state) => state.customPresets);
+  const saveCurrentLayerAsPreset = useEditorStore((state) => state.saveCurrentLayerAsPreset);
+  const deleteCustomPreset = useEditorStore((state) => state.deleteCustomPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const toggleEffect = useEditorStore((state) => state.toggleEffect);
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
@@ -171,9 +174,9 @@ export function PropertiesPanel() {
             </Popover.Portal>
           </Popover.Root>
         </div>
-        <div className="flex items-center gap-2 border-b border-border bg-panel px-3 py-1.5">
-          <span className="shrink-0 text-[10px] uppercase tracking-normal text-muted">Presets</span>
-          <div className="flex flex-wrap gap-1">
+        <div className="flex items-start gap-2 border-b border-border bg-panel px-3 py-1.5">
+          <span className="shrink-0 pt-1 text-[10px] uppercase tracking-normal text-muted">Presets</span>
+          <div className="flex flex-1 flex-wrap gap-1">
             {OP_PRESETS.map((preset) => (
               <button
                 className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
@@ -185,6 +188,38 @@ export function PropertiesPanel() {
                 {preset.label}
               </button>
             ))}
+            {customPresets.map((preset) => (
+              <span
+                className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
+                key={preset.id}
+              >
+                <button
+                  className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={!canAddToLayer}
+                  onClick={() => applyPreset(preset.id)}
+                  type="button"
+                >
+                  {preset.label}
+                </button>
+                <button
+                  aria-label={'Delete ' + preset.label}
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  onClick={() => deleteCustomPreset(preset.id)}
+                  type="button"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <button
+              className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={activeLayer.effects.length === 0}
+              onClick={saveCurrentLayerAsPreset}
+              title="Save this layer's effect stack as a reusable preset"
+              type="button"
+            >
+              + Save look
+            </button>
           </div>
         </div>
         {activeLayer.effects.length === 0 ? (
