@@ -142,6 +142,31 @@ void main() {
 }
 `;
 
+// Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
+const styleGradientOverFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uStyle;
+uniform vec3 uColor1;
+uniform vec3 uColor2;
+uniform float uAngle;
+uniform float uOpacity;
+out vec4 outColor;
+void main() {
+  vec4 base = texture(uBase, vUv);
+  float a = clamp(texture(uStyle, vUv).a * uOpacity, 0.0, 1.0);
+  float rad = radians(uAngle);
+  vec2 dir = vec2(cos(rad), sin(rad));
+  float t = clamp(dot(vUv - 0.5, dir) + 0.5, 0.0, 1.0);
+  vec3 col = mix(uColor1, uColor2, t);
+  float outA = a + base.a * (1.0 - a);
+  vec3 outRgb = (outA > 1e-6) ? (col * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
+  outColor = vec4(outRgb, outA);
+}
+`;
+
 const blendCompositeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -414,6 +439,7 @@ export class Compositor {
   private readonly styleOverProgram: Program;
   private readonly styleStrokeProgram: Program;
   private readonly styleOverlayAlphaProgram: Program;
+  private readonly styleGradientOverProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
@@ -448,6 +474,7 @@ export class Compositor {
     this.styleOverProgram = new Program(this.gl, fullscreenVertexShader, styleOverFragmentShader);
     this.styleStrokeProgram = new Program(this.gl, fullscreenVertexShader, styleStrokeFragmentShader);
     this.styleOverlayAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleOverlayAlphaFragmentShader);
+    this.styleGradientOverProgram = new Program(this.gl, fullscreenVertexShader, styleGradientOverFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
@@ -614,6 +641,7 @@ export class Compositor {
     this.styleOverProgram.destroy();
     this.styleStrokeProgram.destroy();
     this.styleOverlayAlphaProgram.destroy();
+    this.styleGradientOverProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
@@ -1217,6 +1245,28 @@ export class Compositor {
     return target;
   }
 
+  private compositeGradientOver(
+    base: Framebuffer,
+    target: Framebuffer,
+    styleAlpha: Texture,
+    color1: [number, number, number],
+    color2: [number, number, number],
+    angle: number,
+    opacity: number,
+  ): void {
+    target.bind();
+    this.styleGradientOverProgram.use();
+    base.texture.bind(0);
+    styleAlpha.bind(1);
+    this.styleGradientOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    this.styleGradientOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
+    this.styleGradientOverProgram.setUniform('uColor1', color1);
+    this.styleGradientOverProgram.setUniform('uColor2', color2);
+    this.styleGradientOverProgram.setUniform('uAngle', angle);
+    this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+    this.quad.drawFullscreen(this.styleGradientOverProgram);
+  }
+
   private compositeStyleOver(base: Framebuffer, target: Framebuffer, styleAlpha: Texture, color: [number, number, number], opacity: number): void {
     target.bind();
     this.styleOverProgram.use();
@@ -1234,7 +1284,7 @@ export class Compositor {
     const height = document.height;
     const styles = layer.styles.filter((style) => style.enabled);
     const below = styles.filter((style) => style.type === 'drop-shadow' || style.type === 'outer-glow');
-    const above = styles.filter((style) => style.type === 'stroke' || style.type === 'color-overlay');
+    const above = styles.filter((style) => style.type === 'stroke' || style.type === 'color-overlay' || style.type === 'gradient-overlay');
 
     let acc: Framebuffer = base;
     const advance = (next: Framebuffer) => {
@@ -1259,7 +1309,21 @@ export class Compositor {
     for (const style of above) {
       const styleTex = this.buildStrokeOrOverlay(effected, width, height, style);
       const next = this.pool.acquire(width, height);
-      this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1));
+
+      if (style.type === 'gradient-overlay') {
+        this.compositeGradientOver(
+          acc,
+          next,
+          styleTex.texture,
+          this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
+          this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
+          Number(style.params.angle ?? 90),
+          Number(style.params.opacity ?? 0.85),
+        );
+      } else {
+        this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1));
+      }
+
       this.pool.release(styleTex);
       advance(next);
     }

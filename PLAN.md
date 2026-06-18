@@ -227,3 +227,9 @@ End-to-end regression test of the whole expanded editor together: base layer gra
 Auto Contrast = 5 nodes) → text layer "GIMPshop" with Neon Glow style preset → Flip Horizontal (mirrors all
 layers incl. text) → undo×2 (styles correctly removed) → redo×2. Verified in-browser: all features compose
 cohesively, undo/redo correct across feature types, console clean, no regression. 32 commits total.
+
+## I17 — Gradient Overlay layer style  ✅
+5th layer style: 2-color linear gradient (color1→color2 + angle + opacity) clipped to layer alpha, composited
+src-over in linear. Compositor styleGradientOver shader/program/method + above-styles branch + UI param spec
+(2 color pickers + angle + opacity). Verified: blue→magenta gradient fills the test circle; console clean.
+Layer styles now: drop-shadow, outer-glow, stroke, color-overlay, gradient-overlay.
