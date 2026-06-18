@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import type { Layer } from '@/model/Layer';
+import { createId, type Layer, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
@@ -243,7 +243,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),
     effects: parseEffects(record.effects),
-    styles: Array.isArray(record.styles) ? (record.styles as Layer['styles']) : [],
+    styles: parseLayerStyles(record.styles),
     parentId: nullableString(record.parentId),
     collapsed: booleanValue(record.collapsed, false),
     rasterAsset: nullableString(record.rasterAsset),
@@ -333,6 +333,41 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
   if (selectionAsset && !files[selectionAsset]) {
     throw new Error('Project asset "' + selectionAsset + '" is missing.');
   }
+}
+
+const LAYER_STYLE_TYPES = new Set<LayerStyleType>(['drop-shadow', 'outer-glow', 'stroke', 'color-overlay']);
+
+function parseLayerStyles(value: unknown): LayerStyle[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const styles: LayerStyle[] = [];
+
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.type !== 'string' || !LAYER_STYLE_TYPES.has(entry.type as LayerStyleType)) {
+      continue;
+    }
+
+    const params: Record<string, number | string | boolean> = {};
+
+    if (isRecord(entry.params)) {
+      for (const [key, paramValue] of Object.entries(entry.params)) {
+        if (typeof paramValue === 'number' || typeof paramValue === 'string' || typeof paramValue === 'boolean') {
+          params[key] = paramValue;
+        }
+      }
+    }
+
+    styles.push({
+      id: typeof entry.id === 'string' ? entry.id : createId('style'),
+      type: entry.type as LayerStyleType,
+      enabled: typeof entry.enabled === 'boolean' ? entry.enabled : true,
+      params,
+    });
+  }
+
+  return styles;
 }
 
 function parseEffects(value: unknown): AdjustmentNode[] {
