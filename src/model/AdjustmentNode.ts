@@ -48,7 +48,8 @@ export type AdjustmentOpType =
   | 'sketch'
   | 'dither'
   | 'lens-flare'
-  | 'light-leak';
+  | 'light-leak'
+  | 'clouds';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

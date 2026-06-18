@@ -1333,6 +1333,54 @@ void main() {
   outColor = vec4(outc, src.a);
 }`;
 
+const cloudsFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uScale;
+uniform float uDetail;
+uniform float uAmount;
+uniform float uSeed;
+uniform vec3 uColor1;
+uniform vec3 uColor2;
+out vec4 outColor;
+${colorManagementGLSL}
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float a = hash(i);
+  float b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0));
+  float d = hash(i + vec2(1.0, 1.0));
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float ar = uResolution.x / max(1.0, uResolution.y);
+  vec2 p = vec2(vUv.x * ar, vUv.y) * uScale + vec2(uSeed);
+  float v = 0.0;
+  float amp = 0.5;
+  float norm = 0.0;
+  int octaves = int(clamp(uDetail, 1.0, 8.0));
+  for (int i = 0; i < 8; i++) {
+    if (i >= octaves) break;
+    v += amp * valueNoise(p);
+    norm += amp;
+    p *= 2.0;
+    amp *= 0.5;
+  }
+  v = norm > 0.0 ? v / norm : v;
+  vec3 cloud = mix(srgb_to_linear(clamp(uColor1, 0.0, 1.0)), srgb_to_linear(clamp(uColor2, 0.0, 1.0)), clamp(v, 0.0, 1.0));
+  vec3 outc = mix(src.rgb, cloud, clamp(uAmount, 0.0, 1.0));
+  outColor = vec4(outc, src.a);
+}`;
+
 const effectFadeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1681,6 +1729,8 @@ export class OpExecutor {
         return this.applyLensFlare(node, source, width, height);
       case 'light-leak':
         return this.applyLightLeak(node, source, width, height);
+      case 'clouds':
+        return this.applyClouds(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -2401,6 +2451,24 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyClouds(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('clouds', cloudsFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uScale', Math.max(0.1, numberParam(node, 'scale', 8)));
+    program.setUniform('uDetail', Math.max(1, numberParam(node, 'detail', 6)));
+    program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 1))));
+    program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
+    program.setUniform('uColor1', colorParam(node, 'color1', '#10131c'));
+    program.setUniform('uColor2', colorParam(node, 'color2', '#e8eefc'));
     this.quad.drawFullscreen(program);
     return target;
   }
