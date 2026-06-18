@@ -243,6 +243,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),
     effects: parseEffects(record.effects),
+    styles: Array.isArray(record.styles) ? (record.styles as Layer['styles']) : [],
     parentId: nullableString(record.parentId),
     collapsed: booleanValue(record.collapsed, false),
     rasterAsset: nullableString(record.rasterAsset),

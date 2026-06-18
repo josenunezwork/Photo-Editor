@@ -1540,6 +1540,10 @@ export class OpExecutor {
     return target;
   }
 
+  blurTexture(source: Texture, width: number, height: number, sigma: number): Framebuffer {
+    return this.applyGaussianBlur(source, width, height, sigma, sigma);
+  }
+
   private applyGaussianBlur(source: Texture, width: number, height: number, sigmaX: number, sigmaY: number): Framebuffer {
     const xSigma = Math.max(0, sigmaX);
     const ySigma = Math.max(0, sigmaY);

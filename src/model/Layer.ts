@@ -1,6 +1,15 @@
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
 
+export type LayerStyleType = 'drop-shadow' | 'outer-glow' | 'stroke' | 'color-overlay';
+
+export interface LayerStyle {
+  id: string;
+  type: LayerStyleType;
+  enabled: boolean;
+  params: Record<string, number | string | boolean>;
+}
+
 export interface Layer {
   id: string;
   name: string;
@@ -16,6 +25,7 @@ export interface Layer {
   maskEnabled: boolean;
   maskLinked: boolean;
   effects: AdjustmentNode[];
+  styles: LayerStyle[];
   parentId: string | null;
   collapsed: boolean;
 }
@@ -67,6 +77,17 @@ export interface AdjustmentLayerOptions {
   rotation?: number;
 }
 
+export function createLayerStyle(type: LayerStyleType): LayerStyle {
+  const defaults: Record<LayerStyleType, Record<string, number | string | boolean>> = {
+    'drop-shadow': { color: '#000000', opacity: 0.55, distance: 8, angle: 135, size: 8 },
+    'outer-glow': { color: '#ffd24d', opacity: 0.6, size: 16 },
+    stroke: { color: '#ffffff', opacity: 1, width: 3, placement: 'outside' },
+    'color-overlay': { color: '#3b82f6', opacity: 0.5 },
+  };
+
+  return { id: createId('style'), type, enabled: true, params: { ...defaults[type] } };
+}
+
 export function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -106,6 +127,7 @@ export function createRasterLayer({
     maskEnabled,
     maskLinked,
     effects: [],
+    styles: [],
     parentId,
     collapsed: false,
   };
@@ -142,6 +164,7 @@ export function createGroupLayer({
     maskEnabled,
     maskLinked,
     effects: [],
+    styles: [],
     parentId,
     collapsed,
   };
@@ -174,6 +197,7 @@ export function createAdjustmentLayer({
     maskEnabled: true,
     maskLinked: true,
     effects,
+    styles: [],
     parentId,
     collapsed: false,
   };
