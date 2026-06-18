@@ -233,3 +233,10 @@ cohesively, undo/redo correct across feature types, console clean, no regression
 src-over in linear. Compositor styleGradientOver shader/program/method + above-styles branch + UI param spec
 (2 color pickers + angle + opacity). Verified: blue→magenta gradient fills the test circle; console clean.
 Layer styles now: drop-shadow, outer-glow, stroke, color-overlay, gradient-overlay.
+
+## I18 — Inner Shadow + Inner Glow (layer styles complete)  ✅
+Final 2 layer styles via alpha-inset ring-sampled coverage shaders (inner-shadow = alpha receded toward light;
+inner-glow = alpha near any edge), composited on-top via the verified buildStrokeOrOverlay/compositeStyleOver
+pipeline (inherited FBO balance). Verified on test circle: cyan inner glow ring + inner shadow depth; console clean.
+**Layer styles now at full Photoshop parity (7): Drop Shadow, Inner Shadow, Outer Glow, Inner Glow, Stroke,
+Color Overlay, Gradient Overlay.**

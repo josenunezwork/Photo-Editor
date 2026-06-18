@@ -14,7 +14,7 @@ export interface TextContent {
   y: number;
 }
 
-export type LayerStyleType = 'drop-shadow' | 'outer-glow' | 'stroke' | 'color-overlay' | 'gradient-overlay';
+export type LayerStyleType = 'drop-shadow' | 'inner-shadow' | 'outer-glow' | 'inner-glow' | 'stroke' | 'color-overlay' | 'gradient-overlay';
 
 export interface LayerStyle {
   id: string;
@@ -109,7 +109,9 @@ export interface AdjustmentLayerOptions {
 export function createLayerStyle(type: LayerStyleType): LayerStyle {
   const defaults: Record<LayerStyleType, Record<string, number | string | boolean>> = {
     'drop-shadow': { color: '#000000', opacity: 0.55, distance: 8, angle: 135, size: 8 },
+    'inner-shadow': { color: '#000000', opacity: 0.5, distance: 8, angle: 135, size: 6 },
     'outer-glow': { color: '#ffd24d', opacity: 0.6, size: 16 },
+    'inner-glow': { color: '#ffe7a0', opacity: 0.6, size: 14 },
     stroke: { color: '#ffffff', opacity: 1, width: 3, placement: 'outside' },
     'color-overlay': { color: '#3b82f6', opacity: 0.5 },
     'gradient-overlay': { color1: '#ff5e7a', color2: '#5b8cff', angle: 90, opacity: 0.85 },
