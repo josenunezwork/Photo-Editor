@@ -151,3 +151,8 @@ distorts, complete registry, valid presets. 1 confirmed fix: Color Temperature n
 Top Filter and Image▸Adjustments menus are now generated from `opDefinitionsByCategory()` (grouped by
 category with separators) instead of a hardcoded subset — all 40+ ops (incl. every I1-I3 addition) are now
 discoverable from the menu bar and auto-update as ops are added. Verified: Filter menu lists all 17 filter ops.
+
+## I7 — Clarity & Split Toning  ✅
+2 pro adjustments: Clarity (midtone local contrast — gaussian high-pass × midtone-weight, multi-pass with
+proper FBO release) and Split Toning (luma-preserving shadow/highlight color tints + balance, uses the color
+param). Verified in-browser: both compile + render clean. 21 new ops total across the improvement phase.

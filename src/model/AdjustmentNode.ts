@@ -34,7 +34,9 @@ export type AdjustmentOpType =
   | 'polar-coords'
   | 'gradient-map'
   | 'photo-filter'
-  | 'color-fill';
+  | 'color-fill'
+  | 'clarity'
+  | 'split-toning';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

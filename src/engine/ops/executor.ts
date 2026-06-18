@@ -1083,6 +1083,49 @@ void main() {
   outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
 }`;
 
+const clarityFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uBlurred;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec3 blur = texture(uBlurred, vUv).rgb;
+  vec3 detail = base.rgb - blur;
+  float luma = dot(linear_to_srgb(clamp(base.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
+  float midWeight = 1.0 - abs(luma * 2.0 - 1.0);
+  vec3 o = base.rgb + uAmount * detail * (0.5 + 0.5 * midWeight) * 2.0;
+  outColor = vec4(max(o, 0.0), base.a);
+}`;
+
+const splitToningFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uHighlight;
+uniform float uBalance;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 w = vec3(0.2126, 0.7152, 0.0722);
+  float luma = dot(p, w);
+  float t = clamp(luma + uBalance * 0.5, 0.0, 1.0);
+  vec3 sCol = uShadow / max(1e-4, dot(uShadow, w));
+  vec3 hCol = uHighlight / max(1e-4, dot(uHighlight, w));
+  vec3 tintMul = mix(sCol, hCol, t);
+  vec3 tinted = mix(p, p * tintMul, uAmount);
+  outColor = vec4(srgb_to_linear(clamp(tinted, 0.0, 1.0)), src.a);
+}`;
+
 export class OpExecutor {
   private readonly gl: WebGL2RenderingContext;
   private readonly formats: GLTextureFormats;
@@ -1290,6 +1333,10 @@ export class OpExecutor {
         return this.applyPhotoFilter(node, source, width, height);
       case 'color-fill':
         return this.applyColorFill(node, source, width, height);
+      case 'clarity':
+        return this.applyClarity(node, source, width, height);
+      case 'split-toning':
+        return this.applySplitToning(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -1817,6 +1864,39 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uColor', colorParam(node, 'color', '#3b82f6'));
     program.setUniform('uOpacity', numberParam(node, 'opacity', 0.5));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyClarity(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const amount = numberParam(node, 'amount', 0.3);
+    const radius = Math.max(1, numberParam(node, 'radius', 40));
+    const blurred = this.applyGaussianBlur(source, width, height, radius, radius);
+    const target = this.pool.acquire(width, height);
+    const program = this.program('clarity', clarityFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    blurred.texture.bind(1);
+    program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+    program.setUniform('uAmount', amount);
+    this.quad.drawFullscreen(program);
+    this.pool.release(blurred);
+    return target;
+  }
+
+  private applySplitToning(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('split-toning', splitToningFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uShadow', colorParam(node, 'shadowColor', '#1f3a5f'));
+    program.setUniform('uHighlight', colorParam(node, 'highlightColor', '#f0c060'));
+    program.setUniform('uBalance', numberParam(node, 'balance', 0));
+    program.setUniform('uAmount', numberParam(node, 'amount', 0.4));
     this.quad.drawFullscreen(program);
     return target;
   }
