@@ -637,6 +637,29 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'levels', label: 'Levels', kind: 'slider', min: 2, max: 8, step: 1, defaultValue: 3 },
     ],
   },
+  {
+    type: 'lens-flare',
+    label: 'Lens Flare',
+    category: 'Stylize',
+    params: [
+      { name: 'posX', label: 'Position X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.7 },
+      { name: 'posY', label: 'Position Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.3 },
+      { name: 'intensity', label: 'Intensity', kind: 'slider', min: 0, max: 2, step: 0.05, defaultValue: 1 },
+      { name: 'size', label: 'Size', kind: 'slider', min: 0.2, max: 2.5, step: 0.05, defaultValue: 1 },
+      { name: 'color', label: 'Color', kind: 'color', defaultValue: '#fff0cc' },
+    ],
+  },
+  {
+    type: 'light-leak',
+    label: 'Light Leak',
+    category: 'Stylize',
+    params: [
+      { name: 'angle', label: 'Angle', kind: 'angle', min: 0, max: 360, step: 1, defaultValue: 45, suffix: '°' },
+      { name: 'intensity', label: 'Intensity', kind: 'slider', min: 0, max: 2, step: 0.05, defaultValue: 1 },
+      { name: 'coverage', label: 'Coverage', kind: 'slider', min: 0.1, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'color', label: 'Color', kind: 'color', defaultValue: '#ff7a3c' },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
