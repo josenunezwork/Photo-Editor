@@ -112,6 +112,33 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'brightness-contrast', params: { contrast: 0.15 } },
     ],
   },
+  {
+    id: 'teal-orange',
+    label: 'Teal & Orange',
+    nodes: [
+      { type: 'split-toning', params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
+      { type: 'vibrance', params: { vibrance: 0.2 } },
+      { type: 'clarity', params: { amount: 0.25, radius: 40 } },
+      { type: 'vignette', params: { amount: -0.3, feather: 0.5 } },
+    ],
+  },
+  {
+    id: 'bleach-bypass',
+    label: 'Bleach Bypass',
+    nodes: [
+      { type: 'vibrance', params: { saturation: -0.55 } },
+      { type: 'brightness-contrast', params: { contrast: 0.3 } },
+      { type: 'clarity', params: { amount: 0.4, radius: 30 } },
+    ],
+  },
+  {
+    id: 'clarity-pop',
+    label: 'Clarity Pop',
+    nodes: [
+      { type: 'clarity', params: { amount: 0.6, radius: 50 } },
+      { type: 'vibrance', params: { vibrance: 0.25 } },
+    ],
+  },
 ];
 
 const presetMap = new Map<string, OpPreset>(OP_PRESETS.map((preset) => [preset.id, preset]));
