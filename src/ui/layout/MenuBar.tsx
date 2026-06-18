@@ -42,6 +42,10 @@ export function MenuBar() {
   const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
+  const applyAutoLevels = useEditorStore((state) => state.applyAutoLevels);
+  const applyAutoColor = useEditorStore((state) => state.applyAutoColor);
+  const applyAutoContrast = useEditorStore((state) => state.applyAutoContrast);
+  const applyAutoWhiteBalance = useEditorStore((state) => state.applyAutoWhiteBalance);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
@@ -205,6 +209,11 @@ export function MenuBar() {
     {
       label: 'Image',
       items: [
+        { label: 'Auto Levels', disabled: !canAddEffect, onSelect: applyAutoLevels },
+        { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
+        { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
+        { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
+        { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Canvas Size...', disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
         { label: 'Crop to Selection', disabled: !hasSelection, onSelect: () => actions?.cropToSelection() },
