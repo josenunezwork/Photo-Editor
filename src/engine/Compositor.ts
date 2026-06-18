@@ -202,6 +202,71 @@ void main() {
 }
 `;
 
+// Bevel & Emboss: estimate a faux surface normal from the alpha gradient over a `size` window, light it
+// with a directional light, and pack highlight (toward light) into .r and shadow (away) into .g, clipped to
+// the shape interior (inner bevel). .a carries the shape alpha for reference.
+const styleBevelFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uSize;
+uniform float uDepth;
+uniform vec2 uLight;
+out vec4 outColor;
+float alphaAt(vec2 o) {
+  return texture(uSource, vUv + o).a;
+}
+void main() {
+  float a = texture(uSource, vUv).a;
+  vec2 s = uTexel * max(0.5, uSize);
+  float aL = alphaAt(vec2(-s.x, 0.0));
+  float aR = alphaAt(vec2(s.x, 0.0));
+  float aT = alphaAt(vec2(0.0, -s.y));
+  float aB = alphaAt(vec2(0.0, s.y));
+  vec2 grad = vec2(aR - aL, aB - aT);
+  float mag = length(grad);
+  float hi = 0.0;
+  float sh = 0.0;
+  if (mag > 0.001) {
+    vec2 n = grad / mag;
+    float lit = -dot(n, uLight);
+    float edge = clamp(mag, 0.0, 1.0) * max(0.0, uDepth);
+    hi = clamp(lit, 0.0, 1.0) * edge * a;
+    sh = clamp(-lit, 0.0, 1.0) * edge * a;
+  }
+  outColor = vec4(hi, sh, 0.0, a);
+}
+`;
+
+// Bevel composite: highlight (screen toward uHi) then shadow (multiply toward uSh) over the base, weighted by
+// the packed bevel map and overall opacity. Output alpha is the base alpha (bevel adds no coverage).
+const styleBevelOverFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uBevel;
+uniform vec3 uHi;
+uniform vec3 uSh;
+uniform float uOpacity;
+out vec4 outColor;
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec4 bev = texture(uBevel, vUv);
+  float op = clamp(uOpacity, 0.0, 1.0);
+  float hi = clamp(bev.r, 0.0, 1.0) * op;
+  float sh = clamp(bev.g, 0.0, 1.0) * op;
+  vec3 c = base.rgb;
+  vec3 screened = 1.0 - (1.0 - c) * (1.0 - uHi);
+  c = mix(c, screened, hi);
+  vec3 multiplied = c * uSh;
+  c = mix(c, multiplied, sh);
+  outColor = vec4(c, base.a);
+}
+`;
+
 // Gradient overlay: fill the layer alpha with a linear gradient (linear-RGB colors), composited src-over.
 const styleGradientOverFragmentShader = `#version 300 es
 precision highp float;
@@ -503,6 +568,8 @@ export class Compositor {
   private readonly styleGradientOverProgram: Program;
   private readonly styleInnerShadowProgram: Program;
   private readonly styleInnerGlowProgram: Program;
+  private readonly styleBevelProgram: Program;
+  private readonly styleBevelOverProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
@@ -541,6 +608,8 @@ export class Compositor {
     this.styleGradientOverProgram = new Program(this.gl, fullscreenVertexShader, styleGradientOverFragmentShader);
     this.styleInnerShadowProgram = new Program(this.gl, fullscreenVertexShader, styleInnerShadowFragmentShader);
     this.styleInnerGlowProgram = new Program(this.gl, fullscreenVertexShader, styleInnerGlowFragmentShader);
+    this.styleBevelProgram = new Program(this.gl, fullscreenVertexShader, styleBevelFragmentShader);
+    this.styleBevelOverProgram = new Program(this.gl, fullscreenVertexShader, styleBevelOverFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
@@ -711,6 +780,8 @@ export class Compositor {
     this.styleGradientOverProgram.destroy();
     this.styleInnerShadowProgram.destroy();
     this.styleInnerGlowProgram.destroy();
+    this.styleBevelProgram.destroy();
+    this.styleBevelOverProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
@@ -1321,6 +1392,16 @@ export class Compositor {
       this.styleInnerGlowProgram.setUniform('uTexel', [1 / width, 1 / height]);
       this.styleInnerGlowProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 14)));
       this.quad.drawFullscreen(this.styleInnerGlowProgram);
+    } else if (style.type === 'bevel-emboss') {
+      const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
+      this.styleBevelProgram.use();
+      effected.bind(0);
+      this.styleBevelProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.styleBevelProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleBevelProgram.setUniform('uSize', Math.max(0.5, Number(style.params.size ?? 8)));
+      this.styleBevelProgram.setUniform('uDepth', Math.max(0, Number(style.params.depth ?? 1)));
+      this.styleBevelProgram.setUniform('uLight', [Math.cos(rad), -Math.sin(rad)]);
+      this.quad.drawFullscreen(this.styleBevelProgram);
     } else {
       this.styleOverlayAlphaProgram.use();
       effected.bind(0);
@@ -1353,6 +1434,26 @@ export class Compositor {
     this.quad.drawFullscreen(this.styleGradientOverProgram);
   }
 
+  private compositeBevelOver(
+    base: Framebuffer,
+    target: Framebuffer,
+    bevel: Texture,
+    highlight: [number, number, number],
+    shadow: [number, number, number],
+    opacity: number,
+  ): void {
+    target.bind();
+    this.styleBevelOverProgram.use();
+    base.texture.bind(0);
+    bevel.bind(1);
+    this.styleBevelOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    this.styleBevelOverProgram.setUniform('uBevel', { kind: 'sampler2D', value: 1 });
+    this.styleBevelOverProgram.setUniform('uHi', highlight);
+    this.styleBevelOverProgram.setUniform('uSh', shadow);
+    this.styleBevelOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+    this.quad.drawFullscreen(this.styleBevelOverProgram);
+  }
+
   private compositeStyleOver(base: Framebuffer, target: Framebuffer, styleAlpha: Texture, color: [number, number, number], opacity: number): void {
     target.bind();
     this.styleOverProgram.use();
@@ -1374,6 +1475,7 @@ export class Compositor {
       (style) =>
         style.type === 'inner-shadow' ||
         style.type === 'inner-glow' ||
+        style.type === 'bevel-emboss' ||
         style.type === 'stroke' ||
         style.type === 'color-overlay' ||
         style.type === 'gradient-overlay',
@@ -1412,6 +1514,15 @@ export class Compositor {
           this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
           Number(style.params.angle ?? 90),
           Number(style.params.opacity ?? 0.85),
+        );
+      } else if (style.type === 'bevel-emboss') {
+        this.compositeBevelOver(
+          acc,
+          next,
+          styleTex.texture,
+          this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
+          this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
+          Number(style.params.opacity ?? 0.75),
         );
       } else {
         this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1));

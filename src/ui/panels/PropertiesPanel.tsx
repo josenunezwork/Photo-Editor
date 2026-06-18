@@ -365,6 +365,7 @@ const STYLE_LABELS: Record<LayerStyleType, string> = {
   'inner-shadow': 'Inner Shadow',
   'outer-glow': 'Outer Glow',
   'inner-glow': 'Inner Glow',
+  'bevel-emboss': 'Bevel & Emboss',
   stroke: 'Stroke',
   'color-overlay': 'Color Overlay',
   'gradient-overlay': 'Gradient Overlay',
@@ -405,6 +406,14 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
     { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
     { name: 'size', label: 'Size', kind: 'slider', min: 0, max: 100, step: 1 },
   ],
+  'bevel-emboss': [
+    { name: 'highlightColor', label: 'Highlight', kind: 'color' },
+    { name: 'shadowColor', label: 'Shadow', kind: 'color' },
+    { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1 },
+    { name: 'size', label: 'Size', kind: 'slider', min: 1, max: 60, step: 1 },
+    { name: 'depth', label: 'Depth', kind: 'slider', min: 0, max: 3, step: 0.05 },
+    { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
+  ],
   stroke: [
     { name: 'color', label: 'Color', kind: 'color' },
     { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01 },
@@ -439,7 +448,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
   const styles = layer.styles ?? [];
-  const types: LayerStyleType[] = ['drop-shadow', 'inner-shadow', 'outer-glow', 'inner-glow', 'stroke', 'color-overlay', 'gradient-overlay'];
+  const types: LayerStyleType[] = ['drop-shadow', 'inner-shadow', 'outer-glow', 'inner-glow', 'bevel-emboss', 'stroke', 'color-overlay', 'gradient-overlay'];
 
   return (
     <div className="space-y-2 border-t border-border pt-2">

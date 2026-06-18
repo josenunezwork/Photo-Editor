@@ -291,3 +291,14 @@ original; build + console clean.
 Lomo (light-leak@0.8 + vignette), Tilt-Shift Mini, Cinematic Flare (split-tone + lens-flare@0.85 + vignette),
 Retro Dither. Added optional `opacity` to OpPresetNode, honored (clamped) in applyPreset. Verified Cinematic
 Flare composite renders correctly (teal/orange grade + softened flare + vignette); build + console clean.
+
+## I26 — Bevel & Emboss layer style (+ serialization fix)  ✅
+The iconic missing layer style — completes Photoshop-parity styles (now 8). Faux-3D inner bevel: estimates a
+surface normal from the layer alpha gradient over a `size` window, lights it with a directional light (angle),
+packs highlight (toward light) / shadow (away) weighted by `depth`, then composites highlight via screen +
+shadow via multiply over the layer fill (clipped to alpha), at `opacity`. Params: highlightColor, shadowColor,
+angle, size, depth, opacity. New "Beveled Button" style preset (bevel + drop-shadow).
+**Bug fix:** `parseLayerStyles` allowlist in gimpshop.ts only had 4 of 7 types — it silently DROPPED
+inner-shadow / inner-glow / gradient-overlay when loading a .gimpshop project (data loss introduced in I17/I18).
+Now lists all 8 types. Verified bevel on a "BEVEL" text layer: light at 135° = highlight top-left/shadow
+bottom-right; flipped to -45° = highlight bottom-right/shadow top-left; size/depth live-edit; console clean.
