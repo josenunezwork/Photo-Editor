@@ -49,7 +49,8 @@ export type AdjustmentOpType =
   | 'dither'
   | 'lens-flare'
   | 'light-leak'
-  | 'clouds';
+  | 'clouds'
+  | 'glitch';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

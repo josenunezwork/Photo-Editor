@@ -1333,6 +1333,33 @@ void main() {
   outColor = vec4(outc, src.a);
 }`;
 
+const glitchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uAmount;
+uniform float uBlock;
+uniform float uShift;
+uniform float uSeed;
+out vec4 outColor;
+float hash11(float n) {
+  return fract(sin(n * 78.233 + uSeed * 0.017) * 43758.5453);
+}
+void main() {
+  float band = floor(vUv.y * uResolution.y / max(2.0, uBlock));
+  float r = hash11(band);
+  float gate = step(1.0 - clamp(uAmount, 0.0, 1.0) * 0.6, r);
+  float offset = (hash11(band + 11.0) * 2.0 - 1.0) * clamp(uAmount, 0.0, 1.0) * 0.15 * gate;
+  vec2 suv = vec2(clamp(vUv.x + offset, 0.0, 1.0), vUv.y);
+  float sh = (uShift / uResolution.x) * (0.5 + gate);
+  float rC = texture(uSource, vec2(clamp(suv.x + sh, 0.0, 1.0), suv.y)).r;
+  vec4 g = texture(uSource, suv);
+  float bC = texture(uSource, vec2(clamp(suv.x - sh, 0.0, 1.0), suv.y)).b;
+  outColor = vec4(rC, g.g, bC, g.a);
+}`;
+
 const cloudsFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1731,6 +1758,8 @@ export class OpExecutor {
         return this.applyLightLeak(node, source, width, height);
       case 'clouds':
         return this.applyClouds(node, source, width, height);
+      case 'glitch':
+        return this.applyGlitch(node, source, width, height);
       default:
         return this.copyToTemp(source, width, height);
     }
@@ -2451,6 +2480,22 @@ export class OpExecutor {
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uResolution', [width, height]);
     program.setUniform('uLevels', Math.max(2, numberParam(node, 'levels', 3)));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyGlitch(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('glitch', glitchFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uAmount', Math.min(1, Math.max(0, numberParam(node, 'amount', 0.5))));
+    program.setUniform('uBlock', Math.max(2, numberParam(node, 'blockSize', 24)));
+    program.setUniform('uShift', Math.max(0, numberParam(node, 'rgbShift', 8)));
+    program.setUniform('uSeed', numberParam(node, 'seed', 0) % 1000);
     this.quad.drawFullscreen(program);
     return target;
   }

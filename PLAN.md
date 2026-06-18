@@ -309,3 +309,10 @@ detail (1–8 octaves, dynamic-loop guarded), amount (0..1 blend with the layer 
 low/high colors (gradient-mapped in linear), per-instance random seed (like the noise ops) for variation.
 Aspect-corrected. Lets users synthesize fog/smoke/marble/plasma textures + atmospheric overlays. Verified:
 amount=1 = pure cloud texture; amount=0.5/scale=5 = soft fog blended over the image; console clean.
+
+## I28 — Glitch (databending)  ✅
+Digital-glitch op: rows grouped into bands (blockSize); a per-band noise gate selects which bands tear, each
+displaced horizontally by amount, with RGB channel separation (rgbShift) for chromatic tearing. Per-instance
+seed. Distinct from the radial chromatic-aberration. Verified visible band displacement + cyan/magenta fringe;
+console clean. Note: caught a GLSL ES reserved-word bug in verification (`active` is reserved) → renamed to
+`gate`; this is exactly why each op is exercised in-browser, not just type-checked.
