@@ -64,6 +64,84 @@ void main() {
 }
 `;
 
+// Layer styles: extract a (possibly offset) alpha-only coverage from the layer, for shadow/glow generation.
+const styleAlphaFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uOffset;
+out vec4 outColor;
+void main() {
+  vec2 uv = vUv - uOffset;
+  float a = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture(uSource, uv).a;
+  outColor = vec4(0.0, 0.0, 0.0, a);
+}
+`;
+
+// Composite a flat-colored style (using uStyle's alpha channel as coverage) over the backdrop, Normal/src-over.
+const styleOverFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uBase;
+uniform sampler2D uStyle;
+uniform vec3 uColor;
+uniform float uOpacity;
+out vec4 outColor;
+void main() {
+  vec4 base = texture(uBase, vUv);
+  float a = clamp(texture(uStyle, vUv).a * uOpacity, 0.0, 1.0);
+  float outA = a + base.a * (1.0 - a);
+  vec3 outRgb = (outA > 1e-6) ? (uColor * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
+  outColor = vec4(outRgb, outA);
+}
+`;
+
+// Stroke: coverage = how close this pixel is to the alpha edge of uSource (ring-sampled), used with styleOver.
+const styleStrokeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uWidth;
+uniform int uPlacement;
+out vec4 outColor;
+void main() {
+  float here = texture(uSource, vUv).a;
+  float maxOut = 0.0;
+  float minIn = 1.0;
+  for (int i = 0; i < 16; i++) {
+    float ang = float(i) / 16.0 * TAU;
+    vec2 dir = vec2(cos(ang), sin(ang)) * uTexel * uWidth;
+    float s = texture(uSource, vUv + dir).a;
+    maxOut = max(maxOut, s);
+    minIn = min(minIn, s);
+  }
+  float inside = here;
+  float outside = 1.0 - here;
+  float cov = 0.0;
+  if (uPlacement == 0) cov = inside * (1.0 - minIn);
+  else if (uPlacement == 1) cov = outside * maxOut;
+  else cov = max(inside * (1.0 - minIn), outside * maxOut);
+  outColor = vec4(0.0, 0.0, 0.0, clamp(cov, 0.0, 1.0));
+}
+`;
+
+// Color overlay: tint the layer within its alpha (coverage = layer alpha), used with styleOver.
+const styleOverlayAlphaFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+out vec4 outColor;
+void main() {
+  outColor = vec4(0.0, 0.0, 0.0, texture(uSource, vUv).a);
+}
+`;
+
 const blendCompositeFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -332,6 +410,10 @@ export class Compositor {
   private readonly convertProgram: Program;
   private readonly copyProgram: Program;
   private readonly flipProgram: Program;
+  private readonly styleAlphaProgram: Program;
+  private readonly styleOverProgram: Program;
+  private readonly styleStrokeProgram: Program;
+  private readonly styleOverlayAlphaProgram: Program;
   private readonly compositeProgram: Program;
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
@@ -362,6 +444,10 @@ export class Compositor {
     this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
     this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
     this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
+    this.styleAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleAlphaFragmentShader);
+    this.styleOverProgram = new Program(this.gl, fullscreenVertexShader, styleOverFragmentShader);
+    this.styleStrokeProgram = new Program(this.gl, fullscreenVertexShader, styleStrokeFragmentShader);
+    this.styleOverlayAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleOverlayAlphaFragmentShader);
     this.compositeProgram = new Program(this.gl, fullscreenVertexShader, blendCompositeFragmentShader);
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
@@ -524,6 +610,10 @@ export class Compositor {
     this.convertProgram.destroy();
     this.copyProgram.destroy();
     this.flipProgram.destroy();
+    this.styleAlphaProgram.destroy();
+    this.styleOverProgram.destroy();
+    this.styleStrokeProgram.destroy();
+    this.styleOverlayAlphaProgram.destroy();
     this.compositeProgram.destroy();
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
@@ -1054,7 +1144,133 @@ export class Compositor {
       this.selectionClip(document, layer, false),
     );
 
+    if (this.hasActiveStyles(layer, document)) {
+      return this.drawLayerWithStyles(base, target, layer, effectedTexture, document);
+    }
+
     return this.drawTextureLayer(base, target, effectedTexture, layer, document, false);
+  }
+
+  private hasActiveStyles(layer: Layer, document: Document): boolean {
+    return (
+      layer.type === 'raster' &&
+      Array.isArray(layer.styles) &&
+      layer.styles.some((style) => style.enabled) &&
+      layer.offset.x === 0 &&
+      layer.offset.y === 0 &&
+      Math.abs(layer.rotation) < 1e-6 &&
+      layer.size.w === document.width &&
+      layer.size.h === document.height
+    );
+  }
+
+  private styleColorLinear(hex: string): [number, number, number] {
+    const match = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+    const value = match ? parseInt(match[1], 16) : 0;
+    const toLinear = (channel: number) => {
+      const s = channel / 255;
+      return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return [toLinear((value >> 16) & 255), toLinear((value >> 8) & 255), toLinear(value & 255)];
+  }
+
+  private buildShadowOrGlow(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
+    const isShadow = style.type === 'drop-shadow';
+    const distance = isShadow ? Number(style.params.distance ?? 8) : 0;
+    const rad = (Number(style.params.angle ?? 135) * Math.PI) / 180;
+    const size = Number(style.params.size ?? (isShadow ? 8 : 14));
+    const offsetAlpha = this.pool.acquire(width, height);
+
+    try {
+      offsetAlpha.bind();
+      this.styleAlphaProgram.use();
+      effected.bind(0);
+      this.styleAlphaProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.styleAlphaProgram.setUniform('uOffset', [(Math.cos(rad) * distance) / width, (-Math.sin(rad) * distance) / height]);
+      this.quad.drawFullscreen(this.styleAlphaProgram);
+      return this.ops.blurTexture(offsetAlpha.texture, width, height, Math.max(0.01, size * 0.5));
+    } finally {
+      this.pool.release(offsetAlpha);
+    }
+  }
+
+  private buildStrokeOrOverlay(effected: Texture, width: number, height: number, style: Layer['styles'][number]): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    target.bind();
+
+    if (style.type === 'stroke') {
+      const placement = String(style.params.placement ?? 'outside');
+      this.styleStrokeProgram.use();
+      effected.bind(0);
+      this.styleStrokeProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.styleStrokeProgram.setUniform('uTexel', [1 / width, 1 / height]);
+      this.styleStrokeProgram.setUniform('uWidth', Math.max(1, Number(style.params.width ?? 3)));
+      this.styleStrokeProgram.setUniform('uPlacement', { kind: 'int', value: placement === 'inside' ? 0 : placement === 'center' ? 2 : 1 });
+      this.quad.drawFullscreen(this.styleStrokeProgram);
+    } else {
+      this.styleOverlayAlphaProgram.use();
+      effected.bind(0);
+      this.styleOverlayAlphaProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.styleOverlayAlphaProgram);
+    }
+
+    return target;
+  }
+
+  private compositeStyleOver(base: Framebuffer, target: Framebuffer, styleAlpha: Texture, color: [number, number, number], opacity: number): void {
+    target.bind();
+    this.styleOverProgram.use();
+    base.texture.bind(0);
+    styleAlpha.bind(1);
+    this.styleOverProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    this.styleOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
+    this.styleOverProgram.setUniform('uColor', color);
+    this.styleOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+    this.quad.drawFullscreen(this.styleOverProgram);
+  }
+
+  private drawLayerWithStyles(base: Framebuffer, target: Framebuffer, layer: Layer, effected: Texture, document: Document): boolean {
+    const width = document.width;
+    const height = document.height;
+    const styles = layer.styles.filter((style) => style.enabled);
+    const below = styles.filter((style) => style.type === 'drop-shadow' || style.type === 'outer-glow');
+    const above = styles.filter((style) => style.type === 'stroke' || style.type === 'color-overlay');
+
+    let acc: Framebuffer = base;
+    const advance = (next: Framebuffer) => {
+      if (acc !== base) {
+        this.pool.release(acc);
+      }
+      acc = next;
+    };
+
+    for (const style of below) {
+      const styleTex = this.buildShadowOrGlow(effected, width, height, style);
+      const next = this.pool.acquire(width, height);
+      this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#000000')), Number(style.params.opacity ?? 0.55));
+      this.pool.release(styleTex);
+      advance(next);
+    }
+
+    const layerResult = this.pool.acquire(width, height);
+    this.drawTextureLayer(acc, layerResult, effected, layer, document, false);
+    advance(layerResult);
+
+    for (const style of above) {
+      const styleTex = this.buildStrokeOrOverlay(effected, width, height, style);
+      const next = this.pool.acquire(width, height);
+      this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1));
+      this.pool.release(styleTex);
+      advance(next);
+    }
+
+    this.copyTexture(acc.texture, target.texture);
+
+    if (acc !== base) {
+      this.pool.release(acc);
+    }
+
+    return true;
   }
 
   private drawTextureLayer(

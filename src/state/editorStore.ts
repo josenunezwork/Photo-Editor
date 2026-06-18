@@ -14,7 +14,7 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { HistogramData } from '@/model/Histogram';
 import type { BlendMode } from '@/model/types';
 import {
@@ -558,6 +558,10 @@ interface EditorState {
   applyAutoContrast: () => void;
   applyAutoWhiteBalance: () => void;
   flipDocument: (axis: 'horizontal' | 'vertical') => void;
+  addLayerStyle: (type: LayerStyleType) => void;
+  toggleLayerStyle: (styleId: string) => void;
+  setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
+  deleteLayerStyle: (styleId: string) => void;
   addAdjustmentLayer: (type: AdjustmentOpType) => void;
   toggleEffect: (layerId: string, nodeId: string) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
@@ -1396,6 +1400,57 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (before) => flipResources(before),
         (before) => flipResources(before),
       );
+    },
+    addLayerStyle: (type) => {
+      const style = createLayerStyle(type);
+      runDocumentCommand('Add layer style', (document) => {
+        const layer = activeLayer(document);
+
+        if (!layer || layer.type === 'group') {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, style] }));
+      });
+    },
+    toggleLayerStyle: (styleId) => {
+      runDocumentCommand('Toggle layer style', (document) => {
+        const layer = activeLayer(document);
+
+        if (!layer) {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({
+          ...current,
+          styles: current.styles.map((style) => (style.id === styleId ? { ...style, enabled: !style.enabled } : style)),
+        }));
+      });
+    },
+    setLayerStyleParam: (styleId, param, value) => {
+      runDocumentCommand('Change layer style', (document) => {
+        const layer = activeLayer(document);
+
+        if (!layer) {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({
+          ...current,
+          styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
+        }));
+      });
+    },
+    deleteLayerStyle: (styleId) => {
+      runDocumentCommand('Delete layer style', (document) => {
+        const layer = activeLayer(document);
+
+        if (!layer) {
+          return document;
+        }
+
+        return updateLayer(document, layer.id, (current) => ({ ...current, styles: current.styles.filter((style) => style.id !== styleId) }));
+      });
     },
     addAdjustmentLayer: (type) => {
       const before = get().document;
