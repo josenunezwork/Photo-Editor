@@ -43,7 +43,10 @@ export type AdjustmentOpType =
   | 'oil-paint'
   | 'tilt-shift'
   | 'scanlines'
-  | 'high-pass';
+  | 'high-pass'
+  | 'comic'
+  | 'sketch'
+  | 'dither';
 
 export type CurveChannel = 'value' | 'red' | 'green' | 'blue' | 'alpha';
 export type LevelsChannel = CurveChannel;

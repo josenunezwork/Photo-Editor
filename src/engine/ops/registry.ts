@@ -612,6 +612,31 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 10 },
     ],
   },
+  {
+    type: 'comic',
+    label: 'Comic',
+    category: 'Stylize',
+    params: [
+      { name: 'levels', label: 'Levels', kind: 'slider', min: 2, max: 8, step: 1, defaultValue: 4 },
+      { name: 'edge', label: 'Edge', kind: 'slider', min: 0, max: 4, step: 0.1, defaultValue: 2 },
+    ],
+  },
+  {
+    type: 'sketch',
+    label: 'Sketch',
+    category: 'Stylize',
+    params: [
+      { name: 'strength', label: 'Strength', kind: 'slider', min: 0.2, max: 5, step: 0.1, defaultValue: 2 },
+    ],
+  },
+  {
+    type: 'dither',
+    label: 'Dither',
+    category: 'Stylize',
+    params: [
+      { name: 'levels', label: 'Levels', kind: 'slider', min: 2, max: 8, step: 1, defaultValue: 3 },
+    ],
+  },
 ];
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));

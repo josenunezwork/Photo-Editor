@@ -260,3 +260,10 @@ geometrically correct even for offset layers, undo inverse correct). Added 3 sty
 blur + focus-band mix, multi-pass), Scanlines/CRT (line darken + horizontal RGB shift), High Pass (base − blur
 + 0.5 in perceptual, multi-pass — frequency separation/sharpening). Multi-pass ops reuse the audited blur→
 composite→release pattern. Verified: all render + console clean; Scanlines visibly correct (CRT lines + RGB split).
+
+## I22 — Comic, Sketch, Dither  ✅
+3 artistic Stylize ops (single-pass, perceptual): Comic (posterize colors to N levels × Sobel-edge dark
+outlines → cartoon/poster look), Sketch (Sobel magnitude → white-paper + pencil outlines), Dither (ordered
+4×4 Bayer-matrix quantization to N levels → retro 1-bit cross-hatch). Verified on the generated sample:
+Comic = flat color bands + ink edges, Sketch = white page w/ outline strokes, Dither = visible Bayer grid;
+console clean (no shader-compile errors).
