@@ -6,7 +6,7 @@ The project goal is not a toy editor. The editor should feel like a polished pro
 
 ## Current Status
 
-The milestone plan in [PLAN.md](./PLAN.md) is the source of truth for progress. The core milestone set is complete through the robustness pass, and the improvement phase has added creative filters, presets, auto-enhance, layer effects, and text-layer support.
+The milestone plan in [PLAN.md](./PLAN.md) is the source of truth for progress. The core milestone set is complete through the robustness pass; the improvement phase added creative filters, presets, auto-enhance, layer effects, and text layers; and a hardening pass added a unit-test suite and fixed issues surfaced by an adversarial code audit (including an unbounded GPU-texture leak in the undo system and a flood-fill that could overflow its queue).
 
 At a high level, the app currently includes:
 
@@ -45,6 +45,14 @@ Useful scripts:
 - npm run test:watch: run Vitest in watch mode.
 - npm run test:coverage: run the suite with a V8 coverage report.
 - npm run preview: preview the production build locally.
+
+## Testing & Quality
+
+- **290 unit tests** (Vitest) cover the pure-function core: color management (sRGB↔linear, HSV), tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry, command-history semantics, project serialization, flood-fill selection, and gradient sampling. Run them with `npm test`.
+- **Registry-integrity tests** assert the parallel metadata tables stay in sync — e.g. every operation is reachable from a menu category, and every preset references a real op with valid params — which catches the "silently dropped from the UI / project file" class of bug at build time.
+- **History tests** prove undo/redo snapshots are released exactly when a command leaves history permanently (trim, redo-clear, clear) and never during ordinary undo/redo, guarding against both leaks and use-after-free.
+- TypeScript runs in `strict` mode with no `any` in committed code; `npm run build` (tsc + Vite) must be clean.
+- Image-processing math follows [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md); behavior changes are verified in-browser against it.
 
 ## Important Docs
 
@@ -101,5 +109,9 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for details.
 
 ## Browser Notes
 
-The editor requires WebGL2. It prefers RGBA16F intermediates when EXT_color_buffer_float is available and falls back when needed. Very large images are bounded by the browser and GPU max texture size; opening code should downscale or warn rather than silently fail.
+The editor requires WebGL2. It prefers RGBA16F intermediates when EXT_color_buffer_float is available and falls back when needed. Very large images are bounded by the browser and GPU max texture size; opening, new-document, scale, and place flows reject or warn rather than silently failing.
+
+## License
+
+[MIT](./LICENSE).
 
