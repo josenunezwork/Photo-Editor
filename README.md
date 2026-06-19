@@ -4,6 +4,15 @@ GIMPshop Web is a browser-based, Photoshop/GIMP-class photo editor. It is built 
 
 The project goal is not a toy editor. The editor should feel like a polished professional tool: dark docked UI, fast canvas interaction, layers, selections, adjustment stacks, effects, export, project save/load, and image-processing math that follows GIMP / GEGL behavior where specified.
 
+## Technical Highlights
+
+- **WebGL2 compositor in linear light.** Layers composite in RGBA16F linear-light space with sRGB display conversion, ping-pong framebuffer passes, and 54 GIMP/GEGL-referenced blend modes (including the LCH and legacy families).
+- **Non-destructive GEGL-style node graph.** 50 adjustment/filter operations across eight categories run as an editable per-layer effect stack; nothing is baked into pixels, and each effect has an Opacity (Fade) control.
+- **Faithful image-processing math.** Tone, color, blend, and filter behavior follows the documented formulas in [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md).
+- **Bounded, leak-free GPU memory.** Undo/redo snapshots are tracked as history-owned GPU textures and released exactly when a command leaves history, with a memory cap that trims under pressure — no per-stroke leak.
+- **100% client-side.** No backend, server, or native dependencies; a complete editor that runs entirely in the browser, including a native `.gimpshop` project format (zip + manifest).
+- **Tested and audited.** 290+ Vitest unit tests over the pure-function core, a multi-agent adversarial code audit, and TypeScript `strict` throughout.
+
 ## Current Status
 
 The milestone plan in [PLAN.md](./PLAN.md) is the source of truth for progress. The core milestone set is complete through the robustness pass; the improvement phase added creative filters, presets, auto-enhance, layer effects, and text layers; and a hardening pass added a unit-test suite and fixed issues surfaced by an adversarial code audit (including an unbounded GPU-texture leak in the undo system and a flood-fill that could overflow its queue).
