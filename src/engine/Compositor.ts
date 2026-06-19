@@ -806,6 +806,14 @@ export class Compositor {
     this.invalidate();
   }
 
+  /**
+   * Frees an ephemeral snapshot texture (an undo/redo backup id that is not a live layer). No revision/op-cache
+   * bookkeeping or recomposite is needed because the id never participates in rendering.
+   */
+  disposeBackupResource(backupId: string): void {
+    this.resources.dispose(backupId);
+  }
+
   deleteMaskResource(layerId: string): void {
     this.resources.setMask(layerId, undefined);
     this.invalidate();

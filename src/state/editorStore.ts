@@ -131,6 +131,8 @@ export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
+  /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
+  disposeBackup: (backupId: string) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
@@ -519,8 +521,16 @@ interface EditorState {
     after: Document,
     redo: () => void,
     undo: () => void,
+    backupIds?: string[],
+    memoryBytes?: number,
   ) => void;
-  commitCompletedResourceCommand: (label: string, redo: () => void, undo: () => void) => void;
+  commitCompletedResourceCommand: (
+    label: string,
+    redo: () => void,
+    undo: () => void,
+    backupIds?: string[],
+    memoryBytes?: number,
+  ) => void;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
   rememberRecentFile: (name: string, kind: RecentFileKind) => void;
@@ -632,11 +642,34 @@ export const useEditorStore = create<EditorState>((set, get) => {
     }));
   };
 
+  // Build a history-command dispose() that frees the given ephemeral GPU snapshot textures when the command
+  // leaves history permanently. Returns undefined when there is nothing to free.
+  const disposeBackups = (backupIds?: string[]): (() => void) | undefined => {
+    if (!backupIds || backupIds.length === 0) {
+      return undefined;
+    }
+
+    const ids = [...backupIds];
+    return () => {
+      const bridge = get().resourceBridge;
+
+      if (!bridge) {
+        return;
+      }
+
+      for (const id of ids) {
+        bridge.disposeBackup(id);
+      }
+    };
+  };
+
   const runDocumentCommand = (
     label: string,
     buildNext: (document: Document) => Document,
     resourceDo?: (before: Document, after: Document) => void,
     resourceUndo?: (before: Document, after: Document) => void,
+    backupIds?: string[],
+    memoryBytes?: number,
   ) => {
     const before = get().document;
 
@@ -660,6 +693,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         resourceUndo?.(before, after);
         setDocumentFromCommand(before);
       },
+      memoryBytes,
+      dispose: disposeBackups(backupIds),
     });
   };
 
@@ -785,7 +820,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       pushCompletedCommand(command);
       setDocumentFromCommand(after);
     },
-    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo) => {
+    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes) => {
       pushCompletedCommand({
         label,
         do: () => {
@@ -796,10 +831,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
           undo();
           setDocumentFromCommand(before);
         },
+        memoryBytes,
+        dispose: disposeBackups(backupIds),
       });
       setDocumentFromCommand(after);
     },
-    commitCompletedResourceCommand: (label, redo, undo) => {
+    commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes) => {
       pushCompletedCommand({
         label,
         do: () => {
@@ -810,6 +847,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           undo();
           bumpCurrentDocument();
         },
+        memoryBytes,
+        dispose: disposeBackups(backupIds),
       });
     },
     markDocumentDirty: bumpCurrentDocument,
@@ -1187,6 +1226,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
             }
           }
         },
+        rasterBackups.flatMap((backup) => [backup.layerBackup, backup.maskBackup].filter(Boolean) as string[]),
+        rasterBackups.reduce((sum, backup) => sum + backup.layer.size.w * backup.layer.size.h * 8 * (backup.maskBackup ? 2 : 1), 0),
       );
     },
     moveActiveLayer: (direction) => {
@@ -1726,6 +1767,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           get().resourceBridge?.deleteMask(layerId);
         },
         () => get().resourceBridge?.restoreMask(maskBackup, layerId),
+        [maskBackup],
+        layer.size.w * layer.size.h * 4,
       );
     },
     toggleLayerMaskEnabled: (layerId) => {
@@ -1757,6 +1800,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           get().resourceBridge?.applyMask(layerId);
         },
         () => get().resourceBridge?.restoreLayer(backupId, layerId),
+        [backupId],
+        layer.size.w * layer.size.h * 8,
       );
     },
     groupActiveLayer: () => {

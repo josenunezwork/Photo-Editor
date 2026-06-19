@@ -507,6 +507,7 @@ export function CanvasView() {
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
+        disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
@@ -1290,7 +1291,12 @@ export function CanvasView() {
         selection: null,
       };
 
-      commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore);
+      const scaleBackupIds = backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]);
+      const scaleBackupBytes = backups.reduce(
+        (sum, entry) => sum + entry.layer.size.w * entry.layer.size.h * 8 * (entry.maskBackup ? 2 : 1),
+        0,
+      );
+      commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore, scaleBackupIds, scaleBackupBytes);
       showToast(`Image scaled to ${safeWidth} x ${safeHeight}px`, 'success');
     },
     [commitCompletedDocumentResourceCommand, showToast],
@@ -1733,6 +1739,8 @@ export function CanvasView() {
         label,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
       );
       strokeRef.current = null;
     },
@@ -1786,6 +1794,8 @@ export function CanvasView() {
         'Bucket fill',
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
       );
     },
     [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
@@ -1895,6 +1905,8 @@ export function CanvasView() {
         'Gradient fill',
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
       );
     },
     [
@@ -2009,6 +2021,8 @@ export function CanvasView() {
             if (entry.maskBackup) bridge.replaceMask(entry.maskBackup, entry.layer.id);
           }
         },
+        backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]),
+        backups.reduce((sum, entry) => sum + entry.layer.size.w * entry.layer.size.h * 8 * (entry.maskBackup ? 2 : 1), 0),
       );
       setInteraction(null);
     },
@@ -2063,6 +2077,8 @@ export function CanvasView() {
           bridge.replaceLayer(layerBackup, layer.id);
           if (maskBackup) bridge.replaceMask(maskBackup, layer.id);
         },
+        maskBackup ? [layerBackup, maskBackup] : [layerBackup],
+        layer.size.w * layer.size.h * 8 * (maskBackup ? 2 : 1),
       );
       setInteraction(null);
     },
