@@ -61,3 +61,36 @@ export function byteRgbaToHex(data: Uint8Array | Uint8ClampedArray, offset: numb
 export function lumaSrgb(color: RgbaColor): number {
   return clamp01(color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722);
 }
+
+export interface HsvColor {
+  h: number; // 0..360
+  s: number; // 0..1
+  v: number; // 0..1
+}
+
+/** Convert an sRGB color (channels in 0..1) to HSV. Hue is 0 for achromatic input. */
+export function rgbToHsv(r: number, g: number, b: number): HsvColor {
+  const cr = clamp01(r);
+  const cg = clamp01(g);
+  const cb = clamp01(b);
+  const max = Math.max(cr, cg, cb);
+  const min = Math.min(cr, cg, cb);
+  const delta = max - min;
+
+  let h = 0;
+  if (delta !== 0) {
+    if (max === cr) {
+      h = ((cg - cb) / delta) % 6;
+    } else if (max === cg) {
+      h = (cb - cr) / delta + 2;
+    } else {
+      h = (cr - cg) / delta + 4;
+    }
+    h *= 60;
+    if (h < 0) {
+      h += 360;
+    }
+  }
+
+  return { h, s: max === 0 ? 0 : delta / max, v: max };
+}

@@ -234,7 +234,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     type: parseLayerType(record.type),
     visible: booleanValue(record.visible, true),
     locked: booleanValue(record.locked, false),
-    opacity: numberValue(record.opacity, 1),
+    opacity: Math.min(1, Math.max(0, numberValue(record.opacity, 1))),
     blendMode: stringValue(record.blendMode, 'normal') as BlendMode,
     offset: parsePoint(record.offset),
     rotation: numberValue(record.rotation, 0),
@@ -347,7 +347,7 @@ const LAYER_STYLE_TYPES = new Set<LayerStyleType>([
   'gradient-overlay',
 ]);
 
-function parseTextContent(value: unknown): TextContent | undefined {
+export function parseTextContent(value: unknown): TextContent | undefined {
   if (!isRecord(value) || typeof value.content !== 'string') {
     return undefined;
   }
@@ -367,7 +367,7 @@ function parseTextContent(value: unknown): TextContent | undefined {
   };
 }
 
-function parseLayerStyles(value: unknown): LayerStyle[] {
+export function parseLayerStyles(value: unknown): LayerStyle[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -400,25 +400,32 @@ function parseLayerStyles(value: unknown): LayerStyle[] {
   return styles;
 }
 
-function parseEffects(value: unknown): AdjustmentNode[] {
+export function parseEffects(value: unknown): AdjustmentNode[] {
   if (!Array.isArray(value)) {
     return [];
   }
 
-  return value.map((entry) => {
-    const record = expectRecord(entry, 'effect');
-    const params = isRecord(record.params)
-      ? record.params as Record<string, AdjustmentParamValue>
-      : {};
+  // Skip malformed nodes rather than aborting the whole project load — mirrors parseLayerStyles, and the
+  // composite path already tolerates a dropped node. Losing one adjustment is far better than the document.
+  const effects: AdjustmentNode[] = [];
 
-    return {
-      id: requiredString(record.id, 'effect.id'),
-      type: requiredString(record.type, 'effect.type') as AdjustmentOpType,
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.type !== 'string') {
+      continue;
+    }
+
+    const params = isRecord(entry.params) ? (entry.params as Record<string, AdjustmentParamValue>) : {};
+
+    effects.push({
+      id: entry.id,
+      type: entry.type as AdjustmentOpType,
       params,
-      enabled: booleanValue(record.enabled, true),
-      opacity: Math.min(1, Math.max(0, numberValue(record.opacity, 1))),
-    };
-  });
+      enabled: booleanValue(entry.enabled, true),
+      opacity: Math.min(1, Math.max(0, numberValue(entry.opacity, 1))),
+    });
+  }
+
+  return effects;
 }
 
 function parseLayerType(value: unknown): LayerType {

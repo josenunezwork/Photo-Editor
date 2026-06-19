@@ -5,6 +5,7 @@ import {
   hexToRgba,
   linearToSrgbChannel,
   lumaSrgb,
+  rgbToHsv,
   rgbaToHex,
   rgbaToLinearTuple,
   srgbToLinearChannel,
@@ -90,6 +91,27 @@ describe('byteRgbaToHex', () => {
   it('reads an RGBA byte quad at an offset', () => {
     const data = new Uint8Array([0, 0, 0, 255, 255, 128, 0, 255]);
     expect(byteRgbaToHex(data, 4)).toBe('#ff8000');
+  });
+});
+
+describe('rgbToHsv', () => {
+  it('maps primaries to the right hue', () => {
+    expect(rgbToHsv(1, 0, 0).h).toBeCloseTo(0, 3);
+    expect(rgbToHsv(0, 1, 0).h).toBeCloseTo(120, 3);
+    expect(rgbToHsv(0, 0, 1).h).toBeCloseTo(240, 3);
+  });
+
+  it('reports value and saturation', () => {
+    const red = rgbToHsv(1, 0, 0);
+    expect(red.s).toBeCloseTo(1, 6);
+    expect(red.v).toBeCloseTo(1, 6);
+    const gray = rgbToHsv(0.5, 0.5, 0.5);
+    expect(gray.s).toBe(0);
+    expect(gray.v).toBeCloseTo(0.5, 6);
+  });
+
+  it('returns hue 0 for black/achromatic input', () => {
+    expect(rgbToHsv(0, 0, 0)).toEqual({ h: 0, s: 0, v: 0 });
   });
 });
 
