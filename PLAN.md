@@ -333,3 +333,31 @@ channel; White/Black flattens transparent pixels onto that matte. JPEG (no alpha
 White). Implemented via a new `flattenAlpha` option in encode.ts (JPEG always flattens; alpha-capable formats
 flatten only when requested) + matte derived in exportComposite. Verified by unit test: PNG no-flatten keeps a
 transparent pixel [0,0,0,0]; white→[255,255,255,255]; black→[0,0,0,255]; jpeg+black ~opaque black. Build + console clean.
+
+## Hardening phase (resume-grade pass)
+
+### R1 — Multi-agent adversarial audit  ✅
+14-agent workflow across 7 dimensions (engine/FBO, serialization, state/undo, edge cases, types/dead-code,
+a11y/UX, docs) with adversarial verification of high/critical findings. Surfaced an unbounded GPU-texture
+leak (HIGH), createNewDocument missing a max-texture-size guard (HIGH), an uncaught eyedropper readback
+(HIGH), parseEffects aborting on one bad node (MED), a hardcoded Color-panel HSV readout (MED), dead code,
+and stale docs.
+
+### R2 — Audit fixes  ✅
+- **GPU leak**: `Command.dispose()` invoked only when a command leaves history permanently (depth/memory
+  trim, redo-clear, clearHistory, coalesce); resource commands free their backup/final snapshot textures and
+  populate `memoryBytes` so the history memory cap engages. Live-layer-creating ops (add/flatten/merge) left
+  out by design (drop-source-dependent). `Compositor.disposeBackupResource` + `bridge.disposeBackup`.
+- createNewDocument rejects NaN/oversized dims; eyedropper wrapped in try/catch; parseEffects skips malformed
+  nodes; layer+effect opacity clamped on load; ColorPanel HSV derived via new `rgbToHsv`; toolbar color inputs
+  + toast/error regions get accessible names / aria-live; removed 5 dead exports.
+
+### R3 — Vitest suite (290 tests)  ✅
+Test harness (Vitest + v8 coverage, node env, `@` alias) + 290 unit tests across the pure-function core.
+Registry-integrity + history-disposal + serialization-validator tests guard the bug classes found in R1.
+The fuzzy tests caught + we fixed a `fuzzySelect(diagonal:true)` infinite loop (queue overflow).
+
+### R4 — Docs & README  ✅
+README gains accurate feature counts (50 ops / 20 presets / 8 styles / 54 blend modes), a Testing & Quality
+section, and correct run/test scripts; USER_GUIDE + ARCHITECTURE op/preset lists corrected; AGENTS panel list
++ Node version (`engines: node>=20`) fixed; added MIT LICENSE.
