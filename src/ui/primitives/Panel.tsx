@@ -1,9 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
-
-import { IconButton } from './IconButton';
-import { Tooltip } from './Tooltip';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 
 interface PanelProps {
   title: string;
@@ -40,11 +37,6 @@ export function PanelHeader({ title, collapsed, onToggle }: PanelHeaderProps) {
         <Chevron aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
         <span className="truncate">{title}</span>
       </button>
-      <Tooltip content={`${title} panel menu`} side="left">
-        <IconButton label={`${title} panel menu`} size="sm">
-          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-        </IconButton>
-      </Tooltip>
     </header>
   );
 }
