@@ -2666,7 +2666,11 @@ export function CanvasView() {
         </div>
       ) : null}
       {toasts.length > 0 ? (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2">
+        <div
+          aria-live="polite"
+          role="status"
+          className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2"
+        >
           {toasts.map((toast) => (
             <div
               className={toast.tone === 'error'
@@ -2682,7 +2686,10 @@ export function CanvasView() {
         </div>
       ) : null}
       {engineError ? (
-        <div className="absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border border-danger bg-panel p-4 text-[12px] text-primary">
+        <div
+          role="alert"
+          className="absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border border-danger bg-panel p-4 text-[12px] text-primary"
+        >
           {engineError}
         </div>
       ) : null}

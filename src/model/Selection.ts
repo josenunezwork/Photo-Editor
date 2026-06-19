@@ -76,9 +76,6 @@ export function selectionValueAt(selection: Selection | null, x: number, y: numb
   return selection.data[iy * selection.width + ix] ?? 0;
 }
 
-export function selectionHasPixels(selection: Selection | null): boolean {
-  return selection?.bounds !== null && selection !== null;
-}
 
 export function createSelectionFromMask(
   width: number,
