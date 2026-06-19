@@ -1,0 +1,182 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SHORTCUTS, TOOL_SHORTCUTS, isEditableTarget } from './keymap';
+
+// The full ToolId union, per src/state/editorStore.ts. TOOL_SHORTCUTS is typed as
+// Record<ToolId, string>, so every one of these must have an entry.
+const TOOL_IDS = [
+  'move',
+  'transform',
+  'marquee',
+  'lasso',
+  'wand',
+  'crop',
+  'brush',
+  'pencil',
+  'eraser',
+  'bucket',
+  'gradient',
+  'clone',
+  'text',
+  'picker',
+  'zoom',
+  'hand',
+] as const;
+
+describe('SHORTCUTS', () => {
+  it('exposes the documented command bindings', () => {
+    expect(SHORTCUTS.undo).toBe('Cmd+Z');
+    expect(SHORTCUTS.redo).toBe('Shift+Cmd+Z');
+    expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
+    expect(SHORTCUTS.save).toBe('Cmd+S');
+    expect(SHORTCUTS.export).toBe('Shift+Cmd+E');
+    expect(SHORTCUTS.swapColors).toBe('X');
+    expect(SHORTCUTS.defaultColors).toBe('D');
+  });
+
+  it('has a non-empty string for every binding', () => {
+    for (const [name, combo] of Object.entries(SHORTCUTS)) {
+      expect(typeof combo, `${name} should be a string`).toBe('string');
+      expect(combo.length, `${name} should not be empty`).toBeGreaterThan(0);
+    }
+  });
+
+  it('has unique combos (no two named actions share one chord)', () => {
+    const combos = Object.values(SHORTCUTS);
+    expect(new Set(combos).size).toBe(combos.length);
+  });
+
+  it('separates undo from redo and offers a redo alternative', () => {
+    expect(SHORTCUTS.undo).not.toBe(SHORTCUTS.redo);
+    expect(SHORTCUTS.redoAlt).not.toBe(SHORTCUTS.redo);
+  });
+});
+
+describe('TOOL_SHORTCUTS', () => {
+  it('binds a key for every ToolId in the union', () => {
+    for (const id of TOOL_IDS) {
+      expect(TOOL_SHORTCUTS[id], `missing shortcut for ${id}`).toBeTruthy();
+    }
+  });
+
+  it('does not declare keys for tools outside the union', () => {
+    expect(Object.keys(TOOL_SHORTCUTS).sort()).toEqual([...TOOL_IDS].sort());
+  });
+
+  it('has a non-empty string for every tool', () => {
+    for (const [id, combo] of Object.entries(TOOL_SHORTCUTS)) {
+      expect(typeof combo, `${id} should be a string`).toBe('string');
+      expect(combo.length, `${id} should not be empty`).toBeGreaterThan(0);
+    }
+  });
+
+  it('assigns a unique chord to each tool', () => {
+    const combos = Object.values(TOOL_SHORTCUTS);
+    expect(new Set(combos).size).toBe(combos.length);
+  });
+
+  it('matches the keymap actually used by the keydown handler', () => {
+    // These are the literal bindings the handler dispatches on (see useGlobalKeymap /
+    // toolForKey); keep the published shortcut map in sync with real behavior.
+    expect(TOOL_SHORTCUTS.move).toBe('V');
+    expect(TOOL_SHORTCUTS.transform).toBe('Cmd+T');
+    expect(TOOL_SHORTCUTS.marquee).toBe('M');
+    expect(TOOL_SHORTCUTS.lasso).toBe('L');
+    expect(TOOL_SHORTCUTS.gradient).toBe('G');
+    expect(TOOL_SHORTCUTS.bucket).toBe('Shift+G');
+    expect(TOOL_SHORTCUTS.text).toBe('T');
+  });
+});
+
+// isEditableTarget relies on `instanceof HTMLInputElement` etc. Those constructors do not
+// exist in the Node test environment, so we install minimal stand-ins on globalThis. This is
+// not DOM emulation — just plain classes whose prototype chains make `instanceof` meaningful,
+// which is exactly what the function inspects.
+class StubHTMLElement {
+  isContentEditable = false;
+  tagName = 'DIV';
+}
+class StubHTMLInputElement extends StubHTMLElement {
+  tagName = 'INPUT';
+}
+class StubHTMLTextAreaElement extends StubHTMLElement {
+  tagName = 'TEXTAREA';
+}
+class StubHTMLSelectElement extends StubHTMLElement {
+  tagName = 'SELECT';
+}
+
+interface DomGlobals {
+  HTMLElement?: unknown;
+  HTMLInputElement?: unknown;
+  HTMLTextAreaElement?: unknown;
+  HTMLSelectElement?: unknown;
+}
+
+describe('isEditableTarget', () => {
+  const g = globalThis as DomGlobals;
+  const saved: DomGlobals = {};
+
+  beforeAll(() => {
+    saved.HTMLElement = g.HTMLElement;
+    saved.HTMLInputElement = g.HTMLInputElement;
+    saved.HTMLTextAreaElement = g.HTMLTextAreaElement;
+    saved.HTMLSelectElement = g.HTMLSelectElement;
+
+    g.HTMLElement = StubHTMLElement;
+    g.HTMLInputElement = StubHTMLInputElement;
+    g.HTMLTextAreaElement = StubHTMLTextAreaElement;
+    g.HTMLSelectElement = StubHTMLSelectElement;
+  });
+
+  afterAll(() => {
+    g.HTMLElement = saved.HTMLElement;
+    g.HTMLInputElement = saved.HTMLInputElement;
+    g.HTMLTextAreaElement = saved.HTMLTextAreaElement;
+    g.HTMLSelectElement = saved.HTMLSelectElement;
+  });
+
+  it('treats an <input> as editable', () => {
+    expect(isEditableTarget(new StubHTMLInputElement() as unknown as EventTarget)).toBe(true);
+  });
+
+  it('treats a <textarea> as editable', () => {
+    expect(isEditableTarget(new StubHTMLTextAreaElement() as unknown as EventTarget)).toBe(true);
+  });
+
+  it('treats a <select> as editable', () => {
+    expect(isEditableTarget(new StubHTMLSelectElement() as unknown as EventTarget)).toBe(true);
+  });
+
+  it('treats a contentEditable element as editable', () => {
+    const el = new StubHTMLElement();
+    el.isContentEditable = true;
+    expect(isEditableTarget(el as unknown as EventTarget)).toBe(true);
+  });
+
+  it('treats a plain (non-editable) element as NOT editable', () => {
+    const el = new StubHTMLElement();
+    el.isContentEditable = false;
+    expect(isEditableTarget(el as unknown as EventTarget)).toBe(false);
+  });
+
+  it('returns false for null', () => {
+    expect(isEditableTarget(null)).toBe(false);
+  });
+
+  it('returns false for an object that merely looks like an input (no prototype link)', () => {
+    // The function checks instanceof, not duck-typed tagName, so a bare object is ignored.
+    const fake = { tagName: 'INPUT', isContentEditable: false };
+    expect(isEditableTarget(fake as unknown as EventTarget)).toBe(false);
+  });
+
+  it('returns false for an editable-looking plain object (isContentEditable without HTMLElement)', () => {
+    const fake = { isContentEditable: true };
+    expect(isEditableTarget(fake as unknown as EventTarget)).toBe(false);
+  });
+
+  it('does not depend on tagName casing or value — only on the prototype chain', () => {
+    const weird = new StubHTMLInputElement();
+    weird.tagName = 'input'; // lowercase / arbitrary
+    expect(isEditableTarget(weird as unknown as EventTarget)).toBe(true);
+  });
+});

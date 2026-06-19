@@ -10,20 +10,21 @@ The milestone plan in [PLAN.md](./PLAN.md) is the source of truth for progress. 
 
 At a high level, the app currently includes:
 
-- WebGL2 document rendering with linear-light compositing and sRGB display conversion.
-- Raster, group, adjustment, and text layers.
-- Layer masks, opacity, visibility, locking, grouping, ordering, blend modes, transforms, and layer styles.
-- Non-destructive per-layer effect stacks and adjustment layers.
-- GIMP/GEGL-referenced blend modes and many tone/color/filter operations.
-- Selections, marquee/lasso/wand workflows, mask editing, brush/pencil/eraser, bucket, gradient, crop, move, transform, picker, zoom, and hand tools.
-- Open/place/paste workflows, PNG/JPEG/WebP export, and a native .gimpshop project format.
-- Undo/redo command history, history panel navigation, dirty tracking, recent-file metadata, custom presets, and auto-enhance commands.
+- WebGL2 document rendering with linear-light (RGBA16F) compositing and sRGB display conversion.
+- Raster, group, adjustment, and text layers, with masks, opacity, visibility, locking, grouping, ordering, and transforms.
+- 54 GIMP/GEGL-referenced blend modes (Normal through the LCH and legacy families).
+- **50 non-destructive operations** across eight categories (tone, color, blur, sharpen, noise, pixel, stylize, distort), each with a per-effect Opacity (Fade) control, plus per-layer effect stacks and adjustment layers.
+- 8 Photoshop-parity layer styles (drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient overlay) with 10 style presets.
+- 20 one-click look presets and a histogram-driven auto-enhance suite (auto levels/color/contrast/white balance).
+- Selections (marquee/lasso/wand), mask editing, brush/pencil/eraser, bucket, gradient, crop, move, transform, color picker, zoom, and hand tools.
+- Open/place/paste, export to PNG/JPEG/WebP with scale, background/matte, and quality controls, copy-to-clipboard, and a native `.gimpshop` project format.
+- Undo/redo command history with memory-bounded, leak-free GPU snapshots; history navigation; dirty tracking; recent-file metadata; and custom presets.
 
 ## Run Locally
 
 Requirements:
 
-- Node 26 is available for the project environment.
+- Node 20 or newer (declared in the `engines` field; Vite 6 requires Node 20+).
 - npm is the package manager.
 
 Commands:
@@ -32,7 +33,7 @@ Commands:
 npm install
 npm run dev
 npm run build
-npm run typecheck
+npm test
 ~~~
 
 Useful scripts:
@@ -40,6 +41,9 @@ Useful scripts:
 - npm run dev: start the Vite development server.
 - npm run build: run tsc -b and produce a production Vite build.
 - npm run typecheck: run TypeScript without emitting files.
+- npm test: run the Vitest unit suite once.
+- npm run test:watch: run Vitest in watch mode.
+- npm run test:coverage: run the suite with a V8 coverage report.
 - npm run preview: preview the production build locally.
 
 ## Important Docs

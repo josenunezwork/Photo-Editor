@@ -1,0 +1,564 @@
+import { describe, expect, it } from 'vitest';
+import {
+  borderSelection,
+  boundsFromMask,
+  clamp01,
+  cloneSelection,
+  combineSelections,
+  createEmptySelection,
+  createFullSelection,
+  createSelectionFromMask,
+  featherSelection,
+  growSelection,
+  invertSelection,
+  rasterizeEllipse,
+  rasterizePolygon,
+  rasterizeRectangle,
+  selectionValueAt,
+  shrinkSelection,
+  type Selection,
+} from './Selection';
+
+// Helper: build a Float32Array from a flat list of numbers.
+function mask(...values: number[]): Float32Array {
+  return Float32Array.from(values);
+}
+
+describe('clamp01', () => {
+  it('clamps to [0,1]', () => {
+    expect(clamp01(-0.5)).toBe(0);
+    expect(clamp01(1.5)).toBe(1);
+    expect(clamp01(0.42)).toBe(0.42);
+    expect(clamp01(0)).toBe(0);
+    expect(clamp01(1)).toBe(1);
+  });
+
+  it('NaN clamps to NaN-aware behavior (Math.min/max with NaN)', () => {
+    // Math.max(0, NaN) === NaN, then Math.min(1, NaN) === NaN
+    expect(Number.isNaN(clamp01(NaN))).toBe(true);
+  });
+});
+
+describe('createSelectionFromMask', () => {
+  it('throws when data length does not match dimensions', () => {
+    expect(() => createSelectionFromMask(2, 2, mask(1, 1, 1))).toThrow(
+      /size does not match/i,
+    );
+    expect(() => createSelectionFromMask(2, 2, mask(1, 1, 1, 1, 1))).toThrow();
+  });
+
+  it('accepts a matching mask and stores width/height/feather', () => {
+    const sel = createSelectionFromMask(2, 2, mask(0, 0, 0, 0), 3);
+    expect(sel.width).toBe(2);
+    expect(sel.height).toBe(2);
+    expect(sel.feather).toBe(3);
+    expect(sel.data.length).toBe(4);
+  });
+
+  it('defaults feather to 0', () => {
+    const sel = createSelectionFromMask(1, 1, mask(1));
+    expect(sel.feather).toBe(0);
+  });
+
+  it('clamps mask values into [0,1]', () => {
+    const sel = createSelectionFromMask(2, 2, mask(-1, 2, 0.5, 1.5));
+    expect(Array.from(sel.data)).toEqual([0, 1, 0.5, 1]);
+  });
+
+  it('copies the data (input mutation does not affect the selection)', () => {
+    const src = mask(1, 0, 0, 1);
+    const sel = createSelectionFromMask(2, 2, src);
+    src[0] = 0;
+    expect(sel.data[0]).toBe(1);
+  });
+
+  it('assigns an id', () => {
+    const sel = createSelectionFromMask(1, 1, mask(1));
+    expect(typeof sel.id).toBe('string');
+    expect(sel.id.length).toBeGreaterThan(0);
+  });
+
+  it('computes bounds for a single interior pixel', () => {
+    // 3x3, only center (1,1) set
+    const sel = createSelectionFromMask(3, 3, mask(0, 0, 0, 0, 1, 0, 0, 0, 0));
+    expect(sel.bounds).toEqual({ x: 1, y: 1, w: 1, h: 1 });
+  });
+
+  it('computes tight bounds for an off-center block', () => {
+    // 4x4, pixels at (2,1) and (3,2) set
+    const data = new Float32Array(16);
+    data[1 * 4 + 2] = 1; // x=2,y=1
+    data[2 * 4 + 3] = 0.5; // x=3,y=2
+    const sel = createSelectionFromMask(4, 4, data);
+    expect(sel.bounds).toEqual({ x: 2, y: 1, w: 2, h: 2 });
+  });
+});
+
+describe('boundsFromMask', () => {
+  it('returns null for an all-zero (empty) mask', () => {
+    expect(boundsFromMask(2, 2, mask(0, 0, 0, 0))).toBeNull();
+  });
+
+  it('returns null for a zero-area canvas', () => {
+    expect(boundsFromMask(0, 0, new Float32Array(0))).toBeNull();
+  });
+
+  it('returns the full rect for an all-one mask', () => {
+    expect(boundsFromMask(3, 2, mask(1, 1, 1, 1, 1, 1))).toEqual({
+      x: 0,
+      y: 0,
+      w: 3,
+      h: 2,
+    });
+  });
+
+  it('treats values <= 0 as outside (only strictly positive counts)', () => {
+    // a tiny positive value should be included
+    expect(boundsFromMask(2, 1, mask(0, 0.0001))).toEqual({ x: 1, y: 0, w: 1, h: 1 });
+    // exactly zero is excluded
+    expect(boundsFromMask(2, 1, mask(0, 0))).toBeNull();
+  });
+
+  it('matches the bounds attached by createSelectionFromMask', () => {
+    const data = mask(0, 1, 0, 1, 1, 0, 0, 0, 0);
+    const sel = createSelectionFromMask(3, 3, data);
+    expect(sel.bounds).toEqual(boundsFromMask(3, 3, sel.data));
+  });
+});
+
+describe('createFullSelection / createEmptySelection', () => {
+  it('full selection is all ones with full-canvas bounds', () => {
+    const sel = createFullSelection(2, 3);
+    expect(Array.from(sel.data)).toEqual([1, 1, 1, 1, 1, 1]);
+    expect(sel.bounds).toEqual({ x: 0, y: 0, w: 2, h: 3 });
+  });
+
+  it('empty selection is all zeros with null bounds', () => {
+    const sel = createEmptySelection(2, 3);
+    expect(Array.from(sel.data)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(sel.bounds).toBeNull();
+  });
+});
+
+describe('selectionValueAt', () => {
+  const sel = createSelectionFromMask(2, 2, mask(0.25, 0.5, 0.75, 1));
+
+  it('returns 1 for a null selection (no selection means everything selected)', () => {
+    expect(selectionValueAt(null, 0, 0)).toBe(1);
+    expect(selectionValueAt(null, -100, 999)).toBe(1);
+  });
+
+  it('reads the value at integer coordinates', () => {
+    expect(selectionValueAt(sel, 0, 0)).toBe(0.25);
+    expect(selectionValueAt(sel, 1, 0)).toBe(0.5);
+    expect(selectionValueAt(sel, 0, 1)).toBe(0.75);
+    expect(selectionValueAt(sel, 1, 1)).toBe(1);
+  });
+
+  it('floors fractional coordinates', () => {
+    expect(selectionValueAt(sel, 0.9, 0.9)).toBe(0.25);
+    expect(selectionValueAt(sel, 1.4, 1.7)).toBe(1);
+  });
+
+  it('returns 0 for out-of-bounds coordinates', () => {
+    expect(selectionValueAt(sel, -1, 0)).toBe(0);
+    expect(selectionValueAt(sel, 0, -1)).toBe(0);
+    expect(selectionValueAt(sel, 2, 0)).toBe(0);
+    expect(selectionValueAt(sel, 0, 2)).toBe(0);
+  });
+
+  it('floor of negative fractional coordinate is out of bounds', () => {
+    // Math.floor(-0.5) === -1 -> out of bounds -> 0
+    expect(selectionValueAt(sel, -0.5, 0)).toBe(0);
+  });
+
+  it('the right/bottom edge (== dimension) is out of bounds', () => {
+    expect(selectionValueAt(sel, 2, 1)).toBe(0);
+    expect(selectionValueAt(sel, 1, 2)).toBe(0);
+  });
+});
+
+describe('cloneSelection', () => {
+  it('produces an independent copy with a fresh id', () => {
+    const original = createSelectionFromMask(2, 1, mask(0.2, 0.8), 4);
+    const clone = cloneSelection(original);
+    expect(clone.id).not.toBe(original.id);
+    expect(clone.width).toBe(original.width);
+    expect(clone.height).toBe(original.height);
+    expect(clone.feather).toBe(original.feather);
+    expect(Array.from(clone.data)).toEqual(Array.from(original.data));
+    expect(clone.data).not.toBe(original.data);
+    // mutating the clone does not affect the original
+    clone.data[0] = 1;
+    expect(original.data[0]).toBeCloseTo(0.2, 6);
+  });
+});
+
+describe('invertSelection', () => {
+  it('inverts every value (1 - v)', () => {
+    const sel = createSelectionFromMask(2, 2, mask(0, 1, 0.25, 0.75));
+    const inv = invertSelection(sel, 2, 2);
+    expect(Array.from(inv.data)).toEqual([1, 0, 0.75, 0.25]);
+  });
+
+  it('preserves the source feather', () => {
+    const sel = createSelectionFromMask(1, 1, mask(0.5), 7);
+    expect(invertSelection(sel, 1, 1).feather).toBe(7);
+  });
+
+  it('inverting a null selection yields an empty selection', () => {
+    const inv = invertSelection(null, 2, 2);
+    expect(Array.from(inv.data)).toEqual([0, 0, 0, 0]);
+    expect(inv.bounds).toBeNull();
+    expect(inv.feather).toBe(0);
+  });
+
+  it('double inversion round-trips the data', () => {
+    const sel = createSelectionFromMask(2, 2, mask(0, 1, 0.4, 0.9));
+    const back = invertSelection(invertSelection(sel, 2, 2), 2, 2);
+    Array.from(sel.data).forEach((v, i) => {
+      expect(back.data[i]).toBeCloseTo(v, 6);
+    });
+  });
+
+  it('inverting a full selection yields an empty one (bounds null)', () => {
+    const full = createFullSelection(2, 2);
+    const inv = invertSelection(full, 2, 2);
+    expect(Array.from(inv.data)).toEqual([0, 0, 0, 0]);
+    expect(inv.bounds).toBeNull();
+  });
+});
+
+describe('combineSelections', () => {
+  const a = createSelectionFromMask(2, 2, mask(1, 1, 0, 0));
+  const b = createSelectionFromMask(2, 2, mask(0, 1, 1, 0));
+
+  it('replace clones the addOn regardless of current', () => {
+    const out = combineSelections(a, b, 'replace', 2, 2);
+    expect(out).not.toBeNull();
+    expect(Array.from(out!.data)).toEqual(Array.from(b.data));
+    // it is a clone, not the same instance
+    expect(out!.id).not.toBe(b.id);
+    expect(out!.data).not.toBe(b.data);
+  });
+
+  it('add with no current returns a clone of the addOn', () => {
+    const out = combineSelections(null, b, 'add', 2, 2);
+    expect(Array.from(out!.data)).toEqual(Array.from(b.data));
+  });
+
+  it('subtract with no current returns an empty selection', () => {
+    const out = combineSelections(null, b, 'subtract', 2, 2);
+    expect(Array.from(out!.data)).toEqual([0, 0, 0, 0]);
+    expect(out!.bounds).toBeNull();
+  });
+
+  it('intersect with no current returns a clone of the addOn', () => {
+    // per source: only subtract special-cases the missing current
+    const out = combineSelections(null, b, 'intersect', 2, 2);
+    expect(Array.from(out!.data)).toEqual(Array.from(b.data));
+  });
+
+  it('add unions and clamps overlapping coverage', () => {
+    const out = combineSelections(a, b, 'add', 2, 2);
+    // a=[1,1,0,0] b=[0,1,1,0] -> [1, 2->1, 1, 0]
+    expect(Array.from(out!.data)).toEqual([1, 1, 1, 0]);
+  });
+
+  it('subtract removes addOn coverage and clamps at 0', () => {
+    const out = combineSelections(a, b, 'subtract', 2, 2);
+    // a-b = [1-0, 1-1, 0-1, 0-0] = [1, 0, -1->0, 0]
+    expect(Array.from(out!.data)).toEqual([1, 0, 0, 0]);
+  });
+
+  it('intersect keeps only the per-pixel minimum', () => {
+    const out = combineSelections(a, b, 'intersect', 2, 2);
+    // min(a,b) = [0, 1, 0, 0]
+    expect(Array.from(out!.data)).toEqual([0, 1, 0, 0]);
+  });
+
+  it('combines partial coverage with fractional values', () => {
+    const c = createSelectionFromMask(2, 1, mask(0.5, 0.5));
+    const d = createSelectionFromMask(2, 1, mask(0.3, 0.7));
+    const add = combineSelections(c, d, 'add', 2, 1)!.data;
+    expect(add[0]).toBeCloseTo(0.8, 6);
+    expect(add[1]).toBe(1);
+    const sub = combineSelections(c, d, 'subtract', 2, 1)!.data;
+    expect(sub[0]).toBeCloseTo(0.2, 6);
+    expect(sub[1]).toBe(0);
+  });
+});
+
+describe('rasterizeRectangle', () => {
+  it('fills the covered cells with antialias off', () => {
+    const sel = rasterizeRectangle({ x: 0, y: 0, w: 2, h: 2 }, {
+      width: 4,
+      height: 4,
+      antialias: false,
+    });
+    // cells (0,0),(1,0),(0,1),(1,1) fully inside; rest 0
+    expect(selectionValueAt(sel, 0, 0)).toBe(1);
+    expect(selectionValueAt(sel, 1, 1)).toBe(1);
+    expect(selectionValueAt(sel, 2, 0)).toBe(0);
+    expect(selectionValueAt(sel, 0, 2)).toBe(0);
+    expect(sel.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+  });
+
+  it('normalizes negative width/height (rect drawn backwards)', () => {
+    const forward = rasterizeRectangle({ x: 0, y: 0, w: 3, h: 3 }, {
+      width: 4,
+      height: 4,
+      antialias: false,
+    });
+    const backward = rasterizeRectangle({ x: 3, y: 3, w: -3, h: -3 }, {
+      width: 4,
+      height: 4,
+      antialias: false,
+    });
+    expect(Array.from(backward.data)).toEqual(Array.from(forward.data));
+  });
+
+  it('produces fractional coverage on edges when antialiased', () => {
+    // a half-pixel-wide rect crosses sample points partially
+    const sel = rasterizeRectangle({ x: 0.5, y: 0, w: 1, h: 1 }, {
+      width: 2,
+      height: 2,
+      antialias: true,
+    });
+    const v = selectionValueAt(sel, 0, 0);
+    expect(v).toBeGreaterThan(0);
+    expect(v).toBeLessThan(1);
+  });
+
+  it('a zero-size rect selects nothing', () => {
+    const sel = rasterizeRectangle({ x: 1, y: 1, w: 0, h: 0 }, {
+      width: 3,
+      height: 3,
+      antialias: false,
+    });
+    expect(sel.bounds).toBeNull();
+  });
+});
+
+describe('rasterizeEllipse', () => {
+  it('selects the center and excludes the corners of its bounding box', () => {
+    const sel = rasterizeEllipse({ x: 0, y: 0, w: 5, h: 5 }, {
+      width: 5,
+      height: 5,
+      antialias: false,
+    });
+    // center cell selected
+    expect(selectionValueAt(sel, 2, 2)).toBe(1);
+    // top-left corner cell outside the ellipse
+    expect(selectionValueAt(sel, 0, 0)).toBe(0);
+    expect(selectionValueAt(sel, 4, 4)).toBe(0);
+  });
+
+  it('produces a non-null, smaller-than-bbox bounds', () => {
+    const sel = rasterizeEllipse({ x: 0, y: 0, w: 9, h: 9 }, {
+      width: 9,
+      height: 9,
+      antialias: false,
+    });
+    expect(sel.bounds).not.toBeNull();
+    // ellipse should not occupy the extreme corners, so width <= bbox width
+    expect(sel.bounds!.w).toBeLessThanOrEqual(9);
+  });
+});
+
+describe('rasterizePolygon', () => {
+  it('returns an empty selection for fewer than 3 points', () => {
+    const opts = { width: 4, height: 4, antialias: false };
+    expect(rasterizePolygon([], opts).bounds).toBeNull();
+    expect(rasterizePolygon([{ x: 0, y: 0 }], opts).bounds).toBeNull();
+    expect(
+      rasterizePolygon([{ x: 0, y: 0 }, { x: 1, y: 1 }], opts).bounds,
+    ).toBeNull();
+  });
+
+  it('fills a triangle and excludes points outside it', () => {
+    // big triangle covering most of a 6x6 canvas
+    const tri = [
+      { x: 0, y: 0 },
+      { x: 6, y: 0 },
+      { x: 0, y: 6 },
+    ];
+    const sel = rasterizePolygon(tri, { width: 6, height: 6, antialias: false });
+    // a cell well inside the triangle
+    expect(selectionValueAt(sel, 0, 0)).toBe(1);
+    // bottom-right corner cell is outside the triangle
+    expect(selectionValueAt(sel, 5, 5)).toBe(0);
+  });
+
+  it('matches a rectangle when given a rectangular polygon', () => {
+    const poly = [
+      { x: 1, y: 1 },
+      { x: 3, y: 1 },
+      { x: 3, y: 3 },
+      { x: 1, y: 3 },
+    ];
+    const sel = rasterizePolygon(poly, { width: 5, height: 5, antialias: false });
+    expect(sel.bounds).toEqual({ x: 1, y: 1, w: 2, h: 2 });
+  });
+});
+
+describe('featherSelection', () => {
+  it('returns a clone (unchanged data) when radius is 0', () => {
+    const sel = createSelectionFromMask(3, 1, mask(0, 1, 0));
+    const out = featherSelection(sel, 0);
+    expect(Array.from(out.data)).toEqual([0, 1, 0]);
+    expect(out.id).not.toBe(sel.id);
+  });
+
+  it('negative radius behaves like zero (clamped, returns clone)', () => {
+    const sel = createSelectionFromMask(3, 1, mask(0, 1, 0));
+    const out = featherSelection(sel, -5);
+    expect(Array.from(out.data)).toEqual([0, 1, 0]);
+  });
+
+  it('blurs a hard edge into intermediate values and records the radius', () => {
+    // 7x1 step edge
+    const sel = createSelectionFromMask(7, 1, mask(0, 0, 0, 1, 1, 1, 1));
+    const out = featherSelection(sel, 7);
+    expect(out.feather).toBe(7);
+    // the boundary should now have a fractional value (softened)
+    const boundary = out.data[3] ?? 0;
+    expect(boundary).toBeGreaterThan(0);
+    expect(boundary).toBeLessThanOrEqual(1);
+    // total coverage stays bounded in [0,1]
+    for (const v of out.data) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('a uniform region stays (approximately) uniform with edge-lock', () => {
+    const sel = createFullSelection(5, 5);
+    const out = featherSelection(sel, 5, true);
+    for (const v of out.data) {
+      expect(v).toBeCloseTo(1, 5);
+    }
+  });
+});
+
+describe('growSelection', () => {
+  it('expands a single pixel by the rounded radius (dilation)', () => {
+    // 5x5 with only the center set
+    const data = new Float32Array(25);
+    data[2 * 5 + 2] = 1;
+    const sel = createSelectionFromMask(5, 5, data);
+    const grown = growSelection(sel, 1);
+    // a 4-neighbor of center should now be selected
+    expect(selectionValueAt(grown, 1, 2)).toBe(1);
+    expect(selectionValueAt(grown, 2, 1)).toBe(1);
+    // bounds expanded by 1 in each direction -> 3x3 centered at (2,2)
+    expect(grown.bounds).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+  });
+
+  it('radius 0 returns an unchanged clone', () => {
+    const sel = createSelectionFromMask(3, 3, mask(0, 0, 0, 0, 1, 0, 0, 0, 0));
+    const grown = growSelection(sel, 0);
+    expect(Array.from(grown.data)).toEqual(Array.from(sel.data));
+    expect(grown.id).not.toBe(sel.id);
+  });
+
+  it('negative radius is clamped to 0 (no-op clone)', () => {
+    const sel = createSelectionFromMask(3, 3, mask(0, 0, 0, 0, 1, 0, 0, 0, 0));
+    const grown = growSelection(sel, -3);
+    expect(Array.from(grown.data)).toEqual(Array.from(sel.data));
+  });
+});
+
+describe('shrinkSelection', () => {
+  it('erodes the rim of an interior block (real zero neighbors)', () => {
+    // solid 5x5 block centered in a 7x7 canvas, surrounded by zeros
+    const data = new Float32Array(49);
+    for (let y = 1; y <= 5; y += 1) {
+      for (let x = 1; x <= 5; x += 1) {
+        data[y * 7 + x] = 1;
+      }
+    }
+    const sel = createSelectionFromMask(7, 7, data);
+    const shrunk = shrinkSelection(sel, 1, true);
+    // outer rim of the block (touching a zero neighbor) is eroded
+    expect(selectionValueAt(shrunk, 1, 1)).toBe(0);
+    expect(selectionValueAt(shrunk, 1, 3)).toBe(0);
+    // center of the block survives
+    expect(selectionValueAt(shrunk, 3, 3)).toBe(1);
+    // interior shrinks to the 3x3 core at (2,2)
+    expect(shrunk.bounds).toEqual({ x: 2, y: 2, w: 3, h: 3 });
+  });
+
+  it('with edge-lock, a full selection does not erode at the canvas border', () => {
+    // edgeLock treats out-of-bounds as selected (1), so border pixels stay
+    const sel = createFullSelection(5, 5);
+    const shrunk = shrinkSelection(sel, 1, true);
+    expect(selectionValueAt(shrunk, 0, 0)).toBe(1);
+    expect(selectionValueAt(shrunk, 2, 2)).toBe(1);
+    expect(shrunk.bounds).toEqual({ x: 0, y: 0, w: 5, h: 5 });
+  });
+
+  it('without edge-lock, a full selection erodes at the canvas border', () => {
+    // edgeLock=false treats out-of-bounds as 0, so border pixels are removed
+    const sel = createFullSelection(5, 5);
+    const shrunk = shrinkSelection(sel, 1, false);
+    expect(selectionValueAt(shrunk, 0, 0)).toBe(0);
+    expect(selectionValueAt(shrunk, 2, 2)).toBe(1);
+    expect(shrunk.bounds).toEqual({ x: 1, y: 1, w: 3, h: 3 });
+  });
+
+  it('radius 0 returns an unchanged clone', () => {
+    const sel = createFullSelection(3, 3);
+    const shrunk = shrinkSelection(sel, 0);
+    expect(Array.from(shrunk.data)).toEqual(Array.from(sel.data));
+  });
+
+  it('grow then shrink by the same radius restores a solid interior block', () => {
+    // a solid 3x3 block centered in a 7x7 canvas
+    const data = new Float32Array(49);
+    for (let y = 2; y <= 4; y += 1) {
+      for (let x = 2; x <= 4; x += 1) {
+        data[y * 7 + x] = 1;
+      }
+    }
+    const sel = createSelectionFromMask(7, 7, data);
+    const round = shrinkSelection(growSelection(sel, 1), 1, true);
+    // the original block should still be fully selected after open/close-ish round trip
+    expect(selectionValueAt(round, 3, 3)).toBe(1);
+  });
+});
+
+describe('borderSelection', () => {
+  it('keeps the rim of an interior block and drops its solid core', () => {
+    // solid 5x5 block centered in a 9x9 canvas; border radius 1.
+    // grow (outside=0) expands the block; shrink (edge-lock, outside=1) contracts it;
+    // the difference is the rim around the original block.
+    const data = new Float32Array(81);
+    for (let y = 2; y <= 6; y += 1) {
+      for (let x = 2; x <= 6; x += 1) {
+        data[y * 9 + x] = 1;
+      }
+    }
+    const sel = createSelectionFromMask(9, 9, data);
+    const border = borderSelection(sel, 1, false);
+    // a pixel just outside the original block (added by grow) is part of the border
+    expect(selectionValueAt(border, 1, 4)).toBe(1);
+    // the deep core of the block (grow==shrink==1 -> diff 0) is dropped
+    expect(selectionValueAt(border, 4, 4)).toBe(0);
+  });
+
+  it('feathered border stays within [0,1]', () => {
+    const data = new Float32Array(81);
+    for (let y = 2; y <= 6; y += 1) {
+      for (let x = 2; x <= 6; x += 1) {
+        data[y * 9 + x] = 1;
+      }
+    }
+    const sel = createSelectionFromMask(9, 9, data);
+    const border = borderSelection(sel, 1, true);
+    for (const v of border.data) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
+  });
+});

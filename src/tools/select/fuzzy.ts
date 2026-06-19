@@ -40,6 +40,21 @@ export function fuzzySelect(
       continue;
     }
 
+    // Reject a non-matching seed once and mark it seen, so it is never re-enqueued. Without this, the
+    // diagonal expansion (start = xl-1, end = xr+1) keeps pushing boundary pixels that fail the colour test
+    // but were never marked seen, so they re-enqueue their own neighbours unboundedly until the queue
+    // overflows. Marking on rejection bounds every pixel to a single visit.
+    const seedValue = selectValue(
+      pixelDifference(source.data, seedBase, point * 4, options.criterion),
+      threshold,
+      options.antialias,
+    );
+
+    if (seedValue <= 0) {
+      seen[point] = 1;
+      continue;
+    }
+
     const py = Math.floor(point / width);
     const px = point - py * width;
     let xl = px;
