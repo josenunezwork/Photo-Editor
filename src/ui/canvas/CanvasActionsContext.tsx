@@ -13,6 +13,7 @@ export interface NewDocumentRequest {
 export interface ExportRequest {
   format: ExportFormat;
   quality: number;
+  scale?: number;
 }
 
 export interface SizeRequest {
@@ -32,6 +33,7 @@ export interface CanvasActions {
   saveProject: () => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
   quickExportPng: () => Promise<void>;
+  copyCompositeToClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest) => void;
   scaleImage: (request: SizeRequest) => void;
   cropToSelection: () => void;

@@ -12,6 +12,8 @@ export interface EncodeOptions {
   format: ExportFormat;
   quality?: number;
   matte?: readonly [number, number, number];
+  /** Output scale factor relative to the source pixels (1 = native). */
+  scale?: number;
 }
 
 const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000;
@@ -52,31 +54,70 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   );
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
+  const alpha = options.format !== 'jpeg';
+  const scale = options.scale && options.scale > 0 ? options.scale : 1;
+  const targetWidth = Math.max(1, Math.round(pixels.width * scale));
+  const targetHeight = Math.max(1, Math.round(pixels.height * scale));
+  const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
 
   if (typeof OffscreenCanvas !== 'undefined') {
-    const canvas = new OffscreenCanvas(pixels.width, pixels.height);
-    const context = canvas.getContext('2d', { alpha: options.format !== 'jpeg' });
+    const source = new OffscreenCanvas(pixels.width, pixels.height);
+    const sourceContext = source.getContext('2d', { alpha });
 
-    if (!context) {
+    if (!sourceContext) {
       throw new Error('Unable to encode image: 2D canvas context is unavailable.');
     }
 
-    context.putImageData(imageData, 0, 0);
-    return canvas.convertToBlob({ type: mimeType, quality });
+    sourceContext.putImageData(imageData, 0, 0);
+
+    if (!scaling) {
+      return source.convertToBlob({ type: mimeType, quality });
+    }
+
+    const target = new OffscreenCanvas(targetWidth, targetHeight);
+    const targetContext = target.getContext('2d', { alpha });
+
+    if (!targetContext) {
+      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+    }
+
+    targetContext.imageSmoothingEnabled = true;
+    targetContext.imageSmoothingQuality = 'high';
+    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
+    return target.convertToBlob({ type: mimeType, quality });
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = pixels.width;
-  canvas.height = pixels.height;
-  const context = canvas.getContext('2d', { alpha: options.format !== 'jpeg' });
+  const source = document.createElement('canvas');
+  source.width = pixels.width;
+  source.height = pixels.height;
+  const sourceContext = source.getContext('2d', { alpha });
 
-  if (!context) {
+  if (!sourceContext) {
     throw new Error('Unable to encode image: 2D canvas context is unavailable.');
   }
 
-  context.putImageData(imageData, 0, 0);
+  sourceContext.putImageData(imageData, 0, 0);
+
+  let encodeCanvas = source;
+
+  if (scaling) {
+    const target = document.createElement('canvas');
+    target.width = targetWidth;
+    target.height = targetHeight;
+    const targetContext = target.getContext('2d', { alpha });
+
+    if (!targetContext) {
+      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+    }
+
+    targetContext.imageSmoothingEnabled = true;
+    targetContext.imageSmoothingQuality = 'high';
+    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
+    encodeCanvas = target;
+  }
+
   return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
+    encodeCanvas.toBlob(
       (blob) => {
         if (blob) {
           resolve(blob);
@@ -88,6 +129,20 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       quality,
     );
   });
+}
+
+/** Copy an image blob to the system clipboard. Throws if the browser lacks async-clipboard image support. */
+export async function copyImageBlobToClipboard(blob: Blob): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.write !== 'function' ||
+    typeof ClipboardItem === 'undefined'
+  ) {
+    throw new Error('Copying images to the clipboard is not supported in this browser.');
+  }
+
+  await navigator.clipboard.write([new ClipboardItem({ [blob.type]: blob })]);
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {

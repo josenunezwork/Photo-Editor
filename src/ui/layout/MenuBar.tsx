@@ -78,6 +78,7 @@ export function MenuBar() {
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
+  const [exportScale, setExportScale] = useState(1);
 
   const hasDocument = document !== null;
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
@@ -111,6 +112,7 @@ export function MenuBar() {
   const openNewDialog = useCallback(() => setNewDialogOpen(true), []);
   const openExportDialog = useCallback(() => {
     if (useEditorStore.getState().document) {
+      setExportScale(1);
       setExportDialogOpen(true);
     }
   }, []);
@@ -189,6 +191,7 @@ export function MenuBar() {
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
         { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => void actions?.quickExportPng() },
         { label: 'Export As...', shortcut: SHORTCUTS.export, disabled: !hasDocument, onSelect: openExportDialog },
+        { label: 'Copy to Clipboard', disabled: !hasDocument, onSelect: () => void actions?.copyCompositeToClipboard() },
       ],
     },
     {
@@ -311,7 +314,7 @@ export function MenuBar() {
   };
 
   const submitExport = () => {
-    void actions?.exportComposite({ format: exportFormat, quality: exportQuality });
+    void actions?.exportComposite({ format: exportFormat, quality: exportQuality, scale: exportScale });
     setExportDialogOpen(false);
   };
 
@@ -397,12 +400,15 @@ export function MenuBar() {
       />
       <ExportDialog
         documentName={document?.name ?? null}
-        documentSize={document ? document.width.toString() + ' x ' + document.height.toString() + ' px' : '-'}
+        documentWidth={document?.width ?? null}
+        documentHeight={document?.height ?? null}
         exportFormat={exportFormat}
         exportQuality={exportQuality}
+        exportScale={exportScale}
         onFormatChange={setExportFormat}
         onOpenChange={setExportDialogOpen}
         onQualityChange={setExportQuality}
+        onScaleChange={setExportScale}
         onSubmit={submitExport}
         open={exportDialogOpen}
       />
@@ -579,27 +585,45 @@ function DialogButtons({ actionLabel, onCancel }: { actionLabel: string; onCance
 
 interface ExportDialogProps {
   documentName: string | null;
-  documentSize: string;
+  documentWidth: number | null;
+  documentHeight: number | null;
   exportFormat: ExportFormat;
   exportQuality: number;
+  exportScale: number;
   onFormatChange: (format: ExportFormat) => void;
   onOpenChange: (open: boolean) => void;
   onQualityChange: (quality: number) => void;
+  onScaleChange: (scale: number) => void;
   onSubmit: () => void;
   open: boolean;
 }
 
+const EXPORT_SCALE_OPTIONS = [
+  { value: '0.25', label: '25%' },
+  { value: '0.5', label: '50%' },
+  { value: '1', label: '100%' },
+  { value: '2', label: '200%' },
+  { value: '3', label: '300%' },
+];
+
 function ExportDialog({
   documentName,
-  documentSize,
+  documentWidth,
+  documentHeight,
   exportFormat,
   exportQuality,
+  exportScale,
   onFormatChange,
   onOpenChange,
   onQualityChange,
+  onScaleChange,
   onSubmit,
   open,
 }: ExportDialogProps) {
+  const targetWidth = documentWidth ? Math.max(1, Math.round(documentWidth * exportScale)) : null;
+  const targetHeight = documentHeight ? Math.max(1, Math.round(documentHeight * exportScale)) : null;
+  const targetSize = targetWidth && targetHeight ? `${targetWidth} x ${targetHeight} px` : '-';
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Export As">
       <form
@@ -628,6 +652,15 @@ function ExportDialog({
             value={exportFormat}
           />
         </div>
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Scale</span>
+          <Select
+            label="Export scale"
+            onChange={(value) => onScaleChange(Number(value) || 1)}
+            options={EXPORT_SCALE_OPTIONS}
+            value={String(exportScale)}
+          />
+        </div>
         {exportFormat !== 'png' ? (
           <div className="grid grid-cols-[88px_1fr_44px] items-center gap-2">
             <span className="text-[11px] text-muted">Quality</span>
@@ -638,7 +671,7 @@ function ExportDialog({
         <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary">
           <div className="flex items-center justify-between gap-3">
             <span className="truncate">{documentName ?? 'No document'}</span>
-            <span className="numeric text-primary">{documentSize}</span>
+            <span className="numeric text-primary">{targetSize}</span>
           </div>
           {exportFormat === 'jpeg' ? (
             <div className="mt-2 border-t border-border pt-2 text-[11px] text-muted">
