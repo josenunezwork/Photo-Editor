@@ -1142,7 +1142,7 @@ export function CanvasView() {
   }, [markDocumentSaved, rememberRecentFile, showToast]);
 
   const exportComposite = useCallback(
-    async ({ format, quality, scale }: ExportRequest) => {
+    async ({ format, quality, scale, background }: ExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -1153,7 +1153,9 @@ export function CanvasView() {
       try {
         checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Export image');
         const pixels = compositor.readCompositePixelsSrgb(currentDocument);
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255], scale });
+        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
+        const flattenAlpha = background === 'white' || background === 'black';
+        const blob = await encodePixelsToBlob(pixels, { format, quality, matte, scale, flattenAlpha });
         const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
         downloadBlob(blob, fileName);
         rememberRecentFile(fileName, 'export');

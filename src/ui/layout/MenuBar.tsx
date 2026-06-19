@@ -79,6 +79,7 @@ export function MenuBar() {
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
   const [exportScale, setExportScale] = useState(1);
+  const [exportBackground, setExportBackground] = useState<'transparent' | 'white' | 'black'>('transparent');
 
   const hasDocument = document !== null;
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
@@ -113,6 +114,7 @@ export function MenuBar() {
   const openExportDialog = useCallback(() => {
     if (useEditorStore.getState().document) {
       setExportScale(1);
+      setExportBackground('transparent');
       setExportDialogOpen(true);
     }
   }, []);
@@ -314,7 +316,7 @@ export function MenuBar() {
   };
 
   const submitExport = () => {
-    void actions?.exportComposite({ format: exportFormat, quality: exportQuality, scale: exportScale });
+    void actions?.exportComposite({ format: exportFormat, quality: exportQuality, scale: exportScale, background: exportBackground });
     setExportDialogOpen(false);
   };
 
@@ -402,9 +404,11 @@ export function MenuBar() {
         documentName={document?.name ?? null}
         documentWidth={document?.width ?? null}
         documentHeight={document?.height ?? null}
+        exportBackground={exportBackground}
         exportFormat={exportFormat}
         exportQuality={exportQuality}
         exportScale={exportScale}
+        onBackgroundChange={setExportBackground}
         onFormatChange={setExportFormat}
         onOpenChange={setExportDialogOpen}
         onQualityChange={setExportQuality}
@@ -583,13 +587,17 @@ function DialogButtons({ actionLabel, onCancel }: { actionLabel: string; onCance
   );
 }
 
+type ExportBackground = 'transparent' | 'white' | 'black';
+
 interface ExportDialogProps {
   documentName: string | null;
   documentWidth: number | null;
   documentHeight: number | null;
+  exportBackground: ExportBackground;
   exportFormat: ExportFormat;
   exportQuality: number;
   exportScale: number;
+  onBackgroundChange: (background: ExportBackground) => void;
   onFormatChange: (format: ExportFormat) => void;
   onOpenChange: (open: boolean) => void;
   onQualityChange: (quality: number) => void;
@@ -610,9 +618,11 @@ function ExportDialog({
   documentName,
   documentWidth,
   documentHeight,
+  exportBackground,
   exportFormat,
   exportQuality,
   exportScale,
+  onBackgroundChange,
   onFormatChange,
   onOpenChange,
   onQualityChange,
@@ -623,6 +633,7 @@ function ExportDialog({
   const targetWidth = documentWidth ? Math.max(1, Math.round(documentWidth * exportScale)) : null;
   const targetHeight = documentHeight ? Math.max(1, Math.round(documentHeight * exportScale)) : null;
   const targetSize = targetWidth && targetHeight ? `${targetWidth} x ${targetHeight} px` : '-';
+  const backgroundForFormat: ExportBackground = exportFormat === 'jpeg' && exportBackground === 'transparent' ? 'white' : exportBackground;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Export As">
@@ -661,6 +672,26 @@ function ExportDialog({
             value={String(exportScale)}
           />
         </div>
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Background</span>
+          <Select
+            label="Export background"
+            onChange={(value) => onBackgroundChange(value === 'white' || value === 'black' ? value : 'transparent')}
+            options={
+              exportFormat === 'jpeg'
+                ? [
+                    { value: 'white', label: 'White' },
+                    { value: 'black', label: 'Black' },
+                  ]
+                : [
+                    { value: 'transparent', label: 'Transparent' },
+                    { value: 'white', label: 'White' },
+                    { value: 'black', label: 'Black' },
+                  ]
+            }
+            value={backgroundForFormat}
+          />
+        </div>
         {exportFormat !== 'png' ? (
           <div className="grid grid-cols-[88px_1fr_44px] items-center gap-2">
             <span className="text-[11px] text-muted">Quality</span>
@@ -675,7 +706,7 @@ function ExportDialog({
           </div>
           {exportFormat === 'jpeg' ? (
             <div className="mt-2 border-t border-border pt-2 text-[11px] text-muted">
-              JPEG has no alpha channel; transparent pixels export on a white matte.
+              JPEG has no alpha channel; transparent pixels flatten onto the chosen background.
             </div>
           ) : null}
         </div>

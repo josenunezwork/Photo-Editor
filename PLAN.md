@@ -326,3 +326,10 @@ preserved byte-for-byte (so .gimpshop asset save, which calls encodePixelsToBlob
 Verified: scale dims exact (100×60 → 50×30 / 100×60 / 200×120; webp+jpeg at scale valid); native path
 unchanged; clipboard write reaches the browser API (headless eval blocks it with NotAllowedError/focus as
 expected — succeeds on a real user gesture). Build + console clean.
+
+## I30 — Export background / matte option  ✅
+Export As gains a **Background** select: Transparent · White · Black. For PNG/WebP, Transparent keeps the alpha
+channel; White/Black flattens transparent pixels onto that matte. JPEG (no alpha) offers White/Black (defaults
+White). Implemented via a new `flattenAlpha` option in encode.ts (JPEG always flattens; alpha-capable formats
+flatten only when requested) + matte derived in exportComposite. Verified by unit test: PNG no-flatten keeps a
+transparent pixel [0,0,0,0]; white→[255,255,255,255]; black→[0,0,0,255]; jpeg+black ~opaque black. Build + console clean.
