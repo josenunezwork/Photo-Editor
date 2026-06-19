@@ -46,19 +46,22 @@ Raster layers hold pixels. Group layers organize layers. Adjustment layers apply
 
 The Properties panel edits the selected layer's effect stack. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the layer without baking the result into pixels.
 
-Common adjustment groups:
+There are 50 operations across eight categories:
 
-- Tone: Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Desaturate, Posterize, Clarity.
-- Color: Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black and White, Channel Mixer, Gradient Map, Photo Filter, Color Fill, Split Toning.
-- Blur/sharpen: Gaussian Blur, Box Blur, Motion Blur, Unsharp Mask, Sharpen.
-- Noise/pixel: RGB Noise, HSV Noise, Film Grain, Pixelize.
-- Stylize/distort: Vignette, Solarize, Emboss, Edge Detect, Glow, Halftone, Twirl, Ripple, Pinch/Bulge, Polar Coordinates, Chromatic Aberration, Kaleidoscope.
+- Tone (9): Brightness-Contrast, Levels, Curves, Exposure, Threshold, Desaturate, Posterize, Solarize, Clarity.
+- Color (10): Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black & White, Channel Mixer, Gradient Map, Photo Filter, Color Fill, Split Toning.
+- Blur (4): Gaussian Blur, Box Blur, Motion Blur, Tilt-Shift.
+- Sharpen (3): Unsharp Mask, Sharpen, High Pass.
+- Noise (3): RGB Noise, HSV Noise, Film Grain.
+- Pixel (1): Pixelize.
+- Stylize (14): Vignette, Emboss, Edge Detect, Glow, Halftone, Oil Paint, Scanlines (CRT), Comic, Sketch, Dither, Lens Flare, Light Leak, Clouds, Glitch.
+- Distort (6): Twirl, Ripple, Pinch/Bulge, Polar Coordinates, Chromatic Aberration, Kaleidoscope.
 
-The Filter menu and Image adjustment menu are registry-driven, so newly registered operations appear automatically when added correctly.
+Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
 
 ## Presets And Auto Enhance
 
-The Properties panel includes look presets that append editable effect stacks. Built-in presets cover vivid, cinematic, film, sepia, dreamy, cross-process, clarity, and split-toning looks.
+The Properties panel includes 20 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, and Retro Dither.
 
 Custom presets can save the active layer's current effect stack and persist locally. Applying a preset creates real effect nodes that remain editable.
 

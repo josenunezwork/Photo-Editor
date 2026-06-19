@@ -1,0 +1,427 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addLayer,
+  bumpRevision,
+  createBlankDocument,
+  createDocument,
+  flattenLayerTreeTopDown,
+  getLayerAndDescendantIds,
+  getLayerChildren,
+  getLayerDepth,
+  reorderLayer,
+  replaceLayers,
+  setDocumentActiveLayer,
+  setDocumentSelection,
+  updateLayer,
+} from './Document';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+
+const raster = (name: string, parentId: string | null = null): Layer =>
+  createRasterLayer({ name, width: 10, height: 10, parentId });
+
+const group = (name: string, parentId: string | null = null): Layer =>
+  createGroupLayer({ name, width: 10, height: 10, parentId });
+
+describe('createDocument', () => {
+  it('builds a document with the supplied shape and defaults', () => {
+    const doc = createDocument({ name: 'My Doc', width: 800, height: 600 });
+    expect(doc.name).toBe('My Doc');
+    expect(doc.width).toBe(800);
+    expect(doc.height).toBe(600);
+    expect(doc.dpi).toBe(72);
+    expect(doc.layers).toEqual([]);
+    expect(doc.selection).toBeNull();
+    expect(doc.revision).toBe(1);
+    expect(typeof doc.id).toBe('string');
+    expect(doc.id.length).toBeGreaterThan(0);
+  });
+
+  it('respects an explicit id and dpi', () => {
+    const doc = createDocument({ id: 'fixed-id', name: 'x', width: 1, height: 1, dpi: 300 });
+    expect(doc.id).toBe('fixed-id');
+    expect(doc.dpi).toBe(300);
+  });
+
+  it('defaults activeLayerId to the topmost (last) layer when layers are given', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b] });
+    expect(doc.activeLayerId).toBe(b.id);
+  });
+
+  it('defaults activeLayerId to null when there are no layers', () => {
+    const doc = createDocument({ name: 'x', width: 1, height: 1 });
+    expect(doc.activeLayerId).toBeNull();
+  });
+
+  it('honors an explicit activeLayerId (including null)', () => {
+    const a = raster('a');
+    const b = raster('b');
+    expect(
+      createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: a.id }).activeLayerId,
+    ).toBe(a.id);
+    expect(
+      createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: null }).activeLayerId,
+    ).toBeNull();
+  });
+});
+
+describe('createBlankDocument', () => {
+  it('creates a single Background raster layer that is active', () => {
+    const doc = createBlankDocument(320, 240);
+    expect(doc.name).toBe('Untitled');
+    expect(doc.layers).toHaveLength(1);
+    const bg = doc.layers[0];
+    expect(bg.name).toBe('Background');
+    expect(bg.type).toBe('raster');
+    expect(bg.size).toEqual({ w: 320, h: 240 });
+    expect(doc.activeLayerId).toBe(bg.id);
+    expect(doc.width).toBe(320);
+    expect(doc.height).toBe(240);
+    expect(doc.revision).toBe(1);
+  });
+
+  it('uses the provided name', () => {
+    expect(createBlankDocument(1, 1, 'Sketch').name).toBe('Sketch');
+  });
+
+  it('produces independent layer ids across calls', () => {
+    const a = createBlankDocument(1, 1);
+    const b = createBlankDocument(1, 1);
+    expect(a.layers[0].id).not.toBe(b.layers[0].id);
+    expect(a.id).not.toBe(b.id);
+  });
+});
+
+describe('bumpRevision', () => {
+  it('increments revision and returns a new object without mutating the input', () => {
+    const doc = createDocument({ name: 'x', width: 1, height: 1 });
+    const next = bumpRevision(doc);
+    expect(next.revision).toBe(2);
+    expect(doc.revision).toBe(1);
+    expect(next).not.toBe(doc);
+  });
+});
+
+describe('addLayer', () => {
+  it('appends the layer, makes it active, and bumps the revision', () => {
+    const doc = createBlankDocument(10, 10);
+    const baseRev = doc.revision;
+    const layer = raster('Layer 2');
+    const next = addLayer(doc, layer);
+
+    expect(next.layers).toHaveLength(2);
+    expect(next.layers[next.layers.length - 1]).toBe(layer);
+    expect(next.activeLayerId).toBe(layer.id);
+    expect(next.revision).toBe(baseRev + 1);
+  });
+
+  it('does not mutate the original document or its layer array', () => {
+    const doc = createBlankDocument(10, 10);
+    const originalLayers = doc.layers;
+    addLayer(doc, raster('Layer 2'));
+    expect(doc.layers).toBe(originalLayers);
+    expect(doc.layers).toHaveLength(1);
+  });
+});
+
+describe('replaceLayers', () => {
+  it('swaps the layer array and bumps the revision', () => {
+    const doc = createBlankDocument(10, 10);
+    const a = raster('a');
+    const b = raster('b');
+    const next = replaceLayers(doc, [a, b]);
+    expect(next.layers).toEqual([a, b]);
+    expect(next.revision).toBe(doc.revision + 1);
+  });
+
+  it('keeps the requested activeLayerId when it still exists', () => {
+    const doc = createBlankDocument(10, 10);
+    const a = raster('a');
+    const b = raster('b');
+    const next = replaceLayers(doc, [a, b], a.id);
+    expect(next.activeLayerId).toBe(a.id);
+  });
+
+  it('falls back to the topmost layer when the active id is gone', () => {
+    const doc = createBlankDocument(10, 10);
+    const a = raster('a');
+    const b = raster('b');
+    const next = replaceLayers(doc, [a, b], 'missing-id');
+    expect(next.activeLayerId).toBe(b.id);
+  });
+
+  it('falls back to the topmost layer when the active id is null but layers exist', () => {
+    const doc = createBlankDocument(10, 10);
+    const a = raster('a');
+    const b = raster('b');
+    const next = replaceLayers(doc, [a, b], null);
+    expect(next.activeLayerId).toBe(b.id);
+  });
+
+  it('sets activeLayerId to null when the new layer list is empty', () => {
+    const doc = createBlankDocument(10, 10);
+    const next = replaceLayers(doc, []);
+    expect(next.activeLayerId).toBeNull();
+  });
+
+  it('does not mutate the original document', () => {
+    const doc = createBlankDocument(10, 10);
+    const beforeRev = doc.revision;
+    replaceLayers(doc, [raster('a')]);
+    expect(doc.revision).toBe(beforeRev);
+    expect(doc.layers).toHaveLength(1);
+  });
+});
+
+describe('updateLayer', () => {
+  it('applies the updater only to the target layer', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b] });
+    const next = updateLayer(doc, a.id, (layer) => ({ ...layer, name: 'renamed' }));
+
+    expect(next.layers[0].name).toBe('renamed');
+    // untouched layer is the SAME reference (only target changes)
+    expect(next.layers[1]).toBe(b);
+  });
+
+  it('produces a new layer object for the target without mutating the input layer', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    const next = updateLayer(doc, a.id, (layer) => ({ ...layer, opacity: 0.5 }));
+
+    expect(next.layers[0]).not.toBe(a);
+    expect(next.layers[0].opacity).toBe(0.5);
+    expect(a.opacity).toBe(1); // original untouched
+  });
+
+  it('bumps the revision when a layer is actually changed', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    const next = updateLayer(doc, a.id, (layer) => ({ ...layer, name: 'z' }));
+    expect(next.revision).toBe(doc.revision + 1);
+  });
+
+  it('preserves the current activeLayerId', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: a.id });
+    const next = updateLayer(doc, b.id, (layer) => ({ ...layer, name: 'z' }));
+    expect(next.activeLayerId).toBe(a.id);
+  });
+
+  it('returns the SAME document (no-op) when the target id is not found', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    const next = updateLayer(doc, 'missing', (layer) => ({ ...layer, name: 'z' }));
+    expect(next).toBe(doc);
+    expect(next.revision).toBe(doc.revision);
+  });
+});
+
+describe('getLayerAndDescendantIds', () => {
+  it('returns just the id itself for a leaf layer', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    expect(getLayerAndDescendantIds(doc, a.id)).toEqual(new Set([a.id]));
+  });
+
+  it('collects direct and nested descendants of a group', () => {
+    const g = group('g');
+    const child = raster('child', g.id);
+    const innerGroup = group('inner', g.id);
+    const grandchild = raster('grandchild', innerGroup.id);
+    const outside = raster('outside');
+    const doc = createDocument({
+      name: 'x',
+      width: 1,
+      height: 1,
+      layers: [g, child, innerGroup, grandchild, outside],
+    });
+
+    const ids = getLayerAndDescendantIds(doc, g.id);
+    expect(ids).toEqual(new Set([g.id, child.id, innerGroup.id, grandchild.id]));
+    expect(ids.has(outside.id)).toBe(false);
+  });
+
+  it('includes an id with no matching layer (operates purely on parentId links)', () => {
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [] });
+    expect(getLayerAndDescendantIds(doc, 'ghost')).toEqual(new Set(['ghost']));
+  });
+});
+
+describe('getLayerDepth', () => {
+  it('reports 0 for a top-level layer', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    expect(getLayerDepth(doc, a)).toBe(0);
+  });
+
+  it('counts nesting depth through the parent chain', () => {
+    const g = group('g');
+    const inner = group('inner', g.id);
+    const leaf = raster('leaf', inner.id);
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [g, inner, leaf] });
+    expect(getLayerDepth(doc, leaf)).toBe(2);
+    expect(getLayerDepth(doc, inner)).toBe(1);
+  });
+
+  it('stops counting when a parent id is dangling', () => {
+    const orphan = raster('orphan', 'no-such-parent');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [orphan] });
+    expect(getLayerDepth(doc, orphan)).toBe(0);
+  });
+});
+
+describe('getLayerChildren', () => {
+  it('returns top-level layers for a null parent', () => {
+    const a = raster('a');
+    const g = group('g');
+    const child = raster('child', g.id);
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, g, child] });
+    expect(getLayerChildren(doc, null)).toEqual([a, g]);
+  });
+
+  it('returns only the direct children of a parent', () => {
+    const g = group('g');
+    const child = raster('child', g.id);
+    const inner = group('inner', g.id);
+    const grandchild = raster('grandchild', inner.id);
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [g, child, inner, grandchild] });
+    expect(getLayerChildren(doc, g.id)).toEqual([child, inner]);
+    expect(getLayerChildren(doc, inner.id)).toEqual([grandchild]);
+  });
+});
+
+describe('flattenLayerTreeTopDown', () => {
+  it('emits top-level layers in reverse array order (topmost first)', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const c = raster('c');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b, c] });
+    expect(flattenLayerTreeTopDown(doc).map((l) => l.id)).toEqual([c.id, b.id, a.id]);
+  });
+
+  it('descends into expanded groups but skips collapsed groups', () => {
+    const expanded = createGroupLayer({ name: 'open', width: 1, height: 1, collapsed: false });
+    const expandedChild = raster('open-child', expanded.id);
+    const collapsed = createGroupLayer({ name: 'closed', width: 1, height: 1, collapsed: true });
+    const collapsedChild = raster('closed-child', collapsed.id);
+    const doc = createDocument({
+      name: 'x',
+      width: 1,
+      height: 1,
+      layers: [expanded, expandedChild, collapsed, collapsedChild],
+    });
+
+    const flat = flattenLayerTreeTopDown(doc).map((l) => l.id);
+    // closed group is on top (last in array), then open group with its child
+    expect(flat).toEqual([collapsed.id, expanded.id, expandedChild.id]);
+    expect(flat).not.toContain(collapsedChild.id);
+  });
+});
+
+describe('reorderLayer', () => {
+  it('moves a layer to a new index', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const c = raster('c');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b, c] });
+    const next = reorderLayer(doc, a.id, 2);
+    expect(next.layers.map((l) => l.id)).toEqual([b.id, c.id, a.id]);
+    expect(next.revision).toBe(doc.revision + 1);
+  });
+
+  it('clamps a too-large target index to the end', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b] });
+    const next = reorderLayer(doc, a.id, 99);
+    expect(next.layers.map((l) => l.id)).toEqual([b.id, a.id]);
+  });
+
+  it('clamps a negative target index to the start', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b] });
+    const next = reorderLayer(doc, b.id, -5);
+    expect(next.layers.map((l) => l.id)).toEqual([b.id, a.id]);
+  });
+
+  it('returns the SAME document (no-op) when the layer id is unknown', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a] });
+    const next = reorderLayer(doc, 'missing', 0);
+    expect(next).toBe(doc);
+    expect(next.revision).toBe(doc.revision);
+  });
+
+  it('does not mutate the original layer array', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b] });
+    reorderLayer(doc, a.id, 1);
+    expect(doc.layers.map((l) => l.id)).toEqual([a.id, b.id]);
+  });
+});
+
+describe('setDocumentActiveLayer', () => {
+  it('sets the active layer when the id exists', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: a.id });
+    const next = setDocumentActiveLayer(doc, b.id);
+    expect(next.activeLayerId).toBe(b.id);
+  });
+
+  it('does NOT bump the revision (active layer is view-state, not a mutation)', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: a.id });
+    const next = setDocumentActiveLayer(doc, b.id);
+    expect(next.revision).toBe(doc.revision);
+  });
+
+  it('returns the SAME document (no-op) when the id is unknown', () => {
+    const a = raster('a');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a], activeLayerId: a.id });
+    const next = setDocumentActiveLayer(doc, 'missing');
+    expect(next).toBe(doc);
+    expect(next.activeLayerId).toBe(a.id);
+  });
+
+  it('does not mutate the original document', () => {
+    const a = raster('a');
+    const b = raster('b');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: a.id });
+    setDocumentActiveLayer(doc, b.id);
+    expect(doc.activeLayerId).toBe(a.id);
+  });
+});
+
+describe('setDocumentSelection', () => {
+  it('sets a selection and bumps the revision', () => {
+    const doc = createBlankDocument(10, 10);
+    const selection = { x: 0, y: 0, width: 5, height: 5 } as unknown as NonNullable<
+      ReturnType<typeof setDocumentSelection>['selection']
+    >;
+    const next = setDocumentSelection(doc, selection);
+    expect(next.selection).toBe(selection);
+    expect(next.revision).toBe(doc.revision + 1);
+  });
+
+  it('clears the selection and still bumps the revision', () => {
+    const doc = createBlankDocument(10, 10);
+    const next = setDocumentSelection(doc, null);
+    expect(next.selection).toBeNull();
+    expect(next.revision).toBe(doc.revision + 1);
+  });
+
+  it('does not mutate the original document', () => {
+    const doc = createBlankDocument(10, 10);
+    const beforeRev = doc.revision;
+    setDocumentSelection(doc, null);
+    expect(doc.revision).toBe(beforeRev);
+  });
+});

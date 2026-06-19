@@ -23,7 +23,7 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
   (canvas2d only for incidental UI like marching-ants overlay if convenient).
 - **No WASM build step** for now (no toolchain). CPU ops that aren't GPU-friendly (flood fill,
   histogram) are TypeScript, written to be hot-path efficient (typed arrays, no per-pixel allocs).
-- Package manager: **npm**. Node 26 is available.
+- Package manager: **npm**. Requires Node 20+ (see `engines`); the dev environment runs Node 26.
 
 ## Color & pipeline philosophy (match GEGL/GIMP)
 - Composite and filter in **linear-light RGB**; convert sRGB→linear on input, linear→sRGB for
@@ -66,7 +66,7 @@ src/
   tools/             # brush, eraser, bucket, gradient, marquee, lasso, wand, crop, transform
   ui/                # React components
     layout/          # AppShell, MenuBar, ToolOptionsBar, Toolbar, StatusBar, PanelDock
-    panels/          # LayersPanel, AdjustmentsPanel/Properties, HistoryPanel, ColorPanel, NavigatorPanel
+    panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
     canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
   lib/               # file io (open/export), image decode, color utils, math, keymap

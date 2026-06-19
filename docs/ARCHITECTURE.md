@@ -70,13 +70,18 @@ The layer model uses straight alpha. Blend/composite code premultiplies only whe
 
 src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
 
-Current operation categories include:
+There are 50 operations across eight categories (registry.ts is the authoritative inventory):
 
-- Tone: brightness/contrast, levels, curves, exposure, threshold, invert, desaturate, posterize, clarity.
-- Color: hue/saturation, color balance, vibrance, temperature, black and white, channel mixer, gradient map, photo filter, color fill, split toning.
-- Blur and sharpen: gaussian blur, box blur, motion blur, unsharp mask, sharpen.
-- Noise and pixel: RGB/HSV noise, film grain, pixelize.
-- Stylize and distort: solarize, vignette, emboss, edge detect, glow, halftone, twirl, ripple, pinch/bulge, polar coordinates, chromatic aberration, kaleidoscope.
+- Tone (9): brightness-contrast, levels, curves, exposure, threshold, desaturate, posterize, solarize, clarity.
+- Color (10): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning.
+- Blur (4): gaussian blur, box blur, motion blur, tilt-shift.
+- Sharpen (3): unsharp mask, sharpen, high pass.
+- Noise (3): RGB noise, HSV noise, film grain.
+- Pixel (1): pixelize.
+- Stylize (14): vignette, emboss, edge detect, glow, halftone, oil paint, scanlines, comic, sketch, dither, lens flare, light leak, clouds, glitch.
+- Distort (6): twirl, ripple, pinch/bulge, polar coordinates, chromatic aberration, kaleidoscope.
+
+Each node also carries an optional `opacity` (Fade) that mixes its output with its input in linear light.
 
 Adding an operation usually means:
 
