@@ -14,6 +14,7 @@ export interface ExportRequest {
   format: ExportFormat;
   quality: number;
   scale?: number;
+  background?: 'transparent' | 'white' | 'black';
 }
 
 export interface SizeRequest {

@@ -14,6 +14,8 @@ export interface EncodeOptions {
   matte?: readonly [number, number, number];
   /** Output scale factor relative to the source pixels (1 = native). */
   scale?: number;
+  /** Flatten alpha onto the matte color even for alpha-capable formats (PNG/WebP). JPEG always flattens. */
+  flattenAlpha?: boolean;
 }
 
 const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000;
@@ -43,18 +45,17 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     throw new Error('Pixel buffer size does not match export dimensions.');
   }
 
+  const flatten = options.format === 'jpeg' || options.flattenAlpha === true;
   const imageData = new ImageData(
     new Uint8ClampedArray(
-      options.format === 'jpeg'
-        ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255])
-        : pixels.data,
+      flatten ? flattenAlphaForOpaqueFormat(pixels.data, options.matte ?? [255, 255, 255]) : pixels.data,
     ),
     pixels.width,
     pixels.height,
   );
   const mimeType = exportMimeType(options.format);
   const quality = options.format === 'png' ? undefined : Math.min(1, Math.max(0, options.quality ?? 0.92));
-  const alpha = options.format !== 'jpeg';
+  const alpha = options.format !== 'jpeg' && !flatten;
   const scale = options.scale && options.scale > 0 ? options.scale : 1;
   const targetWidth = Math.max(1, Math.round(pixels.width * scale));
   const targetHeight = Math.max(1, Math.round(pixels.height * scale));
