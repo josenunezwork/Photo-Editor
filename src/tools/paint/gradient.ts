@@ -1,4 +1,4 @@
-import { hexToRgba, linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color';
+import { hexToRgba, srgbToLinearChannel } from '@/lib/color';
 import { selectionValueAt, type Selection } from '@/model/Selection';
 
 export type GradientShape = 'linear' | 'radial' | 'conical' | 'reflected';
@@ -140,8 +140,4 @@ function ditherNoise(x: number, y: number): number {
 
 function toByte(linearValue: number): number {
   return Math.round(Math.min(1, Math.max(0, linearValue)) * 255);
-}
-
-export function linearByteToSrgb(byte: number): number {
-  return Math.round(linearToSrgbChannel(byte / 255) * 255);
 }

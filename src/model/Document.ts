@@ -81,22 +81,6 @@ export function addLayer(document: Document, layer: Layer): Document {
   });
 }
 
-export function removeLayer(document: Document, layerId: string): Document {
-  const ids = getLayerAndDescendantIds(document, layerId);
-  const layers = document.layers.filter((layer) => !ids.has(layer.id));
-  const activeLayerId = document.activeLayerId === layerId
-    ? layers.length > 0
-      ? layers[layers.length - 1].id
-      : null
-    : document.activeLayerId;
-
-  return bumpRevision({
-    ...document,
-    layers,
-    activeLayerId,
-  });
-}
-
 export function updateLayer(document: Document, layerId: string, updater: (layer: Layer) => Layer): Document {
   let changed = false;
   const layers = document.layers.map((layer) => {
@@ -198,10 +182,6 @@ export function setDocumentActiveLayer(document: Document, layerId: string): Doc
     ...document,
     activeLayerId: layerId,
   };
-}
-
-export function findActiveLayer(document: Document): Layer | null {
-  return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
 }
 
 export function setDocumentSelection(document: Document, selection: Selection | null): Document {

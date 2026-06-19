@@ -119,27 +119,6 @@ export function selectByColor(source: PixelBuffer, referenceIndex: number, optio
   return createSelectionFromMask(source.width, source.height, mask);
 }
 
-export function selectByReferenceColor(
-  source: PixelBuffer,
-  reference: readonly [number, number, number, number],
-  options: Omit<FuzzySelectOptions, 'diagonal'>,
-): Selection {
-  const threshold = Math.min(1, Math.max(0, options.threshold / 255)) + 0.0001;
-  const mask = new Float32Array(source.width * source.height);
-  const color = new Uint8Array([
-    Math.round(reference[0] * 255),
-    Math.round(reference[1] * 255),
-    Math.round(reference[2] * 255),
-    Math.round(reference[3] * 255),
-  ]);
-
-  for (let index = 0; index < mask.length; index += 1) {
-    mask[index] = selectValue(pixelDifferenceAgainstColor(source.data, color, index * 4, options.criterion), threshold, options.antialias);
-  }
-
-  return createSelectionFromMask(source.width, source.height, mask);
-}
-
 function selectValue(diff: number, threshold: number, antialias: boolean): number {
   if (antialias && threshold > 0) {
     const aa = 1.5 - diff / threshold;
@@ -195,55 +174,6 @@ function pixelDifference(data: Uint8Array | Uint8ClampedArray, a: number, b: num
     Math.abs(channel(data, a) - channel(data, b)),
     Math.abs(channel(data, a + 1) - channel(data, b + 1)),
     Math.abs(channel(data, a + 2) - channel(data, b + 2)),
-  );
-}
-
-function pixelDifferenceAgainstColor(
-  data: Uint8Array | Uint8ClampedArray,
-  color: Uint8Array,
-  b: number,
-  criterion: SelectCriterion,
-): number {
-  if (criterion === 'red') {
-    return Math.abs(channel(color, 0) - channel(data, b));
-  }
-
-  if (criterion === 'green') {
-    return Math.abs(channel(color, 1) - channel(data, b + 1));
-  }
-
-  if (criterion === 'blue') {
-    return Math.abs(channel(color, 2) - channel(data, b + 2));
-  }
-
-  if (criterion === 'alpha') {
-    return Math.abs(channel(color, 3) - channel(data, b + 3));
-  }
-
-  if (criterion === 'hue' || criterion === 'saturation' || criterion === 'value') {
-    const hsvA = rgbToHsv(channel(color, 0), channel(color, 1), channel(color, 2));
-    const hsvB = rgbToHsv(channel(data, b), channel(data, b + 1), channel(data, b + 2));
-
-    if (criterion === 'hue') {
-      if ((hsvA.s <= EPSILON) !== (hsvB.s <= EPSILON)) {
-        return 10;
-      }
-
-      const m = Math.abs(hsvA.h - hsvB.h);
-      return Math.min(m, 1 - m);
-    }
-
-    if (criterion === 'saturation') {
-      return Math.abs(hsvA.s - hsvB.s);
-    }
-
-    return Math.abs(hsvA.v - hsvB.v);
-  }
-
-  return Math.max(
-    Math.abs(channel(color, 0) - channel(data, b)),
-    Math.abs(channel(color, 1) - channel(data, b + 1)),
-    Math.abs(channel(color, 2) - channel(data, b + 2)),
   );
 }
 
