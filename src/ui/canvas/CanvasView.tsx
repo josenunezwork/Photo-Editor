@@ -19,7 +19,7 @@ import { createSampleDocument } from '@/lib/image/sample';
 import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
 import { useEditorStore, type CursorPosition, type LayerThumbnail } from '@/state/editorStore';
 import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
-import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple } from '@/lib/color';
+import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
 import { isEditableTarget } from '@/lib/keymap';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
@@ -1060,6 +1060,17 @@ export function CanvasView() {
 
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
+
+      if (
+        !Number.isFinite(safeWidth) ||
+        !Number.isFinite(safeHeight) ||
+        safeWidth > compositor.caps.maxTextureSize ||
+        safeHeight > compositor.caps.maxTextureSize
+      ) {
+        showToast(`Canvas size must be between 1 and ${compositor.caps.maxTextureSize}px per side.`, 'error');
+        return;
+      }
+
       const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
       const nextDocument = createDocument({
         name: 'Untitled',
@@ -1852,7 +1863,14 @@ export function CanvasView() {
         return;
       }
 
-      const color = compositor.sampleCompositePixel(currentDocument, Math.floor(docPoint.x), Math.floor(docPoint.y));
+      let color: RgbaColor | null = null;
+
+      try {
+        color = compositor.sampleCompositePixel(currentDocument, Math.floor(docPoint.x), Math.floor(docPoint.y));
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Could not sample that pixel.', 'error');
+        return;
+      }
 
       if (!color) {
         return;
@@ -1864,7 +1882,7 @@ export function CanvasView() {
         setForegroundColor(rgbaToHex(color));
       }
     },
-    [setBackgroundColor, setForegroundColor],
+    [setBackgroundColor, setForegroundColor, showToast],
   );
 
   const commitGradient = useCallback(

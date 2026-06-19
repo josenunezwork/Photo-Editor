@@ -1,6 +1,6 @@
 import { useEditorStore } from '@/state/editorStore';
 import { NumberInput } from '@/ui/primitives';
-import { hexToRgba } from '@/lib/color';
+import { hexToRgba, rgbToHsv } from '@/lib/color';
 
 export function ColorPanel() {
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
@@ -8,6 +8,7 @@ export function ColorPanel() {
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const fg = hexToRgba(foregroundColor);
+  const hsv = rgbToHsv(fg.r, fg.g, fg.b);
 
   return (
     <div className="space-y-3 p-3">
@@ -44,9 +45,9 @@ export function ColorPanel() {
         <NumberInput label="B" max={255} min={0} value={Math.round(fg.b * 255)} readOnly />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <NumberInput label="H" max={360} min={0} value={218} readOnly />
-        <NumberInput label="S" max={100} min={0} value={4} readOnly />
-        <NumberInput label="V" max={100} min={0} value={96} readOnly />
+        <NumberInput label="H" max={360} min={0} value={Math.round(hsv.h)} readOnly />
+        <NumberInput label="S" max={100} min={0} value={Math.round(hsv.s * 100)} readOnly />
+        <NumberInput label="V" max={100} min={0} value={Math.round(hsv.v * 100)} readOnly />
       </div>
     </div>
   );

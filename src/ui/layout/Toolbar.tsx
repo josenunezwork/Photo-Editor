@@ -92,6 +92,7 @@ export function Toolbar() {
           style={{ backgroundColor }}
         >
           <input
+            aria-label="Background color"
             className="h-full w-full cursor-pointer opacity-0"
             onChange={(event) => setBackgroundColor(event.currentTarget.value)}
             type="color"
@@ -104,6 +105,7 @@ export function Toolbar() {
           style={{ backgroundColor: foregroundColor }}
         >
           <input
+            aria-label="Foreground color"
             className="h-full w-full cursor-pointer opacity-0"
             onChange={(event) => setForegroundColor(event.currentTarget.value)}
             type="color"
