@@ -24,7 +24,7 @@ import { isEditableTarget } from '@/lib/keymap';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
-import { downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import {
   createGimpshopArchive,
@@ -1142,7 +1142,7 @@ export function CanvasView() {
   }, [markDocumentSaved, rememberRecentFile, showToast]);
 
   const exportComposite = useCallback(
-    async ({ format, quality }: ExportRequest) => {
+    async ({ format, quality, scale }: ExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -1153,7 +1153,7 @@ export function CanvasView() {
       try {
         checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Export image');
         const pixels = compositor.readCompositePixelsSrgb(currentDocument);
-        const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255] });
+        const blob = await encodePixelsToBlob(pixels, { format, quality, matte: [255, 255, 255], scale });
         const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
         downloadBlob(blob, fileName);
         rememberRecentFile(fileName, 'export');
@@ -1168,6 +1168,25 @@ export function CanvasView() {
   const quickExportPng = useCallback(async () => {
     await exportComposite({ format: 'png', quality: 1 });
   }, [exportComposite]);
+
+  const copyCompositeToClipboard = useCallback(async () => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Copy image');
+      const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+      const blob = await encodePixelsToBlob(pixels, { format: 'png' });
+      await copyImageBlobToClipboard(blob);
+      showToast('Copied image to clipboard', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Copy to clipboard failed.', 'error');
+    }
+  }, [showToast]);
 
   const resizeCanvasAction = useCallback(
     ({ width, height }: SizeRequest) => {
@@ -1405,6 +1424,7 @@ export function CanvasView() {
       saveProject,
       exportComposite,
       quickExportPng,
+      copyCompositeToClipboard,
       resizeCanvas: resizeCanvasAction,
       scaleImage,
       cropToSelection,
@@ -1418,6 +1438,7 @@ export function CanvasView() {
     return () => setCanvasActions(null);
   }, [
     actualSize,
+    copyCompositeToClipboard,
     createNewDocument,
     createSample,
     cropToSelection,

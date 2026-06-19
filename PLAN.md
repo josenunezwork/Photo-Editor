@@ -316,3 +316,13 @@ displaced horizontally by amount, with RGB channel separation (rgbShift) for chr
 seed. Distinct from the radial chromatic-aberration. Verified visible band displacement + cyan/magenta fringe;
 console clean. Note: caught a GLSL ES reserved-word bug in verification (`active` is reserved) → renamed to
 `gate`; this is exactly why each op is exercised in-browser, not just type-checked.
+
+## I29 — Export at scale + Copy to Clipboard  ✅
+Export & sharing upgrades. (1) Export As gains a **Scale** factor (25/50/100/200/300%) with a live target-size
+readout (px). encode.ts resamples via a 2nd canvas drawImage (high-quality smoothing); the unscaled path is
+preserved byte-for-byte (so .gimpshop asset save, which calls encodePixelsToBlob without scale, is unchanged).
+(2) New **File ▸ Copy to Clipboard** — flattens the composite to PNG and writes it to the system clipboard via
+`navigator.clipboard.write([ClipboardItem])`, guarded for unsupported browsers + wrapped in a toast.
+Verified: scale dims exact (100×60 → 50×30 / 100×60 / 200×120; webp+jpeg at scale valid); native path
+unchanged; clipboard write reaches the browser API (headless eval blocks it with NotAllowedError/focus as
+expected — succeeds on a real user gesture). Build + console clean.
