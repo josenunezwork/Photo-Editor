@@ -2138,3 +2138,21 @@ basis of skin smoothing and denoise). `src/lib/bilateral.ts` (cross-channel join
 tests (uniform no-op, **hard-edge preserved unlike a plain blur**, noise-variance reduction, alpha +
 byte validity, determinism). Integrated as Image ▸ Surface Blur via the shared `runWholeLayerPixelOp`,
 undoable. Verified in-browser (commits, clean console). Build clean; **1008 tests green**.
+
+## PT15 — Pixel Sort (glitch art)  ✅
+The trendy glitch-art technique (Kim Asendorf): each row/column is scanned for contiguous spans whose
+luma falls inside a threshold band, and the pixels in each span are sorted by luma — mid-tones "melt"
+into smooth luminance streaks while out-of-band pixels anchor the structure. Whole RGBA pixels move,
+so colour + alpha travel with their luma. `src/lib/pixelSort.ts` + 6 unit tests (span sort asc/desc,
+out-of-band anchors stay put, vertical mode, whole-pixel move, uniform no-op + determinism). Image ▸
+Pixel Sort via the shared `runWholeLayerPixelOp`, undoable. Verified in-browser — the signature
+horizontal luminance streaking renders correctly; clean console. Build clean; **1014 tests green**.
+
+---
+### Algorithm portfolio (PT7–PT15 summary)
+Eight famous image algorithms implemented from scratch this phase, each pure / deterministic /
+unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
+**PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
+**Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur), and
+**pixel sort** (glitch). Shared, tested integration helpers: `fillSelectionRegion`/`runSelectionFill`
+(selection fills) and `runWholeLayerPixelOp` (whole-layer pixel ops).

@@ -140,6 +140,8 @@ Available transform/image operations include:
   a pasted element sit in the same colour world as the background. It needs a raster layer below.
 - Surface Blur (Image menu): a bilateral (edge-preserving) blur on the active raster layer. It smooths
   noise and fine texture while keeping strong edges sharp — good for skin smoothing and denoise.
+- Pixel Sort (Image menu): a glitch-art effect that sorts horizontal spans of mid-tone pixels by
+  brightness, producing melting luminance streaks. Applies to the active raster layer and is undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
