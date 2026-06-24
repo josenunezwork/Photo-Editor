@@ -81,7 +81,7 @@ export type ToolId =
   | 'zoom'
   | 'hand';
 
-export type PanelId = 'layers' | 'properties' | 'history' | 'color';
+export type PanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes';
 
 export interface Viewport {
   zoom: number;
@@ -253,6 +253,14 @@ export interface LayerResourceBridge {
   invalidateEffectCache: (nodeId: string) => void;
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
+  captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
+}
+
+/** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
+export interface ScopeSourceData {
+  width: number;
+  height: number;
+  data: Uint8Array;
 }
 
 interface OpacityDraft {
@@ -282,6 +290,9 @@ const DEFAULT_COLLAPSED_PANELS: Record<PanelId, boolean> = {
   properties: false,
   history: false,
   color: false,
+  // Scopes start collapsed: they are a power-user readout and run a per-edit
+  // GPU readback only while the panel is open.
+  scopes: true,
 };
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {

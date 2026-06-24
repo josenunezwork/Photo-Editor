@@ -59,4 +59,17 @@ describe('panelDockBadgeMeta', () => {
       tooltip: '8 saved colors and 4 recent colors',
     });
   });
+
+  it('summarizes the scopes panel availability', () => {
+    expect(panelDockBadgeMeta('scopes', baseInput)).toEqual({
+      ariaLabel: 'Live scopes for the composite',
+      label: 'RGB',
+      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+    });
+    expect(panelDockBadgeMeta('scopes', { ...baseInput, hasDocument: false })).toEqual({
+      ariaLabel: 'No document open',
+      label: '—',
+      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+    });
+  });
 });
