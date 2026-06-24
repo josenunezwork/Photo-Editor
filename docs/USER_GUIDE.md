@@ -46,9 +46,9 @@ Raster layers hold pixels. Group layers organize layers. Adjustment layers apply
 
 The Properties panel edits the selected layer's effect stack. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the layer without baking the result into pixels.
 
-There are 50 operations across eight categories:
+There are 52 operations across eight categories:
 
-- Tone (9): Brightness-Contrast, Levels, Curves, Exposure, Threshold, Desaturate, Posterize, Solarize, Clarity.
+- Tone (11): Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Linear Invert, Desaturate, Posterize, Solarize, Clarity.
 - Color (10): Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black & White, Channel Mixer, Gradient Map, Photo Filter, Color Fill, Split Toning.
 - Blur (4): Gaussian Blur, Box Blur, Motion Blur, Tilt-Shift.
 - Sharpen (3): Unsharp Mask, Sharpen, High Pass.

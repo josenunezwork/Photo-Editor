@@ -1834,3 +1834,32 @@ discoverable from keyboard focus as well as hover without pretending opacity can
 Layers and History search now use a shared compact SearchInput primitive with a focusable disabled readout path. The
 no-document layer search and no-document/no-edits history search states carry tested reason copy, so dimmed search
 fields explain themselves from keyboard focus instead of becoming silent panel chrome.
+
+---
+# Resume-grade hardening (R6)
+
+## R6 — Ship it: PWA, deploy, presentation, and a fresh audit  ✅
+Turned the editor from a local-only dev app into a presentable, shippable product, and re-audited the
+post-I116 surface.
+- **Installable PWA + offline.** `public/manifest.webmanifest` (standalone, theme/background colors,
+  categories) + app icons (SVG, 192/512 PNG, 512 maskable, rasterized from the source mark). `public/sw.js`
+  is a stale-while-revalidate service worker registered from `main.tsx` in production only (resolved against
+  `BASE_URL`). Verified end-to-end on the production preview: manifest + all four icons resolve, the SW
+  activates and controls the page, and a reload caches the full app shell (HTML + every JS/CSS chunk) for
+  offline use.
+- **Deploy.** `base: './'` (one build runs from a Pages subpath, a root domain, or local preview);
+  `.github/workflows/deploy.yml` builds, type-checks, tests, and publishes `dist/` to GitHub Pages on `main`.
+- **Build chunking.** Rollup `manualChunks` peels Radix + the icon set into long-lived cache chunks; the main
+  app chunk drops 940 kB → 605 kB and the bundle-size warning is gone (no circular-chunk warning either).
+- **Feature-stat generator.** `scripts/stats.ts` (`npm run stats`) computes ops/blend-modes/presets/styles
+  counts from the runtime registries so docs can't drift; it immediately caught a stale "50 ops" (actually 52
+  — Tone has Invert + Linear Invert). README/USER_GUIDE/ARCHITECTURE corrected.
+- **Coverage gate.** `vitest` coverage thresholds (78% stmts / 85% branch / 80% fn, below current 82/90/87);
+  CI now runs `test:coverage` + `stats` + build.
+- **README rebuilt** for reviewers: live-demo + PWA story, accurate generated counts, "why this is hard",
+  Mermaid architecture/pipeline diagrams, badges.
+- **Adversarial a11y/correctness audit** (8-agent workflow, 6 dimensions, adversarial verification) of the
+  whole I31–I298 surface + core engine: **2 confirmed findings, 0 false positives** — both in the command
+  palette (Home/End swallowed the text caret; `aria-expanded`/`aria-controls` were static). Both fixed and
+  runtime-verified. Clean bill of health on engine/FBO lifecycle, serialization round-trip, store/history,
+  and tool math.

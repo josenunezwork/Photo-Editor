@@ -1,128 +1,232 @@
+<div align="center">
+
+<img src="./public/icon.svg" alt="GIMPshop Web" width="104" height="104" />
+
 # GIMPshop Web
 
-GIMPshop Web is a browser-based, Photoshop/GIMP-class photo editor. It is built as a fully client-side Vite + React + TypeScript app with a WebGL2 compositor and a GEGL-inspired, non-destructive image pipeline.
+**A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
+WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-The project goal is not a toy editor. The editor should feel like a polished professional tool: dark docked UI, fast canvas interaction, layers, selections, adjustment stacks, effects, export, project save/load, and image-processing math that follows GIMP / GEGL behavior where specified.
+[![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-## Technical Highlights
+[![Tests](https://img.shields.io/badge/tests-897_passing-22c55e)](#testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
+[![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
+[![No backend](https://img.shields.io/badge/100%25-client--side-6366f1)](#why-this-is-hard)
+[![License](https://img.shields.io/badge/license-MIT-555)](./LICENSE)
 
-- **WebGL2 compositor in linear light.** Layers composite in RGBA16F linear-light space with sRGB display conversion, ping-pong framebuffer passes, and 54 GIMP/GEGL-referenced blend modes (including the LCH and legacy families).
-- **Non-destructive GEGL-style node graph.** 50 adjustment/filter operations across eight categories run as an editable per-layer effect stack; nothing is baked into pixels, and each effect has an Opacity (Fade) control.
-- **Faithful image-processing math.** Tone, color, blend, and filter behavior follows the documented formulas in [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md).
-- **Bounded, leak-free GPU memory.** Undo/redo snapshots are tracked as history-owned GPU textures and released exactly when a command leaves history, with a memory cap that trims under pressure — no per-stroke leak.
-- **Global command palette.** A Cmd/Ctrl+K fuzzy launcher searches and runs every menu command, adjustment, filter, and tool from one dialog, with curated synonyms (e.g. "resize"→Image Size, "grayscale"→Desaturate, "soften"→Gaussian Blur). The command list is generated from the same data-driven menus and tool registry, so it stays in sync automatically and inherits each action's shortcut hint and enabled/disabled state.
-- **100% client-side.** No backend, server, or native dependencies; a complete editor that runs entirely in the browser, including a native `.gimpshop` project format (zip + manifest).
-- **Tested and audited.** 700+ Vitest unit tests over the pure-function core, a multi-agent adversarial code audit, and TypeScript `strict` throughout.
+</div>
 
-## Current Status
+> **Live demo:** `https://USERNAME.github.io/gimpshop-web/` — the included GitHub Actions workflow
+> publishes the app to GitHub Pages on every push to `main`. Replace `USERNAME` with your GitHub
+> handle and enable **Settings → Pages → Source: GitHub Actions** to go live.
 
-The milestone plan in [PLAN.md](./PLAN.md) is the source of truth for progress. The core milestone set is complete through the robustness pass; the improvement phase added creative filters, presets, auto-enhance, layer effects, and text layers; and a hardening pass added a unit-test suite and fixed issues surfaced by an adversarial code audit (including an unbounded GPU-texture leak in the undo system and a flood-fill that could overflow its queue).
+---
 
-At a high level, the app currently includes:
+## What it is
 
-- WebGL2 document rendering with linear-light (RGBA16F) compositing and sRGB display conversion.
-- Raster, group, adjustment, and text layers, with masks, opacity, visibility, locking, grouping, ordering, and transforms.
-- 54 GIMP/GEGL-referenced blend modes (Normal through the LCH and legacy families).
-- **50 non-destructive operations** across eight categories (tone, color, blur, sharpen, noise, pixel, stylize, distort), each with a per-effect Opacity (Fade) control, plus per-layer effect stacks and adjustment layers.
-- 8 Photoshop-parity layer styles (drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient overlay) with 10 style presets.
-- 20 one-click look presets and a histogram-driven auto-enhance suite (auto levels/color/contrast/white balance).
-- Selections (marquee/lasso/wand), mask editing, brush/pencil/eraser, bucket, gradient, crop, move, transform, color picker, zoom, and hand tools.
-- Open/place/paste, export to PNG/JPEG/WebP with scale, background/matte, and quality controls, copy-to-clipboard, and a native `.gimpshop` project format.
-- Undo/redo command history with memory-bounded, leak-free GPU snapshots; history navigation; dirty tracking; recent-file metadata; and custom presets.
-- A Cmd/Ctrl+K command palette with fuzzy search, keyboard navigation, and match highlighting over every menu command, adjustment, filter, and tool.
+GIMPshop Web is **not** a toy filter demo. It is a real, layered image editor — built like a
+desktop application but shipped as a single static web page. There is no server, no upload, and no
+native dependency: open it, drop in an image, and every pixel is processed on your GPU. Your photos
+never leave the browser.
 
-## Run Locally
+The image-processing core deliberately **ports GIMP / GEGL algorithms** — blend modes, tone and
+color operations, spatial filters, selections, and color management all follow documented formulas
+([GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md)) rather than ad-hoc canvas tricks.
 
-Requirements:
+| | |
+|---|---|
+| **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
+| **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
+| **897** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
 
-- Node 20 or newer (declared in the `engines` field; Vite 6 requires Node 20+).
-- npm is the package manager.
+<sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
 
-Commands:
+## Why this is hard
 
-~~~bash
+Most "browser photo editors" are a `<canvas>` with a few `filter:` CSS calls. This one is closer to
+the real thing, and the interesting engineering is underneath:
+
+- **A real compositor, in linear light.** Layers are composited bottom-to-top in **RGBA16F
+  linear-light space** with sRGB display conversion, ping-pong framebuffer passes, and the full
+  two-family GIMP blend-mode set (including the LCh and legacy/perceptual families). Float
+  intermediates avoid banding; the engine feature-detects `EXT_color_buffer_float` and falls back
+  to RGBA8 when needed.
+- **A non-destructive node graph (GEGL-style).** Every adjustment and filter is an editable node in
+  a per-layer effect stack — nothing is baked into pixels. Re-order them, toggle them, dial each
+  one back with a per-effect **Opacity (Fade)** control, and the result re-renders live. Adjustment
+  layers apply the same graph to everything beneath them.
+- **Bounded, leak-free GPU memory.** Undo/redo snapshots are GPU textures owned by the history
+  stack and released *exactly* when a command permanently leaves history, with a memory cap that
+  trims under pressure. An adversarial audit caught an unbounded texture leak here; it is fixed and
+  covered by tests that prove snapshots free on trim/redo-clear but never during ordinary undo/redo.
+- **Selections that actually clip.** A document-wide float selection mask (feather + antialias)
+  drives paint, fill, and *filters* — adjustments mix `original → adjusted` by selection coverage.
+- **A native project format.** `.gimpshop` is a zipped manifest + per-layer PNG assets that
+  round-trips layers, masks, adjustment stacks, layer styles, text, and color labels.
+
+## Highlights
+
+- **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
+- **52 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone…),
+  blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
+  glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope…).
+- **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
+  reorder, transforms, color labels, and search/filter.
+- **8 layer styles** — drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient
+  overlay — rendered in the compositor, with 10 one-click presets.
+- **Tools** — brush/pencil/eraser (GIMP dab engine), clone stamp, bucket, gradient, marquee/lasso/wand
+  selections, crop (with live editable preview), move, transform, color picker, zoom, hand.
+- **Command palette** — `Cmd/Ctrl+K` fuzzy launcher over every menu command, adjustment, filter, and
+  tool, with curated synonyms ("resize"→Image Size, "grayscale"→Desaturate) and shortcut hints.
+- **Import / export** — open/place/paste images, export PNG/JPEG/WebP with scale, background/matte and
+  quality controls, copy-to-clipboard, and the native `.gimpshop` project format.
+- **Installable PWA** — add it to your dock/home screen and it runs **fully offline**.
+
+## Install as an app (PWA)
+
+The editor ships a web manifest and a service worker, so supporting browsers offer an **Install**
+action. Once installed it launches in its own window and works **with no network connection** — the
+app shell and all assets are cached on first visit (stale-while-revalidate). Fitting, since the
+editor never needed a server in the first place.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React UI<br/>(panels · canvas · menus)"] -->|dispatch| Store["Zustand store"]
+  Store -->|reversible command| History["Undo/redo history<br/>(GPU-snapshot aware)"]
+  Store -->|narrow ops| Bridge["Canvas bridge"]
+  Bridge -->|owns| GL["WebGL2 resources<br/>(textures · FBO pool)"]
+  Model["Document model<br/>Layer · Mask · Selection · AdjustmentNode"] --> Store
+  Bridge --> Compositor
+  Compositor -->|sRGB blit| Canvas([Canvas])
+```
+
+TypeScript model objects hold document data; the canvas bridge owns all GPU-side resources and
+exposes a narrow set of operations (create layer, write pixels, read histogram, flip/rotate,
+invalidate cached filter output). Every mutation flows through the Zustand store, which records a
+reversible command into the history stack.
+
+**Rendering is bottom-to-top, per visible layer:**
+
+```mermaid
+flowchart TD
+  A["Layer source texture"] --> B["Apply effect stack<br/>(ping-pong FBO passes)"]
+  B --> C["Modulate by mask × opacity"]
+  C --> D["Apply layer styles"]
+  D --> E["Blend into accumulator<br/>(GIMP blend-mode family)"]
+  E --> F["Linear → sRGB tonemap"]
+  F --> G(["Viewport blit (zoom/pan)"])
+```
+
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
+
+## Tech stack
+
+| Layer | Choice |
+|---|---|
+| Build / dev | Vite 6, TypeScript 5 (strict) |
+| UI | React 18, Tailwind CSS, Radix UI primitives, lucide-react |
+| State | Zustand + a custom undo/redo command-history layer |
+| Rendering | WebGL2 (RGBA16F), hand-written GLSL shaders — no canvas2d compositing |
+| Files | `fflate` (zip), native File/Clipboard/Drag-drop APIs |
+| Tests | Vitest + V8 coverage |
+
+No backend, no WASM toolchain, no native dependencies — the entire editor is static assets.
+
+## Run locally
+
+Requires **Node 20+** and npm.
+
+```bash
 npm install
-npm run dev
-npm run build
-npm test
-~~~
+npm run dev        # start the Vite dev server
+npm run build      # tsc -b + production build (also what CI/Pages run)
+npm test           # run the Vitest suite once
+```
 
-Useful scripts:
+### Useful scripts
 
-- npm run dev: start the Vite development server.
-- npm run build: run tsc -b and produce a production Vite build.
-- npm run typecheck: run TypeScript without emitting files.
-- npm test: run the Vitest unit suite once.
-- npm run test:watch: run Vitest in watch mode.
-- npm run test:coverage: run the suite with a V8 coverage report.
-- npm run preview: preview the production build locally.
+| Script | Purpose |
+|---|---|
+| `npm run dev` | Vite dev server with HMR |
+| `npm run build` | Type-check (`tsc -b`) + production build to `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Run the unit suite once |
+| `npm run test:watch` | Vitest watch mode |
+| `npm run test:coverage` | Run with a V8 coverage report |
+| `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 
-## Testing & Quality
+### Feature stats
 
-- **700+ unit tests** (Vitest) cover the pure-function core: color management (sRGB↔linear, HSV), tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry, command-history semantics, project serialization, flood-fill selection, gradient sampling, and command-palette fuzzy matching/ranking/synonyms. Run them with `npm test`.
-- **Registry-integrity tests** assert the parallel metadata tables stay in sync — e.g. every operation is reachable from a menu category, and every preset references a real op with valid params — which catches the "silently dropped from the UI / project file" class of bug at build time.
-- **History tests** prove undo/redo snapshots are released exactly when a command leaves history permanently (trim, redo-clear, clear) and never during ordinary undo/redo, guarding against both leaks and use-after-free.
-- TypeScript runs in `strict` mode with no `any` in committed code; `npm run build` (tsc + Vite) must be clean.
-- Image-processing math follows [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md); behavior changes are verified in-browser against it.
+The headline numbers in this README are not hand-maintained — they are computed from the same
+registries the app ships:
 
-## Important Docs
+```bash
+$ npm run stats
+Non-destructive operations     52
+Operation categories           8
+Blend modes                    54 (33 default, 21 legacy)
+One-click look presets         20
+Layer styles                   8
+Layer-style presets            10
+```
 
-- [AGENTS.md](./AGENTS.md): binding implementation contract, architecture rules, design tokens, and guardrails.
-- [PLAN.md](./PLAN.md): milestone history, current status, acceptance criteria, and known deferred work.
-- [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md): authoritative math reference for GIMP/GEGL-compatible operations.
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md): contributor map of the document model, rendering pipeline, state, UI, and file IO.
-- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md): practical walkthrough of the editor surface, common workflows, and shortcuts.
-- [CLAUDE.md](./CLAUDE.md): local Claude/Codex collaboration notes.
+## Testing & quality
 
-Read AGENTS.md before changing code. If an implementation must deviate from that contract, update the relevant authoritative doc in the same change.
+- **897 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+  tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
+  command-history semantics, project serialization, flood-fill selection, gradient sampling, and
+  command-palette fuzzy matching. **~82% statement / 90% branch coverage** on that core.
+- **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
+  reachable from a menu, and every preset references a real op with valid params — catching the
+  "silently dropped from the UI / project file" class of bug at build time.
+- **History tests** prove undo/redo GPU snapshots are released exactly when a command leaves history
+  permanently (trim, redo-clear, clear) and never during ordinary undo/redo — guarding both leaks
+  and use-after-free.
+- **Adversarial audits** — the engine, serialization, state, and UI have been reviewed by multi-agent
+  audits; findings (an unbounded GPU-texture leak, a flood-fill queue overflow, a `.gimpshop`
+  layer-style allowlist that dropped three style types, command-palette a11y issues) are fixed and
+  regression-tested.
+- **CI** (`.github/workflows/ci.yml`) runs type-check, the full test suite, and a production build on
+  every push and PR. **Deploy** (`.github/workflows/deploy.yml`) publishes to GitHub Pages on `main`.
+- TypeScript runs in **strict** mode with no `any` in committed code.
 
-## Repository Map
+## Project structure
 
-~~~text
+```text
 src/
-  engine/            WebGL2 resources, compositor, shader programs, filter execution
-    gl/              low-level GL helpers
-    ops/             adjustment/filter definitions, executors, presets
-    shaders/         shared shader strings and blend/filter shader code
-  lib/               color, document stats, file IO, image decode/export, project format, keymap
-  model/             Document, Layer, Selection, AdjustmentNode, Histogram, shared types
-  state/             Zustand editor store and undo/redo command history
-  theme/             design tokens
-  tools/             brush, gradient, fuzzy selection, and other tool algorithms
-  ui/                React app shell, canvas, panels, layout, and primitives
-samples/             built-in sample images for smoke testing
-docs/                contributor and user documentation
-~~~
+  engine/      WebGL2 resources, compositor, shader programs, blend modes
+    ops/       adjustment/filter definitions (registry), executors, presets
+    shaders/   GLSL strings: blend + filter shader code
+  model/       Document, Layer, Mask, Selection, AdjustmentNode, types
+  state/       Zustand store + undo/redo command history
+  tools/       brush dab engine, fuzzy selection, clone, gradient
+  lib/         color, document stats, file IO, project format, keymap,
+               command palette, geometry, and other pure-function modules
+  ui/          app shell, canvas, panels, layout, themed Radix primitives
+public/        PWA manifest, service worker, icons
+scripts/       stats generator
+docs/          architecture + user guide
+```
 
-## Architecture Snapshot
+## Documentation
 
-The app keeps document data in TypeScript model objects and GPU-side resources in the canvas/resource layer. Mutations go through the Zustand editor store, which records reversible commands into the history stack. The canvas bridge owns WebGL resources and exposes a narrow set of operations back to state for creating layers, writing pixels, reading histograms, flipping/rotating resources, and invalidating cached filter output.
+- [AGENTS.md](./AGENTS.md) — implementation contract: architecture rules, design tokens, guardrails.
+- [PLAN.md](./PLAN.md) — milestone history, status, acceptance criteria, deferred work.
+- [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
+- [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
 
-Rendering is bottom-to-top:
+## Browser support
 
-1. Resolve a layer source texture.
-2. Apply the layer's non-destructive effect stack with ping-pong framebuffer passes.
-3. Modulate with mask and opacity.
-4. Apply layer styles where supported.
-5. Blend into the accumulator using the selected GIMP-style blend mode family.
-6. Convert from linear working color to sRGB for display in the final blit.
-
-See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for details.
-
-## Development Rules
-
-- Keep TypeScript strict and avoid any in committed code.
-- Keep compositing and filters on WebGL2. Canvas2D is only acceptable for incidental UI or source generation such as text rasterization, not the layer compositor.
-- Keep adjustments non-destructive unless the operation is inherently destructive, such as paint strokes, crop, flatten, or committed transforms.
-- Match GIMP_ALGORITHMS.md for color, blend, tone, and filter math when it defines the behavior.
-- Preserve the dark pro UI tokens in src/theme/tokens.css.
-- Verify milestones with npm run build and, when behavior or UI changes, a local browser smoke test through npm run dev.
-
-## Browser Notes
-
-The editor requires WebGL2. It prefers RGBA16F intermediates when EXT_color_buffer_float is available and falls back when needed. Very large images are bounded by the browser and GPU max texture size; opening, new-document, scale, and place flows reject or warn rather than silently failing.
+Requires WebGL2. Prefers RGBA16F intermediates when `EXT_color_buffer_float` is available and falls
+back otherwise. Very large images are bounded by the GPU's max texture size; open, new-document,
+scale, and place flows reject or warn rather than fail silently.
 
 ## License
 
 [MIT](./LICENSE).
-

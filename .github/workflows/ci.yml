@@ -24,8 +24,11 @@ jobs:
       - name: Type-check
         run: npm run typecheck
 
-      - name: Unit tests
-        run: npm test
+      - name: Unit tests + coverage
+        run: npm run test:coverage
+
+      - name: Feature stats
+        run: npm run stats
 
       - name: Production build
         run: npm run build
