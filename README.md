@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./public/icon.svg" alt="GIMPshop Web" width="104" height="104" />
+<img src="./public/og-image.jpg" alt="GIMPshop Web — a Photoshop-class photo editor in the browser" width="680" />
 
 # GIMPshop Web
 
