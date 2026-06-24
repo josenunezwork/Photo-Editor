@@ -137,6 +137,7 @@ export function MenuBar() {
   const showRulers = useEditorStore((state) => state.showRulers);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const showPanels = useEditorStore((state) => state.showPanels);
+  const showPerfHud = useEditorStore((state) => state.showPerfHud);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
@@ -185,6 +186,7 @@ export function MenuBar() {
   const resetColors = useEditorStore((state) => state.resetColors);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
+  const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const resetWorkspace = useEditorStore((state) => state.resetWorkspace);
   const togglePanel = useEditorStore((state) => state.togglePanel);
@@ -890,6 +892,7 @@ export function MenuBar() {
         { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
         { label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
         { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
+        { label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
       ],
     },
     {

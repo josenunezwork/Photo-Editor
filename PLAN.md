@@ -1887,3 +1887,19 @@ only runs the readback while it is open (starts collapsed) and coalesces edit bu
 readback per animation frame. Registered across all three panel-id unions, the Window menu, the
 badge metadata, and workspace reset. Verified in-browser on the layered sample: waveform, parade,
 and vectorscope all render correctly with a clean console; 912 tests green.
+
+## PT2 — GPU performance profiler + benchmark  ✅
+Turned the "real-time" claim into a measurable, in-app fact.
+- **Compositor instrumentation.** `render()` records its CPU-submit time into a rolling
+  ring-buffer accumulator; `getPerfStats()` exposes last/avg/min/max frame ms and the implied FPS.
+- **True throughput benchmark.** `Compositor.runBenchmark(document, iterations)` forces a full
+  recomposite each pass (cache invalidated) and brackets the loop with `gl.finish()` so the
+  wall-clock time reflects real GPU work, returning average ms/frame and FPS. Exposed via the
+  resource bridge as `getPerfStats` / `runBenchmark`.
+- **Perf HUD.** View ▸ Show Performance HUD (and the command palette) toggles an opt-in overlay
+  showing frame time, avg·FPS, document size, layer count, estimated memory, and a Run-benchmark
+  button. Lives in the editor store (`showPerfHud` / `togglePerfHud`), default off.
+- **Pure stats core** `src/lib/perfStats.ts` (ring buffer + summarize + formatters), 8 unit tests.
+Measured in-browser on the 7-layer 1600×1000 sample (adjustment layer, group, masks, blur effects,
+5 styles): **~0.8 ms/frame ≈ 1,270 fps** sustained, gl.finish-synchronized. 920 tests green; clean
+production build.
