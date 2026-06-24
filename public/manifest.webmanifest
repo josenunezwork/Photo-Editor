@@ -1,0 +1,39 @@
+{
+  "name": "GIMPshop Web — Photo Editor",
+  "short_name": "GIMPshop Web",
+  "description": "A browser-based, Photoshop/GIMP-class photo editor with a WebGL2 compositor and a non-destructive, GEGL-inspired image pipeline. 100% client-side — works offline.",
+  "id": "./",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#181818",
+  "theme_color": "#1f1f22",
+  "categories": ["photo", "graphics", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "icon.svg",
+      "type": "image/svg+xml",
+      "sizes": "any",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}
