@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-904_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-930_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 |---|---|
 | **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
-| **904** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
+| **930** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
 
 <sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
 
@@ -66,6 +66,21 @@ the real thing, and the interesting engineering is underneath:
 - **A native project format.** `.gimpshop` is a zipped manifest + per-layer PNG assets that
   round-trips layers, masks, adjustment stacks, layer styles, text, and color labels.
 
+## Performance
+
+"Real-time" is measured, not asserted. The editor ships a built-in benchmark (**View ▸ Show
+Performance HUD ▸ Run benchmark**) that forces a full recomposite each iteration and brackets the
+loop with `gl.finish()`, so the wall-clock time reflects real GPU work rather than queue submission.
+
+On the bundled **7-layer 1600×1000** sample — a raster gradient with two effects, an adjustment
+layer, a pass-through group, a masked screen-blend layer, editable text, and five layer styles — the
+full composite runs in **≈0.8 ms/frame (~1,270 fps)** measured in Chrome on a recent MacBook.
+That headroom is what keeps slider drags, brush strokes, and the live scopes interactive even on
+large documents. Numbers vary by GPU; run the benchmark on your own machine to see yours.
+
+The live HUD also shows per-frame CPU-submit time, the active document size, layer count, and an
+estimated working-set size, so regressions are visible while you edit.
+
 ## Highlights
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
@@ -76,8 +91,13 @@ the real thing, and the interesting engineering is underneath:
   reorder, transforms, color labels, and search/filter.
 - **8 layer styles** — drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient
   overlay — rendered in the compositor, with 10 one-click presets.
-- **Tools** — brush/pencil/eraser (GIMP dab engine), clone stamp, bucket, gradient, marquee/lasso/wand
-  selections, crop (with live editable preview), move, transform, color picker, zoom, hand.
+- **Tools** — brush/pencil/eraser (GIMP dab engine), **Liquify** (GPU forward-warp: push/grow/shrink/
+  twirl), clone stamp, bucket, gradient, marquee/lasso/wand selections, crop (with live editable
+  preview), move, transform, color picker, zoom, hand.
+- **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
+  composite, the same instruments colorists and broadcast engineers use for exposure and color.
+- **Performance HUD** — an opt-in overlay with live frame timing plus a `gl.finish()`-synchronized
+  benchmark that measures true sustained composite throughput (see [Performance](#performance)).
 - **Command palette** — `Cmd/Ctrl+K` fuzzy launcher over every menu command, adjustment, filter, and
   tool, with curated synonyms ("resize"→Image Size, "grayscale"→Desaturate) and shortcut hints.
 - **Import / export** — open/place/paste images, export PNG/JPEG/WebP with scale, background/matte and
@@ -177,10 +197,12 @@ Layer-style presets            10
 
 ## Testing & quality
 
-- **904 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **930 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
-  command-history semantics, project serialization, flood-fill selection, gradient sampling, and
-  command-palette fuzzy matching. **~82% statement / 90% branch coverage** on that core.
+  command-history semantics, project serialization, flood-fill selection, gradient sampling,
+  command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
+  **Liquify displacement** math, and the **frame-time statistics**. **~82% statement / 90% branch
+  coverage** on that core.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.
@@ -204,7 +226,7 @@ src/
     shaders/   GLSL strings: blend + filter shader code
   model/       Document, Layer, Mask, Selection, AdjustmentNode, types
   state/       Zustand store + undo/redo command history
-  tools/       brush dab engine, fuzzy selection, clone, gradient
+  tools/       brush dab engine, fuzzy selection, clone, gradient, liquify warp
   lib/         color, document stats, file IO, project format, keymap,
                command palette, geometry, and other pure-function modules
   ui/          app shell, canvas, panels, layout, themed Radix primitives

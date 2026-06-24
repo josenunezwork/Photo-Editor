@@ -95,6 +95,9 @@ Paint tools operate on the active raster layer or mask edit target.
 - Eraser removes alpha.
 - Bucket fill uses threshold and sample settings.
 - Gradient supports shape, color mode, working color space, dithering, and reverse direction.
+- Clone stamp paints sampled pixels (Alt-click to set the source).
+- Liquify warps the active raster layer with Push, Grow, Shrink, and Twirl modes plus size and
+  force controls (Shift+L); the whole drag is a single undo step.
 - Color picker samples colors for foreground/background workflows.
 
 Brush size shortcuts:
@@ -178,6 +181,20 @@ Tools:
 - H: Hand.
 
 Shortcuts intentionally do not fire while typing in text fields, number inputs, selects, or editable text areas.
+
+## Scopes And Performance
+
+The Scopes panel (right dock) reads the composited image live and offers three views:
+
+- Waveform: luminance per image column, for exposure and contrast.
+- RGB Parade: red, green, and blue waveforms side by side, for color casts and white balance.
+- Vectorscope: chroma plotted as hue (angle) and saturation (radius), with primary/secondary targets.
+
+The panel starts collapsed and only samples the GPU while it is open.
+
+View ▸ Show Performance HUD opens an opt-in overlay with live frame timing, document size, layer
+count, and estimated memory. Its Run benchmark button measures true sustained composite throughput
+(a `gl.finish()`-synchronized loop) and reports average milliseconds per frame and the implied FPS.
 
 ## Saving And Exporting
 

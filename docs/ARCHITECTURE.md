@@ -66,6 +66,15 @@ The typical frame:
 
 The layer model uses straight alpha. Blend/composite code premultiplies only where the GIMP/GEGL math requires it.
 
+Beyond rendering, the compositor also exposes:
+
+- captureCompositeSample: a downscaled sRGB readback of the full composite (256-px long edge) used by
+  the Scopes panel to build the waveform/parade/vectorscope each document revision.
+- applyDisplacementWarp: the Liquify warp pass — it resamples a layer's pre-stroke backup through an
+  RG32F displacement grid (texelFetch-based bilinear) straight into the live layer texture.
+- getPerfStats / runBenchmark: rolling per-frame timing for the performance HUD and a
+  gl.finish()-synchronized throughput benchmark. The frame-time math lives in src/lib/perfStats.ts.
+
 ## Effects And Filters
 
 src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
@@ -108,7 +117,7 @@ The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
 - canvas/: WebGL canvas host, pointer handling, overlays, rulers, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
-- panels/: layers, properties, history, and color panels.
+- panels/: layers, properties, history, color, and scopes panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 
 UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.
