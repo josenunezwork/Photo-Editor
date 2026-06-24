@@ -810,6 +810,7 @@ export function MenuBar() {
       title === 'Dehaze' ||
       title === 'Surface Blur' ||
       title === 'Pixel Sort' ||
+      title === 'Quantize Colors' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -895,6 +896,7 @@ export function MenuBar() {
         { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
         { label: 'Surface Blur', disabled: !canCutPixels, onSelect: () => actions?.surfaceBlur() },
         { label: 'Pixel Sort', disabled: !canCutPixels, onSelect: () => actions?.pixelSortImage() },
+        { label: 'Quantize Colors', disabled: !canCutPixels, onSelect: () => actions?.quantizeColors() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

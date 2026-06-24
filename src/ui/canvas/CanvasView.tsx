@@ -52,6 +52,7 @@ import { dehaze } from '@/lib/dehaze';
 import { matchColor } from '@/lib/matchColor';
 import { bilateral } from '@/lib/bilateral';
 import { pixelSort } from '@/lib/pixelSort';
+import { medianCut } from '@/lib/medianCut';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2451,6 +2452,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const quantizeColors = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => medianCut(img, { colors: 16 }).image,
+      'Quantize colors',
+      'Quantized to a 16-color palette',
+      'Select an unlocked raster layer to quantize.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2842,6 +2852,7 @@ export function CanvasView() {
       dehazeImage,
       surfaceBlur,
       pixelSortImage,
+      quantizeColors,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2862,6 +2873,7 @@ export function CanvasView() {
     dehazeImage,
     surfaceBlur,
     pixelSortImage,
+    quantizeColors,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
