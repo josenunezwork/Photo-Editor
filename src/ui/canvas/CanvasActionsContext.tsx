@@ -45,6 +45,7 @@ export interface CanvasActions {
   contentAwareFill: () => void;
   smoothFill: () => void;
   adaptiveEqualize: () => void;
+  dehazeImage: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
   mergeDown: () => void;
