@@ -5,6 +5,13 @@ import type { BlendMode } from '@/model/types';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 import type { RgbaColor } from '@/lib/color';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import {
+  createPerfAccumulator,
+  pushPerfSample,
+  summarizePerf,
+  type BenchmarkResult,
+  type PerfStats,
+} from '@/lib/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
 import { ResourceManager } from './ResourceManager';
@@ -608,6 +615,7 @@ export class Compositor {
   private cachedHeight = 0;
   private readonly sourceRevisions = new Map<string, number>();
   private syncedSelectionId: string | null = null;
+  private readonly perf = createPerfAccumulator(120);
 
   constructor(canvas: HTMLCanvasElement) {
     const context = createGL(canvas);
@@ -716,9 +724,54 @@ export class Compositor {
   }
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
+    const start = performance.now();
     this.syncSelection(document);
     const accumulator = this.composite(document);
     this.present(accumulator, viewport, canvasSize, document);
+    // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
+    // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
+    pushPerfSample(this.perf, performance.now() - start);
+  }
+
+  /** Rolling frame-time statistics for the live performance HUD. */
+  getPerfStats(): PerfStats {
+    return summarizePerf(this.perf);
+  }
+
+  /**
+   * Measure sustained composite throughput. Forces a full recomposite per
+   * iteration (the cache is invalidated each pass) and brackets the run with
+   * gl.finish() so the wall-clock time reflects real GPU work, not just queue
+   * submission. Returns average ms/frame and the implied FPS.
+   */
+  runBenchmark(document: Document, iterations = 60): BenchmarkResult {
+    const safeIterations = Math.max(1, Math.floor(iterations));
+
+    // Warm up so shader/program first-use and target allocation are excluded.
+    this.invalidate();
+    this.composite(document);
+    this.gl.finish();
+
+    const start = performance.now();
+
+    for (let i = 0; i < safeIterations; i += 1) {
+      this.invalidate();
+      this.composite(document);
+    }
+
+    this.gl.finish();
+    const totalMs = performance.now() - start;
+    const avgMs = totalMs / safeIterations;
+
+    return {
+      iterations: safeIterations,
+      totalMs,
+      avgMs,
+      fps: avgMs > 0 ? 1000 / avgMs : 0,
+      width: document.width,
+      height: document.height,
+      layerCount: document.layers.length,
+    };
   }
 
   composite(document: Document): Framebuffer {

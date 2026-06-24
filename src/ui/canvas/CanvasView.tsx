@@ -53,6 +53,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
 import { useCanvasActionsRegistry, type ExportRequest, type NewDocumentRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { PerfHud } from './PerfHud';
 
 interface LocalPoint {
   x: number;
@@ -970,6 +971,11 @@ export function CanvasView() {
         captureCompositeSample: (maxEdge) => {
           const currentDocument = useEditorStore.getState().document;
           return currentDocument ? compositor.captureCompositeSample(currentDocument, maxEdge) : null;
+        },
+        getPerfStats: () => compositor.getPerfStats(),
+        runBenchmark: (iterations) => {
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument ? compositor.runBenchmark(currentDocument, iterations) : null;
         },
       });
     } catch (error) {
@@ -3919,6 +3925,7 @@ export function CanvasView() {
     >
       <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      <PerfHud />
       {cropPreview && cropActionPosition ? (
         <div
           className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel/95 p-1 shadow-xl shadow-black/30"

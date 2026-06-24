@@ -738,6 +738,17 @@ describe('editorStore.resetWorkspace', () => {
   });
 });
 
+describe('editorStore.togglePerfHud', () => {
+  it('defaults to hidden and flips on toggle', () => {
+    useEditorStore.setState({ showPerfHud: false });
+    expect(useEditorStore.getState().showPerfHud).toBe(false);
+    useEditorStore.getState().togglePerfHud();
+    expect(useEditorStore.getState().showPerfHud).toBe(true);
+    useEditorStore.getState().togglePerfHud();
+    expect(useEditorStore.getState().showPerfHud).toBe(false);
+  });
+});
+
 describe('editorStore.addGroup', () => {
   it('uses the requested group name', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');

@@ -1,0 +1,94 @@
+import { useEffect, useState } from 'react';
+
+import { X } from 'lucide-react';
+
+import { estimateDocumentMemoryBytes, formatBytes } from '@/lib/documentStats';
+import { formatBenchmark, formatFps, formatMs, type BenchmarkResult, type PerfStats } from '@/lib/perfStats';
+import { useEditorStore } from '@/state/editorStore';
+
+function StatRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="text-muted">{label}</span>
+      <span className="numeric text-secondary">{value}</span>
+    </div>
+  );
+}
+
+/**
+ * Opt-in render-performance overlay (View ▸ Show Performance HUD). Live numbers
+ * are CPU-submit frame times sampled by the compositor; the Benchmark button runs
+ * a gl.finish()-synchronized loop for a true sustained-throughput measurement.
+ */
+export function PerfHud() {
+  const show = useEditorStore((state) => state.showPerfHud);
+  const bridge = useEditorStore((state) => state.resourceBridge);
+  const document = useEditorStore((state) => state.document);
+  const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
+  const [stats, setStats] = useState<PerfStats | null>(null);
+  const [benchmark, setBenchmark] = useState<BenchmarkResult | null>(null);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!show || !bridge) {
+      return undefined;
+    }
+
+    const update = () => setStats(bridge.getPerfStats());
+    update();
+    const interval = window.setInterval(update, 500);
+    return () => window.clearInterval(interval);
+  }, [show, bridge]);
+
+  if (!show) {
+    return null;
+  }
+
+  const layerCount = document?.layers.length ?? 0;
+  const hasStats = stats !== null && stats.samples > 0;
+
+  const runBenchmark = () => {
+    if (!bridge || !document || running) {
+      return;
+    }
+
+    setRunning(true);
+    // Defer so the "Running…" label paints before the synchronous benchmark loop.
+    window.setTimeout(() => {
+      setBenchmark(bridge.runBenchmark(60));
+      setRunning(false);
+    }, 16);
+  };
+
+  return (
+    <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded border border-border bg-panel/90 p-2 text-[11px] shadow-lg shadow-black/30 backdrop-blur">
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-[12px] font-medium text-primary">Performance</span>
+        <button
+          aria-label="Hide performance HUD"
+          className="focus-ring rounded p-0.5 text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={togglePerfHud}
+          type="button"
+        >
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex flex-col gap-0.5">
+        <StatRow label="Frame" value={hasStats ? formatMs(stats.lastMs) + ' ms' : '—'} />
+        <StatRow label="Avg · FPS" value={hasStats ? formatMs(stats.avgMs) + ' ms · ' + formatFps(stats.fps) : '—'} />
+        <StatRow label="Document" value={document ? document.width.toString() + '×' + document.height.toString() : '—'} />
+        <StatRow label="Layers" value={layerCount.toString()} />
+        <StatRow label="Est. memory" value={formatBytes(estimateDocumentMemoryBytes(document))} />
+      </div>
+      <button
+        className="focus-ring mt-2 w-full rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+        disabled={!document || running}
+        onClick={runBenchmark}
+        type="button"
+      >
+        {running ? 'Running…' : 'Run benchmark (60×)'}
+      </button>
+      {benchmark ? <p className="numeric mt-1.5 leading-snug text-muted">{formatBenchmark(benchmark)}</p> : null}
+    </div>
+  );
+}

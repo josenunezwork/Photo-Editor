@@ -28,6 +28,7 @@ import { renderTextToPixels } from '@/lib/text';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
 import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
 import type { HistogramData } from '@/model/Histogram';
+import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
 import type { BlendMode, Point } from '@/model/types';
 import {
   borderSelection,
@@ -254,6 +255,8 @@ export interface LayerResourceBridge {
   invalidateEffectCaches: (nodeIds: Iterable<string>) => void;
   captureHistogram: (layer: Layer) => HistogramData | null;
   captureCompositeSample: (maxEdge?: number) => ScopeSourceData | null;
+  getPerfStats: () => PerfStats | null;
+  runBenchmark: (iterations?: number) => BenchmarkResult | null;
 }
 
 /** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
@@ -907,6 +910,7 @@ interface EditorState {
   showRulers: boolean;
   showPixelGrid: boolean;
   showPanels: boolean;
+  showPerfHud: boolean;
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
@@ -941,6 +945,7 @@ interface EditorState {
   toggleRulers: () => void;
   togglePixelGrid: () => void;
   togglePanels: () => void;
+  togglePerfHud: () => void;
   resetWorkspace: () => void;
   setDocument: (document: Document | null, options?: { dirty?: boolean; savedProjectName?: string | null }) => void;
   previewDocument: (document: Document) => void;
@@ -1197,6 +1202,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     showRulers: true,
     showPixelGrid: false,
     showPanels: true,
+    showPerfHud: false,
     document: null,
     dirty: false,
     savedProjectName: null,
@@ -1311,6 +1317,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })),
     togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
     togglePanels: () => set((state) => ({ showPanels: !state.showPanels })),
+    togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
     resetWorkspace: () =>
       set({
         collapsedPanels: { ...DEFAULT_COLLAPSED_PANELS },
