@@ -63,6 +63,22 @@ describe('floydSteinbergDither', () => {
     }
   });
 
+  it('leaves fully-transparent pixels untouched and does not let them affect opaque output', () => {
+    // Row: opaque gray, TRANSPARENT (with garbage RGB), opaque gray. The opaque
+    // outputs must not depend on the transparent pixel's RGB, and the transparent
+    // pixel must keep its original RGB.
+    const mk = (transR: number) =>
+      makeImage(3, 1, (x) => (x === 1 ? [transR, transR, transR, 0] : [128, 128, 128, 255]));
+    const a = floydSteinbergDither(mk(0), { colors: 4 });
+    const b = floydSteinbergDither(mk(255), { colors: 4 });
+    // Transparent pixel keeps its original RGB in each case.
+    expect([a.data[4], a.data[5], a.data[6]]).toEqual([0, 0, 0]);
+    expect([b.data[4], b.data[5], b.data[6]]).toEqual([255, 255, 255]);
+    // Opaque pixels (0 and 2) are identical regardless of the transparent RGB.
+    expect([a.data[0], a.data[1], a.data[2]]).toEqual([b.data[0], b.data[1], b.data[2]]);
+    expect([a.data[8], a.data[9], a.data[10]]).toEqual([b.data[8], b.data[9], b.data[10]]);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(30, 24, (x, y) => [(x * 7) % 256, (y * 7) % 256, ((x * y) % 200) + 30, 255]);
     const a = floydSteinbergDither(build(), { colors: 8 });

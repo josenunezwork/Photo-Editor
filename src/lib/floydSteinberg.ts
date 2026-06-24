@@ -75,6 +75,10 @@ export function floydSteinbergDither(img: DitherImage, options: DitherOptions = 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
+      // Skip fully-transparent pixels: don't recolour them (keeps their original
+      // RGB, matching medianCut) and don't diffuse their error into opaque
+      // neighbours (which would corrupt cut-outs on a transparent background).
+      if (data[i * 4 + 3] === 0) continue;
       const or = fr[i];
       const og = fg[i];
       const ob = fb[i];
