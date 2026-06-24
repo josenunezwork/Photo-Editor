@@ -129,6 +129,10 @@ Available transform/image operations include:
 - Adaptive Equalize / CLAHE (Image menu): one-click contrast-limited adaptive histogram equalization
   on the active raster layer. It lifts local contrast in flat or hazy images without shifting colour,
   and is undoable like any other edit.
+- Smooth Fill / Poisson (Edit menu): select an area, then run the command to reconstruct it as a
+  smooth gradient that matches the surrounding pixels. Where Content-Aware Fill copies texture, Smooth
+  Fill produces a clean membrane — best for scratches, wires, or objects on a smooth background. It
+  needs an unlocked raster layer plus a selection that leaves surrounding pixels as the boundary.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

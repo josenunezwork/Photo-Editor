@@ -2054,3 +2054,23 @@ to avoid seams.
   (CLAHE) + the palette (with a precise disabled reason).
 - **Verified in-browser** on the flattened sample: local contrast visibly lifted, committed as an
   undoable command, undo restores, console clean. Build clean; **985 tests green**.
+
+## PT11 — Smooth Fill (Poisson / gradient-domain harmonic fill)  ✅
+A fourth from-scratch algorithm and the gradient-domain technique behind the healing brush /
+seamless paste. Instead of copying texture (PatchMatch), it reconstructs the selection by solving
+**Laplace's equation** ∇²f = 0 on the hole interior with the surrounding pixels as a fixed (Dirichlet)
+boundary — the smoothest surface that exactly matches the boundary colour. Ideal for erasing
+scratches, wires, or small objects on a smooth/gradient background where a texture fill would look busy.
+- **Pure core** `src/lib/poisson.ts`: per-channel Gauss–Seidel with successive over-relaxation (SOR),
+  seeded from the mean boundary, edge-adaptive neighbour averaging. 6 unit tests (no-op without hole,
+  constant-boundary fill, **linear-ramp reconstruction** (harmonic = linear), monotone interpolation
+  across a seam, known-pixel + alpha preservation, determinism + byte range).
+- **Refactor:** extracted a shared, pure `fillSelectionRegion` helper (region crop + source margin +
+  hole-mask + working-resolution cap + hole-only writeback) now used by **both** Content-Aware Fill
+  and Smooth Fill — DRYs the verified selection-fill plumbing into one tested path.
+- **Integration** `smoothFill()` (via the shared `runSelectionFill`) in `CanvasView.tsx`: Edit ▸ Smooth
+  Fill (Poisson), enabled only with an unlocked raster layer + selection, undoable, palette-registered
+  with a precise disabled reason.
+- **Verified in-browser**: on a 480×400 selection the region became a smooth colour membrane
+  interpolating its surroundings (distinct from PatchMatch's texture fill); Content-Aware Fill
+  re-verified after the refactor; both undoable, console clean. Build clean; **991 tests green**.

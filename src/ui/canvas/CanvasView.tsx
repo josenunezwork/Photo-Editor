@@ -47,6 +47,7 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
 import { clahe } from '@/lib/clahe';
+import { solveLaplaceFill } from '@/lib/poisson';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -530,6 +531,118 @@ function coverageFromSelection(
   }
 
   return coverageToTextureBytes(data);
+}
+
+/** Fills a region's hole pixels in place at a (possibly downscaled) resolution. */
+type RegionFillFn = (region: CarveImage, holeMask: Uint8Array) => CarveImage;
+
+interface RegionFillConfig {
+  /** Source margin (px) added around the selection's bounding box, from the hole size. */
+  margin: (holeW: number, holeH: number) => number;
+  /** Working-resolution cap (long edge) the fill runs at; results upscale to exact. */
+  cap: number;
+}
+
+type RegionFillResult = { output: Uint8Array } | { skip: { message: string; tone: ToastTone } };
+
+/**
+ * Shared selection-fill core for Content-Aware Fill (PatchMatch) and Smooth Fill
+ * (Poisson). Pure (no GPU): crops the layer to the selection's bounding box plus
+ * a source margin, builds the hole mask (mapping the document selection into
+ * layer-local coords exactly like the cut path), runs `fill` at a bounded working
+ * resolution (OR-downsampling the mask so no original hole content survives an
+ * upscale), and returns a new full-layer pixel buffer with only the hole pixels
+ * replaced (alpha preserved).
+ */
+function fillSelectionRegion(
+  layer: Layer,
+  sourcePixels: ReadbackPixels,
+  selection: Selection,
+  config: RegionFillConfig,
+  fill: RegionFillFn,
+): RegionFillResult {
+  if (!selection.bounds) {
+    return { skip: { message: 'Make a selection first.', tone: 'info' } };
+  }
+  const layerW = layer.size.w;
+  const layerH = layer.size.h;
+
+  const hit = intersectRects({ x: layer.offset.x, y: layer.offset.y, w: layerW, h: layerH }, selection.bounds);
+  if (!hit || hit.w < 1 || hit.h < 1) {
+    return { skip: { message: 'The selection does not overlap the active layer.', tone: 'info' } };
+  }
+  const margin = config.margin(hit.w, hit.h);
+  const rx0 = Math.max(0, Math.floor(hit.x - layer.offset.x) - margin);
+  const ry0 = Math.max(0, Math.floor(hit.y - layer.offset.y) - margin);
+  const rx1 = Math.min(layerW, Math.ceil(hit.x - layer.offset.x + hit.w) + margin);
+  const ry1 = Math.min(layerH, Math.ceil(hit.y - layer.offset.y + hit.h) + margin);
+  const regionW = rx1 - rx0;
+  const regionH = ry1 - ry0;
+  if (regionW < 3 || regionH < 3) {
+    return { skip: { message: 'Selection is too small for this fill.', tone: 'info' } };
+  }
+
+  const region: CarveImage = { width: regionW, height: regionH, data: new Uint8ClampedArray(regionW * regionH * 4) };
+  const holeMask = new Uint8Array(regionW * regionH);
+  let holeCount = 0;
+  for (let y = 0; y < regionH; y += 1) {
+    for (let x = 0; x < regionW; x += 1) {
+      const lx = rx0 + x;
+      const ly = ry0 + y;
+      const si = (ly * layerW + lx) * 4;
+      const di = (y * regionW + x) * 4;
+      region.data[di] = sourcePixels.data[si];
+      region.data[di + 1] = sourcePixels.data[si + 1];
+      region.data[di + 2] = sourcePixels.data[si + 2];
+      region.data[di + 3] = sourcePixels.data[si + 3];
+      if (selectionValue(selection, layer.offset.x + lx, layer.offset.y + ly) > 0.5) {
+        holeMask[y * regionW + x] = 1;
+        holeCount += 1;
+      }
+    }
+  }
+
+  if (holeCount === 0) {
+    return { skip: { message: 'No selected pixels on the active layer.', tone: 'info' } };
+  }
+  if (holeCount >= regionW * regionH) {
+    return { skip: { message: 'This fill needs surrounding pixels to sample from.', tone: 'info' } };
+  }
+
+  const regionLongEdge = Math.max(regionW, regionH);
+  const fillScale = regionLongEdge > config.cap ? config.cap / regionLongEdge : 1;
+
+  let filledRegion: CarveImage;
+  if (fillScale < 1) {
+    const workW = Math.max(3, Math.round(regionW * fillScale));
+    const workH = Math.max(3, Math.round(regionH * fillScale));
+    const workImg = resampleBilinear(region, workW, workH);
+    const workMask = new Uint8Array(workW * workH);
+    for (let y = 0; y < regionH; y += 1) {
+      const wy = Math.min(workH - 1, Math.floor(y * fillScale));
+      for (let x = 0; x < regionW; x += 1) {
+        if (holeMask[y * regionW + x]) {
+          workMask[wy * workW + Math.min(workW - 1, Math.floor(x * fillScale))] = 1;
+        }
+      }
+    }
+    filledRegion = resampleBilinear(fill(workImg, workMask), regionW, regionH);
+  } else {
+    filledRegion = fill(region, holeMask);
+  }
+
+  const output = new Uint8Array(sourcePixels.data);
+  for (let y = 0; y < regionH; y += 1) {
+    for (let x = 0; x < regionW; x += 1) {
+      if (!holeMask[y * regionW + x]) continue;
+      const di = ((ry0 + y) * layerW + (rx0 + x)) * 4;
+      const si = (y * regionW + x) * 4;
+      output[di] = filledRegion.data[si];
+      output[di + 1] = filledRegion.data[si + 1];
+      output[di + 2] = filledRegion.data[si + 2];
+    }
+  }
+  return { output };
 }
 
 function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
@@ -2168,137 +2281,84 @@ export function CanvasView() {
     }
   }, [commitCompletedResourceCommand, showToast]);
 
+  const runSelectionFill = useCallback(
+    (
+      config: RegionFillConfig,
+      fill: RegionFillFn,
+      label: string,
+      messages: { noLayer: string; noSelection: string; success: string },
+    ) => {
+      const compositor = compositorRef.current;
+      const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!compositor || !currentDocument || !resourceBridge || !layer) {
+        showToast(messages.noLayer, 'error');
+        return;
+      }
+      const selection = currentDocument.selection;
+      if (!selection?.bounds) {
+        showToast(messages.noSelection, 'info');
+        return;
+      }
+      const sourcePixels = compositor.readLayerPixelsSrgb(layer);
+      if (!sourcePixels) {
+        showToast('Could not read the active layer.', 'error');
+        return;
+      }
+
+      const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
+      if ('skip' in result) {
+        showToast(result.skip.message, result.skip.tone);
+        return;
+      }
+
+      const backupId = createId('fill-backup');
+      const finalId = createId('fill-final');
+      resourceBridge.copyLayer(layer.id, backupId);
+      compositor.uploadPixelsToLayer(layer.id, layer.size.w, layer.size.h, result.output);
+      dirtyRef.current = true;
+      resourceBridge.copyLayer(layer.id, finalId);
+      commitCompletedResourceCommand(
+        label,
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+        [finalId, backupId],
+        layer.size.w * layer.size.h * 8 * 2,
+      );
+      showToast(messages.success, 'success');
+    },
+    [commitCompletedResourceCommand, showToast],
+  );
+
   const contentAwareFill = useCallback(() => {
-    const compositor = compositorRef.current;
-    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
-    const layer = activeRasterLayer(currentDocument);
-
-    if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to fill.', 'error');
-      return;
-    }
-
-    const selection = currentDocument.selection;
-    if (!selection?.bounds) {
-      showToast('Make a selection to use Content-Aware Fill.', 'info');
-      return;
-    }
-
-    const sourcePixels = compositor.readLayerPixelsSrgb(layer);
-    if (!sourcePixels) {
-      showToast('Could not read the active layer.', 'error');
-      return;
-    }
-
-    const layerW = layer.size.w;
-    const layerH = layer.size.h;
-
-    // Working region = selection bounds ∩ layer, expanded by a texture margin so
-    // PatchMatch has nearby pixels to copy from. All in layer-local coordinates.
-    const hit = intersectRects({ x: layer.offset.x, y: layer.offset.y, w: layerW, h: layerH }, selection.bounds);
-    if (!hit || hit.w < 1 || hit.h < 1) {
-      showToast('The selection does not overlap the active layer.', 'info');
-      return;
-    }
-    // Source margin scales with the hole so PatchMatch has enough surrounding
-    // texture to sample from; bounded since the region is capped before search.
-    const MARGIN = Math.min(256, Math.max(24, Math.round(0.6 * Math.max(hit.w, hit.h))));
-    const rx0 = Math.max(0, Math.floor(hit.x - layer.offset.x) - MARGIN);
-    const ry0 = Math.max(0, Math.floor(hit.y - layer.offset.y) - MARGIN);
-    const rx1 = Math.min(layerW, Math.ceil(hit.x - layer.offset.x + hit.w) + MARGIN);
-    const ry1 = Math.min(layerH, Math.ceil(hit.y - layer.offset.y + hit.h) + MARGIN);
-    const regionW = rx1 - rx0;
-    const regionH = ry1 - ry0;
-    if (regionW < 3 || regionH < 3) {
-      showToast('Selection is too small for Content-Aware Fill.', 'info');
-      return;
-    }
-
-    // Extract the region pixels and a full-resolution hole mask (1 = replace).
-    const region: CarveImage = { width: regionW, height: regionH, data: new Uint8ClampedArray(regionW * regionH * 4) };
-    const holeMask = new Uint8Array(regionW * regionH);
-    let holeCount = 0;
-    for (let y = 0; y < regionH; y += 1) {
-      for (let x = 0; x < regionW; x += 1) {
-        const lx = rx0 + x;
-        const ly = ry0 + y;
-        const si = (ly * layerW + lx) * 4;
-        const di = (y * regionW + x) * 4;
-        region.data[di] = sourcePixels.data[si];
-        region.data[di + 1] = sourcePixels.data[si + 1];
-        region.data[di + 2] = sourcePixels.data[si + 2];
-        region.data[di + 3] = sourcePixels.data[si + 3];
-        if (selectionValue(selection, layer.offset.x + lx, layer.offset.y + ly) > 0.5) {
-          holeMask[y * regionW + x] = 1;
-          holeCount += 1;
-        }
-      }
-    }
-
-    if (holeCount === 0) {
-      showToast('No selected pixels on the active layer.', 'info');
-      return;
-    }
-    if (holeCount >= regionW * regionH) {
-      showToast('Content-Aware Fill needs surrounding pixels to sample from.', 'info');
-      return;
-    }
-
-    // Bound PatchMatch to a working resolution so even a large selection stays
-    // interactive. The mask is OR-downsampled so every full-res hole maps to a
-    // working hole (no original content survives the upscale).
-    const FILL_CAP = 384;
-    const regionLongEdge = Math.max(regionW, regionH);
-    const fillScale = regionLongEdge > FILL_CAP ? FILL_CAP / regionLongEdge : 1;
-
-    let filledRegion: CarveImage;
-    if (fillScale < 1) {
-      const workW = Math.max(3, Math.round(regionW * fillScale));
-      const workH = Math.max(3, Math.round(regionH * fillScale));
-      const workImg = resampleBilinear(region, workW, workH);
-      const workMask = new Uint8Array(workW * workH);
-      for (let y = 0; y < regionH; y += 1) {
-        const wy = Math.min(workH - 1, Math.floor(y * fillScale));
-        for (let x = 0; x < regionW; x += 1) {
-          if (holeMask[y * regionW + x]) {
-            workMask[wy * workW + Math.min(workW - 1, Math.floor(x * fillScale))] = 1;
-          }
-        }
-      }
-      const workFilled = inpaint(workImg, workMask, { seed: 1, patchSize: 7, iterations: 5 });
-      filledRegion = resampleBilinear(workFilled, regionW, regionH);
-    } else {
-      filledRegion = inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 });
-    }
-
-    // Write only the hole pixels back into a full-layer copy (RGB; alpha kept).
-    const output = new Uint8Array(sourcePixels.data);
-    for (let y = 0; y < regionH; y += 1) {
-      for (let x = 0; x < regionW; x += 1) {
-        if (!holeMask[y * regionW + x]) continue;
-        const di = ((ry0 + y) * layerW + (rx0 + x)) * 4;
-        const si = (y * regionW + x) * 4;
-        output[di] = filledRegion.data[si];
-        output[di + 1] = filledRegion.data[si + 1];
-        output[di + 2] = filledRegion.data[si + 2];
-      }
-    }
-
-    const backupId = createId('caf-backup');
-    const finalId = createId('caf-final');
-    resourceBridge.copyLayer(layer.id, backupId);
-    compositor.uploadPixelsToLayer(layer.id, layerW, layerH, output);
-    dirtyRef.current = true;
-    resourceBridge.copyLayer(layer.id, finalId);
-    commitCompletedResourceCommand(
+    runSelectionFill(
+      // Source margin scales with the hole so PatchMatch has enough surrounding
+      // texture; bounded since the region is capped to 384px before search.
+      { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
+      (region, holeMask) => inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 }),
       'Content-aware fill',
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-      [finalId, backupId],
-      layerW * layerH * 8 * 2,
+      {
+        noLayer: 'Select an unlocked raster layer to fill.',
+        noSelection: 'Make a selection to use Content-Aware Fill.',
+        success: 'Content-aware fill applied',
+      },
     );
-    showToast('Content-aware fill applied', 'success');
-  }, [commitCompletedResourceCommand, showToast]);
+  }, [runSelectionFill]);
+
+  const smoothFill = useCallback(() => {
+    runSelectionFill(
+      // Laplace only needs the immediate boundary, so a small margin suffices.
+      { margin: () => 24, cap: 256 },
+      (region, holeMask) => solveLaplaceFill(region, holeMask),
+      'Smooth fill',
+      {
+        noLayer: 'Select an unlocked raster layer to fill.',
+        noSelection: 'Make a selection to use Smooth Fill.',
+        success: 'Smooth fill applied',
+      },
+    );
+  }, [runSelectionFill]);
 
   const adaptiveEqualize = useCallback(() => {
     const compositor = compositorRef.current;
@@ -2669,6 +2729,7 @@ export function CanvasView() {
       scaleImage,
       contentAwareScale,
       contentAwareFill,
+      smoothFill,
       adaptiveEqualize,
       cropToSelection,
       flattenImage,
@@ -2684,6 +2745,7 @@ export function CanvasView() {
     copyCompositeToClipboard,
     contentAwareScale,
     contentAwareFill,
+    smoothFill,
     adaptiveEqualize,
     cutPixelsToClipboard,
     createNewDocument,
