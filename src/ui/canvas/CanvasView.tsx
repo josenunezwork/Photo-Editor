@@ -51,6 +51,7 @@ import { solveLaplaceFill } from '@/lib/poisson';
 import { dehaze } from '@/lib/dehaze';
 import { matchColor } from '@/lib/matchColor';
 import { bilateral } from '@/lib/bilateral';
+import { pixelSort } from '@/lib/pixelSort';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2441,6 +2442,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const pixelSortImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => pixelSort(img, { direction: 'horizontal', low: 60, high: 200, ascending: true }),
+      'Pixel sort',
+      'Pixel sort applied',
+      'Select an unlocked raster layer to sort.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2831,6 +2841,7 @@ export function CanvasView() {
       adaptiveEqualize,
       dehazeImage,
       surfaceBlur,
+      pixelSortImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2850,6 +2861,7 @@ export function CanvasView() {
     adaptiveEqualize,
     dehazeImage,
     surfaceBlur,
+    pixelSortImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

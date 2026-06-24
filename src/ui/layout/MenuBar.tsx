@@ -805,7 +805,13 @@ export function MenuBar() {
       return selectionReason;
     }
 
-    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze' || title === 'Surface Blur' || title === 'Match Color to Layer Below') {
+    if (
+      title.startsWith('Adaptive Equalize') ||
+      title === 'Dehaze' ||
+      title === 'Surface Blur' ||
+      title === 'Pixel Sort' ||
+      title === 'Match Color to Layer Below'
+    ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
         return 'Select a raster layer first';
       }
@@ -888,6 +894,7 @@ export function MenuBar() {
         { label: 'Dehaze', disabled: !canCutPixels, onSelect: () => actions?.dehazeImage() },
         { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
         { label: 'Surface Blur', disabled: !canCutPixels, onSelect: () => actions?.surfaceBlur() },
+        { label: 'Pixel Sort', disabled: !canCutPixels, onSelect: () => actions?.pixelSortImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
