@@ -53,6 +53,7 @@ import { matchColor } from '@/lib/matchColor';
 import { bilateral } from '@/lib/bilateral';
 import { pixelSort } from '@/lib/pixelSort';
 import { medianCut } from '@/lib/medianCut';
+import { floydSteinbergDither } from '@/lib/floydSteinberg';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2461,6 +2462,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const ditherImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => floydSteinbergDither(img, { colors: 16 }),
+      'Floyd–Steinberg dither',
+      'Floyd–Steinberg dither applied',
+      'Select an unlocked raster layer to dither.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2853,6 +2863,7 @@ export function CanvasView() {
       surfaceBlur,
       pixelSortImage,
       quantizeColors,
+      ditherImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2874,6 +2885,7 @@ export function CanvasView() {
     surfaceBlur,
     pixelSortImage,
     quantizeColors,
+    ditherImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

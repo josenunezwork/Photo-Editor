@@ -144,6 +144,8 @@ Available transform/image operations include:
   brightness, producing melting luminance streaks. Applies to the active raster layer and is undoable.
 - Quantize Colors (Image menu): reduces the active raster layer to a 16-colour adaptive palette using
   median-cut (the algorithm GIF encoders use), for a posterized/retro look. Undoable.
+- Dither (Floyd–Steinberg) (Image menu): reduces the active raster layer to an adaptive palette with
+  error-diffusion dithering, so gradients become a fine stipple rather than hard bands. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

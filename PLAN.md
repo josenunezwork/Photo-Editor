@@ -2163,12 +2163,22 @@ median-cut palette bands; clean console. Build clean; **1019 tests green**.
 LUT but it computed `Math.exp` per neighbour (~(2r+1)² per pixel). Replaced with the promised
 Float64Array LUT over squared colour distance (bit-identical output, far fewer transcendental calls).
 
+## PT17 — Floyd–Steinberg dithering (Dither)  ✅
+Error-diffusion dithering (Floyd & Steinberg, 1976) to an adaptive palette — reuses **PT16 median-cut**
+for the palette, maps each pixel to the nearest palette colour, and diffuses the quantization error to
+neighbours with the classic 7/3/5/1 (÷16) kernel, so a tiny palette reproduces gradients as a fine
+stipple instead of bands (true GIF-style indexed dithering). `src/lib/floydSteinberg.ts` + 4 unit tests
+(palette-only output, two-colour gradient stipples both colours across a mid-tone row, alpha/byte
+validity, determinism). Image ▸ Dither (Floyd–Steinberg) via the shared `runWholeLayerPixelOp`,
+undoable (history label distinct from the existing ordered-dither node op). Verified in-browser — the
+error-diffusion stipple renders correctly; clean console. Build clean; **1023 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT16 summary)
-Nine famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT17 summary)
+Ten famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
-**pixel sort** (glitch), and **median-cut** (quantize colors). Shared, tested integration helpers:
-`fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
-pixel ops).
+**pixel sort** (glitch), **median-cut** (quantize colors), and **Floyd–Steinberg** (dither). Shared,
+tested integration helpers: `fillSelectionRegion`/`runSelectionFill` (selection fills) and
+`runWholeLayerPixelOp` (whole-layer pixel ops). All on branch `pt7-pt8-content-aware`.
