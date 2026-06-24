@@ -44,6 +44,8 @@ import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient'
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
 import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
+import { inpaint } from '@/lib/patchMatch';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2165,6 +2167,138 @@ export function CanvasView() {
     }
   }, [commitCompletedResourceCommand, showToast]);
 
+  const contentAwareFill = useCallback(() => {
+    const compositor = compositorRef.current;
+    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+    const layer = activeRasterLayer(currentDocument);
+
+    if (!compositor || !currentDocument || !resourceBridge || !layer) {
+      showToast('Select an unlocked raster layer to fill.', 'error');
+      return;
+    }
+
+    const selection = currentDocument.selection;
+    if (!selection?.bounds) {
+      showToast('Make a selection to use Content-Aware Fill.', 'info');
+      return;
+    }
+
+    const sourcePixels = compositor.readLayerPixelsSrgb(layer);
+    if (!sourcePixels) {
+      showToast('Could not read the active layer.', 'error');
+      return;
+    }
+
+    const layerW = layer.size.w;
+    const layerH = layer.size.h;
+
+    // Working region = selection bounds ∩ layer, expanded by a texture margin so
+    // PatchMatch has nearby pixels to copy from. All in layer-local coordinates.
+    const hit = intersectRects({ x: layer.offset.x, y: layer.offset.y, w: layerW, h: layerH }, selection.bounds);
+    if (!hit || hit.w < 1 || hit.h < 1) {
+      showToast('The selection does not overlap the active layer.', 'info');
+      return;
+    }
+    // Source margin scales with the hole so PatchMatch has enough surrounding
+    // texture to sample from; bounded since the region is capped before search.
+    const MARGIN = Math.min(256, Math.max(24, Math.round(0.6 * Math.max(hit.w, hit.h))));
+    const rx0 = Math.max(0, Math.floor(hit.x - layer.offset.x) - MARGIN);
+    const ry0 = Math.max(0, Math.floor(hit.y - layer.offset.y) - MARGIN);
+    const rx1 = Math.min(layerW, Math.ceil(hit.x - layer.offset.x + hit.w) + MARGIN);
+    const ry1 = Math.min(layerH, Math.ceil(hit.y - layer.offset.y + hit.h) + MARGIN);
+    const regionW = rx1 - rx0;
+    const regionH = ry1 - ry0;
+    if (regionW < 3 || regionH < 3) {
+      showToast('Selection is too small for Content-Aware Fill.', 'info');
+      return;
+    }
+
+    // Extract the region pixels and a full-resolution hole mask (1 = replace).
+    const region: CarveImage = { width: regionW, height: regionH, data: new Uint8ClampedArray(regionW * regionH * 4) };
+    const holeMask = new Uint8Array(regionW * regionH);
+    let holeCount = 0;
+    for (let y = 0; y < regionH; y += 1) {
+      for (let x = 0; x < regionW; x += 1) {
+        const lx = rx0 + x;
+        const ly = ry0 + y;
+        const si = (ly * layerW + lx) * 4;
+        const di = (y * regionW + x) * 4;
+        region.data[di] = sourcePixels.data[si];
+        region.data[di + 1] = sourcePixels.data[si + 1];
+        region.data[di + 2] = sourcePixels.data[si + 2];
+        region.data[di + 3] = sourcePixels.data[si + 3];
+        if (selectionValue(selection, layer.offset.x + lx, layer.offset.y + ly) > 0.5) {
+          holeMask[y * regionW + x] = 1;
+          holeCount += 1;
+        }
+      }
+    }
+
+    if (holeCount === 0) {
+      showToast('No selected pixels on the active layer.', 'info');
+      return;
+    }
+    if (holeCount >= regionW * regionH) {
+      showToast('Content-Aware Fill needs surrounding pixels to sample from.', 'info');
+      return;
+    }
+
+    // Bound PatchMatch to a working resolution so even a large selection stays
+    // interactive. The mask is OR-downsampled so every full-res hole maps to a
+    // working hole (no original content survives the upscale).
+    const FILL_CAP = 384;
+    const regionLongEdge = Math.max(regionW, regionH);
+    const fillScale = regionLongEdge > FILL_CAP ? FILL_CAP / regionLongEdge : 1;
+
+    let filledRegion: CarveImage;
+    if (fillScale < 1) {
+      const workW = Math.max(3, Math.round(regionW * fillScale));
+      const workH = Math.max(3, Math.round(regionH * fillScale));
+      const workImg = resampleBilinear(region, workW, workH);
+      const workMask = new Uint8Array(workW * workH);
+      for (let y = 0; y < regionH; y += 1) {
+        const wy = Math.min(workH - 1, Math.floor(y * fillScale));
+        for (let x = 0; x < regionW; x += 1) {
+          if (holeMask[y * regionW + x]) {
+            workMask[wy * workW + Math.min(workW - 1, Math.floor(x * fillScale))] = 1;
+          }
+        }
+      }
+      const workFilled = inpaint(workImg, workMask, { seed: 1, patchSize: 7, iterations: 5 });
+      filledRegion = resampleBilinear(workFilled, regionW, regionH);
+    } else {
+      filledRegion = inpaint(region, holeMask, { seed: 1, patchSize: 7, iterations: 6 });
+    }
+
+    // Write only the hole pixels back into a full-layer copy (RGB; alpha kept).
+    const output = new Uint8Array(sourcePixels.data);
+    for (let y = 0; y < regionH; y += 1) {
+      for (let x = 0; x < regionW; x += 1) {
+        if (!holeMask[y * regionW + x]) continue;
+        const di = ((ry0 + y) * layerW + (rx0 + x)) * 4;
+        const si = (y * regionW + x) * 4;
+        output[di] = filledRegion.data[si];
+        output[di + 1] = filledRegion.data[si + 1];
+        output[di + 2] = filledRegion.data[si + 2];
+      }
+    }
+
+    const backupId = createId('caf-backup');
+    const finalId = createId('caf-final');
+    resourceBridge.copyLayer(layer.id, backupId);
+    compositor.uploadPixelsToLayer(layer.id, layerW, layerH, output);
+    dirtyRef.current = true;
+    resourceBridge.copyLayer(layer.id, finalId);
+    commitCompletedResourceCommand(
+      'Content-aware fill',
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+      [finalId, backupId],
+      layerW * layerH * 8 * 2,
+    );
+    showToast('Content-aware fill applied', 'success');
+  }, [commitCompletedResourceCommand, showToast]);
+
   const pasteImageFromClipboard = useCallback(async () => {
     try {
       const file = await readImageFileFromClipboard();
@@ -2287,6 +2421,74 @@ export function CanvasView() {
       );
       commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore, scaleBackupIds, scaleBackupBytes);
       showToast(`Image scaled to ${safeWidth} x ${safeHeight}px`, 'success');
+    },
+    [commitCompletedDocumentResourceCommand, showToast],
+  );
+
+  const contentAwareScale = useCallback(
+    ({ width, height }: SizeRequest) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+
+      if (!compositor || !currentDocument) {
+        return;
+      }
+
+      if (safeWidth === currentDocument.width && safeHeight === currentDocument.height) {
+        return;
+      }
+
+      if (safeWidth > compositor.caps.maxTextureSize || safeHeight > compositor.caps.maxTextureSize) {
+        showToast(`Image size exceeds this GPU's ${compositor.caps.maxTextureSize}px texture limit.`, 'error');
+        return;
+      }
+
+      compositor.invalidate();
+      const composite = compositor.readCompositePixelsSrgb(currentDocument);
+      const source: CarveImage = {
+        width: composite.width,
+        height: composite.height,
+        data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
+      };
+
+      // Carve at a bounded working resolution for interactive speed, then
+      // resample to the caller's exact requested dimensions (a 1:1 resample is a
+      // crisp copy, so small images stay pixel-exact).
+      const CARVE_CAP = 1000;
+      const longEdge = Math.max(source.width, source.height);
+      const workingScale = longEdge > CARVE_CAP ? CARVE_CAP / longEdge : 1;
+      const working =
+        workingScale < 1
+          ? resampleBilinear(source, Math.round(source.width * workingScale), Math.round(source.height * workingScale))
+          : source;
+
+      const carved = seamCarve(
+        working,
+        Math.max(1, Math.round(safeWidth * workingScale)),
+        Math.max(1, Math.round(safeHeight * workingScale)),
+      );
+      const finalImage =
+        carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
+
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
+      compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
+      const after = {
+        ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
+        width: safeWidth,
+        height: safeHeight,
+      };
+
+      commitCompletedDocumentResourceCommand(
+        'Content-aware scale',
+        currentDocument,
+        after,
+        () => compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
+        () => compositor.invalidate(),
+      );
+      showToast(`Content-aware scaled to ${safeWidth} x ${safeHeight}px`, 'success');
     },
     [commitCompletedDocumentResourceCommand, showToast],
   );
@@ -2426,6 +2628,8 @@ export function CanvasView() {
       pasteImageFromClipboard,
       resizeCanvas: resizeCanvasAction,
       scaleImage,
+      contentAwareScale,
+      contentAwareFill,
       cropToSelection,
       flattenImage,
       mergeDown,
@@ -2438,6 +2642,8 @@ export function CanvasView() {
   }, [
     actualSize,
     copyCompositeToClipboard,
+    contentAwareScale,
+    contentAwareFill,
     cutPixelsToClipboard,
     createNewDocument,
     createSample,

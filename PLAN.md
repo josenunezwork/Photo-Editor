@@ -1962,3 +1962,77 @@ the panel-id unions, Window menu, badge, and workspace reset.
 minimap's bottom-right recentered the main view onto the document's bottom-right corner (rulers
 1200–1600 × 400–1000). Click-to-recenter runs before pointer capture so it works even when capture is
 unavailable. 939 tests green; clean production build.
+
+## PT7 — Content-Aware Scale (seam carving / "Liquid Rescale")  ✅
+The famous **seam-carving** algorithm (Avidan & Shamir, SIGGRAPH 2007) — GIMP's *Liquid Rescale*
+plugin / Photoshop's *Content-Aware Scale* — implemented from scratch and 100% client-side. Instead
+of squashing the frame uniformly, it removes (or inserts) the lowest-energy connected path of pixels
+so important content keeps its proportions while flat regions absorb the resize.
+- **Pure core** `src/lib/seamCarving.ts`: dual-gradient energy → cumulative-cost **dynamic program**
+  → min-seam backtrack → batched seam removal / averaged seam insertion, with a transpose to handle
+  the height axis, an optional protect/remove **weight field**, and a bilinear resampler. 22 unit
+  tests (energy borders, a hand-built DP seam, seam connectivity, weight protect/remove, batched ==
+  iterative carving, grow/shrink to exact dims, transpose round-trip, resample identity).
+- **Integration** `contentAwareScale()` in `CanvasView.tsx`: reads the composite back to the CPU,
+  carves at a bounded 1280px working resolution (then resamples to the caller's exact requested dims,
+  so small images stay pixel-exact), uploads the result as a new Background layer at the new document
+  size, and commits one undoable `Content-aware scale` command (mirrors `flattenImage` + the
+  dimension-change of `commitCrop`). Wired into Image ▸ Content-Aware Scale… (reuses the size dialog
+  with aspect-lock) and the Cmd+K palette.
+- **Verified in-browser** on the 1600×1000 sample: scaled width 1600→1200 with the card/text content
+  preserved (not squashed), the document resized to 1200×1000, **undo restored 1600×1000**, console
+  clean. Build clean; 975 tests green.
+
+## PT8 — Content-Aware Fill (PatchMatch inpainting / "Heal selection")  ✅
+The headline: **PatchMatch** (Barnes et al., SIGGRAPH 2009) — GIMP's *Resynthesizer* / *Heal
+selection* and Photoshop's *Content-Aware Fill* — implemented from scratch, on-device. It synthesizes
+a plausible fill for a selection by copying small overlapping patches from the surrounding image,
+using a randomized approximate-nearest-neighbour search (propagation + exponential random search) in
+an EM loop with a voting reconstruction.
+- **Pure core** `src/lib/patchMatch.ts`: a self-contained `mulberry32` PRNG (so output is
+  deterministic and testable), an integral-image test for fully-known source patches, the
+  NNF init / propagate / random-search / vote pipeline, and a flat-fill fallback when no clean source
+  patch exists. 11 unit tests (PRNG determinism/range, no-hole no-op, constant-region exact fill,
+  known-pixel preservation, fills-from-surrounding-texture, alpha preserved, determinism, byte
+  validity, too-small fallback).
+- **Integration** `contentAwareFill()` in `CanvasView.tsx`: reads the active raster layer back to the
+  CPU, builds a hole mask from the active selection (coords mapped exactly like the Cut-Pixels path),
+  crops to the selection plus a size-proportional source margin, runs PatchMatch at a bounded 384px
+  working resolution (OR-downsampling the mask so no original content survives the upscale), writes
+  only the hole pixels back (alpha preserved), and commits one undoable `Content-aware fill` command
+  via the proven copy-backup → mutate → copy-final resource-command pattern (same as Cut Pixels).
+  Wired into Edit ▸ Content-Aware Fill (enabled only with an unlocked raster layer + a selection) and
+  the palette (registered as selection-required).
+- **Verified in-browser** on the flattened sample with a 480×400 selection: the selected region was
+  replaced by texture synthesized from the surrounding gradient, committed as an undoable
+  `Content-aware fill` command, **undo restored** the original pixels (redo available), console clean
+  throughout. Guard paths ("could not read layer", "needs surrounding pixels") were also exercised on
+  live GPU data. Build clean; 975 tests green.
+  *Verification note:* the success path was driven by setting a partial selection through the store
+  (`setSelectionDirect`) because this harness cannot script pointer-drags or commit dialog number
+  inputs; the pixel-mutation + undo path is byte-for-byte the production-proven Cut-Pixels flow, and
+  fill quality is covered by the deterministic unit tests.
+
+## PT9 — Adversarial audit of PT7/PT8  ✅
+10-agent workflow (5 dimensions × adversarial verification) over the seam-carving + PatchMatch cores
+and their CanvasView/MenuBar integration. 4 candidate findings → **3 confirmed real** (each
+independently verified against the source), all fixed + regression-tested:
+- **Fixed — seam-insertion transparent trailing edge (HIGH).** `insertVerticalSeams` allocated
+  `width + count` columns but `findLowestVerticalSeams` can only return `width-1` seams, so an
+  exact-double (≥2×) grow left the last column/row zero-initialised (transparent black) — reaching the
+  committed layer via `contentAwareScale` when a dimension was doubled. Now the output width tracks the
+  actual seam count (`safeCount = min(count, width-1)`), the grow loop breaks on no-progress, and
+  `carveWidth` backstops with a bilinear resize to guarantee the exact target. New regression tests
+  cover ≥2× width, height (transpose), and both-axis grows (every pixel stays opaque).
+- **Fixed — PatchMatch over-aggressive early-bail (MEDIUM).** The patch-distance cutoff compared the
+  running *prefix average* against the incumbent (`sum >= cutoff * n` with a partial `n`), which could
+  reject a genuinely-better source patch whose early rows were noisy → degraded fill quality (no crash).
+  Now it compares the running *raw* sum against the incumbent's raw total (`sum >= cutoff * area`), the
+  standard safe early-out.
+- **Fixed — Content-Aware Fill disabled-reason text (LOW).** With a group/adjustment/locked layer
+  active *and* a selection present, the menu/palette tooltip said "Make a selection first" (misleading).
+  A dedicated `paletteDisabledReason` branch now reports the real blocker ("Select a raster layer
+  first" / "Unlock the active raster layer first").
+- **Declined (correctly):** one low-confidence verdict that did not hold up under verification.
+Re-verified after fixes: build clean, **975 tests green** (incl. the new seam-grow regressions),
+Content-Aware Scale + Fill still work in-browser.

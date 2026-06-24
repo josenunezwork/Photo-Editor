@@ -41,6 +41,8 @@ export interface CanvasActions {
   pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest) => void;
   scaleImage: (request: SizeRequest) => void;
+  contentAwareScale: (request: SizeRequest) => void;
+  contentAwareFill: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
   mergeDown: () => void;
