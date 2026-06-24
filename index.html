@@ -4,8 +4,39 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
+    <title>GIMPshop Web — browser photo editor</title>
+    <meta
+      name="description"
+      content="A browser-based, Photoshop/GIMP-class photo editor. WebGL2 compositor, non-destructive GEGL-style adjustments, layers, masks, selections, and a native project format — 100% client-side, works offline."
+    />
+
+    <!-- Icons -->
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f1f22'/%3E%3Cpath d='M8 22 16 6l8 16h-4l-1.5-3.5h-5L12 22H8Z' fill='%235a98ff'/%3E%3C/svg%3E" />
-    <title>GIMPshop Web</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+
+    <!-- Installable PWA -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1f1f22" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="GIMPshop Web" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+    <!-- Social / link previews -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="GIMPshop Web — browser photo editor" />
+    <meta
+      property="og:description"
+      content="A WebGL2, GEGL-faithful, 100% client-side photo editor: layers, masks, 50 non-destructive ops, 54 blend modes, 8 layer styles. Runs and installs in the browser."
+    />
+    <meta property="og:image" content="/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="GIMPshop Web — browser photo editor" />
+    <meta
+      name="twitter:description"
+      content="A WebGL2, GEGL-faithful, 100% client-side photo editor. Layers, masks, non-destructive adjustments, and a native project format."
+    />
+    <meta name="twitter:image" content="/icon-512.png" />
   </head>
   <body>
     <div id="root"></div>
