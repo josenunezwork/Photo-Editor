@@ -192,6 +192,10 @@ The Scopes panel (right dock) reads the composited image live and offers three v
 
 The panel starts collapsed and only samples the GPU while it is open.
 
+The Navigator panel shows a minimap of the composite with a rectangle marking the visible area.
+Click or drag inside it to recenter the view — useful when zoomed in on a large document. Like
+Scopes, it samples the GPU only while open.
+
 View ▸ Show Performance HUD opens an opt-in overlay with live frame timing, document size, layer
 count, and estimated memory. Its Run benchmark button measures true sustained composite throughput
 (a `gl.finish()`-synchronized loop) and reports average milliseconds per frame and the implied FPS.

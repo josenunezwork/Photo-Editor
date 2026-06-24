@@ -96,6 +96,8 @@ estimated working-set size, so regressions are visible while you edit.
   preview), move, transform, color picker, zoom, hand.
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
+- **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
+  recenter the view, the classic way to move around a zoomed-in document.
 - **Performance HUD** — an opt-in overlay with live frame timing plus a `gl.finish()`-synchronized
   benchmark that measures true sustained composite throughput (see [Performance](#performance)).
 - **Command palette** — `Cmd/Ctrl+K` fuzzy launcher over every menu command, adjustment, filter, and

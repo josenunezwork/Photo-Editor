@@ -84,7 +84,7 @@ export type ToolId =
   | 'zoom'
   | 'hand';
 
-export type PanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes';
+export type PanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
 
 export interface Viewport {
   zoom: number;
@@ -302,6 +302,8 @@ const DEFAULT_COLLAPSED_PANELS: Record<PanelId, boolean> = {
   // Scopes start collapsed: they are a power-user readout and run a per-edit
   // GPU readback only while the panel is open.
   scopes: true,
+  // Navigator likewise samples the composite only while it is open.
+  navigator: true,
 };
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
