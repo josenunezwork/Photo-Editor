@@ -138,6 +138,8 @@ Available transform/image operations include:
 - Match Color to Layer Below (Image menu): re-grades the active raster layer so its colour
   distribution matches the nearest raster layer beneath it (Reinhard lαβ transfer). Useful for making
   a pasted element sit in the same colour world as the background. It needs a raster layer below.
+- Surface Blur (Image menu): a bilateral (edge-preserving) blur on the active raster layer. It smooths
+  noise and fine texture while keeping strong edges sharp — good for skin smoothing and denoise.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

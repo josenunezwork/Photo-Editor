@@ -272,6 +272,13 @@ export function MenuBar() {
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
   const canMergeDown = activeLayer !== null && lowerLayer !== null && activeLayer.type !== 'group' && lowerLayer.type !== 'group';
+  const hasRasterBelow =
+    activeLayer !== null && document !== null
+      ? document.layers
+          .slice(0, activeLayerIndex)
+          .some((layer) => layer.parentId === activeLayer.parentId && layer.type === 'raster')
+      : false;
+  const canMatchColor = canCutPixels && hasRasterBelow;
   const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
   const hasSelection = Boolean(document?.selection?.bounds);
   const canAddLayerMask = activeLayer !== null && !activeLayer.hasMask;
@@ -798,12 +805,15 @@ export function MenuBar() {
       return selectionReason;
     }
 
-    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze' || title === 'Match Color to Layer Below') {
+    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze' || title === 'Surface Blur' || title === 'Match Color to Layer Below') {
       if (!activeLayer || activeLayer.type !== 'raster') {
         return 'Select a raster layer first';
       }
       if (activeLayer.locked) {
         return 'Unlock the active raster layer first';
+      }
+      if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
+        return 'No raster layer below to match colour from';
       }
       return currentStateReason;
     }
@@ -876,7 +886,8 @@ export function MenuBar() {
         { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
         { label: 'Adaptive Equalize (CLAHE)', disabled: !canCutPixels, onSelect: () => actions?.adaptiveEqualize() },
         { label: 'Dehaze', disabled: !canCutPixels, onSelect: () => actions?.dehazeImage() },
-        { label: 'Match Color to Layer Below', disabled: !canCutPixels, onSelect: () => actions?.matchColorToBelow() },
+        { label: 'Match Color to Layer Below', disabled: !canMatchColor, onSelect: () => actions?.matchColorToBelow() },
+        { label: 'Surface Blur', disabled: !canCutPixels, onSelect: () => actions?.surfaceBlur() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

@@ -46,6 +46,7 @@ export interface CanvasActions {
   smoothFill: () => void;
   adaptiveEqualize: () => void;
   dehazeImage: () => void;
+  surfaceBlur: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
