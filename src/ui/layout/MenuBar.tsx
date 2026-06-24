@@ -86,7 +86,7 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   border: 6,
 };
 
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Content-Aware Fill', 'Feather', 'Grow', 'Shrink', 'Border']);
+const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Content-Aware Fill', 'Smooth Fill (Poisson)', 'Feather', 'Grow', 'Shrink', 'Border']);
 
 function menuCommandTitle(item: DropdownItem): string {
   return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
@@ -786,7 +786,7 @@ export function MenuBar() {
       return currentStateReason;
     }
 
-    if (title === 'Content-Aware Fill') {
+    if (title === 'Content-Aware Fill' || title === 'Smooth Fill (Poisson)') {
       if (!activeLayer || activeLayer.type !== 'raster') {
         return 'Select a raster layer first';
       }
@@ -858,6 +858,7 @@ export function MenuBar() {
         { label: 'Paste / Place Image', shortcut: 'Cmd+V', onSelect: () => void actions?.pasteImageFromClipboard() },
         { label: '-' },
         { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
+        { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
         { label: '-' },
         { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
         { label: '-' },
