@@ -1,0 +1,102 @@
+/**
+ * Bilateral filter — edge-preserving smoothing ("Surface Blur").
+ *
+ * Tomasi & Manduchi, "Bilateral Filtering for Gray and Color Images" (ICCV
+ * 1998). A Gaussian blur averages neighbours by distance alone, so it smears
+ * across edges. The bilateral filter multiplies the spatial Gaussian by a *range*
+ * Gaussian on colour difference, so only neighbours that are both nearby AND
+ * similar in colour contribute — noise and fine texture dissolve while strong
+ * edges stay crisp. It is the core of skin smoothing, denoising, and the
+ * cartoon/abstraction pipeline.
+ *
+ * Cross-channel variant: the range weight uses the full RGB colour distance, so
+ * coloured edges are preserved. Pure, deterministic, no GPU.
+ */
+
+export interface BilateralImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+export interface BilateralOptions {
+  /** Spatial window radius (px). Default 4. */
+  radius?: number;
+  /** Spatial Gaussian sigma (px). Default radius/2. */
+  spatialSigma?: number;
+  /** Range Gaussian sigma over 0..255 colour distance. Higher = more smoothing. Default 30. */
+  rangeSigma?: number;
+}
+
+/**
+ * Apply a cross-channel bilateral filter. Returns a new image; the input is not
+ * mutated. Alpha is preserved.
+ */
+export function bilateral(img: BilateralImage, options: BilateralOptions = {}): BilateralImage {
+  const { width, height, data } = img;
+  const out: BilateralImage = { width, height, data: new Uint8ClampedArray(data) };
+  if (width < 1 || height < 1) return out;
+
+  const radius = Math.max(1, Math.floor(options.radius ?? 4));
+  const spatialSigma = options.spatialSigma ?? radius / 2;
+  const rangeSigma = options.rangeSigma ?? 30;
+
+  // Precompute the spatial Gaussian kernel (separability does not apply to the
+  // joint bilateral weight, so this is a full 2D window).
+  const size = 2 * radius + 1;
+  const spatial = new Float64Array(size * size);
+  const sp2 = 2 * spatialSigma * spatialSigma;
+  for (let dy = -radius; dy <= radius; dy += 1) {
+    for (let dx = -radius; dx <= radius; dx += 1) {
+      spatial[(dy + radius) * size + (dx + radius)] = Math.exp(-(dx * dx + dy * dy) / sp2);
+    }
+  }
+  // Precompute the range Gaussian as a lookup over squared colour distance.
+  const rg2 = 2 * rangeSigma * rangeSigma;
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const ci = (y * width + x) * 4;
+      const cr = data[ci];
+      const cg = data[ci + 1];
+      const cb = data[ci + 2];
+
+      let sumW = 0;
+      let sr = 0;
+      let sg = 0;
+      let sb = 0;
+
+      const y0 = y - radius < 0 ? 0 : y - radius;
+      const y1 = y + radius > height - 1 ? height - 1 : y + radius;
+      const x0 = x - radius < 0 ? 0 : x - radius;
+      const x1 = x + radius > width - 1 ? width - 1 : x + radius;
+
+      for (let yy = y0; yy <= y1; yy += 1) {
+        for (let xx = x0; xx <= x1; xx += 1) {
+          const ni = (yy * width + xx) * 4;
+          const nr = data[ni];
+          const ng = data[ni + 1];
+          const nb = data[ni + 2];
+          const dr = nr - cr;
+          const dg = ng - cg;
+          const db = nb - cb;
+          const rangeW = Math.exp(-(dr * dr + dg * dg + db * db) / rg2);
+          const w = spatial[(yy - y + radius) * size + (xx - x + radius)] * rangeW;
+          sumW += w;
+          sr += nr * w;
+          sg += ng * w;
+          sb += nb * w;
+        }
+      }
+
+      if (sumW > 0) {
+        out.data[ci] = sr / sumW;
+        out.data[ci + 1] = sg / sumW;
+        out.data[ci + 2] = sb / sumW;
+      }
+      // alpha (out.data[ci + 3]) already copied from source.
+    }
+  }
+
+  return out;
+}

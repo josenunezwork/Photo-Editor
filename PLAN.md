@@ -2120,3 +2120,21 @@ axes can be shifted/scaled independently without cross-channel casts.
 - **Verified in-browser** on the layered sample: with "Hero glass card" active over "Screen light
   blooms", the card recoloured to the bloom layer's colour stats, committed undoably, console clean.
   Build clean; **1002 tests green** (the suite passes 1,000).
+
+### PT13 audit (Dehaze + Match Color)  ✅
+9-agent adversarial workflow: Dehaze **clean (0 findings)**; Match Color → **2 confirmed**, fixed:
+- **(HIGH) Alpha-blind colour statistics**: `labStats` averaged every texel including
+  fully-transparent ones (straight-alpha layers keep real RGB under alpha 0), skewing the lαβ
+  mean/std for the cutout/masked layers this feature targets. Now **alpha-weighted** (transparent
+  texels excluded), with an equal-weight fallback for a fully-transparent layer + a regression test.
+- **(LOW) Menu enabled with no raster below**: "Match Color to Layer Below" was gated only by
+  `canCutPixels`, so it looked actionable then no-op'd. Now gated by a raster-sibling-below check with
+  a precise disabled reason.
+
+## PT14 — Bilateral filter (Surface Blur)  ✅
+Edge-preserving smoothing (Tomasi & Manduchi, ICCV 1998) — a Gaussian blur weighted additionally by a
+**range** Gaussian on colour distance, so noise/texture dissolves while strong edges stay crisp (the
+basis of skin smoothing and denoise). `src/lib/bilateral.ts` (cross-channel joint weight) + 5 unit
+tests (uniform no-op, **hard-edge preserved unlike a plain blur**, noise-variance reduction, alpha +
+byte validity, determinism). Integrated as Image ▸ Surface Blur via the shared `runWholeLayerPixelOp`,
+undoable. Verified in-browser (commits, clean console). Build clean; **1008 tests green**.

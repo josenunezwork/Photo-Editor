@@ -50,6 +50,7 @@ import { clahe } from '@/lib/clahe';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { dehaze } from '@/lib/dehaze';
 import { matchColor } from '@/lib/matchColor';
+import { bilateral } from '@/lib/bilateral';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2431,6 +2432,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const surfaceBlur = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => bilateral(img, { radius: 4, rangeSigma: 30 }),
+      'Surface blur',
+      'Surface blur applied',
+      'Select an unlocked raster layer to blur.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2820,6 +2830,7 @@ export function CanvasView() {
       smoothFill,
       adaptiveEqualize,
       dehazeImage,
+      surfaceBlur,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2838,6 +2849,7 @@ export function CanvasView() {
     smoothFill,
     adaptiveEqualize,
     dehazeImage,
+    surfaceBlur,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

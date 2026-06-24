@@ -65,36 +65,60 @@ function lab3ToRgb(l: number, a: number, bb: number): [number, number, number] {
   return [clamp(R), clamp(G), clamp(B)];
 }
 
-/** Mean and std of each lαβ channel over an image. */
+/**
+ * Alpha-weighted mean and std of each lαβ channel. Transparent texels carry
+ * arbitrary RGB (straight alpha), so weighting by alpha keeps invisible pixels
+ * from polluting the statistics. Falls back to an unweighted pass if the image
+ * is fully transparent.
+ */
 function labStats(data: Uint8ClampedArray, width: number, height: number): Stats {
   const n = width * height;
+  const lab = new Float64Array(n * 3);
+  const wts = new Float64Array(n);
+  let wsum = 0;
   let sl = 0;
   let sa = 0;
   let sb = 0;
-  const lab = new Float64Array(n * 3);
   for (let i = 0; i < n; i += 1) {
     const [l, a, b] = rgbToLab3(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
     lab[i * 3] = l;
     lab[i * 3 + 1] = a;
     lab[i * 3 + 2] = b;
-    sl += l;
-    sa += a;
-    sb += b;
+    const w = data[i * 4 + 3] / 255;
+    wts[i] = w;
+    wsum += w;
+    sl += l * w;
+    sa += a * w;
+    sb += b * w;
   }
-  const ml = sl / n;
-  const ma = sa / n;
-  const mb = sb / n;
+  // Fully transparent → fall back to an equal-weight pass so stats stay defined.
+  if (wsum <= EPS) {
+    for (let i = 0; i < n; i += 1) wts[i] = 1;
+    wsum = n;
+    sl = 0;
+    sa = 0;
+    sb = 0;
+    for (let i = 0; i < n; i += 1) {
+      sl += lab[i * 3];
+      sa += lab[i * 3 + 1];
+      sb += lab[i * 3 + 2];
+    }
+  }
+  const ml = sl / wsum;
+  const ma = sa / wsum;
+  const mb = sb / wsum;
   let vl = 0;
   let va = 0;
   let vb = 0;
   for (let i = 0; i < n; i += 1) {
-    vl += (lab[i * 3] - ml) ** 2;
-    va += (lab[i * 3 + 1] - ma) ** 2;
-    vb += (lab[i * 3 + 2] - mb) ** 2;
+    const w = wts[i];
+    vl += w * (lab[i * 3] - ml) ** 2;
+    va += w * (lab[i * 3 + 1] - ma) ** 2;
+    vb += w * (lab[i * 3 + 2] - mb) ** 2;
   }
   return {
     mean: [ml, ma, mb],
-    std: [Math.sqrt(vl / n), Math.sqrt(va / n), Math.sqrt(vb / n)],
+    std: [Math.sqrt(vl / wsum), Math.sqrt(va / wsum), Math.sqrt(vb / wsum)],
   };
 }
 

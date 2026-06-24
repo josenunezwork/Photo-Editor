@@ -88,6 +88,20 @@ describe('matchColor', () => {
     }
   });
 
+  it('ignores fully-transparent texels in the colour statistics', () => {
+    // Target: top half opaque red, bottom half transparent garbage (cyan, alpha 0).
+    const target = makeImage(16, 16, (x, y) => (y < 8 ? [210, 40, 40, 255] : [0, 255, 255, 0]));
+    // Reference: solid opaque red.
+    const reference = makeImage(8, 8, () => [210, 40, 40, 255]);
+    const out = matchColor(target, reference);
+    // The opaque red region should stay ~red (the transparent cyan must not skew
+    // the source stats toward cyan and thus mis-grade the visible pixels).
+    const i = (2 * 16 + 8) * 4; // an opaque texel
+    expect(out.data[i]).toBeGreaterThan(150); // red preserved
+    expect(out.data[i + 2]).toBeLessThan(110); // not pushed toward cyan/blue
+    expect(out.data[i]).toBeGreaterThan(out.data[i + 2]);
+  });
+
   it('is deterministic', () => {
     const t = () => makeImage(24, 18, (x, y) => [(x * 5) % 256, (y * 6) % 256, ((x * y) % 200) + 30, 255]);
     const ref = makeImage(12, 12, () => [60, 160, 210, 255]);
