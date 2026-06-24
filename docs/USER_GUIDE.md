@@ -135,6 +135,9 @@ Available transform/image operations include:
   needs an unlocked raster layer plus a selection that leaves surrounding pixels as the boundary.
 - Dehaze (Image menu): one-click Dark Channel Prior haze removal on the active raster layer. It
   recovers contrast and colour from flat or hazy photos and is undoable like any other edit.
+- Match Color to Layer Below (Image menu): re-grades the active raster layer so its colour
+  distribution matches the nearest raster layer beneath it (Reinhard lαβ transfer). Useful for making
+  a pasted element sit in the same colour world as the background. It needs a raster layer below.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

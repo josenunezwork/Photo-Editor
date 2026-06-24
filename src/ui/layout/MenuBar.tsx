@@ -798,7 +798,7 @@ export function MenuBar() {
       return selectionReason;
     }
 
-    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze') {
+    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze' || title === 'Match Color to Layer Below') {
       if (!activeLayer || activeLayer.type !== 'raster') {
         return 'Select a raster layer first';
       }
@@ -876,6 +876,7 @@ export function MenuBar() {
         { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
         { label: 'Adaptive Equalize (CLAHE)', disabled: !canCutPixels, onSelect: () => actions?.adaptiveEqualize() },
         { label: 'Dehaze', disabled: !canCutPixels, onSelect: () => actions?.dehazeImage() },
+        { label: 'Match Color to Layer Below', disabled: !canCutPixels, onSelect: () => actions?.matchColorToBelow() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
