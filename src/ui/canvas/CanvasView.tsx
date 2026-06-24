@@ -46,6 +46,7 @@ import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExten
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
+import { clahe } from '@/lib/clahe';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2299,6 +2300,44 @@ export function CanvasView() {
     showToast('Content-aware fill applied', 'success');
   }, [commitCompletedResourceCommand, showToast]);
 
+  const adaptiveEqualize = useCallback(() => {
+    const compositor = compositorRef.current;
+    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+    const layer = activeRasterLayer(currentDocument);
+
+    if (!compositor || !currentDocument || !resourceBridge || !layer) {
+      showToast('Select an unlocked raster layer to equalize.', 'error');
+      return;
+    }
+
+    const sourcePixels = compositor.readLayerPixelsSrgb(layer);
+    if (!sourcePixels) {
+      showToast('Could not read the active layer.', 'error');
+      return;
+    }
+
+    const result = clahe(
+      { width: sourcePixels.width, height: sourcePixels.height, data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)) },
+      { tilesX: 8, tilesY: 8, clipLimit: 2.5 },
+    );
+    const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+
+    const backupId = createId('clahe-backup');
+    const finalId = createId('clahe-final');
+    resourceBridge.copyLayer(layer.id, backupId);
+    compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output);
+    dirtyRef.current = true;
+    resourceBridge.copyLayer(layer.id, finalId);
+    commitCompletedResourceCommand(
+      'Adaptive equalize',
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+      [finalId, backupId],
+      layer.size.w * layer.size.h * 8 * 2,
+    );
+    showToast('Adaptive contrast applied', 'success');
+  }, [commitCompletedResourceCommand, showToast]);
+
   const pasteImageFromClipboard = useCallback(async () => {
     try {
       const file = await readImageFileFromClipboard();
@@ -2630,6 +2669,7 @@ export function CanvasView() {
       scaleImage,
       contentAwareScale,
       contentAwareFill,
+      adaptiveEqualize,
       cropToSelection,
       flattenImage,
       mergeDown,
@@ -2644,6 +2684,7 @@ export function CanvasView() {
     copyCompositeToClipboard,
     contentAwareScale,
     contentAwareFill,
+    adaptiveEqualize,
     cutPixelsToClipboard,
     createNewDocument,
     createSample,

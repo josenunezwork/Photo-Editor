@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-975_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-985_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 |---|---|
 | **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
-| **975** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
+| **985** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
 
 <sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
 
@@ -65,7 +65,7 @@ the real thing, and the interesting engineering is underneath:
   drives paint, fill, and *filters* — adjustments mix `original → adjusted` by selection coverage.
 - **A native project format.** `.gimpshop` is a zipped manifest + per-layer PNG assets that
   round-trips layers, masks, adjustment stacks, layer styles, text, and color labels.
-- **Textbook computer-vision algorithms, from scratch.** The two flagship retouching features are the
+- **Textbook computer-vision algorithms, from scratch.** The flagship retouching features are the
   same algorithms shipped in GIMP's marquee plugins and Photoshop — implemented here in plain
   TypeScript with no libraries, fully unit-tested:
   - **Content-Aware Scale** = **seam carving** (Avidan & Shamir, 2007): a dual-gradient energy map and
@@ -74,6 +74,9 @@ the real thing, and the interesting engineering is underneath:
   - **Content-Aware Fill** = **PatchMatch** (Barnes et al., 2009): randomized approximate
     nearest-neighbour patch search (propagation + exponential random search) in an EM loop synthesizes
     a plausible fill for any selection from the surrounding texture — deterministic via a seeded PRNG.
+  - **Adaptive Equalize** = **CLAHE** (Zuiderveld, 1994): per-tile, contrast-limited histogram
+    equalization with bilinear tile blending — the local-contrast method from medical/satellite
+    imaging — applied to luma so colour is preserved.
 
 ## Performance
 
@@ -107,6 +110,8 @@ estimated working-set size, so regressions are visible while you edit.
   photo while preserving its subject; either axis can grow or shrink. *(Image ▸ Content-Aware Scale)*
 - **Content-Aware Fill** — PatchMatch inpainting synthesizes a selection's fill from the surrounding
   texture for blemish/object removal, fully on-device. *(Edit ▸ Content-Aware Fill)*
+- **Adaptive Equalize (CLAHE)** — contrast-limited adaptive histogram equalization lifts local
+  contrast (great for flat/hazy photos) without shifting colour. *(Image ▸ Adaptive Equalize)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
@@ -212,12 +217,13 @@ Layer-style presets            10
 
 ## Testing & quality
 
-- **975 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **985 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
   **Liquify displacement** math, the **frame-time statistics**, the **seam-carving** energy/DP/seam
-  pipeline, and the **PatchMatch** inpainting NNF. **~82% statement / 90% branch coverage** on that core.
+  pipeline, the **PatchMatch** inpainting NNF, and the **CLAHE** clip/CDF/tile pipeline. **~82%
+  statement / 90% branch coverage** on that core.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.

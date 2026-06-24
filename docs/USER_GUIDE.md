@@ -126,6 +126,9 @@ Available transform/image operations include:
 - Content-Aware Fill (Edit menu): make a selection over the area to remove, then run the command; the
   selection is filled with texture synthesized from the surrounding pixels (PatchMatch). It needs an
   unlocked raster layer plus an active selection that leaves some surrounding pixels to sample from.
+- Adaptive Equalize / CLAHE (Image menu): one-click contrast-limited adaptive histogram equalization
+  on the active raster layer. It lifts local contrast in flat or hazy images without shifting colour,
+  and is undoable like any other edit.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

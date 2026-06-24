@@ -796,6 +796,16 @@ export function MenuBar() {
       return selectionReason;
     }
 
+    if (title.startsWith('Adaptive Equalize')) {
+      if (!activeLayer || activeLayer.type !== 'raster') {
+        return 'Select a raster layer first';
+      }
+      if (activeLayer.locked) {
+        return 'Unlock the active raster layer first';
+      }
+      return currentStateReason;
+    }
+
     if (selectionRequiredPaletteCommands.has(title)) {
       return !hasDocument ? documentReason : selectionReason;
     }
@@ -861,6 +871,7 @@ export function MenuBar() {
         { label: 'Auto Color', disabled: !canAddEffect, onSelect: applyAutoColor },
         { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
         { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
+        { label: 'Adaptive Equalize (CLAHE)', disabled: !canCutPixels, onSelect: () => actions?.adaptiveEqualize() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
