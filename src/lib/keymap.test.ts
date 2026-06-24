@@ -26,6 +26,7 @@ const TOOL_IDS = [
   'bucket',
   'gradient',
   'clone',
+  'liquify',
   'text',
   'picker',
   'zoom',
@@ -179,7 +180,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(16);
+    expect(countShortcutRows(tools)).toBe(17);
     expect(countShortcutRows([])).toBe(0);
   });
 

@@ -4,6 +4,7 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Maximize2, SlidersHor
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
+import type { LiquifyMode } from '@/tools/paint/liquify';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { TextContent } from '@/model/Layer';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
@@ -323,6 +324,44 @@ export function ToolOptionsBar() {
               text={paintGuideText}
             />
           ) : null}
+        </>
+      ) : null}
+
+      {activeTool === 'liquify' ? (
+        <>
+          <ToggleGroup
+            items={[
+              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction.' },
+              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center.' },
+              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center.' },
+              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center.' },
+            ]}
+            label="Liquify mode"
+            onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
+            value={options.liquifyMode}
+          />
+          <SliderField
+            ariaLabel="Liquify brush size"
+            label="Size"
+            max={512}
+            min={10}
+            onChange={(liquifySize) => updateToolOptions({ liquifySize })}
+            tooltip="Diameter of the liquify brush, in pixels."
+            value={options.liquifySize}
+          />
+          <SliderField
+            ariaLabel="Liquify strength"
+            label="Force"
+            max={100}
+            min={1}
+            onChange={(liquifyStrength) => updateToolOptions({ liquifyStrength })}
+            tooltip="How strongly each pass warps the pixels."
+            value={options.liquifyStrength}
+          />
+          <ToolGuidePill
+            content="Liquify warps the active raster layer; the whole stroke is one undo step. Push follows the drag; Grow, Shrink, and Twirl warp around the brush."
+            text={'Liquify · ' + options.liquifyMode + ' · size ' + Math.round(options.liquifySize) + ' · force ' + Math.round(options.liquifyStrength) + '%'}
+          />
         </>
       ) : null}
 

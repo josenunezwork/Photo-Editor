@@ -54,6 +54,44 @@ void main() {
 }
 `;
 
+// Liquify warp: resample the source through a coarse RG32F displacement grid.
+// The grid stores a per-cell backward offset in grid pixels; the shader reads it
+// with manual bilinear interpolation (texelFetch — works on float textures with
+// no linear-filter extension) and samples the source at `uv + offset/gridSize`.
+const warpFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform sampler2D uDisplacement;
+uniform vec2 uGridSize;
+out vec4 outColor;
+
+ivec2 clampCoord(ivec2 coord, ivec2 maxCoord) {
+  return ivec2(clamp(coord.x, 0, maxCoord.x), clamp(coord.y, 0, maxCoord.y));
+}
+
+vec2 sampleDisplacement(vec2 uv) {
+  vec2 grid = uv * uGridSize - 0.5;
+  vec2 base = floor(grid);
+  vec2 frac = grid - base;
+  ivec2 origin = ivec2(base);
+  ivec2 maxCoord = ivec2(uGridSize) - ivec2(1);
+  vec2 d00 = texelFetch(uDisplacement, clampCoord(origin + ivec2(0, 0), maxCoord), 0).xy;
+  vec2 d10 = texelFetch(uDisplacement, clampCoord(origin + ivec2(1, 0), maxCoord), 0).xy;
+  vec2 d01 = texelFetch(uDisplacement, clampCoord(origin + ivec2(0, 1), maxCoord), 0).xy;
+  vec2 d11 = texelFetch(uDisplacement, clampCoord(origin + ivec2(1, 1), maxCoord), 0).xy;
+  return mix(mix(d00, d10, frac.x), mix(d01, d11, frac.x), frac.y);
+}
+
+void main() {
+  vec2 offset = sampleDisplacement(vUv);
+  vec2 uv = clamp(vUv + offset / uGridSize, vec2(0.0), vec2(1.0));
+  outColor = texture(uSource, uv);
+}
+`;
+
 const flipFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -586,6 +624,7 @@ export class Compositor {
   private readonly quad: FullscreenQuad;
   private readonly convertProgram: Program;
   private readonly copyProgram: Program;
+  private readonly warpProgram: Program;
   private readonly flipProgram: Program;
   private readonly rotateProgram: Program;
   private readonly styleAlphaProgram: Program;
@@ -616,6 +655,7 @@ export class Compositor {
   private readonly sourceRevisions = new Map<string, number>();
   private syncedSelectionId: string | null = null;
   private readonly perf = createPerfAccumulator(120);
+  private liquifyTexture: Texture | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     const context = createGL(canvas);
@@ -627,6 +667,7 @@ export class Compositor {
     this.quad = new FullscreenQuad(this.gl);
     this.convertProgram = new Program(this.gl, fullscreenVertexShader, convertFragmentShader);
     this.copyProgram = new Program(this.gl, fullscreenVertexShader, copyFragmentShader);
+    this.warpProgram = new Program(this.gl, fullscreenVertexShader, warpFragmentShader);
     this.flipProgram = new Program(this.gl, fullscreenVertexShader, flipFragmentShader);
     this.rotateProgram = new Program(this.gl, fullscreenVertexShader, rotateFragmentShader);
     this.styleAlphaProgram = new Program(this.gl, fullscreenVertexShader, styleAlphaFragmentShader);
@@ -706,6 +747,60 @@ export class Compositor {
     target.destroy();
     temp.destroy();
     this.bumpLayerSourceRevision(layerId);
+  }
+
+  private ensureLiquifyTexture(width: number, height: number): Texture {
+    const existing = this.liquifyTexture;
+
+    if (existing && existing.width === width && existing.height === height) {
+      return existing;
+    }
+
+    existing?.destroy();
+    const texture = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RG32F,
+      format: this.gl.RG,
+      type: this.gl.FLOAT,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    this.liquifyTexture = texture;
+    return texture;
+  }
+
+  /**
+   * Liquify warp: resample a layer from its pre-stroke backup through an accumulated
+   * displacement grid, writing the warped result straight into the live layer texture.
+   * Reading from the pristine backup makes the warp idempotent per pointer move, so the
+   * caller just re-uploads the whole field each move (no restore step needed).
+   */
+  applyDisplacementWarp(layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array): void {
+    const source = this.resources.getTexture(backupId);
+    const destination = this.resources.getTexture(layerId);
+
+    if (!source || !destination) {
+      return;
+    }
+
+    const grid = this.ensureLiquifyTexture(gridWidth, gridHeight);
+    grid.uploadPixels(displacement, this.gl.RG, this.gl.FLOAT);
+
+    const target = new Framebuffer(this.gl, destination, false);
+    target.bind();
+    source.setFilter(this.gl.LINEAR);
+    this.warpProgram.use();
+    source.bind(0);
+    grid.bind(1);
+    this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
+    this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
+    this.quad.drawFullscreen(this.warpProgram);
+    source.setFilter(this.gl.NEAREST);
+    target.destroy();
+    this.bumpLayerSourceRevision(layerId);
+    this.invalidate();
   }
 
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void {
@@ -844,6 +939,8 @@ export class Compositor {
     this.accumulatorB?.destroy();
     this.convertProgram.destroy();
     this.copyProgram.destroy();
+    this.warpProgram.destroy();
+    this.liquifyTexture?.destroy();
     this.flipProgram.destroy();
     this.rotateProgram.destroy();
     this.styleAlphaProgram.destroy();

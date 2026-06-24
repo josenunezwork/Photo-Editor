@@ -1903,3 +1903,24 @@ Turned the "real-time" claim into a measurable, in-app fact.
 Measured in-browser on the 7-layer 1600×1000 sample (adjustment layer, group, masks, blur effects,
 5 styles): **~0.8 ms/frame ≈ 1,270 fps** sustained, gl.finish-synchronized. 920 tests green; clean
 production build.
+
+## PT3 — Liquify warp tool (GPU forward-warp brush)  ✅
+The signature interactive feature: a Photoshop-style Liquify tool with four modes —
+**Push** (shove pixels along the drag), **Grow** (bulge outward), **Shrink** (pinch inward),
+and **Twirl** (swirl around the brush). A stroke accumulates a coarse displacement field
+(grid capped at 512 px on the long edge) that the GPU resamples the layer through.
+- **Engine.** `src/tools/paint/liquify.ts` accumulates per-cell backward-sampling offsets with a
+  smooth radial falloff and a magnitude clamp (9 unit tests covering each mode's direction, the
+  untouched center/out-of-radius cells, and the clamp). A new `warp` GLSL program reads the RG32F
+  displacement grid with **texelFetch-based manual bilinear** (no float-linear extension needed) and
+  samples `source(uv + offset/gridSize)`. `Compositor.applyDisplacementWarp(layer, backup, grid, data)`
+  resamples the pristine pre-stroke backup straight into the live layer texture, so the warp is
+  idempotent per pointer move — the caller just re-uploads the field each move, no restore step.
+- **Tool.** New `liquify` ToolId + options (mode/size/strength), toolbar entry (Shift+L), tool-options
+  bar (mode toggle + size/force sliders + guide), brush-size cursor ring, and begin/continue/finish
+  handlers that commit the whole stroke as one undoable resource command (backup→final snapshot, with
+  memory accounting so the history cap engages). Cleans up on document/layer change.
+- **Verified in-browser** on the raster base layer: the warp shader compiles, a Push drag and an
+  accumulated Twirl both warp visibly, and Undo restores the layer exactly. Build + 930 tests green.
+  Known scope: warp ignores the active selection and assumes an unrotated raster layer (matches the
+  clone tool's coordinate handling).

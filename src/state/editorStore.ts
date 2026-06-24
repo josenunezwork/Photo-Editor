@@ -29,6 +29,7 @@ import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
 import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
+import type { LiquifyMode } from '@/tools/paint/liquify';
 import type { BlendMode, Point } from '@/model/types';
 import {
   borderSelection,
@@ -77,6 +78,7 @@ export type ToolId =
   | 'bucket'
   | 'gradient'
   | 'clone'
+  | 'liquify'
   | 'text'
   | 'picker'
   | 'zoom'
@@ -182,6 +184,9 @@ export interface ToolOptionsState {
   brushSpacing: number;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
+  liquifyMode: LiquifyMode;
+  liquifySize: number;
+  liquifyStrength: number;
   paintBlendMode: BlendMode;
   bucketThreshold: number;
   bucketCriterion: SelectCriterion;
@@ -244,6 +249,7 @@ export interface LayerResourceBridge {
     blendMode?: BlendMode,
   ) => void;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number) => void;
+  applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
   resampleDrawable: (
     layerId: string,
     kind: DrawableKind,
@@ -318,6 +324,9 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushSpacing: 10,
   cloneAligned: false,
   cloneSampleMerged: false,
+  liquifyMode: 'push',
+  liquifySize: 120,
+  liquifyStrength: 50,
   paintBlendMode: 'normal',
   bucketThreshold: 15,
   bucketCriterion: 'composite',
