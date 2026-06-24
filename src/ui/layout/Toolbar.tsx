@@ -19,6 +19,7 @@ import {
   Stamp,
   Type,
   WandSparkles,
+  Waves,
   ZoomIn,
 } from 'lucide-react';
 
@@ -54,6 +55,7 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   bucket: PaintBucket,
   gradient: Droplets,
   clone: Stamp,
+  liquify: Waves,
   text: Type,
   picker: Pipette,
   zoom: ZoomIn,
@@ -73,6 +75,7 @@ const toolOrder: ToolId[] = [
   'bucket',
   'gradient',
   'clone',
+  'liquify',
   'text',
   'picker',
   'zoom',

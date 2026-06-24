@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { ToolOptionsState } from '@/state/editorStore';
 import { brushCursorMetrics } from './brushCursor';
 
-const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize'> = {
+const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'> = {
   brushHardness: 80,
   brushSize: 40,
+  liquifySize: 120,
 };
 
 describe('brushCursorMetrics', () => {
@@ -24,9 +25,16 @@ describe('brushCursorMetrics', () => {
   });
 
   it('omits the inner ring at full hardness', () => {
-    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40 }, 1)).toEqual({
+    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, liquifySize: 120 }, 1)).toEqual({
       innerRadius: null,
       outerRadius: 20,
+    });
+  });
+
+  it('sizes the liquify cursor from its own brush size with no inner ring', () => {
+    expect(brushCursorMetrics('liquify', { ...options, liquifySize: 120 }, 1)).toEqual({
+      innerRadius: null,
+      outerRadius: 60,
     });
   });
 

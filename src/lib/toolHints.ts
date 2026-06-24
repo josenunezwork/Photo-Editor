@@ -64,6 +64,14 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Alt-click to set the clone source, then drag to paint ' + targetName(context) + '.';
   }
 
+  if (activeTool === 'liquify') {
+    if (!canEditRasterLayer(context)) {
+      return 'Select an unlocked raster layer to liquify.';
+    }
+
+    return 'Drag to warp pixels; choose Push, Grow, Shrink, or Twirl and adjust size and strength.';
+  }
+
   if (activeTool === 'move') {
     if (!canEditRasterLayer(context)) {
       return 'Select an unlocked raster layer, then drag or use Arrows to nudge.';

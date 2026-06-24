@@ -39,6 +39,7 @@ import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
 import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
+import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
 import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -87,6 +88,18 @@ interface CloneSession {
   stroke: BrushStroke;
   sourcePixels: ExportPixelBuffer;
   sampleOffset: LocalPoint;
+}
+
+interface LiquifySession {
+  pointerId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  backupId: string;
+  field: LiquifyField;
+  /** Grid-pixels per layer-pixel (the grid is a downscaled proxy for the layer). */
+  gridScale: number;
+  lastLayerPoint: LocalPoint;
 }
 
 interface MoveSession {
@@ -803,6 +816,7 @@ export function CanvasView() {
   const panRef = useRef<PanState | null>(null);
   const strokeRef = useRef<StrokeSession | null>(null);
   const cloneRef = useRef<CloneSession | null>(null);
+  const liquifyRef = useRef<LiquifySession | null>(null);
   const cloneSourceRef = useRef<LocalPoint | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
@@ -882,11 +896,13 @@ export function CanvasView() {
     cloneSourceRef.current = null;
     cloneAlignedOffsetRef.current = null;
     cloneRef.current = null;
+    liquifyRef.current = null;
   }, [document?.id]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
     cloneRef.current = null;
+    liquifyRef.current = null;
   }, [document?.activeLayerId]);
 
   useEffect(() => {
@@ -963,6 +979,8 @@ export function CanvasView() {
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode),
         applyImage: (layerId, kind, width, height, pixels, opacity) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
@@ -1586,7 +1604,7 @@ export function CanvasView() {
         context.fillText(coordText, panelX + 35, panelY + 28);
       }
 
-      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone') && brushCursorRef.current && document) {
+      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'liquify') && brushCursorRef.current && document) {
         const cursor = brushCursorRef.current;
         const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
 
@@ -2829,6 +2847,115 @@ export function CanvasView() {
     [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
   );
 
+  const applyLiquifyPath = useCallback(
+    (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
+      const { liquifyMode, liquifySize, liquifyStrength } = useEditorStore.getState().toolOptions;
+      const radiusLayer = Math.max(1, liquifySize / 2);
+      const strength = liquifyStrength / 100;
+      const deltaX = to.x - from.x;
+      const deltaY = to.y - from.y;
+      const distance = Math.hypot(deltaX, deltaY);
+      const steps = Math.max(1, Math.ceil(distance / Math.max(1, radiusLayer * 0.25)));
+
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        applyLiquifyDab(field, {
+          x: (from.x + deltaX * t) * gridScale,
+          y: (from.y + deltaY * t) * gridScale,
+          dx: (deltaX / steps) * gridScale,
+          dy: (deltaY / steps) * gridScale,
+          radius: radiusLayer * gridScale,
+          strength,
+          mode: liquifyMode,
+        });
+      }
+    },
+    [],
+  );
+
+  const beginLiquify = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const target = getDrawableTarget();
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      if (!bridge || !target || target.kind !== 'layer') {
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      const grid = liquifyGridSize(target.width, target.height);
+      const field = createLiquifyField(grid.width, grid.height);
+      const gridScale = grid.width / target.width;
+      const backupId = createId('liquify-backup');
+      bridge.copyLayer(target.layer.id, backupId);
+      applyLiquifyPath(field, layerPoint, layerPoint, gridScale);
+      bridge.applyDisplacementWarp(target.layer.id, backupId, grid.width, grid.height, field.data);
+      liquifyRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        width: target.width,
+        height: target.height,
+        backupId,
+        field,
+        gridScale,
+        lastLayerPoint: layerPoint,
+      };
+      dirtyRef.current = true;
+      return true;
+    },
+    [applyLiquifyPath, getDrawableTarget],
+  );
+
+  const continueLiquify = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = liquifyRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      applyLiquifyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
+      session.lastLayerPoint = layerPoint;
+      useEditorStore
+        .getState()
+        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
+      dirtyRef.current = true;
+      return true;
+    },
+    [applyLiquifyPath, getDrawableTarget],
+  );
+
+  const finishLiquify = useCallback(
+    (pointerId: number) => {
+      const session = liquifyRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
+        return;
+      }
+
+      const finalId = createId('liquify-final');
+      copyTarget(target, finalId);
+      const backupId = session.backupId;
+      commitCompletedResourceCommand(
+        'Liquify',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+      );
+      liquifyRef.current = null;
+    },
+    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+  );
+
   const runBucketFill = useCallback(
     (docPoint: LocalPoint) => {
       const compositor = compositorRef.current;
@@ -3298,6 +3425,14 @@ export function CanvasView() {
       return;
     }
 
+    if (activeTool === 'liquify') {
+      if (beginLiquify(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
     if (activeTool === 'bucket') {
       runBucketFill(docPoint);
       event.preventDefault();
@@ -3485,6 +3620,11 @@ export function CanvasView() {
       return;
     }
 
+    if (continueLiquify(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
     const move = moveRef.current;
 
     if (move && move.pointerId === event.pointerId && document) {
@@ -3594,6 +3734,7 @@ export function CanvasView() {
 
     finishPaint(event.pointerId);
     finishClone(event.pointerId);
+    finishLiquify(event.pointerId);
 
     const move = moveRef.current;
 
@@ -3789,7 +3930,7 @@ export function CanvasView() {
             ? 'cursor-zoom-tool'
             : activeTool === 'picker'
               ? 'cursor-picker-tool'
-              : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+              : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
                 ? 'cursor-crosshair'
                 : 'cursor-default';
   const horizontalRulerTicks = document && showRulers

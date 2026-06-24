@@ -1,8 +1,8 @@
 import type { ToolId, ToolOptionsState } from '@/state/editorStore';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'brushHardness' | 'brushSize'>;
+type BrushCursorOptions = Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'>;
 
-const BRUSH_CURSOR_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone']);
+const BRUSH_CURSOR_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'liquify']);
 
 export interface BrushCursorMetrics {
   innerRadius: number | null;
@@ -15,6 +15,12 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
   }
 
   const safeZoom = Math.max(0.001, zoom);
+
+  // Liquify has its own brush size and no hardness falloff ring.
+  if (activeTool === 'liquify') {
+    return { innerRadius: null, outerRadius: Math.max(0.5, (Math.max(1, options.liquifySize) * safeZoom) / 2) };
+  }
+
   const outerRadius = Math.max(0.5, (Math.max(1, options.brushSize) * safeZoom) / 2);
 
   if (activeTool === 'pencil') {
