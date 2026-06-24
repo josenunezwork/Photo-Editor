@@ -2173,6 +2173,14 @@ validity, determinism). Image ▸ Dither (Floyd–Steinberg) via the shared `run
 undoable (history label distinct from the existing ordered-dither node op). Verified in-browser — the
 error-diffusion stipple renders correctly; clean console. Build clean; **1023 tests green**.
 
+### PT16/PT17 audit  ✅
+5-agent adversarial workflow: median-cut clean; one real defect on Floyd–Steinberg (flagged HIGH +
+MEDIUM, same root cause) — **fully-transparent pixels were quantized and diffused error into opaque
+neighbours**, corrupting cut-outs on a transparent background (and clobbering their original RGB,
+diverging from median-cut). Fixed: the dither loop now `continue`s on `alpha === 0`, so transparent
+pixels keep their RGB and never inject diffusion error. Added a regression test proving opaque output
+is independent of a transparent pixel's RGB. **1024 tests green.**
+
 ---
 ### Algorithm portfolio (PT7–PT17 summary)
 Ten famous image algorithms implemented from scratch this phase, each pure / deterministic /
