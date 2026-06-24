@@ -81,9 +81,12 @@ export function PerfHud() {
         <StatRow label="Est. memory" value={formatBytes(estimateDocumentMemoryBytes(document))} />
       </div>
       <button
+        aria-busy={running}
+        aria-label="Run a 60-frame composite benchmark"
         className="focus-ring mt-2 w-full rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
         disabled={!document || running}
         onClick={runBenchmark}
+        title="Measures sustained GPU composite throughput over 60 frames (GPU-synchronized). The live readout above is CPU-submit time only. The UI briefly freezes while it runs."
         type="button"
       >
         {running ? 'Running…' : 'Run benchmark (60×)'}

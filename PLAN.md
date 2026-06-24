@@ -1924,3 +1924,27 @@ and **Twirl** (swirl around the brush). A stroke accumulates a coarse displaceme
   accumulated Twirl both warp visibly, and Undo restores the layer exactly. Build + 930 tests green.
   Known scope: warp ignores the active selection and assumes an unrotated raster layer (matches the
   clone tool's coordinate handling).
+
+## PT5 — Adversarial audit of the PT1–PT3 surface  ✅
+20-agent workflow (5 dimensions × adversarial verification) over the scopes/perf/liquify code.
+Triaged 13 "confirmed" verdicts down to the genuine defects in the new code (several verdicts
+over-reached into pre-existing, R-audited rendering code or were outright false positives):
+- **Fixed — abandoned-stroke VRAM leak (real).** A clone/liquify stroke interrupted by a
+  document/layer switch nulled its session ref without disposing the `copyLayer` backup texture.
+  The cleanup effects now `disposeBackup` the orphaned snapshot first, and `beginLiquify` frees any
+  stale backup before starting — closing the leak for both Liquify (new) and Clone (pre-existing).
+- **Fixed — `applyLiquifyDab` NaN/Infinity guard (real, latent).** `NaN <= 0` is false, so a stray
+  non-finite input would have slipped past the range check and corrupted the displacement field.
+  Added an `Number.isFinite` gate + a unit test covering every parameter.
+- **Fixed — `continueLiquify` dimension guard.** Aborts the stroke if the layer is resized mid-drag
+  so a stale grid scale can't warp at the wrong ratio.
+- **Fixed — perf HUD benchmark a11y/UX.** The benchmark button gains `aria-busy`, an explicit label,
+  and a tooltip noting it measures GPU throughput and briefly blocks the UI.
+- **Declined (false positives / out of scope):** "`[finalId, backupId]` disposal breaks redo" (the
+  redo-stack discard on a divergent edit is correct, and the proposed fix would leak `finalId`);
+  "readTextureSrgb should use the FBO pool" (it creates+destroys — not a leak — and the pool is
+  RGBA16F, so the suggested swap had a format bug; matches the existing histogram path); and
+  exception-safety try/finally in the pre-existing `drawGroup`/`drawLayerWithStyles` methods.
+Verified after fixes: Liquify still warps and commits one undoable `Liquify` command; full
+production build loads with a **clean console** (the earlier React errors were dev-only
+Fast-Refresh transients); 931 tests green.
