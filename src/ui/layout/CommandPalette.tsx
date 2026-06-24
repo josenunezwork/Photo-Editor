@@ -70,6 +70,9 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
   const clearMeta = commandPaletteClearQueryMeta(query);
   const closeMeta = commandPaletteCloseMeta();
   const hasQuery = query.trim().length > 0;
+  // The listbox popup is only in the DOM when we are not showing the empty
+  // state; aria-expanded / aria-controls must reflect that to stay valid.
+  const listRendered = !(matches.length === 0 && emptyState);
 
   useEffect(() => {
     if (open) {
@@ -114,10 +117,12 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setActiveIndex((current) => nextActiveResultIndex(matches, current, -1));
-    } else if (event.key === 'Home') {
+    } else if (event.key === 'Home' && (event.ctrlKey || event.metaKey)) {
+      // Bare Home/End belong to the text caret (WAI-ARIA combobox pattern);
+      // only the modified chords jump the result list to first / last.
       event.preventDefault();
       setActiveIndex(firstActiveResultIndex(matches));
-    } else if (event.key === 'End') {
+    } else if (event.key === 'End' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       setActiveIndex(nextActiveResultIndex(matches, 0, -1));
     } else if (event.key === 'Enter') {
@@ -152,8 +157,8 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             <input
               aria-activedescendant={activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
               aria-autocomplete="list"
-              aria-controls={LIST_ID}
-              aria-expanded
+              aria-controls={listRendered ? LIST_ID : undefined}
+              aria-expanded={listRendered}
               className="h-12 flex-1 bg-transparent text-[13px] text-primary outline-none placeholder:text-muted"
               onChange={(event) => setQuery(event.currentTarget.value)}
               placeholder="Search commands, tools, and filters…"
@@ -195,7 +200,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             </Tooltip>
           </div>
 
-          {matches.length === 0 && emptyState ? (
+          {!listRendered && emptyState ? (
             <div className="px-4 py-8 text-center">
               <p className="text-[13px] font-medium text-primary">{emptyState.title}</p>
               <p className="mx-auto mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
@@ -276,7 +281,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
               {footerMeta.runHint}
             </span>
-            <span className="numeric text-right">{footerMeta.resultSummary} · ↑↓ navigate · Home/End · Esc</span>
+            <span className="numeric text-right">{footerMeta.resultSummary} · ↑↓ navigate · ⌘/Ctrl+Home/End jump · Esc</span>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
