@@ -51,8 +51,15 @@ export function bilateral(img: BilateralImage, options: BilateralOptions = {}): 
       spatial[(dy + radius) * size + (dx + radius)] = Math.exp(-(dx * dx + dy * dy) / sp2);
     }
   }
-  // Precompute the range Gaussian as a lookup over squared colour distance.
+  // Precompute the range Gaussian as a lookup over squared colour distance. The
+  // cross-channel distance dr²+dg²+db² is an integer in [0, 3·255²], so a single
+  // LUT replaces ~(2r+1)² Math.exp calls per pixel with array reads.
   const rg2 = 2 * rangeSigma * rangeSigma;
+  const maxDist2 = 3 * 255 * 255;
+  const rangeLut = new Float64Array(maxDist2 + 1);
+  for (let d2 = 0; d2 <= maxDist2; d2 += 1) {
+    rangeLut[d2] = Math.exp(-d2 / rg2);
+  }
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
@@ -80,7 +87,7 @@ export function bilateral(img: BilateralImage, options: BilateralOptions = {}): 
           const dr = nr - cr;
           const dg = ng - cg;
           const db = nb - cb;
-          const rangeW = Math.exp(-(dr * dr + dg * dg + db * db) / rg2);
+          const rangeW = rangeLut[dr * dr + dg * dg + db * db];
           const w = spatial[(yy - y + radius) * size + (xx - x + radius)] * rangeW;
           sumW += w;
           sr += nr * w;

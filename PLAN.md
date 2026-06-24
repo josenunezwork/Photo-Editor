@@ -2148,11 +2148,27 @@ out-of-band anchors stay put, vertical mode, whole-pixel move, uniform no-op + d
 Pixel Sort via the shared `runWholeLayerPixelOp`, undoable. Verified in-browser — the signature
 horizontal luminance streaking renders correctly; clean console. Build clean; **1014 tests green**.
 
+## PT16 — Median-cut colour quantization (Quantize Colors)  ✅
+The classic adaptive-palette algorithm (Heckbert, SIGGRAPH 1982 — how GIF encoders pick an N-colour
+palette). Colours are bucketed into a 15-bit histogram; the RGB cube is recursively split (widest box
+→ sort on its longest channel → cut at the count-weighted median) until N boxes remain; each box's
+count-weighted average becomes a palette entry and every pixel maps to its box. `src/lib/medianCut.ts`
++ 5 unit tests (≤N palette + distinct-colour reduction, 2-colour split keeps hues, fewer-colours-than-N
+case, alpha/transparent handling, byte validity + determinism). Image ▸ Quantize Colors (16) via the
+shared `runWholeLayerPixelOp`, undoable. Verified in-browser — the gradient posterizes into
+median-cut palette bands; clean console. Build clean; **1019 tests green**.
+
+### PT14/PT15 audit  ✅
+6-agent adversarial workflow: Pixel Sort clean; one LOW on bilateral — the comment promised a range
+LUT but it computed `Math.exp` per neighbour (~(2r+1)² per pixel). Replaced with the promised
+Float64Array LUT over squared colour distance (bit-identical output, far fewer transcendental calls).
+
 ---
-### Algorithm portfolio (PT7–PT15 summary)
-Eight famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT16 summary)
+Nine famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
-**Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur), and
-**pixel sort** (glitch). Shared, tested integration helpers: `fillSelectionRegion`/`runSelectionFill`
-(selection fills) and `runWholeLayerPixelOp` (whole-layer pixel ops).
+**Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
+**pixel sort** (glitch), and **median-cut** (quantize colors). Shared, tested integration helpers:
+`fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
+pixel ops).
