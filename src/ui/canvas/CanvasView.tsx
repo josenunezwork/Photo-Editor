@@ -892,22 +892,49 @@ export function CanvasView() {
     dirtyRef.current = true;
   }, [document, viewport, canvasSize]);
 
+  // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
+  // being abandoned (document or layer changed mid-stroke, or the clone sample
+  // source toggled). Without this the snapshot copyLayer() made never reaches the
+  // history command that would free it, so it would leak VRAM until tab close.
+  const disposeCloneBackup = () => {
+    const backupId = cloneRef.current?.backupId;
+
+    if (backupId) {
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    }
+
+    cloneRef.current = null;
+  };
+
+  const disposeLiquifyBackup = () => {
+    const backupId = liquifyRef.current?.backupId;
+
+    if (backupId) {
+      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    }
+
+    liquifyRef.current = null;
+  };
+
+  const disposeAbandonedStrokeBackups = () => {
+    disposeCloneBackup();
+    disposeLiquifyBackup();
+  };
+
   useEffect(() => {
     cloneSourceRef.current = null;
     cloneAlignedOffsetRef.current = null;
-    cloneRef.current = null;
-    liquifyRef.current = null;
+    disposeAbandonedStrokeBackups();
   }, [document?.id]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
-    cloneRef.current = null;
-    liquifyRef.current = null;
+    disposeAbandonedStrokeBackups();
   }, [document?.activeLayerId]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
-    cloneRef.current = null;
+    disposeCloneBackup();
   }, [toolOptions.cloneSampleMerged]);
 
   useEffect(() => {
@@ -2888,6 +2915,13 @@ export function CanvasView() {
         return false;
       }
 
+      // Free any backup left behind by a prior stroke that never committed (e.g. a
+      // finishLiquify early-return) before this stroke overwrites the ref.
+      if (liquifyRef.current?.backupId) {
+        bridge.disposeBackup(liquifyRef.current.backupId);
+        liquifyRef.current = null;
+      }
+
       const grid = liquifyGridSize(target.width, target.height);
       const field = createLiquifyField(grid.width, grid.height);
       const gridScale = grid.width / target.width;
@@ -2916,7 +2950,15 @@ export function CanvasView() {
       const session = liquifyRef.current;
       const target = getDrawableTarget();
 
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
+      if (
+        !session ||
+        !target ||
+        target.kind !== 'layer' ||
+        session.pointerId !== event.pointerId ||
+        session.layerId !== target.layer.id ||
+        target.width !== session.width ||
+        target.height !== session.height
+      ) {
         return false;
       }
 

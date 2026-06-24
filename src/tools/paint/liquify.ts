@@ -60,6 +60,19 @@ export function liquifyGridSize(layerWidth: number, layerHeight: number, maxEdge
 export function applyLiquifyDab(field: LiquifyField, dab: LiquifyDab): void {
   const { width, height, data } = field;
 
+  // Reject non-finite inputs up front: `NaN <= 0` is false, so a stray NaN would
+  // otherwise slip past the guard below and permanently corrupt the field.
+  if (
+    !Number.isFinite(dab.x) ||
+    !Number.isFinite(dab.y) ||
+    !Number.isFinite(dab.dx) ||
+    !Number.isFinite(dab.dy) ||
+    !Number.isFinite(dab.radius) ||
+    !Number.isFinite(dab.strength)
+  ) {
+    return;
+  }
+
   if (dab.radius <= 0 || dab.strength <= 0) {
     return;
   }

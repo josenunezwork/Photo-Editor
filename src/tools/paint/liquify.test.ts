@@ -65,6 +65,27 @@ describe('applyLiquifyDab', () => {
     expect(cell(field, 0, 0)).toEqual({ dx: 0, dy: 0 });
   });
 
+  it('rejects NaN and Infinity inputs without corrupting the field', () => {
+    const bad: Array<Partial<{ x: number; y: number; dx: number; dy: number; radius: number; strength: number }>> = [
+      { x: Number.NaN },
+      { y: Number.NaN },
+      { dx: Number.NaN },
+      { dy: Number.NaN },
+      { radius: Number.NaN },
+      { strength: Number.NaN },
+      { x: Number.POSITIVE_INFINITY },
+      { dx: Number.POSITIVE_INFINITY },
+    ];
+
+    for (const override of bad) {
+      const field = createLiquifyField(21, 21);
+      applyLiquifyDab(field, { x: 10, y: 10, dx: 1, dy: 1, radius: 6, strength: 1, mode: 'push', ...override });
+      const { dx, dy } = cell(field, 10, 10);
+      expect(Number.isFinite(dx)).toBe(true);
+      expect(Number.isFinite(dy)).toBe(true);
+    }
+  });
+
   it('clamps accumulated magnitude under repeated heavy dabs', () => {
     const field = createLiquifyField(21, 21);
     const maxOffset = Math.max(field.width, field.height);
