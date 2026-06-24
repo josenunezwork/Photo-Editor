@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1019_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1023_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 |---|---|
 | **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
-| **1019** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
+| **1023** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
 
 <sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
 
@@ -134,6 +134,8 @@ estimated working-set size, so regressions are visible while you edit.
   *(Image ▸ Pixel Sort)*
 - **Quantize Colors** — median-cut adaptive-palette quantization (the GIF algorithm) posterizes to N
   colours from the image's own distribution. *(Image ▸ Quantize Colors)*
+- **Dither (Floyd–Steinberg)** — error-diffusion dithering to that adaptive palette renders gradients
+  as a fine stipple. *(Image ▸ Dither)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
@@ -239,15 +241,15 @@ Layer-style presets            10
 
 ## Testing & quality
 
-- **1019 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1023 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
   **Liquify displacement** math, the **frame-time statistics**, the **seam-carving** energy/DP/seam
   pipeline, the **PatchMatch** inpainting NNF, the **CLAHE** clip/CDF/tile pipeline, the **Poisson**
   harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
-  the **bilateral** edge-preserving filter, the **pixel-sort** span logic, and the **median-cut**
-  quantizer. **~82% statement / 90% branch coverage** on that core.
+  the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
+  quantizer, and **Floyd–Steinberg** error diffusion. **~82% statement / 90% branch coverage** on that core.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.

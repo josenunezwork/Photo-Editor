@@ -49,6 +49,7 @@ export interface CanvasActions {
   surfaceBlur: () => void;
   pixelSortImage: () => void;
   quantizeColors: () => void;
+  ditherImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
