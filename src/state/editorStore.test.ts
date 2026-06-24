@@ -731,6 +731,7 @@ describe('editorStore.resetWorkspace', () => {
       history: false,
       color: false,
       scopes: true,
+      navigator: true,
     });
     expect(useEditorStore.getState().showRulers).toBe(true);
     expect(useEditorStore.getState().showPixelGrid).toBe(false);

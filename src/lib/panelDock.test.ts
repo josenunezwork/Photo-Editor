@@ -72,4 +72,17 @@ describe('panelDockBadgeMeta', () => {
       tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
     });
   });
+
+  it('summarizes the navigator panel availability', () => {
+    expect(panelDockBadgeMeta('navigator', baseInput)).toEqual({
+      ariaLabel: 'Navigate the document from a minimap',
+      label: 'Map',
+      tooltip: 'Minimap of the composite; click or drag to recenter the view',
+    });
+    expect(panelDockBadgeMeta('navigator', { ...baseInput, hasDocument: false })).toEqual({
+      ariaLabel: 'No document open',
+      label: '—',
+      tooltip: 'Minimap of the composite; click or drag to recenter the view',
+    });
+  });
 });

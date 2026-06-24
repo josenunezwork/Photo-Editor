@@ -1948,3 +1948,17 @@ over-reached into pre-existing, R-audited rendering code or were outright false 
 Verified after fixes: Liquify still warps and commits one undoable `Liquify` command; full
 production build loads with a **clean console** (the earlier React errors were dev-only
 Fast-Refresh transients); 931 tests green.
+
+## PT6 — Navigator (minimap) panel  ✅
+A dockable **Navigator** panel: a live composite thumbnail with a blue viewport rectangle marking
+the visible region; click or drag it to recenter the view (the standard way to move around a
+zoomed-in document). The coordinate math is a pure module `src/lib/navigator.ts` — `navigatorThumb`
+(aspect-fit + center), `navigatorViewRect` (visible region → minimap pixels, clamped), and
+`navigatorRecenterPan` (minimap click → new pan keeping zoom) — with 7 unit tests. The panel reuses
+`captureCompositeSample` for the thumbnail and only re-samples on document change (caching the
+thumbnail so pan/zoom just redraws the rectangle); it starts collapsed like Scopes. Registered across
+the panel-id unions, Window menu, badge, and workspace reset.
+**Verified in-browser:** the minimap renders the composite + viewport rectangle, and clicking the
+minimap's bottom-right recentered the main view onto the document's bottom-right corner (rulers
+1200–1600 × 400–1000). Click-to-recenter runs before pointer capture so it works even when capture is
+unavailable. 939 tests green; clean production build.

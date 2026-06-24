@@ -117,7 +117,7 @@ The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
 - canvas/: WebGL canvas host, pointer handling, overlays, rulers, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
-- panels/: layers, properties, history, color, and scopes panels.
+- panels/: layers, properties, history, color, scopes, and navigator panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 
 UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.

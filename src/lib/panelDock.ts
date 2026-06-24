@@ -6,7 +6,7 @@ export function panelDockRestoreTooltip(): string {
   return 'Show Layers, Properties, History, and Color panels';
 }
 
-export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes';
+export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
 
 export interface PanelDockBadgeInput {
   activeLayerName: string | null;
@@ -90,6 +90,22 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       ariaLabel: 'Live scopes for the composite',
       label: 'RGB',
       tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+    };
+  }
+
+  if (panel === 'navigator') {
+    if (!input.hasDocument) {
+      return {
+        ariaLabel: 'No document open',
+        label: '—',
+        tooltip: 'Minimap of the composite; click or drag to recenter the view',
+      };
+    }
+
+    return {
+      ariaLabel: 'Navigate the document from a minimap',
+      label: 'Map',
+      tooltip: 'Minimap of the composite; click or drag to recenter the view',
     };
   }
 
