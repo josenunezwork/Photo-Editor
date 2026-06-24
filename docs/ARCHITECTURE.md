@@ -70,9 +70,9 @@ The layer model uses straight alpha. Blend/composite code premultiplies only whe
 
 src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
 
-There are 50 operations across eight categories (registry.ts is the authoritative inventory):
+There are 52 operations across eight categories (registry.ts is the authoritative inventory):
 
-- Tone (9): brightness-contrast, levels, curves, exposure, threshold, desaturate, posterize, solarize, clarity.
+- Tone (11): brightness-contrast, levels, curves, exposure, threshold, invert, linear invert, desaturate, posterize, solarize, clarity.
 - Color (10): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning.
 - Blur (4): gaussian blur, box blur, motion blur, tilt-shift.
 - Sharpen (3): unsharp mask, sharpen, high pass.
