@@ -86,7 +86,9 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   border: 6,
 };
 
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Content-Aware Fill', 'Smooth Fill (Poisson)', 'Feather', 'Grow', 'Shrink', 'Border']);
+// Content-Aware Fill / Smooth Fill have a dedicated paletteDisabledReason branch
+// (they also require a raster layer), so they are intentionally not in this set.
+const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
 
 function menuCommandTitle(item: DropdownItem): string {
   return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
@@ -796,7 +798,7 @@ export function MenuBar() {
       return selectionReason;
     }
 
-    if (title.startsWith('Adaptive Equalize')) {
+    if (title.startsWith('Adaptive Equalize') || title === 'Dehaze') {
       if (!activeLayer || activeLayer.type !== 'raster') {
         return 'Select a raster layer first';
       }
@@ -873,6 +875,7 @@ export function MenuBar() {
         { label: 'Auto Contrast', disabled: !canAddEffect, onSelect: applyAutoContrast },
         { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
         { label: 'Adaptive Equalize (CLAHE)', disabled: !canCutPixels, onSelect: () => actions?.adaptiveEqualize() },
+        { label: 'Dehaze', disabled: !canCutPixels, onSelect: () => actions?.dehazeImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

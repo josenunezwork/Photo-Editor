@@ -2074,3 +2074,32 @@ scratches, wires, or small objects on a smooth/gradient background where a textu
 - **Verified in-browser**: on a 480×400 selection the region became a smooth colour membrane
   interpolating its surroundings (distinct from PatchMatch's texture fill); Content-Aware Fill
   re-verified after the refactor; both undoable, console clean. Build clean; **991 tests green**.
+
+## PT12 — Dehaze (Dark Channel Prior)  ✅
+A fifth from-scratch CV algorithm — He, Sun & Tang's "Single Image Haze Removal Using Dark Channel
+Prior" (CVPR 2009 best paper). The dark channel (per-patch min over RGB) is near-zero in haze-free
+regions; haze lifts it, encoding the transmission. Estimating the atmospheric light and inverting the
+haze model `I = J·t + A·(1−t)` recovers the clear scene.
+- **Pure core** `src/lib/dehaze.ts`: separable min-filter dark channel, **O(N) histogram-threshold**
+  atmospheric-light estimate (no full sort), transmission `t = 1 − ω·darkChannel(I/A)` with a
+  box-blur smoothing to soften patch blockiness, scene recovery with a transmission floor. 6 unit
+  tests (min/box separable filters, atmosphere never-black, haze→contrast increase, alpha + byte
+  validity, determinism).
+- **Refactor:** the three whole-layer pixel ops (CLAHE, Dehaze, and any future one) now share a
+  single `runWholeLayerPixelOp` helper (readback → process → upload → undoable command).
+- **Integration** `dehazeImage()` in `CanvasView.tsx`: Image ▸ Dehaze on the active raster layer,
+  undoable, palette-registered with a precise disabled reason.
+- **Verified in-browser**: applied to the sample (colours recovered/punchier), committed as an
+  undoable `Dehaze` command, console clean. Build clean; **997 tests green**.
+
+### PT11 audit (CLAHE + Poisson + fill refactor)  ✅
+8-agent adversarial workflow over PT10/PT11: 7 candidates → **3 confirmed (all LOW)**, fixed:
+- **Smooth Fill all-hole-after-downsample**: a near-full selection on a very large canvas could
+  OR-downsample the working mask to zero boundary, giving a flat (not smooth) fill. `fillSelectionRegion`
+  now detects an all-hole working mask and falls back to a full-resolution solve (which the
+  hole<region guard guarantees has a boundary).
+- **Dead palette-set entries**: removed `Content-Aware Fill`/`Smooth Fill` from
+  `selectionRequiredPaletteCommands` (their dedicated `paletteDisabledReason` branch already owns them).
+- **CAF iteration count 5→6 on the downscaled path**: accepted intentionally (equal-or-better quality,
+  negligible cost) and noted here.
+Refuted 4 over-reaching/false-positive verdicts.

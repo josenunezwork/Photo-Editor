@@ -48,6 +48,7 @@ import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving'
 import { inpaint } from '@/lib/patchMatch';
 import { clahe } from '@/lib/clahe';
 import { solveLaplaceFill } from '@/lib/poisson';
+import { dehaze } from '@/lib/dehaze';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -618,15 +619,25 @@ function fillSelectionRegion(
     const workH = Math.max(3, Math.round(regionH * fillScale));
     const workImg = resampleBilinear(region, workW, workH);
     const workMask = new Uint8Array(workW * workH);
+    let workHole = 0;
     for (let y = 0; y < regionH; y += 1) {
       const wy = Math.min(workH - 1, Math.floor(y * fillScale));
       for (let x = 0; x < regionW; x += 1) {
         if (holeMask[y * regionW + x]) {
-          workMask[wy * workW + Math.min(workW - 1, Math.floor(x * fillScale))] = 1;
+          const wi = wy * workW + Math.min(workW - 1, Math.floor(x * fillScale));
+          if (!workMask[wi]) workHole += 1;
+          workMask[wi] = 1;
         }
       }
     }
-    filledRegion = resampleBilinear(fill(workImg, workMask), regionW, regionH);
+    if (workHole >= workW * workH) {
+      // OR-downsampling grew the hole until no boundary survived (only reachable
+      // for a near-full selection on a very large canvas). Fall back to a full-res
+      // fill, which the full-res hole<region guard guarantees has a boundary.
+      filledRegion = fill(region, holeMask);
+    } else {
+      filledRegion = resampleBilinear(fill(workImg, workMask), regionW, regionH);
+    }
   } else {
     filledRegion = fill(region, holeMask);
   }
@@ -2360,43 +2371,64 @@ export function CanvasView() {
     );
   }, [runSelectionFill]);
 
+  const runWholeLayerPixelOp = useCallback(
+    (process: (img: CarveImage) => CarveImage, label: string, successMsg: string, noLayerMsg: string) => {
+      const compositor = compositorRef.current;
+      const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!compositor || !currentDocument || !resourceBridge || !layer) {
+        showToast(noLayerMsg, 'error');
+        return;
+      }
+      const sourcePixels = compositor.readLayerPixelsSrgb(layer);
+      if (!sourcePixels) {
+        showToast('Could not read the active layer.', 'error');
+        return;
+      }
+
+      const result = process({
+        width: sourcePixels.width,
+        height: sourcePixels.height,
+        data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
+      });
+      const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+
+      const backupId = createId('op-backup');
+      const finalId = createId('op-final');
+      resourceBridge.copyLayer(layer.id, backupId);
+      compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output);
+      dirtyRef.current = true;
+      resourceBridge.copyLayer(layer.id, finalId);
+      commitCompletedResourceCommand(
+        label,
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+        [finalId, backupId],
+        layer.size.w * layer.size.h * 8 * 2,
+      );
+      showToast(successMsg, 'success');
+    },
+    [commitCompletedResourceCommand, showToast],
+  );
+
   const adaptiveEqualize = useCallback(() => {
-    const compositor = compositorRef.current;
-    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
-    const layer = activeRasterLayer(currentDocument);
-
-    if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to equalize.', 'error');
-      return;
-    }
-
-    const sourcePixels = compositor.readLayerPixelsSrgb(layer);
-    if (!sourcePixels) {
-      showToast('Could not read the active layer.', 'error');
-      return;
-    }
-
-    const result = clahe(
-      { width: sourcePixels.width, height: sourcePixels.height, data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)) },
-      { tilesX: 8, tilesY: 8, clipLimit: 2.5 },
-    );
-    const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
-
-    const backupId = createId('clahe-backup');
-    const finalId = createId('clahe-final');
-    resourceBridge.copyLayer(layer.id, backupId);
-    compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output);
-    dirtyRef.current = true;
-    resourceBridge.copyLayer(layer.id, finalId);
-    commitCompletedResourceCommand(
+    runWholeLayerPixelOp(
+      (img) => clahe(img, { tilesX: 8, tilesY: 8, clipLimit: 2.5 }),
       'Adaptive equalize',
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-      [finalId, backupId],
-      layer.size.w * layer.size.h * 8 * 2,
+      'Adaptive contrast applied',
+      'Select an unlocked raster layer to equalize.',
     );
-    showToast('Adaptive contrast applied', 'success');
-  }, [commitCompletedResourceCommand, showToast]);
+  }, [runWholeLayerPixelOp]);
+
+  const dehazeImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => dehaze(img, { patchRadius: 7, omega: 0.95, smoothRadius: 12 }),
+      'Dehaze',
+      'Dehaze applied',
+      'Select an unlocked raster layer to dehaze.',
+    );
+  }, [runWholeLayerPixelOp]);
 
   const pasteImageFromClipboard = useCallback(async () => {
     try {
@@ -2731,6 +2763,7 @@ export function CanvasView() {
       contentAwareFill,
       smoothFill,
       adaptiveEqualize,
+      dehazeImage,
       cropToSelection,
       flattenImage,
       mergeDown,
@@ -2747,6 +2780,7 @@ export function CanvasView() {
     contentAwareFill,
     smoothFill,
     adaptiveEqualize,
+    dehazeImage,
     cutPixelsToClipboard,
     createNewDocument,
     createSample,

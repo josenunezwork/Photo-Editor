@@ -133,6 +133,8 @@ Available transform/image operations include:
   smooth gradient that matches the surrounding pixels. Where Content-Aware Fill copies texture, Smooth
   Fill produces a clean membrane — best for scratches, wires, or objects on a smooth background. It
   needs an unlocked raster layer plus a selection that leaves surrounding pixels as the boundary.
+- Dehaze (Image menu): one-click Dark Channel Prior haze removal on the active raster layer. It
+  recovers contrast and colour from flat or hazy photos and is undoable like any other edit.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
