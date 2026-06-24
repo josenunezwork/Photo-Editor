@@ -128,6 +128,25 @@ Tools are selected in store as ToolId and exposed by the toolbar, keymap, and ca
 
 Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element.
 
+### CPU image algorithms (readback → process → write-back)
+
+Some operations are inherently CPU algorithms rather than GPU shader passes. They follow a shared
+pattern: read the layer/composite back to an sRGB byte buffer (Compositor.readLayerPixelsSrgb /
+readCompositePixelsSrgb), process on the CPU in a pure module, then write the result back via
+Compositor.uploadPixelsToLayer and commit a single undoable resource command.
+
+- **Seam carving** (`src/lib/seamCarving.ts`) powers Content-Aware Scale: dual-gradient energy → a
+  cumulative-cost dynamic program → min-seam backtrack → batched seam removal / averaged seam
+  insertion (height via transpose), plus a bilinear resampler. `contentAwareScale()` in CanvasView
+  carves a bounded-resolution copy, resamples to the exact requested size, and commits a
+  dimension-changing document command (like crop/scale).
+- **PatchMatch inpainting** (`src/lib/patchMatch.ts`) powers Content-Aware Fill: a seeded PRNG, an
+  integral-image source-validity test, and the NNF init/propagate/random-search/vote EM loop.
+  `contentAwareFill()` builds a hole mask from the active selection, fills a bounded region, writes
+  only the hole pixels back, and commits a same-dimension resource command (like Cut Pixels).
+
+Both pure cores are deterministic and unit-tested (`*.test.ts` next to them).
+
 When adding a tool:
 
 1. Extend ToolId and default tool options.

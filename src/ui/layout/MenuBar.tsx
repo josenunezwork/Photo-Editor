@@ -86,7 +86,7 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
   border: 6,
 };
 
-const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
+const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Content-Aware Fill', 'Feather', 'Grow', 'Shrink', 'Border']);
 
 function menuCommandTitle(item: DropdownItem): string {
   return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
@@ -226,6 +226,11 @@ export function MenuBar() {
   const [scaleHeight, setScaleHeight] = useState(1000);
   const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
   const [scaleAspectRatio, setScaleAspectRatio] = useState(1.6);
+  const [casDialogOpen, setCasDialogOpen] = useState(false);
+  const [casWidth, setCasWidth] = useState(1600);
+  const [casHeight, setCasHeight] = useState(1000);
+  const [casAspectLocked, setCasAspectLocked] = useState(false);
+  const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -311,6 +316,15 @@ export function MenuBar() {
         width: scaleWidth,
       })
     : undefined;
+  const casSizeHint = document
+    ? imageScaleSummary({
+        aspectLocked: casAspectLocked,
+        height: casHeight,
+        sourceHeight: document.height,
+        sourceWidth: document.width,
+        width: casWidth,
+      })
+    : undefined;
 
   useEffect(() => {
     if (!document) {
@@ -322,6 +336,9 @@ export function MenuBar() {
     setScaleWidth(document.width);
     setScaleHeight(document.height);
     setScaleAspectRatio(document.height > 0 ? document.width / document.height : 1);
+    setCasWidth(document.width);
+    setCasHeight(document.height);
+    setCasAspectRatio(document.height > 0 ? document.width / document.height : 1);
   }, [document]);
 
   const openNewDialog = useCallback(() => setNewDialogOpen(true), []);
@@ -588,6 +605,32 @@ export function MenuBar() {
     }
   }, [scaleAspectLocked, scaleAspectRatio]);
 
+  const setCasAspectLock = useCallback((locked: boolean) => {
+    if (locked && casHeight > 0) {
+      setCasAspectRatio(casWidth / casHeight);
+    }
+
+    setCasAspectLocked(locked);
+  }, [casHeight, casWidth]);
+
+  const setLinkedCasWidth = useCallback((width: number) => {
+    const nextWidth = Math.max(1, Math.round(width));
+    setCasWidth(nextWidth);
+
+    if (casAspectLocked) {
+      setCasHeight(Math.max(1, Math.round(nextWidth / casAspectRatio)));
+    }
+  }, [casAspectLocked, casAspectRatio]);
+
+  const setLinkedCasHeight = useCallback((height: number) => {
+    const nextHeight = Math.max(1, Math.round(height));
+    setCasHeight(nextHeight);
+
+    if (casAspectLocked) {
+      setCasWidth(Math.max(1, Math.round(nextHeight * casAspectRatio)));
+    }
+  }, [casAspectLocked, casAspectRatio]);
+
   const openSelectionAdjustDialog = useCallback((kind: SelectionAdjustKind) => {
     if (!useEditorStore.getState().document?.selection?.bounds) {
       return;
@@ -743,6 +786,16 @@ export function MenuBar() {
       return currentStateReason;
     }
 
+    if (title === 'Content-Aware Fill') {
+      if (!activeLayer || activeLayer.type !== 'raster') {
+        return 'Select a raster layer first';
+      }
+      if (activeLayer.locked) {
+        return 'Unlock the active raster layer first';
+      }
+      return selectionReason;
+    }
+
     if (selectionRequiredPaletteCommands.has(title)) {
       return !hasDocument ? documentReason : selectionReason;
     }
@@ -794,6 +847,8 @@ export function MenuBar() {
         { label: 'Copy Composite', shortcut: SHORTCUTS.copy, disabled: !hasDocument, onSelect: () => void actions?.copyCompositeToClipboard() },
         { label: 'Paste / Place Image', shortcut: 'Cmd+V', onSelect: () => void actions?.pasteImageFromClipboard() },
         { label: '-' },
+        { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
+        { label: '-' },
         { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
         { label: '-' },
         { label: 'Preferences...', onSelect: () => setPreferencesDialogOpen(true) },
@@ -808,6 +863,7 @@ export function MenuBar() {
         { label: 'Auto White Balance', disabled: !canAddEffect, onSelect: applyAutoWhiteBalance },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+        { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
         { label: 'Canvas Size...', disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
         { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => flipDocument('horizontal') },
         { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => flipDocument('vertical') },
@@ -995,6 +1051,11 @@ export function MenuBar() {
   const submitScaleImage = () => {
     actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
     setScaleDialogOpen(false);
+  };
+
+  const submitContentAwareScale = () => {
+    actions?.contentAwareScale({ width: casWidth, height: casHeight });
+    setCasDialogOpen(false);
   };
 
   const submitSelectionAdjust = () => {
@@ -1213,6 +1274,21 @@ export function MenuBar() {
         summaryLabel="Scale output"
         title="Image Size"
         width={scaleWidth}
+      />
+      <SizeOnlyDialog
+        actionLabel="Scale"
+        aspectLocked={casAspectLocked}
+        height={casHeight}
+        onAspectLockedChange={setCasAspectLock}
+        onHeightChange={setLinkedCasHeight}
+        onOpenChange={setCasDialogOpen}
+        onSubmit={submitContentAwareScale}
+        onWidthChange={setLinkedCasWidth}
+        open={casDialogOpen}
+        sizeHint={casSizeHint}
+        summaryLabel="Carved output"
+        title="Content-Aware Scale"
+        width={casWidth}
       />
       <SelectionAdjustDialog
         documentHeight={document?.height ?? null}

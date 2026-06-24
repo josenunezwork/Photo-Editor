@@ -120,6 +120,12 @@ Available transform/image operations include:
 - Free transform for active layer edits.
 - Crop and crop-to-selection.
 - Canvas size and image size dialogs.
+- Content-Aware Scale (Image menu): seam-carving resize that preserves the subject while flat areas
+  absorb the size change. Open the dialog, set the target width/height (toggle aspect-lock as needed),
+  and apply; either axis may grow or shrink. The result is committed as one undoable command.
+- Content-Aware Fill (Edit menu): make a selection over the area to remove, then run the command; the
+  selection is filled with texture synthesized from the surrounding pixels (PatchMatch). It needs an
+  unlocked raster layer plus an active selection that leaves some surrounding pixels to sample from.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
