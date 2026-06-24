@@ -1,98 +1,208 @@
-import { SlidersHorizontal } from 'lucide-react';
+import type { ReactNode } from 'react';
+
+import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Maximize2, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
+import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
 import type { SelectionCombineMode } from '@/model/Selection';
+import type { TextContent } from '@/model/Layer';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
 import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
-import { type LassoMode, type MarqueeShape, type ToolId, useEditorStore } from '@/state/editorStore';
-import { NumberInput, Select, Separator, Slider, ToggleGroup } from '@/ui/primitives';
-
-const toolNames: Record<ToolId, string> = {
-  move: 'Move',
-  transform: 'Free Transform',
-  marquee: 'Marquee Select',
-  lasso: 'Lasso Select',
-  wand: 'Magic Wand',
-  crop: 'Crop',
-  brush: 'Brush',
-  pencil: 'Pencil',
-  eraser: 'Eraser',
-  bucket: 'Bucket Fill',
-  gradient: 'Gradient',
-  clone: 'Clone',
-  text: 'Text',
-  picker: 'Color Picker',
-  zoom: 'Zoom',
-  hand: 'Hand',
-};
+import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
+import { toolTooltipMeta } from '@/lib/toolHints';
+import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/viewportZoom';
+import {
+  bucketConnectivityToggleItems,
+  bucketEdgeToggleItems,
+  bucketSampleSourceToggleItems,
+  bucketScopeToggleItems,
+  bucketToolGuideText,
+  cloneAlignmentToggleItems,
+  cloneSampleSourceToggleItems,
+  cloneToolGuideText,
+  compactToolNumberMeta,
+  cropToolGuideText,
+  geometryControlMeta,
+  geometryToolGuideText,
+  gradientBlendSpaceToggleItems,
+  gradientDitherToggleItems,
+  gradientReverseToggleItems,
+  gradientToolGuideText,
+  lassoModeToggleItems,
+  marqueeShapeToggleItems,
+  paintToolFixedBehavior,
+  paintToolGuideText,
+  pickerSampleSizeToggleItems,
+  pickerSourceToggleItems,
+  pickerToolGuideText,
+  pickerTargetToggleItems,
+  selectionModeToggleItems,
+  selectionToolGuideText,
+  textAlignToggleItems,
+  textStyleToggleMeta,
+  textToolGuideText,
+  toolSliderMeta,
+  wandConnectivityToggleItems,
+  wandEdgeToggleItems,
+  wandSampleSourceToggleItems,
+  wandScopeToggleItems,
+  wandToolGuideText,
+} from '@/lib/toolStatus';
+import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
+import { NumberInput, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 const criteria = [
   { value: 'composite', label: 'Composite' },
   { value: 'red', label: 'R' },
   { value: 'green', label: 'G' },
   { value: 'blue', label: 'B' },
+  { value: 'alpha', label: 'A' },
   { value: 'hue', label: 'H' },
   { value: 'saturation', label: 'S' },
   { value: 'value', label: 'V' },
 ];
 
+const aspectRatioOptions: Array<{ value: AspectRatioPreset; label: string }> = [
+  { value: 'free', label: 'Free' },
+  { value: '1:1', label: 'Square' },
+  { value: '4:3', label: '4:3' },
+  { value: '3:2', label: '3:2' },
+  { value: '16:9', label: '16:9' },
+];
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
 export function ToolOptionsBar() {
+  const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
+  const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const options = useEditorStore((state) => state.toolOptions);
+  const viewport = useEditorStore((state) => state.viewport);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
+  const zoomTo = useEditorStore((state) => state.zoomTo);
+  const fitToWindow = useEditorStore((state) => state.fitToWindow);
+  const actualSize = useEditorStore((state) => state.actualSize);
+  const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
+  const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
+  const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const hasDocument = document !== null;
+  const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone';
+  const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
+  const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
+  const positionXMeta = geometryControlMeta('x', activeLayer);
+  const positionYMeta = geometryControlMeta('y', activeLayer);
+  const rotationMeta = geometryControlMeta('angle', activeLayer);
+  const paintGuideText = paintToolGuideText(activeTool, options);
+  const paintFixedBehavior = paintToolFixedBehavior(activeTool);
+  const selectionGuideText = selectionToolGuideText(activeTool, options);
+  const activeToolMeta = toolTooltipMeta(activeTool, {
+    activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type } : null,
+    editingMask,
+    hasDocument,
+    hasSelection: Boolean(document?.selection?.bounds),
+  });
+  const updateActiveLayerOffset = (axis: 'x' | 'y', value: number) => {
+    if (!activeLayer || !Number.isFinite(value)) {
+      return;
+    }
+
+    setLayerOffset(activeLayer.id, { ...activeLayer.offset, [axis]: value });
+  };
+  const updateActiveLayerRotation = (degrees: number) => {
+    if (!activeLayer || !Number.isFinite(degrees)) {
+      return;
+    }
+
+    setLayerRotation(activeLayer.id, degrees * DEG_TO_RAD);
+  };
+  const updateZoomPercent = (percent: number) => {
+    if (!Number.isFinite(percent)) {
+      return;
+    }
+
+    zoomTo(percent / 100);
+  };
 
   return (
     <section className="flex h-optionsbar min-w-0 items-center gap-3 overflow-x-auto border-b border-strong bg-panel-raised px-3">
-      <div className="flex min-w-[150px] items-center gap-2">
-        <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-accent" />
-        <span className="text-[12px] font-medium text-primary">{toolNames[activeTool]}</span>
-        <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">
-          Options
-        </span>
-      </div>
+      <Tooltip
+        content={(
+          <span className="block max-w-[240px]">
+            <span className="flex min-w-32 items-center justify-between gap-5">
+              <span>{activeToolMeta.label}</span>
+              <span className="numeric text-muted">{activeToolMeta.shortcut}</span>
+            </span>
+            <span className="mt-1 block leading-4 text-secondary">{activeToolMeta.hint}</span>
+          </span>
+        )}
+        side="bottom"
+      >
+        <div aria-label={activeToolMeta.ariaLabel} className="flex min-w-[178px] items-center gap-2">
+          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-accent" />
+          <span className="text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
+          <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">
+            Options
+          </span>
+          <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted">
+            {activeToolMeta.shortcut}
+          </kbd>
+        </div>
+      </Tooltip>
       <Separator orientation="vertical" />
 
       {isSelectionTool ? (
         <>
           <ToggleGroup
-            items={[
-              { value: 'replace', label: 'New' },
-              { value: 'add', label: 'Add' },
-              { value: 'subtract', label: 'Sub' },
-              { value: 'intersect', label: 'Int' },
-            ]}
+            items={selectionModeToggleItems()}
             label="Selection mode"
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
             value={options.selectionMode}
           />
           {activeTool === 'marquee' ? (
             <ToggleGroup
-              items={[
-                { value: 'rectangle', label: 'Rect' },
-                { value: 'ellipse', label: 'Ellipse' },
-              ]}
+              items={marqueeShapeToggleItems()}
               label="Marquee shape"
               onValueChange={(value) => updateToolOptions({ marqueeShape: value as MarqueeShape })}
               value={options.marqueeShape}
             />
           ) : null}
+          {activeTool === 'marquee' ? (
+            <AspectRatioSelect
+              label="Marquee aspect ratio"
+              onChange={(marqueeAspectRatio) => updateToolOptions({ marqueeAspectRatio })}
+              value={options.marqueeAspectRatio}
+            />
+          ) : null}
           {activeTool === 'lasso' ? (
             <ToggleGroup
-              items={[
-                { value: 'freehand', label: 'Free' },
-                { value: 'polygon', label: 'Poly' },
-              ]}
+              items={lassoModeToggleItems()}
               label="Lasso mode"
               onValueChange={(value) => updateToolOptions({ lassoMode: value as LassoMode })}
               value={options.lassoMode}
             />
           ) : null}
+          {activeTool === 'marquee' || activeTool === 'lasso' ? (
+            <CompactNumber
+              {...compactToolNumberMeta('selection-feather')}
+              max={256}
+              min={0}
+              onValue={(featherRadius) => updateToolOptions({ featherRadius })}
+              value={options.featherRadius}
+            />
+          ) : null}
+          {selectionGuideText ? (
+            <ToolGuidePill
+              content="Current combine mode, selection shape, ratio, and feather edge."
+              text={selectionGuideText}
+            />
+          ) : null}
           {activeTool === 'wand' ? (
             <>
               <CompactNumber
-                label="Thr"
+                {...compactToolNumberMeta('wand-threshold')}
                 max={255}
                 min={0}
                 onValue={(wandThreshold) => updateToolOptions({ wandThreshold })}
@@ -107,29 +217,41 @@ export function ToolOptionsBar() {
                 />
               </div>
               <ToggleGroup
-                items={[
-                  { value: 'on', label: 'Contig' },
-                  { value: 'off', label: 'All' },
-                ]}
+                items={wandScopeToggleItems()}
                 label="Contiguous"
                 onValueChange={(value) => updateToolOptions({ wandContiguous: value === 'on' })}
                 value={options.wandContiguous ? 'on' : 'off'}
               />
+              {options.wandContiguous ? (
+                <ToggleGroup
+                  items={wandConnectivityToggleItems()}
+                  label="Magic wand contiguous connectivity"
+                  onValueChange={(value) => updateToolOptions({ wandDiagonal: value === 'diagonal' })}
+                  value={options.wandDiagonal ? 'diagonal' : 'orthogonal'}
+                />
+              ) : null}
               <ToggleGroup
-                items={[
-                  { value: 'on', label: 'Merged' },
-                  { value: 'off', label: 'Layer' },
-                ]}
+                items={wandSampleSourceToggleItems()}
                 label="Sample merged"
                 onValueChange={(value) => updateToolOptions({ wandSampleMerged: value === 'on' })}
                 value={options.wandSampleMerged ? 'on' : 'off'}
               />
+              <ToggleGroup
+                items={wandEdgeToggleItems()}
+                label="Magic wand edge antialiasing"
+                onValueChange={(value) => updateToolOptions({ wandAntialias: value === 'on' })}
+                value={options.wandAntialias ? 'on' : 'off'}
+              />
               <CompactNumber
-                label="Fea"
+                {...compactToolNumberMeta('wand-feather')}
                 max={256}
                 min={0}
                 onValue={(wandFeather) => updateToolOptions({ wandFeather })}
                 value={options.wandFeather}
+              />
+              <ToolGuidePill
+                content="Threshold compares the clicked pixel with candidate pixels; Merged samples the visible composite."
+                text={wandToolGuideText(options)}
               />
             </>
           ) : null}
@@ -138,44 +260,82 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
-          <div className="flex w-[154px] items-center gap-2">
-            <span className="text-[11px] text-muted">Mode</span>
-            <div className="min-w-0 flex-1">
-              <Select
-                label="Tool blend mode"
-                onChange={(value) => updateToolOptions({ paintBlendMode: value as BlendMode })}
-                options={[
-                  { value: 'normal', label: 'Normal' },
-                  { value: 'multiply', label: 'Multiply' },
-                  { value: 'screen', label: 'Screen' },
-                ]}
-                value={options.paintBlendMode}
-              />
+          {activeTool === 'clone' ? (
+            <ToggleGroup
+              items={cloneAlignmentToggleItems()}
+              label="Clone source alignment"
+              onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
+              value={options.cloneAligned ? 'aligned' : 'fixed'}
+            />
+          ) : null}
+          {activeTool === 'clone' ? (
+            <ToggleGroup
+              items={cloneSampleSourceToggleItems()}
+              label="Clone sample source"
+              onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
+              value={options.cloneSampleMerged ? 'merged' : 'layer'}
+            />
+          ) : null}
+          {activeTool === 'eraser' && paintFixedBehavior ? (
+            <FixedBehaviorPill behavior={paintFixedBehavior} />
+          ) : null}
+          {showsPaintBlendMode ? (
+            <div className="flex w-[154px] items-center gap-2">
+              <span className="text-[11px] text-muted">Mode</span>
+              <div className="min-w-0 flex-1">
+                <Select
+                  label="Tool blend mode"
+                  onChange={(value) => updateToolOptions({ paintBlendMode: value as BlendMode })}
+                  options={[
+                    { value: 'normal', label: 'Normal' },
+                    { value: 'multiply', label: 'Multiply' },
+                    { value: 'screen', label: 'Screen' },
+                  ]}
+                  value={options.paintBlendMode}
+                />
+              </div>
             </div>
-          </div>
-          <SliderField label="Size" value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
-          <SliderField label="Hard" value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
-          <SliderField label="Opac" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />
-          <SliderField label="Flow" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />
+          ) : null}
+          <SliderField {...toolSliderMeta('brush-size')} value={options.brushSize} min={1} max={256} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          {activeTool === 'pencil' && paintFixedBehavior ? (
+            <FixedBehaviorPill behavior={paintFixedBehavior} />
+          ) : (
+            <SliderField {...toolSliderMeta('brush-hardness')} value={options.brushHardness} onChange={(brushHardness) => updateToolOptions({ brushHardness })} />
+          )}
+          <SliderField {...toolSliderMeta('brush-opacity')} value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />
+          <SliderField {...toolSliderMeta('brush-flow')} value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />
           <CompactNumber
-            label="Spc"
+            {...compactToolNumberMeta('paint-spacing')}
             max={200}
             min={1}
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
             value={options.brushSpacing}
           />
+          {activeTool === 'clone' ? (
+            <ToolGuidePill
+              content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
+              text={cloneToolGuideText(options)}
+            />
+          ) : null}
+          {paintGuideText ? (
+            <ToolGuidePill
+              content="Paint recipe: active behavior, blend or erase mode, brush size, edge, opacity, flow, and spacing."
+              text={paintGuideText}
+            />
+          ) : null}
         </>
       ) : null}
 
       {activeTool === 'bucket' ? (
         <>
           <CompactNumber
-            label="Thr"
+            {...compactToolNumberMeta('bucket-threshold')}
             max={255}
             min={0}
             onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
             value={options.bucketThreshold}
           />
+          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           <div className="w-[124px]">
             <Select
               label="Fill by"
@@ -185,22 +345,34 @@ export function ToolOptionsBar() {
             />
           </div>
           <ToggleGroup
-            items={[
-              { value: 'on', label: 'Contig' },
-              { value: 'off', label: 'Similar' },
-            ]}
+            items={bucketScopeToggleItems()}
             label="Contiguous fill"
             onValueChange={(value) => updateToolOptions({ bucketContiguous: value === 'on' })}
             value={options.bucketContiguous ? 'on' : 'off'}
           />
+          {options.bucketContiguous ? (
+            <ToggleGroup
+              items={bucketConnectivityToggleItems()}
+              label="Bucket fill contiguous connectivity"
+              onValueChange={(value) => updateToolOptions({ bucketDiagonal: value === 'diagonal' })}
+              value={options.bucketDiagonal ? 'diagonal' : 'orthogonal'}
+            />
+          ) : null}
           <ToggleGroup
-            items={[
-              { value: 'on', label: 'Merged' },
-              { value: 'off', label: 'Layer' },
-            ]}
+            items={bucketSampleSourceToggleItems()}
             label="Sample merged"
             onValueChange={(value) => updateToolOptions({ bucketSampleMerged: value === 'on' })}
             value={options.bucketSampleMerged ? 'on' : 'off'}
+          />
+          <ToggleGroup
+            items={bucketEdgeToggleItems()}
+            label="Bucket fill edge antialiasing"
+            onValueChange={(value) => updateToolOptions({ bucketAntialias: value === 'on' })}
+            value={options.bucketAntialias ? 'on' : 'off'}
+          />
+          <ToolGuidePill
+            content="Threshold controls which pixels receive the foreground fill from the clicked color."
+            text={bucketToolGuideText(options)}
           />
         </>
       ) : null}
@@ -232,86 +404,603 @@ export function ToolOptionsBar() {
             />
           </div>
           <ToggleGroup
-            items={[
-              { value: 'perceptual', label: 'sRGB' },
-              { value: 'linear', label: 'Linear' },
-            ]}
+            items={gradientBlendSpaceToggleItems()}
             label="Gradient blend space"
             onValueChange={(value) => updateToolOptions({ gradientBlendSpace: value as GradientBlendSpace })}
             value={options.gradientBlendSpace}
           />
           <ToggleGroup
-            items={[
-              { value: 'off', label: 'Normal' },
-              { value: 'on', label: 'Reverse' },
-            ]}
+            items={gradientReverseToggleItems()}
             label="Reverse gradient"
             onValueChange={(value) => updateToolOptions({ gradientReverse: value === 'on' })}
             value={options.gradientReverse ? 'on' : 'off'}
           />
           <ToggleGroup
-            items={[
-              { value: 'on', label: 'Dither' },
-              { value: 'off', label: 'Clean' },
-            ]}
+            items={gradientDitherToggleItems()}
             label="Dither"
             onValueChange={(value) => updateToolOptions({ gradientDither: value === 'on' })}
             value={options.gradientDither ? 'on' : 'off'}
           />
+          <SliderField {...toolSliderMeta('fill-opacity')} value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
+          <ToolGuidePill
+            content="Current shape, color ramp, blend space, direction, dither, and opacity."
+            text={gradientToolGuideText(options)}
+          />
         </>
       ) : null}
 
-      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' ? (
+      {activeTool === 'move' || activeTool === 'transform' ? (
+        <LayerPositionControls
+          disabled={!canPositionLayer}
+          offset={activeLayer?.offset ?? { x: 0, y: 0 }}
+          onChange={updateActiveLayerOffset}
+          xMeta={positionXMeta}
+          yMeta={positionYMeta}
+        />
+      ) : null}
+
+      {activeTool === 'transform' ? (
+        <LayerRotationControl
+          disabled={!canPositionLayer}
+          meta={rotationMeta}
+          onChange={updateActiveLayerRotation}
+          rotation={activeLayer?.rotation ?? 0}
+        />
+      ) : null}
+
+      {geometryGuideText ? (
+        <ToolGuidePill
+          content="Current numeric geometry target state."
+          text={geometryGuideText}
+        />
+      ) : null}
+
+      {activeTool === 'text' ? (
+        <TextToolControls
+          align={options.textAlign}
+          bold={options.textBold}
+          content={options.textContent}
+          fontFamily={options.textFontFamily}
+          fontSize={options.textFontSize}
+          guideText={textToolGuideText(options)}
+          italic={options.textItalic}
+          lineHeight={options.textLineHeight}
+          onAlignChange={(textAlign) => updateToolOptions({ textAlign })}
+          onBoldChange={(textBold) => updateToolOptions({ textBold })}
+          onContentChange={(textContent) => updateToolOptions({ textContent })}
+          onFontFamilyChange={(textFontFamily) => updateToolOptions({ textFontFamily })}
+          onFontSizeChange={(textFontSize) => updateToolOptions({ textFontSize })}
+          onItalicChange={(textItalic) => updateToolOptions({ textItalic })}
+          onLineHeightChange={(textLineHeight) => updateToolOptions({ textLineHeight })}
+        />
+      ) : null}
+
+      {activeTool === 'zoom' || activeTool === 'hand' ? (
+        <ViewportZoomControls
+          disabled={!hasDocument}
+          onActualSize={actualSize}
+          onFit={fitToWindow}
+          onZoomChange={updateZoomPercent}
+          zoom={viewport.zoom}
+        />
+      ) : null}
+
+      {activeTool === 'picker' ? (
+        <>
+          <ToggleGroup
+            items={pickerTargetToggleItems()}
+            label="Color picker target"
+            onValueChange={(pickerTarget) => updateToolOptions({ pickerTarget: pickerTarget as PickerTarget })}
+            value={options.pickerTarget}
+          />
+          <ToggleGroup
+            items={pickerSourceToggleItems()}
+            label="Color picker sample source"
+            onValueChange={(source) => updateToolOptions({ pickerSampleMerged: source === 'merged' })}
+            value={options.pickerSampleMerged ? 'merged' : 'layer'}
+          />
+          <ToggleGroup
+            items={pickerSampleSizeToggleItems()}
+            label="Color picker sample size"
+            onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
+            value={options.pickerSampleSize.toString()}
+          />
+          <ToolGuidePill
+            content="Color picker recipe: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area."
+            text={pickerToolGuideText(options)}
+          />
+        </>
+      ) : null}
+
+      {activeTool === 'crop' ? (
+        <>
+          <AspectRatioSelect
+            label="Crop aspect ratio"
+            onChange={(cropAspectRatio) => updateToolOptions({ cropAspectRatio })}
+            value={options.cropAspectRatio}
+          />
+          <ToolGuidePill
+            content="Draw a crop box, refine it with handles or fields, then apply or cancel."
+            text={cropToolGuideText(options)}
+          />
+        </>
+      ) : null}
+
+      {!isSelectionTool && !isPaintTool && activeTool !== 'bucket' && activeTool !== 'gradient' && activeTool !== 'move' && activeTool !== 'transform' && activeTool !== 'text' && activeTool !== 'zoom' && activeTool !== 'hand' && activeTool !== 'picker' && activeTool !== 'crop' ? (
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
     </section>
   );
 }
 
-function SliderField({
+function TextToolControls({
+  align,
+  bold,
+  content,
+  fontFamily,
+  fontSize,
+  guideText,
+  italic,
+  lineHeight,
+  onAlignChange,
+  onBoldChange,
+  onContentChange,
+  onFontFamilyChange,
+  onFontSizeChange,
+  onItalicChange,
+  onLineHeightChange,
+}: {
+  align: TextContent['align'];
+  bold: boolean;
+  content: string;
+  fontFamily: string;
+  fontSize: number;
+  guideText: string;
+  italic: boolean;
+  lineHeight: number;
+  onAlignChange: (align: TextContent['align']) => void;
+  onBoldChange: (bold: boolean) => void;
+  onContentChange: (content: string) => void;
+  onFontFamilyChange: (fontFamily: string) => void;
+  onFontSizeChange: (fontSize: number) => void;
+  onItalicChange: (italic: boolean) => void;
+  onLineHeightChange: (lineHeight: number) => void;
+}) {
+  const boldMeta = textStyleToggleMeta('bold', bold);
+  const italicMeta = textStyleToggleMeta('italic', italic);
+
+  return (
+    <div className="flex items-center gap-2">
+      <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
+        <span className="text-muted">Text</span>
+        <input
+          className="focus-ring h-7 min-w-0 flex-1 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          onChange={(event) => onContentChange(event.currentTarget.value)}
+          spellCheck={false}
+          value={content}
+        />
+      </label>
+      <div className="flex w-[150px] items-center gap-2">
+        <span className="text-[11px] text-muted">Font</span>
+        <div className="min-w-0 flex-1">
+          <Select
+            label="Text font"
+            onChange={onFontFamilyChange}
+            options={TEXT_FONT_OPTIONS}
+            value={fontFamily}
+          />
+        </div>
+      </div>
+      <CompactNumber
+        {...compactToolNumberMeta('text-font-size')}
+        max={400}
+        min={6}
+        onValue={onFontSizeChange}
+        value={fontSize}
+      />
+      <CompactNumber
+        {...compactToolNumberMeta('text-line-height')}
+        max={3}
+        min={0.5}
+        onValue={onLineHeightChange}
+        step={0.05}
+        value={lineHeight}
+      />
+      <div className="flex overflow-hidden rounded border border-border bg-input">
+        <TextStyleButton
+          active={bold}
+          ariaLabel={boldMeta.ariaLabel}
+          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => onBoldChange(!bold)}
+          tooltip={boldMeta.tooltip}
+        />
+        <TextStyleButton
+          active={italic}
+          ariaLabel={italicMeta.ariaLabel}
+          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => onItalicChange(!italic)}
+          tooltip={italicMeta.tooltip}
+        />
+      </div>
+      <ToggleGroup
+        items={textAlignToggleItems().map((item) => ({
+          ...item,
+          icon: textAlignIcon(item.value as TextContent['align']),
+        }))}
+        label="Text alignment"
+        onValueChange={(textAlign) => onAlignChange(textAlign as TextContent['align'])}
+        value={align}
+      />
+      <ToolGuidePill
+        content="Current font, size, style, alignment, and line height."
+        text={guideText}
+      />
+    </div>
+  );
+}
+
+function TextStyleButton({
+  active,
+  ariaLabel,
+  icon,
+  onClick,
+  tooltip,
+}: {
+  active: boolean;
+  ariaLabel: string;
+  icon: ReactNode;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <Tooltip content={tooltip}>
+      <button
+        aria-label={ariaLabel}
+        aria-pressed={active}
+        className={clsx(
+          'focus-ring grid h-7 w-7 place-items-center border-r border-border text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary',
+          active && 'bg-active text-primary',
+        )}
+        onClick={onClick}
+        type="button"
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+}
+
+function textAlignIcon(align: TextContent['align']): ReactNode {
+  if (align === 'center') {
+    return <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'right') {
+    return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
+}
+
+function ViewportZoomControls({
+  disabled,
+  onActualSize,
+  onFit,
+  onZoomChange,
+  zoom,
+}: {
+  disabled: boolean;
+  onActualSize: () => void;
+  onFit: () => void;
+  onZoomChange: (percent: number) => void;
+  zoom: number;
+}) {
+  const hasDocument = !disabled;
+  const zoomOutMeta = {
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument),
+  };
+  const zoomInMeta = {
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument),
+  };
+  const fitMeta = {
+    label: viewportZoomActionLabel('fit', hasDocument),
+    tooltip: viewportZoomActionTooltip('fit', hasDocument),
+  };
+  const actualSizeMeta = {
+    label: viewportZoomActionLabel('actual-size', hasDocument),
+    tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
+  };
+  const zoomInputMeta = viewportZoomInputMeta(hasDocument);
+
+  return (
+    <div className="flex items-center gap-2">
+      <ViewportIconButton disabled={disabled} label={zoomOutMeta.label} onClick={() => onZoomChange(nextZoomPercent(zoom, 'out'))} tooltip={zoomOutMeta.tooltip}>
+        <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
+      </ViewportIconButton>
+      <div className="w-[86px]">
+        <NumberInput
+          aria-label={zoomInputMeta.ariaLabel}
+          disabled={disabled}
+          label="Zoom"
+          min={2}
+          onChange={(event) => onZoomChange(event.currentTarget.valueAsNumber)}
+          step={1}
+          tooltip={zoomInputMeta.tooltip}
+          value={Math.round(zoom * 100)}
+        />
+      </div>
+      <ViewportIconButton disabled={disabled} label={zoomInMeta.label} onClick={() => onZoomChange(nextZoomPercent(zoom, 'in'))} tooltip={zoomInMeta.tooltip}>
+        <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
+      </ViewportIconButton>
+      <ViewportIconButton disabled={disabled} label={fitMeta.label} onClick={onFit} tooltip={fitMeta.tooltip}>
+        <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+      </ViewportIconButton>
+      <ViewportTextButton disabled={disabled} label={actualSizeMeta.label} onClick={onActualSize} tooltip={actualSizeMeta.tooltip}>
+        100%
+      </ViewportTextButton>
+    </div>
+  );
+}
+
+function ViewportIconButton({
+  children,
+  disabled,
   label,
+  onClick,
+  tooltip,
+}: {
+  children: ReactNode;
+  disabled: boolean;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <TooltipIconButton
+      className="border-border bg-input hover:bg-hover"
+      disabled={disabled}
+      label={label}
+      onClick={onClick}
+      side="bottom"
+      size="sm"
+      tooltip={tooltip}
+    >
+      {children}
+    </TooltipIconButton>
+  );
+}
+
+function ViewportTextButton({
+  children,
+  disabled,
+  label,
+  onClick,
+  tooltip,
+}: {
+  children: ReactNode;
+  disabled: boolean;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  if (disabled) {
+    return (
+      <Tooltip content={tooltip} side="bottom">
+        <span
+          aria-disabled="true"
+          aria-label={label}
+          className="focus-ring inline-flex h-7 cursor-not-allowed items-center rounded border border-border bg-input px-2 text-[11px] text-secondary opacity-40"
+          role="button"
+          tabIndex={0}
+        >
+          {children}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-label={label}
+        className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        onClick={onClick}
+        type="button"
+      >
+        {children}
+      </button>
+    </Tooltip>
+  );
+}
+
+function LayerPositionControls({
+  disabled,
+  offset,
+  onChange,
+  xMeta,
+  yMeta,
+}: {
+  disabled: boolean;
+  offset: { x: number; y: number };
+  onChange: (axis: 'x' | 'y', value: number) => void;
+  xMeta: { ariaLabel: string; tooltip: string };
+  yMeta: { ariaLabel: string; tooltip: string };
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-muted">Position</span>
+      <div className="w-[72px]">
+        <NumberInput
+          aria-label={xMeta.ariaLabel}
+          disabled={disabled}
+          label="X"
+          onChange={(event) => onChange('x', event.currentTarget.valueAsNumber)}
+          step={1}
+          tooltip={xMeta.tooltip}
+          value={Math.round(offset.x)}
+        />
+      </div>
+      <div className="w-[72px]">
+        <NumberInput
+          aria-label={yMeta.ariaLabel}
+          disabled={disabled}
+          label="Y"
+          onChange={(event) => onChange('y', event.currentTarget.valueAsNumber)}
+          step={1}
+          tooltip={yMeta.tooltip}
+          value={Math.round(offset.y)}
+        />
+      </div>
+    </div>
+  );
+}
+
+function LayerRotationControl({
+  disabled,
+  meta,
+  onChange,
+  rotation,
+}: {
+  disabled: boolean;
+  meta: { ariaLabel: string; tooltip: string };
+  onChange: (degrees: number) => void;
+  rotation: number;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-muted">Angle</span>
+      <div className="w-[78px]">
+        <NumberInput
+          aria-label={meta.ariaLabel}
+          disabled={disabled}
+          label="°"
+          onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
+          step={0.1}
+          tooltip={meta.tooltip}
+          value={Math.round(rotation * RAD_TO_DEG * 10) / 10}
+        />
+      </div>
+    </div>
+  );
+}
+
+function AspectRatioSelect({
+  label,
+  onChange,
+  value,
+}: {
+  label: string;
+  onChange: (value: AspectRatioPreset) => void;
+  value: AspectRatioPreset;
+}) {
+  return (
+    <div className="flex w-[132px] items-center gap-2">
+      <span className="text-[11px] text-muted">Ratio</span>
+      <div className="min-w-0 flex-1">
+        <Select
+          label={label}
+          onChange={(nextValue) => onChange(nextValue as AspectRatioPreset)}
+          options={aspectRatioOptions}
+          value={value}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
+  return (
+    <Tooltip content={behavior.tooltip} side="bottom">
+      <div
+        aria-label={behavior.tooltip}
+        className="rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary"
+      >
+        {behavior.label}
+      </div>
+    </Tooltip>
+  );
+}
+
+function ToolGuidePill({ content, text }: { content: string; text: string }) {
+  return (
+    <Tooltip content={content} side="bottom">
+      <div className="max-w-[360px] truncate rounded border border-border bg-input px-2 py-1 text-[11px] text-secondary">
+        {text}
+      </div>
+    </Tooltip>
+  );
+}
+
+function SliderField({
+  ariaLabel,
+  label,
+  tooltip,
   value,
   min = 0,
   max = 100,
   onChange,
 }: {
+  ariaLabel: string;
   label: string;
+  tooltip: string;
   value: number;
   min?: number;
   max?: number;
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex w-[168px] items-center gap-2">
-      <span className="w-8 text-[11px] text-muted">{label}</span>
-      <Slider label={label} max={max} min={min} onChange={onChange} value={value} />
-      <span className="numeric w-8 text-right text-[11px] text-secondary">{Math.round(value)}</span>
-    </div>
+    <Tooltip content={tooltip} side="bottom">
+      <div className="flex w-[168px] items-center gap-2">
+        <span className="w-8 text-[11px] text-muted">{label}</span>
+        <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} value={value} />
+        <span className="numeric w-8 text-right text-[11px] text-secondary">{Math.round(value)}</span>
+      </div>
+    </Tooltip>
   );
 }
 
 function CompactNumber({
+  ariaLabel,
   label,
+  tooltip,
   value,
   min,
   max,
   onValue,
+  step = 1,
 }: {
+  ariaLabel: string;
   label: string;
+  tooltip: string;
   value: number;
   min: number;
   max: number;
   onValue: (value: number) => void;
+  step?: number;
 }) {
+  const displayValue = step < 1 ? Math.round(value * 100) / 100 : Math.round(value);
+
   return (
-    <div className="w-[86px]">
-      <NumberInput
-        label={label}
-        max={max}
-        min={min}
-        onChange={(event) => onValue(Math.min(max, Math.max(min, Number(event.currentTarget.value))))}
-        value={Math.round(value)}
-      />
-    </div>
+    <Tooltip content={tooltip} side="bottom">
+      <div className="w-[86px]">
+        <NumberInput
+          aria-label={ariaLabel}
+          label={label}
+          max={max}
+          min={min}
+          onChange={(event) => {
+            const nextValue = event.currentTarget.valueAsNumber;
+
+            if (Number.isFinite(nextValue)) {
+              onValue(Math.min(max, Math.max(min, nextValue)));
+            }
+          }}
+          step={step}
+          value={displayValue}
+        />
+      </div>
+    </Tooltip>
   );
 }

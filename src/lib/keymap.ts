@@ -2,12 +2,16 @@ import { useEffect } from 'react';
 
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore, type ToolId } from '@/state/editorStore';
+import { nextZoomPercent } from '@/lib/viewportZoom';
 
 export const SHORTCUTS = {
+  commandPalette: 'Cmd+K',
   newDocument: 'Cmd+N',
   open: 'Cmd+O',
   save: 'Cmd+S',
   export: 'Shift+Cmd+E',
+  cut: 'Cmd+X',
+  copy: 'Cmd+C',
   undo: 'Cmd+Z',
   redo: 'Shift+Cmd+Z',
   redoAlt: 'Ctrl+Y',
@@ -22,6 +26,8 @@ export const SHORTCUTS = {
   actualSize: 'Cmd+1',
   zoomIn: 'Cmd++',
   zoomOut: 'Cmd+-',
+  showRulers: 'Cmd+R',
+  showPixelGrid: "Cmd+'",
   brushSizeDown: '[',
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
@@ -49,9 +55,194 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   hand: 'H',
 };
 
+/** Canonical, user-facing tool names shared by the toolbar and command palette. */
+export const TOOL_LABELS: Record<ToolId, string> = {
+  move: 'Move',
+  transform: 'Free Transform',
+  marquee: 'Marquee',
+  lasso: 'Lasso',
+  wand: 'Magic Wand',
+  crop: 'Crop',
+  brush: 'Brush',
+  pencil: 'Pencil',
+  eraser: 'Eraser',
+  bucket: 'Bucket Fill',
+  gradient: 'Gradient',
+  clone: 'Clone',
+  text: 'Text',
+  picker: 'Color Picker',
+  zoom: 'Zoom',
+  hand: 'Hand',
+};
+
+export interface ShortcutHelpRow {
+  action: string;
+  shortcut: string;
+}
+
+export interface ShortcutHelpSection {
+  title: string;
+  rows: ShortcutHelpRow[];
+}
+
+export interface ShortcutSearchEmptyState {
+  actionLabel: string;
+  body: string;
+  title: string;
+}
+
+const ARIA_KEY_MODIFIERS: Record<string, string> = {
+  Cmd: 'Meta',
+  Ctrl: 'Control',
+  Option: 'Alt',
+};
+
+export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
+  {
+    title: 'General',
+    rows: [{ action: 'Command palette', shortcut: SHORTCUTS.commandPalette }],
+  },
+  {
+    title: 'File',
+    rows: [
+      { action: 'New document', shortcut: SHORTCUTS.newDocument },
+      { action: 'Open file', shortcut: SHORTCUTS.open },
+      { action: 'Save project', shortcut: SHORTCUTS.save },
+      { action: 'Export as', shortcut: SHORTCUTS.export },
+    ],
+  },
+  {
+    title: 'Edit',
+    rows: [
+      { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
+      { action: 'Copy composite', shortcut: SHORTCUTS.copy },
+      { action: 'Paste or place image', shortcut: 'Cmd+V' },
+      { action: 'Undo', shortcut: SHORTCUTS.undo },
+      { action: 'Redo', shortcut: SHORTCUTS.redo },
+      { action: 'Redo alternate', shortcut: SHORTCUTS.redoAlt },
+    ],
+  },
+  {
+    title: 'Select',
+    rows: [
+      { action: 'Select all', shortcut: SHORTCUTS.selectAll },
+      { action: 'Deselect', shortcut: SHORTCUTS.selectNone },
+      { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
+    ],
+  },
+  {
+    title: 'Layer',
+    rows: [
+      { action: 'New layer', shortcut: SHORTCUTS.newLayer },
+      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+      { action: 'Group layer', shortcut: SHORTCUTS.groupLayer },
+      { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+    ],
+  },
+  {
+    title: 'View',
+    rows: [
+      { action: 'Fit on screen', shortcut: SHORTCUTS.fit },
+      { action: 'Actual size', shortcut: SHORTCUTS.actualSize },
+      { action: 'Zoom in', shortcut: SHORTCUTS.zoomIn },
+      { action: 'Zoom out', shortcut: SHORTCUTS.zoomOut },
+      { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
+      { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+    ],
+  },
+  {
+    title: 'Tools',
+    rows: [
+      { action: 'Move', shortcut: TOOL_SHORTCUTS.move },
+      { action: 'Free transform', shortcut: TOOL_SHORTCUTS.transform },
+      { action: 'Marquee', shortcut: TOOL_SHORTCUTS.marquee },
+      { action: 'Lasso', shortcut: TOOL_SHORTCUTS.lasso },
+      { action: 'Magic wand', shortcut: TOOL_SHORTCUTS.wand },
+      { action: 'Crop', shortcut: TOOL_SHORTCUTS.crop },
+      { action: 'Brush', shortcut: TOOL_SHORTCUTS.brush },
+      { action: 'Pencil', shortcut: TOOL_SHORTCUTS.pencil },
+      { action: 'Eraser', shortcut: TOOL_SHORTCUTS.eraser },
+      { action: 'Gradient', shortcut: TOOL_SHORTCUTS.gradient },
+      { action: 'Bucket fill', shortcut: TOOL_SHORTCUTS.bucket },
+      { action: 'Clone stamp', shortcut: TOOL_SHORTCUTS.clone },
+      { action: 'Text', shortcut: TOOL_SHORTCUTS.text },
+      { action: 'Color picker', shortcut: TOOL_SHORTCUTS.picker },
+      { action: 'Zoom', shortcut: TOOL_SHORTCUTS.zoom },
+      { action: 'Hand', shortcut: TOOL_SHORTCUTS.hand },
+    ],
+  },
+  {
+    title: 'Brush and Color',
+    rows: [
+      { action: 'Brush size down', shortcut: SHORTCUTS.brushSizeDown },
+      { action: 'Brush size up', shortcut: SHORTCUTS.brushSizeUp },
+      { action: 'Brush hardness down', shortcut: SHORTCUTS.brushHardnessDown },
+      { action: 'Brush hardness up', shortcut: SHORTCUTS.brushHardnessUp },
+      { action: 'Swap foreground/background', shortcut: SHORTCUTS.swapColors },
+      { action: 'Default colors', shortcut: SHORTCUTS.defaultColors },
+    ],
+  },
+];
+
+export function countShortcutRows(sections: ShortcutHelpSection[]): number {
+  return sections.reduce((sum, section) => sum + section.rows.length, 0);
+}
+
+export function filterShortcutSections(sections: ShortcutHelpSection[], query: string): ShortcutHelpSection[] {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return sections.map((section) => ({ ...section, rows: [...section.rows] }));
+  }
+
+  return sections
+    .map((section) => {
+      const sectionMatches = section.title.toLowerCase().includes(normalizedQuery);
+      const rows = sectionMatches
+        ? section.rows
+        : section.rows.filter((row) => shortcutRowMatches(row, normalizedQuery));
+
+      return { ...section, rows: [...rows] };
+    })
+    .filter((section) => section.rows.length > 0);
+}
+
+export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyState | null {
+  const trimmed = query.trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  return {
+    actionLabel: 'Clear search',
+    body: 'No shortcut actions or key chords match "' + trimmed + '". Clear search to show the full shortcut map.',
+    title: 'No matching shortcuts',
+  };
+}
+
+export function ariaKeyShortcut(shortcut: string): string {
+  return shortcut
+    .split('+')
+    .map((part) => ARIA_KEY_MODIFIERS[part] ?? part)
+    .join('+');
+}
+
+export function shortcutAccessibleLabel(label: string, shortcut: string): string {
+  return label + ' tool, shortcut ' + shortcut;
+}
+
+function shortcutRowMatches(row: ShortcutHelpRow, normalizedQuery: string): boolean {
+  return row.action.toLowerCase().includes(normalizedQuery) ||
+    row.shortcut.toLowerCase().includes(normalizedQuery);
+}
+
 interface KeymapDialogs {
+  toggleCommandPalette: () => void;
   openNewDocument: () => void;
+  openNewLayer: () => void;
   openExport: () => void;
+  openMergeDown: () => void;
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -66,6 +257,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDialogs): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // The command palette is reachable from anywhere, including text fields.
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        dialogs.toggleCommandPalette();
+        event.preventDefault();
+        return;
+      }
+
       if (isEditableTarget(event.target) || event.repeat && event.code === 'Space') {
         return;
       }
@@ -95,7 +293,9 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
 
         if (key === 'n') {
           if (event.shiftKey) {
-            store.addLayer();
+            if (hasDocument) {
+              dialogs.openNewLayer();
+            }
           } else {
             dialogs.openNewDocument();
           }
@@ -116,13 +316,48 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
           return;
         }
 
+        if (key === 'c') {
+          if (hasDocument) {
+            void actions?.copyCompositeToClipboard();
+          }
+
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'x') {
+          if (hasDocument) {
+            void actions?.cutPixelsToClipboard();
+          }
+
+          event.preventDefault();
+          return;
+        }
+
         if (key === 'e') {
           if (event.shiftKey) {
             if (hasDocument) {
               dialogs.openExport();
             }
           } else {
-            actions?.mergeDown();
+            if (hasDocument) {
+              dialogs.openMergeDown();
+            }
+          }
+
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'r') {
+          store.toggleRulers();
+          event.preventDefault();
+          return;
+        }
+
+        if (key === "'" || (event.code === 'Quote' && !event.shiftKey)) {
+          if (hasDocument) {
+            store.togglePixelGrid();
           }
 
           event.preventDefault();
@@ -178,13 +413,13 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
         }
 
         if (event.key === '+' || event.key === '=') {
-          store.zoomTo(store.viewport.zoom * 1.2);
+          store.zoomTo(nextZoomPercent(store.viewport.zoom, 'in') / 100);
           event.preventDefault();
           return;
         }
 
         if (event.key === '-') {
-          store.zoomTo(store.viewport.zoom / 1.2);
+          store.zoomTo(nextZoomPercent(store.viewport.zoom, 'out') / 100);
           event.preventDefault();
           return;
         }
@@ -211,15 +446,13 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
       }
 
       if (key === 'x') {
-        store.setForegroundColor(store.backgroundColor);
-        store.setBackgroundColor(store.foregroundColor);
+        store.swapColors();
         event.preventDefault();
         return;
       }
 
       if (key === 'd') {
-        store.setForegroundColor('#f2f2f4');
-        store.setBackgroundColor('#17171a');
+        store.resetColors();
         event.preventDefault();
         return;
       }

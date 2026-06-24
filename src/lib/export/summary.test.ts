@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+
+import { exportFileNamePreview, exportSummary, exportTargetSizeText } from './summary';
+
+describe('exportFileNamePreview', () => {
+  it('swaps existing export extensions to match the chosen format', () => {
+    expect(exportFileNamePreview('Portrait.jpeg', 'png')).toEqual({
+      downloadName: 'Portrait.png',
+      note: 'Downloads as Portrait.png',
+    });
+  });
+
+  it('sanitizes unsupported filename characters for the final download name', () => {
+    expect(exportFileNamePreview('Hero: crop?.webp', 'jpeg')).toEqual({
+      downloadName: 'Hero_ crop_.jpg',
+      note: 'Downloads as Hero_ crop_.jpg',
+    });
+  });
+
+  it('explains the blank-name fallback instead of leaving it implicit', () => {
+    expect(exportFileNamePreview('   ', 'webp')).toEqual({
+      downloadName: 'Untitled.webp',
+      note: 'Blank names download as Untitled.webp',
+    });
+  });
+});
+
+describe('exportTargetSizeText', () => {
+  it('formats scaled export dimensions', () => {
+    expect(exportTargetSizeText(1600, 1000, 0.5)).toBe('800 x 500 px');
+  });
+
+  it('rounds dimensions and clamps tiny scaled output to at least one pixel', () => {
+    expect(exportTargetSizeText(3, 3, 0.2)).toBe('1 x 1 px');
+  });
+
+  it('falls back when there is no document size', () => {
+    expect(exportTargetSizeText(null, 1000, 1)).toBe('-');
+    expect(exportTargetSizeText(1600, null, 1)).toBe('-');
+  });
+});
+
+describe('exportSummary', () => {
+  it('summarizes native transparent PNG exports as lossless', () => {
+    expect(exportSummary({
+      background: 'transparent',
+      format: 'png',
+      quality: 0.92,
+      scale: 1,
+      sourceHeight: 1000,
+      sourceWidth: 1600,
+    })).toEqual({
+      alphaText: 'Keeps transparency',
+      encodingText: 'PNG lossless',
+      scaleText: 'Native size',
+      sizeText: '1600 x 1000 px',
+    });
+  });
+
+  it('summarizes JPEG matte flattening and quality', () => {
+    expect(exportSummary({
+      background: 'black',
+      format: 'jpeg',
+      quality: 0.72,
+      scale: 0.5,
+      sourceHeight: 1000,
+      sourceWidth: 1600,
+    })).toEqual({
+      alphaText: 'Alpha flattens to black',
+      encodingText: 'JPEG 72%',
+      scaleText: '50% scale',
+      sizeText: '800 x 500 px',
+    });
+  });
+
+  it('summarizes WebP matte flattening and clamps invalid quality for display', () => {
+    expect(exportSummary({
+      background: 'white',
+      format: 'webp',
+      quality: Number.NaN,
+      scale: Number.NaN,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    })).toEqual({
+      alphaText: 'Alpha flattens to white',
+      encodingText: 'WebP 92%',
+      scaleText: 'Native size',
+      sizeText: '600 x 400 px',
+    });
+  });
+});

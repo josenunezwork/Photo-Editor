@@ -1,5 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SHORTCUTS, TOOL_SHORTCUTS, isEditableTarget } from './keymap';
+import {
+  KEYBOARD_SHORTCUT_SECTIONS,
+  SHORTCUTS,
+  TOOL_SHORTCUTS,
+  ariaKeyShortcut,
+  countShortcutRows,
+  filterShortcutSections,
+  isEditableTarget,
+  shortcutAccessibleLabel,
+  shortcutSearchEmptyState,
+} from './keymap';
 
 // The full ToolId union, per src/state/editorStore.ts. TOOL_SHORTCUTS is typed as
 // Record<ToolId, string>, so every one of these must have an entry.
@@ -29,6 +39,8 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
     expect(SHORTCUTS.export).toBe('Shift+Cmd+E');
+    expect(SHORTCUTS.showRulers).toBe('Cmd+R');
+    expect(SHORTCUTS.showPixelGrid).toBe("Cmd+'");
     expect(SHORTCUTS.swapColors).toBe('X');
     expect(SHORTCUTS.defaultColors).toBe('D');
   });
@@ -111,6 +123,103 @@ interface DomGlobals {
   HTMLTextAreaElement?: unknown;
   HTMLSelectElement?: unknown;
 }
+
+describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
+  const helpRows = KEYBOARD_SHORTCUT_SECTIONS.flatMap((section) => section.rows);
+
+  it('documents the real shortcut strings exposed by the keymap', () => {
+    for (const shortcut of Object.values(SHORTCUTS)) {
+      expect(helpRows.some((row) => row.shortcut === shortcut), shortcut).toBe(true);
+    }
+  });
+
+  it('documents every tool shortcut, including less common tools', () => {
+    for (const shortcut of Object.values(TOOL_SHORTCUTS)) {
+      expect(helpRows.some((row) => row.shortcut === shortcut), shortcut).toBe(true);
+    }
+  });
+
+  it('keeps section and row labels unique enough for stable rendering', () => {
+    expect(new Set(KEYBOARD_SHORTCUT_SECTIONS.map((section) => section.title)).size).toBe(KEYBOARD_SHORTCUT_SECTIONS.length);
+
+    for (const section of KEYBOARD_SHORTCUT_SECTIONS) {
+      expect(new Set(section.rows.map((row) => row.action)).size).toBe(section.rows.length);
+    }
+  });
+});
+
+describe('shortcut search helpers', () => {
+  it('returns a defensive copy when the search is blank', () => {
+    const filtered = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, '   ');
+
+    expect(filtered).toEqual(KEYBOARD_SHORTCUT_SECTIONS);
+    expect(filtered).not.toBe(KEYBOARD_SHORTCUT_SECTIONS);
+    expect(filtered[0]?.rows).not.toBe(KEYBOARD_SHORTCUT_SECTIONS[0]?.rows);
+  });
+
+  it('filters by action label, shortcut, and section title', () => {
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'duplicate').flatMap((section) => section.rows)).toEqual([
+      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+    ]);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'cmd+j').flatMap((section) => section.rows)).toEqual([
+      { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
+    ]);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'brush').map((section) => section.title)).toEqual([
+      'Tools',
+      'Brush and Color',
+    ]);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'pixel grid').flatMap((section) => section.rows)).toEqual([
+      { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+    ]);
+  });
+
+  it('counts visible shortcut rows', () => {
+    const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
+
+    expect(countShortcutRows(tools)).toBe(16);
+    expect(countShortcutRows([])).toBe(0);
+  });
+
+  it('returns an actionable empty state only for active searches', () => {
+    expect(shortcutSearchEmptyState('   ')).toBeNull();
+    expect(shortcutSearchEmptyState('vanish')).toEqual({
+      actionLabel: 'Clear search',
+      body: 'No shortcut actions or key chords match "vanish". Clear search to show the full shortcut map.',
+      title: 'No matching shortcuts',
+    });
+  });
+
+  it('trims the search query in the empty-state copy', () => {
+    expect(shortcutSearchEmptyState('  no-match  ')?.body).toBe(
+      'No shortcut actions or key chords match "no-match". Clear search to show the full shortcut map.',
+    );
+  });
+});
+
+describe('shortcut accessibility helpers', () => {
+  it('leaves single-key tool shortcuts ready for aria-keyshortcuts', () => {
+    expect(ariaKeyShortcut(TOOL_SHORTCUTS.brush)).toBe('B');
+    expect(ariaKeyShortcut(TOOL_SHORTCUTS.hand)).toBe('H');
+  });
+
+  it('normalizes command and control modifiers for aria-keyshortcuts', () => {
+    expect(ariaKeyShortcut(TOOL_SHORTCUTS.transform)).toBe('Meta+T');
+    expect(ariaKeyShortcut(SHORTCUTS.redoAlt)).toBe('Control+Y');
+  });
+
+  it('preserves shifted tool shortcuts while normalizing command chords', () => {
+    expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
+    expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E');
+  });
+
+  it('builds toolbar labels that include the visible shortcut text', () => {
+    expect(shortcutAccessibleLabel('Brush', TOOL_SHORTCUTS.brush)).toBe('Brush tool, shortcut B');
+    expect(shortcutAccessibleLabel('Free Transform', TOOL_SHORTCUTS.transform)).toBe('Free Transform tool, shortcut Cmd+T');
+  });
+});
 
 describe('isEditableTarget', () => {
   const g = globalThis as DomGlobals;

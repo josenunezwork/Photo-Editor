@@ -3,6 +3,19 @@ export const MAX_IMAGE_DATA_DIMENSION = 32_767;
 export const MAX_RGBA8_BUFFER_BYTES = 512 * 1024 * 1024;
 
 const RGBA8_BYTES_PER_PIXEL = 4;
+type GeometryAnchor = 'bottom' | 'bottom-left' | 'bottom-right' | 'center' | 'left' | 'right' | 'top' | 'top-left' | 'top-right';
+
+const ANCHOR_LABELS: Record<GeometryAnchor, string> = {
+  'bottom-left': 'Bottom left',
+  'bottom-right': 'Bottom right',
+  'top-left': 'Top left',
+  'top-right': 'Top right',
+  bottom: 'Bottom',
+  center: 'Center',
+  left: 'Left',
+  right: 'Right',
+  top: 'Top',
+};
 
 export function validateProjectDimension(value: number, label: string): number {
   const dimension = validatePositiveInteger(value, label);
@@ -54,6 +67,98 @@ export function formatBytes(bytes: number): string {
   }
 
   return (bytes / (1024 * 1024)).toFixed(0) + 'MB';
+}
+
+function roundedDimension(value: number | null): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+
+  return Math.max(1, Math.round(value));
+}
+
+function sizeText(width: number | null, height: number | null): string {
+  const roundedWidth = roundedDimension(width);
+  const roundedHeight = roundedDimension(height);
+
+  if (roundedWidth === null || roundedHeight === null) {
+    return 'Unknown size';
+  }
+
+  return roundedWidth.toString() + ' x ' + roundedHeight.toString() + ' px';
+}
+
+function deltaText(source: number | null, target: number | null, axis: 'H' | 'W'): string | null {
+  const roundedSource = roundedDimension(source);
+  const roundedTarget = roundedDimension(target);
+
+  if (roundedSource === null || roundedTarget === null) {
+    return null;
+  }
+
+  const delta = roundedTarget - roundedSource;
+  const prefix = delta > 0 ? '+' : '';
+
+  return prefix + delta.toString() + ' ' + axis;
+}
+
+function percentText(target: number | null, source: number | null): string | null {
+  const roundedSource = roundedDimension(source);
+  const roundedTarget = roundedDimension(target);
+
+  if (roundedSource === null || roundedTarget === null) {
+    return null;
+  }
+
+  return Math.round((roundedTarget / roundedSource) * 100).toString() + '%';
+}
+
+export function canvasResizeSummary({
+  anchor,
+  height,
+  sourceHeight,
+  sourceWidth,
+  width,
+}: {
+  anchor: GeometryAnchor;
+  height: number;
+  sourceHeight: number | null;
+  sourceWidth: number | null;
+  width: number;
+}): string {
+  const widthDelta = deltaText(sourceWidth, width, 'W');
+  const heightDelta = deltaText(sourceHeight, height, 'H');
+  const deltaPart = widthDelta && heightDelta ? widthDelta + ', ' + heightDelta : 'Delta unknown';
+
+  return [
+    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    deltaPart,
+    'Anchor ' + ANCHOR_LABELS[anchor],
+  ].join(' · ');
+}
+
+export function imageScaleSummary({
+  aspectLocked,
+  height,
+  sourceHeight,
+  sourceWidth,
+  width,
+}: {
+  aspectLocked: boolean;
+  height: number;
+  sourceHeight: number | null;
+  sourceWidth: number | null;
+  width: number;
+}): string {
+  const widthScale = percentText(width, sourceWidth);
+  const heightScale = percentText(height, sourceHeight);
+  const scalePart = widthScale && heightScale ? widthScale + ' x ' + heightScale : 'Scale unknown';
+
+  return [
+    sizeText(sourceWidth, sourceHeight) + ' -> ' + sizeText(width, height),
+    scalePart,
+    aspectLocked ? 'Locked ratio' : 'Free ratio',
+  ].join(' · ');
 }
 
 function validatePositiveInteger(value: number, label: string): number {

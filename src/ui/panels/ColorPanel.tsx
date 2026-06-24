@@ -1,54 +1,1144 @@
-import { useEditorStore } from '@/state/editorStore';
-import { NumberInput } from '@/ui/primitives';
-import { hexToRgba, rgbToHsv } from '@/lib/color';
+import { forwardRef, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+
+import { clsx } from 'clsx';
+import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Copy, History, Palette, Plus, RotateCcw, Shuffle, Trash2, X } from 'lucide-react';
+
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { copyHexColorToClipboard, copyPaletteToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
+import { colorContrastReadoutMeta, colorContrastSummary, type ColorContrastRating } from '@/lib/colorContrast';
+import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/colorHarmony';
+import {
+  hueControlMeta,
+  hueFromUnit,
+  hueToUnit,
+  saturationValueControlMeta,
+  saturationValueFromUnit,
+  saturationValueToUnit,
+  unitFromOffset,
+} from '@/lib/colorPickerControls';
+import { colorToneSwatches, type ColorToneSwatch } from '@/lib/colorTones';
+import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
+import { recentColorsActionMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recentColors';
+import { generatedPaletteCopyMeta, generatedPaletteSaveMeta, savedPaletteActionMeta, savedPaletteCapacityMeta, savedPaletteEmptyState } from '@/lib/savedColors';
+import {
+  colorChannelInputMeta,
+  colorHexCopyLabel,
+  colorHexInputMeta,
+  colorHexPasteLabel,
+  colorSwatchActionLabel,
+  colorSwatchSelectMeta,
+  toolbarColorAriaLabel,
+  toolbarColorTargetAriaLabel,
+  toolbarColorTargetTooltip,
+  toolbarColorTooltip,
+  toolbarResetColorsAriaLabel,
+  toolbarResetColorsTooltip,
+  toolbarSwapColorsAriaLabel,
+  toolbarSwapColorsTooltip,
+} from '@/lib/toolbarColors';
+import { ConfirmDialog, IconButton, NumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { clamp01, hexToRgba, hsvToRgb, normalizeHexColor, rgbToHsv, rgbaToHex, type HsvColor } from '@/lib/color';
+
+type RgbChannel = 'r' | 'g' | 'b';
+type HsvChannel = 'h' | 's' | 'v';
+type ColorTarget = 'foreground' | 'background';
+
+function clampedInteger(value: string, min: number, max: number): number {
+  const parsed = Number(value);
+
+  if (!Number.isFinite(parsed)) {
+    return min;
+  }
+
+  return Math.min(max, Math.max(min, Math.round(parsed)));
+}
+
+const COLOR_SWATCHES = [
+  '#000000',
+  '#404040',
+  '#808080',
+  '#ffffff',
+  '#ef4444',
+  '#f97316',
+  '#facc15',
+  '#22c55e',
+  '#14b8a6',
+  '#3b82f6',
+  '#6366f1',
+  '#a855f7',
+  '#ec4899',
+  '#f2f2f4',
+  '#17171a',
+  '#3a3a44',
+];
 
 export function ColorPanel() {
+  const actions = useCanvasActions();
+  const [activeColorTarget, setActiveColorTarget] = useState<ColorTarget>('foreground');
+  const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
+  const [hexDraft, setHexDraft] = useState('');
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const recentColors = useEditorStore((state) => state.recentColors);
+  const savedColors = useEditorStore((state) => state.savedColors);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const fg = hexToRgba(foregroundColor);
-  const hsv = rgbToHsv(fg.r, fg.g, fg.b);
+  const addSavedColor = useEditorStore((state) => state.addSavedColor);
+  const addSavedColors = useEditorStore((state) => state.addSavedColors);
+  const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
+  const clearSavedColors = useEditorStore((state) => state.clearSavedColors);
+  const deleteSavedColor = useEditorStore((state) => state.deleteSavedColor);
+  const sortSavedColorsByHue = useEditorStore((state) => state.sortSavedColorsByHue);
+  const swapColors = useEditorStore((state) => state.swapColors);
+  const resetColors = useEditorStore((state) => state.resetColors);
+  const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
+  const setActiveColor = activeColorTarget === 'foreground' ? setForegroundColor : setBackgroundColor;
+  const activeColorName = activeColorTarget === 'foreground' ? 'Foreground' : 'Background';
+  const activeRgba = hexToRgba(activeColor);
+  const normalizedHexDraft = normalizeHexColor(hexDraft);
+  const hexInvalid = hexDraft.trim().length > 0 && normalizedHexDraft === null;
+  const hsv = rgbToHsv(activeRgba.r, activeRgba.g, activeRgba.b);
+  const rgbBytes = {
+    r: Math.round(activeRgba.r * 255),
+    g: Math.round(activeRgba.g * 255),
+    b: Math.round(activeRgba.b * 255),
+  };
+  const hsvValues = {
+    h: Math.round(hsv.h),
+    s: Math.round(hsv.s * 100),
+    v: Math.round(hsv.v * 100),
+  };
+  const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
+  const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
+  const pasteHexLabel = colorHexPasteLabel(activeColorTarget);
+  const hexErrorId = 'color-panel-active-hex-error';
+  const contrast = useMemo(() => colorContrastSummary(foregroundColor, backgroundColor), [backgroundColor, foregroundColor]);
+  const harmonySwatches = useMemo(() => colorHarmonySwatches(activeColor), [activeColor]);
+  const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
+
+  useEffect(() => {
+    setHexDraft(activeColor);
+  }, [activeColor, activeColorTarget]);
+
+  const commitHexDraft = () => {
+    if (normalizedHexDraft) {
+      setActiveColor(normalizedHexDraft);
+      setHexDraft(normalizedHexDraft);
+    } else {
+      setHexDraft(activeColor);
+    }
+  };
+
+  const updateHexDraft = (value: string) => {
+    setHexDraft(value);
+  };
+
+  const copyActiveHex = async () => {
+    try {
+      const copied = await copyHexColorToClipboard(activeColor);
+      actions?.showToast('Copied ' + copied, 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not copy HEX color.', 'error');
+    }
+  };
+
+  const pasteActiveHex = async () => {
+    try {
+      const pasted = await readHexColorFromClipboard();
+      setActiveColor(pasted);
+      setHexDraft(pasted);
+      actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + activeColorName.toLowerCase(), 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not paste HEX color.', 'error');
+    }
+  };
+
+  const copySavedPalette = async () => {
+    try {
+      const count = await copyPaletteToClipboard(savedColors);
+      actions?.showToast('Copied ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not copy saved palette.', 'error');
+    }
+  };
+
+  const pasteSavedPalette = async () => {
+    try {
+      const colors = await readPaletteFromClipboard();
+      addSavedColors(colors);
+      actions?.showToast('Pasted ' + colors.length.toString() + ' palette ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not paste saved palette.', 'error');
+    }
+  };
+
+  const updateRgbChannel = (channel: RgbChannel, value: string) => {
+    const next = { ...activeRgba, [channel]: clampedInteger(value, 0, 255) / 255 };
+    setActiveColor(rgbaToHex(next));
+  };
+
+  const updateHsvColor = (next: HsvColor) => {
+    setActiveColor(rgbaToHex(hsvToRgb(next.h, next.s, next.v)));
+  };
+
+  const updateHsvChannel = (channel: HsvChannel, value: string) => {
+    const nextHue = channel === 'h' ? clampedInteger(value, 0, 360) : hsvValues.h;
+    const nextSaturation = (channel === 's' ? clampedInteger(value, 0, 100) : hsvValues.s) / 100;
+    const nextValue = (channel === 'v' ? clampedInteger(value, 0, 100) : hsvValues.v) / 100;
+
+    updateHsvColor({ h: nextHue, s: nextSaturation, v: nextValue });
+  };
+
+  const clearSavedPalette = () => {
+    const count = savedColors.length;
+    clearSavedColors();
+    actions?.showToast('Cleared ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success');
+  };
+
+  const saveGeneratedPalette = (label: string, colors: readonly string[]) => {
+    addSavedColors(colors);
+    actions?.showToast('Saved ' + colors.length.toString() + ' ' + label + ' ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+  };
+
+  const copyGeneratedPalette = async (label: string, colors: readonly string[]) => {
+    try {
+      const count = await copyPaletteToClipboard(colors);
+      actions?.showToast('Copied ' + count.toString() + ' ' + label + ' ' + (count === 1 ? 'color' : 'colors'), 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not copy generated palette.', 'error');
+    }
+  };
+
+  const copyRecentPalette = async () => {
+    try {
+      const count = await copyPaletteToClipboard(recentColors);
+      actions?.showToast('Copied ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success');
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not copy recent colors.', 'error');
+    }
+  };
+
+  const saveRecentPalette = () => {
+    addSavedColors(recentColors);
+    actions?.showToast('Saved ' + recentColors.length.toString() + ' recent ' + (recentColors.length === 1 ? 'color' : 'colors'), 'success');
+  };
+
+  const clearRecentPalette = () => {
+    const count = recentColors.length;
+    clearRecentColors();
+    actions?.showToast('Cleared ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success');
+  };
 
   return (
     <div className="space-y-3 p-3">
       <div className="grid grid-cols-[72px_1fr] gap-3">
         <div className="relative h-16 rounded border border-border bg-input">
-          <label className="focus-ring absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border border-strong" style={{ backgroundColor }}>
-            <input
-              aria-label="Background color"
-              className="h-full w-full cursor-pointer opacity-0"
-              onChange={(event) => setBackgroundColor(event.currentTarget.value)}
-              type="color"
-              value={backgroundColor}
-            />
-          </label>
-          <label className="focus-ring absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border border-primary" style={{ backgroundColor: foregroundColor }}>
-            <input
-              aria-label="Foreground color"
-              className="h-full w-full cursor-pointer opacity-0"
-              onChange={(event) => setForegroundColor(event.currentTarget.value)}
-              type="color"
-              value={foregroundColor}
-            />
-          </label>
+          <Tooltip content={toolbarColorTooltip('background', backgroundColor)} side="bottom">
+            <label
+              aria-label={toolbarColorAriaLabel('background', backgroundColor)}
+              className={clsx(
+                'focus-ring absolute bottom-2 right-2 h-8 w-8 overflow-hidden rounded border',
+                activeColorTarget === 'background' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-strong',
+              )}
+              onClick={() => setActiveColorTarget('background')}
+              style={{ backgroundColor }}
+            >
+              <input
+                aria-label={toolbarColorAriaLabel('background', backgroundColor)}
+                className="h-full w-full cursor-pointer opacity-0"
+                onChange={(event) => setBackgroundColor(event.currentTarget.value)}
+                type="color"
+                value={backgroundColor}
+              />
+            </label>
+          </Tooltip>
+          <Tooltip content={toolbarColorTooltip('foreground', foregroundColor)} side="bottom">
+            <label
+              aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
+              className={clsx(
+                'focus-ring absolute left-2 top-2 h-10 w-10 overflow-hidden rounded border',
+                activeColorTarget === 'foreground' ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-primary',
+              )}
+              onClick={() => setActiveColorTarget('foreground')}
+              style={{ backgroundColor: foregroundColor }}
+            >
+              <input
+                aria-label={toolbarColorAriaLabel('foreground', foregroundColor)}
+                className="h-full w-full cursor-pointer opacity-0"
+                onChange={(event) => setForegroundColor(event.currentTarget.value)}
+                type="color"
+                value={foregroundColor}
+              />
+            </label>
+          </Tooltip>
         </div>
-        <div className="rounded border border-border bg-input p-2">
-          <div className="h-10 rounded border border-strong bg-[linear-gradient(90deg,#f87171,#fbbf24,#34d399,#60a5fa,#c084fc,#f87171)]" />
-          <div className="mt-2 h-3 rounded border border-strong bg-[linear-gradient(90deg,#000,#777,#fff)]" />
+        <ColorSpectrumControl hsv={hsv} onChange={updateHsvColor} />
+      </div>
+
+      <div className="flex items-center justify-between rounded border border-border bg-input px-2 py-1">
+        <div className="flex items-center gap-1">
+          <ColorTargetButton
+            active={activeColorTarget === 'foreground'}
+            ariaLabel={toolbarColorTargetAriaLabel('foreground', foregroundColor)}
+            color={foregroundColor}
+            label="FG"
+            onClick={() => setActiveColorTarget('foreground')}
+            tooltip={toolbarColorTargetTooltip('foreground', foregroundColor, activeColorTarget === 'foreground')}
+          />
+          <ColorTargetButton
+            active={activeColorTarget === 'background'}
+            ariaLabel={toolbarColorTargetAriaLabel('background', backgroundColor)}
+            color={backgroundColor}
+            label="BG"
+            onClick={() => setActiveColorTarget('background')}
+            tooltip={toolbarColorTargetTooltip('background', backgroundColor, activeColorTarget === 'background')}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="bottom">
+            <IconButton
+              aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
+              label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
+              onClick={swapColors}
+              size="sm"
+            >
+              <Shuffle aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="bottom">
+            <IconButton
+              aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
+              label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
+              onClick={resetColors}
+              size="sm"
+            >
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <NumberInput label="R" max={255} min={0} value={Math.round(fg.r * 255)} readOnly />
-        <NumberInput label="G" max={255} min={0} value={Math.round(fg.g * 255)} readOnly />
-        <NumberInput label="B" max={255} min={0} value={Math.round(fg.b * 255)} readOnly />
+      <ContrastReadout
+        backgroundColor={backgroundColor}
+        foregroundColor={foregroundColor}
+        rating={contrast.rating}
+        ratioText={contrast.ratioText}
+      />
+
+      <ColorSwatchGrid
+        activeColor={activeColor}
+        colors={COLOR_SWATCHES}
+        label="Swatches"
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+
+      <SavedColorGrid
+        activeColor={activeColor}
+        colors={savedColors}
+        onAdd={() => addSavedColor(activeColor)}
+        onClear={() => setClearSavedColorsOpen(true)}
+        onCopy={() => void copySavedPalette()}
+        onDelete={deleteSavedColor}
+        onPaste={() => void pasteSavedPalette()}
+        onSelect={setActiveColor}
+        onSort={sortSavedColorsByHue}
+        target={activeColorTarget}
+      />
+
+      <ColorHarmonyGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
+        onSelect={setActiveColor}
+        swatches={harmonySwatches}
+        target={activeColorTarget}
+      />
+
+      <ColorToneGrid
+        activeColor={activeColor}
+        onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
+        onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
+        onSelect={setActiveColor}
+        swatches={toneSwatches}
+        target={activeColorTarget}
+      />
+
+      <RecentColorGrid
+        activeColor={activeColor}
+        colors={recentColors}
+        onClear={() => clearRecentPalette()}
+        onCopy={() => void copyRecentPalette()}
+        onSaveActive={() => addSavedColor(activeColor)}
+        onSaveAll={saveRecentPalette}
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+
+      <div className="text-[10px] uppercase tracking-normal text-muted">{activeColorName}</div>
+      <div className="grid grid-cols-[42px_1fr_auto_auto] items-center gap-2 text-[11px] text-secondary">
+        <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
+        <Tooltip content={hexInputMeta.tooltip} side="bottom">
+          <input
+            aria-describedby={hexInvalid ? hexErrorId : undefined}
+            aria-invalid={hexInvalid || undefined}
+            aria-label={hexInputMeta.ariaLabel}
+            className={clsx(
+              'focus-ring numeric h-7 rounded border bg-input px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-hover',
+              hexInvalid ? 'border-danger text-danger' : 'border-border text-primary',
+            )}
+            id="color-panel-active-hex"
+            onBlur={commitHexDraft}
+            onChange={(event) => updateHexDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                commitHexDraft();
+                event.currentTarget.blur();
+              }
+
+              if (event.key === 'Escape') {
+                setHexDraft(activeColor);
+                event.currentTarget.blur();
+              }
+            }}
+            spellCheck={false}
+            value={hexDraft}
+          />
+        </Tooltip>
+        <Tooltip content={pasteHexLabel} side="bottom">
+          <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
+            <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
+          </IconButton>
+        </Tooltip>
+        <Tooltip content={copyHexLabel} side="bottom">
+          <IconButton label={copyHexLabel} onClick={() => void copyActiveHex()} size="sm">
+            <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
+          </IconButton>
+        </Tooltip>
+        {hexInvalid ? (
+          <div className="col-span-4 -mt-1 text-[10px] leading-4 text-danger" id={hexErrorId}>
+            {hexInputMeta.error}
+          </div>
+        ) : null}
       </div>
       <div className="grid grid-cols-3 gap-2">
-        <NumberInput label="H" max={360} min={0} value={Math.round(hsv.h)} readOnly />
-        <NumberInput label="S" max={100} min={0} value={Math.round(hsv.s * 100)} readOnly />
-        <NumberInput label="V" max={100} min={0} value={Math.round(hsv.v * 100)} readOnly />
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 'r')}
+          max={255}
+          min={0}
+          onChange={(value) => updateRgbChannel('r', value)}
+          value={rgbBytes.r}
+        />
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 'g')}
+          max={255}
+          min={0}
+          onChange={(value) => updateRgbChannel('g', value)}
+          value={rgbBytes.g}
+        />
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 'b')}
+          max={255}
+          min={0}
+          onChange={(value) => updateRgbChannel('b', value)}
+          value={rgbBytes.b}
+        />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 'h')}
+          max={360}
+          min={0}
+          onChange={(value) => updateHsvChannel('h', value)}
+          value={hsvValues.h}
+        />
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 's')}
+          max={100}
+          min={0}
+          onChange={(value) => updateHsvChannel('s', value)}
+          value={hsvValues.s}
+        />
+        <ColorChannelInput
+          {...colorChannelInputMeta(activeColorTarget, 'v')}
+          max={100}
+          min={0}
+          onChange={(value) => updateHsvChannel('v', value)}
+          value={hsvValues.v}
+        />
+      </div>
+      <ConfirmDialog
+        body={
+          savedColors.length === 1
+            ? 'Remove the saved palette color? This does not change the current foreground or background color.'
+            : 'Remove all ' + savedColors.length.toString() + ' saved palette colors? This does not change the current foreground or background colors.'
+        }
+        confirmLabel="Clear Palette"
+        onConfirm={clearSavedPalette}
+        onOpenChange={setClearSavedColorsOpen}
+        open={clearSavedColorsOpen}
+        title="Clear Saved Palette"
+      />
+    </div>
+  );
+}
+
+function ColorChannelInput({
+  ariaLabel,
+  label,
+  max,
+  min,
+  onChange,
+  tooltip,
+  value,
+}: {
+  ariaLabel: string;
+  label: string;
+  max: number;
+  min: number;
+  onChange: (value: string) => void;
+  tooltip: string;
+  value: number;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <NumberInput
+        aria-label={ariaLabel}
+        label={label}
+        max={max}
+        min={min}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        value={value}
+      />
+    </Tooltip>
+  );
+}
+
+function ColorSpectrumControl({ hsv, onChange }: { hsv: HsvColor; onChange: (next: HsvColor) => void }) {
+  const hueColor = rgbaToHex(hsvToRgb(hsv.h, 1, 1));
+  const activeColor = rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v));
+  const saturationValuePoint = saturationValueToUnit(hsv.s, hsv.v);
+  const hueUnit = hueToUnit(hsv.h);
+  const saturationPercent = Math.round(hsv.s * 100);
+  const valuePercent = Math.round(hsv.v * 100);
+  const hue = Math.round(hsv.h);
+  const saturationValueMeta = saturationValueControlMeta(saturationPercent, valuePercent);
+  const hueMeta = hueControlMeta(hue);
+
+  const updateSaturationValueFromPointer = (event: PointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const next = saturationValueFromUnit(
+      unitFromOffset(event.clientX - rect.left, rect.width),
+      unitFromOffset(event.clientY - rect.top, rect.height),
+    );
+
+    onChange({ ...hsv, s: next.s, v: next.v });
+  };
+
+  const updateHueFromPointer = (event: PointerEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    onChange({ ...hsv, h: hueFromUnit(unitFromOffset(event.clientX - rect.left, rect.width)) });
+  };
+
+  const beginSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateSaturationValueFromPointer(event);
+  };
+
+  const beginHueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateHueFromPointer(event);
+  };
+
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const updateCapturedSaturationValueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      updateSaturationValueFromPointer(event);
+    }
+  };
+
+  const updateCapturedHueDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      updateHueFromPointer(event);
+    }
+  };
+
+  const adjustSaturationValueWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = event.shiftKey ? 0.1 : 0.01;
+    let nextSaturation = hsv.s;
+    let nextValue = hsv.v;
+    let handled = true;
+
+    if (event.key === 'ArrowLeft') {
+      nextSaturation -= step;
+    } else if (event.key === 'ArrowRight') {
+      nextSaturation += step;
+    } else if (event.key === 'ArrowDown') {
+      nextValue -= step;
+    } else if (event.key === 'ArrowUp') {
+      nextValue += step;
+    } else if (event.key === 'Home') {
+      nextSaturation = 0;
+    } else if (event.key === 'End') {
+      nextSaturation = 1;
+    } else {
+      handled = false;
+    }
+
+    if (!handled) {
+      return;
+    }
+
+    event.preventDefault();
+    onChange({ ...hsv, s: clamp01(nextSaturation), v: clamp01(nextValue) });
+  };
+
+  const adjustHueWithKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = event.shiftKey ? 10 : 1;
+    let nextHue = hsv.h;
+    let handled = true;
+
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      nextHue -= step;
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      nextHue += step;
+    } else if (event.key === 'Home') {
+      nextHue = 0;
+    } else if (event.key === 'End') {
+      nextHue = 359;
+    } else {
+      handled = false;
+    }
+
+    if (!handled) {
+      return;
+    }
+
+    event.preventDefault();
+    onChange({ ...hsv, h: hueFromUnit(hueToUnit(nextHue)) });
+  };
+
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <Tooltip content={saturationValueMeta.tooltip} side="bottom">
+        <button
+          aria-label={saturationValueMeta.ariaLabel}
+          className="focus-ring relative h-10 w-full cursor-crosshair overflow-hidden rounded border border-strong touch-none"
+          onKeyDown={adjustSaturationValueWithKeyboard}
+          onPointerDown={beginSaturationValueDrag}
+          onPointerMove={updateCapturedSaturationValueDrag}
+          onPointerUp={endDrag}
+          style={{
+            background:
+              'linear-gradient(to top, #000 0%, rgba(0,0,0,0) 100%), linear-gradient(to right, #fff 0%, rgba(255,255,255,0) 100%), ' +
+              hueColor,
+          }}
+          type="button"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute h-2.5 w-2.5 rounded-full border border-white"
+            style={{
+              backgroundColor: activeColor,
+              boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
+              left: String(saturationValuePoint.x * 100) + '%',
+              top: String(saturationValuePoint.y * 100) + '%',
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+        </button>
+      </Tooltip>
+      <Tooltip content={hueMeta.tooltip} side="bottom">
+        <button
+          aria-label={hueMeta.ariaLabel}
+          aria-valuemax={359}
+          aria-valuemin={0}
+          aria-valuenow={hue}
+          aria-valuetext={hue.toString() + ' degrees'}
+          className="focus-ring relative mt-2 h-3 w-full cursor-ew-resize rounded border border-strong bg-[linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)] touch-none"
+          onKeyDown={adjustHueWithKeyboard}
+          onPointerDown={beginHueDrag}
+          onPointerMove={updateCapturedHueDrag}
+          onPointerUp={endDrag}
+          role="slider"
+          type="button"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-4 w-1.5 rounded-full border border-white"
+            style={{
+              backgroundColor: hueColor,
+              boxShadow: '0 0 0 1px rgba(0,0,0,0.85)',
+              left: String(hueUnit * 100) + '%',
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
+function contrastRatingClass(rating: ColorContrastRating): string {
+  if (rating === 'AAA') {
+    return 'border-accent-muted bg-accent-muted text-primary';
+  }
+
+  if (rating === 'AA') {
+    return 'border-border bg-panel text-primary';
+  }
+
+  return 'border-danger/60 bg-danger/10 text-danger';
+}
+
+function ContrastReadout({
+  backgroundColor,
+  foregroundColor,
+  rating,
+  ratioText,
+}: {
+  backgroundColor: string;
+  foregroundColor: string;
+  rating: ColorContrastRating;
+  ratioText: string;
+}) {
+  const meta = colorContrastReadoutMeta(foregroundColor, backgroundColor, ratioText, rating);
+
+  return (
+    <Tooltip content={meta.tooltip} side="bottom">
+      <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-muted">Contrast</span>
+          <span aria-hidden="true" className="inline-flex overflow-hidden rounded border border-border">
+            <span className="h-3 w-3" style={{ backgroundColor: foregroundColor }} />
+            <span className="h-3 w-3" style={{ backgroundColor }} />
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="numeric text-primary">{ratioText}</span>
+          <span className={clsx('rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
+        </div>
+      </div>
+    </Tooltip>
+  );
+}
+
+function ColorSwatchGrid({
+  activeColor,
+  colors,
+  emptyLabel,
+  label,
+  onSelect,
+  target,
+}: {
+  activeColor: string;
+  colors: string[];
+  emptyLabel?: string;
+  label: string;
+  onSelect: (color: string) => void;
+  target: ColorTarget;
+}) {
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <div className="mb-2 text-[10px] uppercase tracking-normal text-muted">{label}</div>
+      {colors.length > 0 ? (
+        <div className="grid grid-cols-8 gap-1">
+          {colors.map((color) => {
+            const swatchMeta = colorSwatchSelectMeta('palette color', color, target);
+
+            return (
+              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+                <ColorSwatch
+                  active={color === activeColor}
+                  color={color}
+                  label={swatchMeta.label}
+                  onSelect={() => onSelect(color)}
+                />
+              </Tooltip>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="h-7 rounded border border-dashed border-border px-2 py-1.5 text-center text-[11px] text-muted">
+          {emptyLabel ?? 'None'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecentColorGrid({
+  activeColor,
+  colors,
+  onClear,
+  onCopy,
+  onSaveActive,
+  onSaveAll,
+  onSelect,
+  target,
+}: {
+  activeColor: string;
+  colors: string[];
+  onClear: () => void;
+  onCopy: () => void;
+  onSaveActive: () => void;
+  onSaveAll: () => void;
+  onSelect: (color: string) => void;
+  target: ColorTarget;
+}) {
+  const emptyState = recentColorsEmptyState(activeColor, target);
+  const canUseRecentColors = colors.length > 0;
+  const copyMeta = recentColorsActionMeta('copy', colors.length);
+  const saveMeta = recentColorsActionMeta('save', colors.length);
+  const clearMeta = recentColorsActionMeta('clear', colors.length);
+
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-normal text-muted">Recent</div>
+        <div className="flex items-center gap-1">
+          <TooltipIconButton disabled={!canUseRecentColors} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canUseRecentColors} label={saveMeta.label} onClick={onSaveAll} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canUseRecentColors} label={clearMeta.label} onClick={onClear} side="bottom" size="sm" tooltip={clearMeta.tooltip}>
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+      {colors.length > 0 ? (
+        <div className="grid grid-cols-8 gap-1">
+          {colors.map((color, index) => {
+            const swatchMeta = recentColorSwatchMeta(color, index, target);
+
+            return (
+              <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
+                <ColorSwatch
+                  active={color === activeColor}
+                  color={color}
+                  label={swatchMeta.label}
+                  onSelect={() => onSelect(color)}
+                />
+              </Tooltip>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded border border-dashed border-border bg-panel/45 px-3 py-3 text-center">
+          <History aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+          <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
+          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
+          <Tooltip content={emptyState.saveTooltip} side="bottom">
+            <button
+              aria-label={emptyState.saveTooltip}
+              className="focus-ring mx-auto mt-3 inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={onSaveActive}
+              type="button"
+            >
+              <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
+              {emptyState.saveLabel}
+            </button>
+          </Tooltip>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SavedColorGrid({
+  activeColor,
+  colors,
+  onAdd,
+  onClear,
+  onCopy,
+  onDelete,
+  onPaste,
+  onSelect,
+  onSort,
+  target,
+}: {
+  activeColor: string;
+  colors: string[];
+  onAdd: () => void;
+  onClear: () => void;
+  onCopy: () => void;
+  onDelete: (color: string) => void;
+  onPaste: () => void;
+  onSelect: (color: string) => void;
+  onSort: () => void;
+  target: ColorTarget;
+}) {
+  const activeSaved = colors.includes(activeColor);
+  const canClear = colors.length > 0;
+  const canCopy = colors.length > 0;
+  const canSort = colors.length > 1;
+  const emptyState = savedPaletteEmptyState(activeColor);
+  const capacityMeta = savedPaletteCapacityMeta(colors.length);
+  const pasteMeta = savedPaletteActionMeta('paste', colors.length, activeColor, activeSaved);
+  const clearMeta = savedPaletteActionMeta('clear', colors.length, activeColor, activeSaved);
+  const copyMeta = savedPaletteActionMeta('copy', colors.length, activeColor, activeSaved);
+  const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
+  const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
+
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="text-[10px] uppercase tracking-normal text-muted">Saved</div>
+          <Tooltip content={capacityMeta.tooltip} side="bottom">
+            <span
+              aria-label={capacityMeta.tooltip}
+              className={clsx(
+                'numeric rounded border px-1.5 py-0.5 text-[10px]',
+                capacityMeta.full ? 'border-accent-muted bg-accent-muted text-primary' : 'border-border text-muted',
+              )}
+            >
+              {capacityMeta.label}
+            </span>
+          </Tooltip>
+        </div>
+        <div className="flex items-center gap-1">
+          <TooltipIconButton label={pasteMeta.label} onClick={onPaste} side="bottom" size="sm" tooltip={pasteMeta.tooltip}>
+            <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canClear} label={clearMeta.label} onClick={onClear} side="bottom" size="sm" tooltip={clearMeta.tooltip}>
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canCopy} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
+            <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={activeSaved} label={saveMeta.label} onClick={onAdd} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+      {colors.length > 0 ? (
+        <div className="grid grid-cols-8 gap-1">
+          {colors.map((color) => {
+            const swatchMeta = colorSwatchSelectMeta('saved color', color, target);
+
+            return (
+              <div className="group relative" key={color}>
+                <Tooltip content={swatchMeta.tooltip} side="bottom">
+                  <ColorSwatch
+                    active={color === activeColor}
+                    color={color}
+                    label={swatchMeta.label}
+                    onSelect={() => onSelect(color)}
+                  />
+                </Tooltip>
+                <button
+                  aria-label={colorSwatchActionLabel('Remove saved color', color)}
+                  className="focus-ring absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full border border-strong bg-panel-raised text-muted opacity-0 transition-[opacity,color,background] duration-150 ease-pro hover:bg-danger hover:text-white focus:opacity-100 group-hover:opacity-100"
+                  onClick={() => onDelete(color)}
+                  type="button"
+                >
+                  <X aria-hidden="true" className="h-2.5 w-2.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="rounded border border-dashed border-border bg-panel/45 px-3 py-3 text-center">
+          <Palette aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+          <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
+          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            <button
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={onAdd}
+              type="button"
+            >
+              <span aria-hidden="true" className="h-3.5 w-3.5 rounded-sm border border-border" style={{ backgroundColor: emptyState.previewColor }} />
+              {emptyState.saveLabel}
+            </button>
+            <button
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={onPaste}
+              type="button"
+            >
+              <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
+              {emptyState.pasteLabel}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ColorHarmonyGrid({
+  activeColor,
+  onCopyAll,
+  onSaveAll,
+  onSelect,
+  swatches,
+  target,
+}: {
+  activeColor: string;
+  onCopyAll: (colors: string[]) => void;
+  onSaveAll: (colors: string[]) => void;
+  onSelect: (color: string) => void;
+  swatches: ColorHarmonySwatch[];
+  target: ColorTarget;
+}) {
+  const copyMeta = generatedPaletteCopyMeta('harmony', swatches.length);
+  const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
+  const swatchColors = swatches.map((swatch) => swatch.color);
+
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-normal text-muted">Harmony</div>
+        <div className="flex items-center gap-1">
+          <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+      <div className="grid grid-cols-5 gap-1">
+        {swatches.map((swatch) => {
+          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
+
+          return (
+            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
+              <ColorSwatch
+                active={swatch.color === activeColor}
+                color={swatch.color}
+                label={swatchMeta.label}
+                onSelect={() => onSelect(swatch.color)}
+              />
+            </Tooltip>
+          );
+        })}
       </div>
     </div>
+  );
+}
+
+function ColorToneGrid({
+  activeColor,
+  onCopyAll,
+  onSaveAll,
+  onSelect,
+  swatches,
+  target,
+}: {
+  activeColor: string;
+  onCopyAll: (colors: string[]) => void;
+  onSaveAll: (colors: string[]) => void;
+  onSelect: (color: string) => void;
+  swatches: ColorToneSwatch[];
+  target: ColorTarget;
+}) {
+  const copyMeta = generatedPaletteCopyMeta('tones', swatches.length);
+  const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
+  const swatchColors = swatches.map((swatch) => swatch.color);
+
+  return (
+    <div className="rounded border border-border bg-input p-2">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-normal text-muted">Tints & Shades</div>
+        <div className="flex items-center gap-1">
+          <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+      <div className="grid grid-cols-6 gap-1">
+        {swatches.map((swatch) => {
+          const swatchMeta = colorSwatchSelectMeta(swatch.label + ' color', swatch.color, target);
+
+          return (
+            <Tooltip content={swatchMeta.tooltip} key={swatch.id} side="bottom">
+              <ColorSwatch
+                active={swatch.color === activeColor}
+                color={swatch.color}
+                label={swatchMeta.label}
+                onSelect={() => onSelect(swatch.color)}
+              />
+            </Tooltip>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface ColorSwatchProps {
+  active: boolean;
+  color: string;
+  label?: string;
+  onSelect: () => void;
+}
+
+const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch({ active, color, label, onSelect }, ref) {
+  return (
+    <button
+      aria-label={label ?? colorSwatchActionLabel('Use color', color)}
+      aria-pressed={active || undefined}
+      className={clsx(
+        'focus-ring h-6 rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105',
+        active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
+      )}
+      onClick={onSelect}
+      ref={ref}
+      style={{ backgroundColor: color }}
+      type="button"
+    />
+  );
+});
+
+function ColorTargetButton({
+  active,
+  ariaLabel,
+  color,
+  label,
+  onClick,
+  tooltip,
+}: {
+  active: boolean;
+  ariaLabel: string;
+  color: string;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-label={ariaLabel}
+        aria-pressed={active}
+        className={clsx(
+          'focus-ring flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro',
+          active ? 'border-accent bg-active text-primary' : 'border-border text-muted hover:bg-hover hover:text-primary',
+        )}
+        onClick={onClick}
+        type="button"
+      >
+        <span aria-hidden="true" className="h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: color }} />
+        {label}
+      </button>
+    </Tooltip>
   );
 }

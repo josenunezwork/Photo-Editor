@@ -1,0 +1,942 @@
+import type { ToolId, ToolOptionsState } from '@/state/editorStore';
+
+type PaintToolOptions = Pick<
+  ToolOptionsState,
+  'brushFlow' | 'brushHardness' | 'brushOpacity' | 'brushSize' | 'brushSpacing' | 'cloneAligned' | 'cloneSampleMerged' | 'paintBlendMode'
+>;
+
+type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
+type SelectionToolOptions = Pick<ToolOptionsState, 'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeShape' | 'selectionMode'>;
+type WandToolOptions = Pick<
+  ToolOptionsState,
+  'selectionMode' | 'wandAntialias' | 'wandContiguous' | 'wandCriterion' | 'wandDiagonal' | 'wandFeather' | 'wandSampleMerged' | 'wandThreshold'
+>;
+type BucketToolOptions = Pick<
+  ToolOptionsState,
+  'bucketAntialias' | 'bucketContiguous' | 'bucketCriterion' | 'bucketDiagonal' | 'bucketSampleMerged' | 'bucketThreshold'
+>;
+type GradientToolOptions = Pick<
+  ToolOptionsState,
+  'fillOpacity' | 'gradientBlendSpace' | 'gradientColorMode' | 'gradientDither' | 'gradientReverse' | 'gradientShape'
+>;
+type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLineHeight'>;
+type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
+type GeometryGuideLayer = {
+  locked: boolean;
+  name: string;
+  offset: { x: number; y: number };
+  rotation: number;
+  size: { h: number; w: number };
+  type: 'adjustment' | 'group' | 'raster';
+};
+type SelectCriterion = WandToolOptions['wandCriterion'];
+
+export interface PaintToolFixedBehavior {
+  label: string;
+  tooltip: string;
+}
+
+export type CompactToolNumberField =
+  | 'bucket-threshold'
+  | 'paint-spacing'
+  | 'selection-feather'
+  | 'text-font-size'
+  | 'text-line-height'
+  | 'wand-feather'
+  | 'wand-threshold';
+
+export interface CompactToolNumberMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export type ToolSliderField =
+  | 'brush-flow'
+  | 'brush-hardness'
+  | 'brush-opacity'
+  | 'brush-size'
+  | 'fill-opacity';
+
+export interface ToolSliderMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export type GeometryControlField = 'angle' | 'x' | 'y';
+
+export interface GeometryControlMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+export interface ToolToggleOptionMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+  value: string;
+}
+
+export type TextStyleToggleField = 'bold' | 'italic';
+
+export interface TextStyleToggleMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+const RAD_TO_DEG = 180 / Math.PI;
+const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone']);
+const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
+  brush: 'Brush',
+  pencil: 'Pencil',
+  eraser: 'Eraser',
+  clone: 'Clone',
+};
+const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
+  alpha: 'Alpha',
+  blue: 'Blue',
+  composite: 'Composite',
+  green: 'Green',
+  hue: 'Hue',
+  red: 'Red',
+  saturation: 'Sat',
+  value: 'Value',
+};
+const SELECTION_MODE_STATUS_LABELS: Record<SelectionToolOptions['selectionMode'], string> = {
+  add: 'Add',
+  intersect: 'Intersect',
+  replace: 'New',
+  subtract: 'Subtract',
+};
+const MARQUEE_SHAPE_STATUS_LABELS: Record<SelectionToolOptions['marqueeShape'], string> = {
+  ellipse: 'Ellipse marquee',
+  rectangle: 'Rectangle marquee',
+};
+const LASSO_MODE_STATUS_LABELS: Record<SelectionToolOptions['lassoMode'], string> = {
+  freehand: 'Freehand lasso',
+  polygon: 'Polygon lasso',
+};
+const ASPECT_RATIO_STATUS_LABELS: Record<SelectionToolOptions['marqueeAspectRatio'], string> = {
+  '1:1': 'Square',
+  '16:9': '16:9',
+  '3:2': '3:2',
+  '4:3': '4:3',
+  free: 'Free ratio',
+};
+const GRADIENT_SHAPE_STATUS_LABELS: Record<GradientToolOptions['gradientShape'], string> = {
+  conical: 'Conical',
+  linear: 'Linear',
+  radial: 'Radial',
+  reflected: 'Reflected',
+};
+const GRADIENT_COLOR_STATUS_LABELS: Record<GradientToolOptions['gradientColorMode'], string> = {
+  'fg-bg': 'FG to BG',
+  'fg-transparent': 'FG to transparent',
+};
+const GRADIENT_BLEND_SPACE_STATUS_LABELS: Record<GradientToolOptions['gradientBlendSpace'], string> = {
+  linear: 'Linear light',
+  perceptual: 'sRGB',
+};
+const TEXT_ALIGN_STATUS_LABELS: Record<TextToolOptions['textAlign'], string> = {
+  center: 'Center',
+  left: 'Left',
+  right: 'Right',
+};
+const LAYER_TYPE_STATUS_LABELS: Record<GeometryGuideLayer['type'], string> = {
+  adjustment: 'Adjustment layer',
+  group: 'Group layer',
+  raster: 'Raster layer',
+};
+const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
+  angle: 'rotation angle',
+  x: 'X position',
+  y: 'Y position',
+};
+const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
+  'bucket-threshold': {
+    ariaLabel: 'Bucket fill threshold',
+    label: 'Thr',
+    tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill.',
+  },
+  'paint-spacing': {
+    ariaLabel: 'Brush spacing',
+    label: 'Spc',
+    tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
+  },
+  'selection-feather': {
+    ariaLabel: 'Selection feather radius',
+    label: 'Fea',
+    tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
+  },
+  'text-font-size': {
+    ariaLabel: 'Text font size',
+    label: 'Size',
+    tooltip: 'Text font size sets the inserted text size in pixels.',
+  },
+  'text-line-height': {
+    ariaLabel: 'Text line height',
+    label: 'Line',
+    tooltip: 'Text line height controls vertical spacing between text lines.',
+  },
+  'wand-feather': {
+    ariaLabel: 'Magic wand feather radius',
+    label: 'Fea',
+    tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
+  },
+  'wand-threshold': {
+    ariaLabel: 'Magic wand threshold',
+    label: 'Thr',
+    tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
+  },
+};
+const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
+  'brush-flow': {
+    ariaLabel: 'Brush flow',
+    label: 'Flow',
+    tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
+  },
+  'brush-hardness': {
+    ariaLabel: 'Brush hardness',
+    label: 'Hard',
+    tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
+  },
+  'brush-opacity': {
+    ariaLabel: 'Brush opacity',
+    label: 'Opac',
+    tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
+  },
+  'brush-size': {
+    ariaLabel: 'Brush size',
+    label: 'Size',
+    tooltip: 'Brush size controls the paint diameter in pixels.',
+  },
+  'fill-opacity': {
+    ariaLabel: 'Fill opacity',
+    label: 'Opac',
+    tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
+  },
+};
+
+export function compactToolNumberMeta(field: CompactToolNumberField): CompactToolNumberMeta {
+  return COMPACT_TOOL_NUMBER_META[field];
+}
+
+export function toolSliderMeta(field: ToolSliderField): ToolSliderMeta {
+  return TOOL_SLIDER_META[field];
+}
+
+export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Sample into foreground swatch',
+      label: 'FG',
+      tooltip: 'Click samples into the foreground swatch; Alt samples the background swatch.',
+      value: 'foreground',
+    },
+    {
+      ariaLabel: 'Sample into background swatch',
+      label: 'BG',
+      tooltip: 'Click samples into the background swatch; Alt samples the foreground swatch.',
+      value: 'background',
+    },
+  ];
+}
+
+export function pickerSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Sample merged composite color',
+      label: 'Merged',
+      tooltip: 'Sample the visible merged composite at the pointer.',
+      value: 'merged',
+    },
+    {
+      ariaLabel: 'Sample active layer color',
+      label: 'Layer',
+      tooltip: 'Sample only the active raster layer at the pointer.',
+      value: 'layer',
+    },
+  ];
+}
+
+export function pickerSampleSizeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Point color sample',
+      label: 'Point',
+      tooltip: 'Sample one pixel under the pointer.',
+      value: '1',
+    },
+    {
+      ariaLabel: '3 by 3 average color sample',
+      label: '3x3',
+      tooltip: 'Average a 3 by 3 pixel area around the pointer.',
+      value: '3',
+    },
+    {
+      ariaLabel: '5 by 5 average color sample',
+      label: '5x5',
+      tooltip: 'Average a 5 by 5 pixel area around the pointer.',
+      value: '5',
+    },
+  ];
+}
+
+export function selectionModeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Replace the current selection',
+      label: 'New',
+      tooltip: 'Start a new selection and replace the current selection mask.',
+      value: 'replace',
+    },
+    {
+      ariaLabel: 'Add to the current selection',
+      label: 'Add',
+      tooltip: 'Add the new shape to the current selection mask.',
+      value: 'add',
+    },
+    {
+      ariaLabel: 'Subtract from the current selection',
+      label: 'Sub',
+      tooltip: 'Remove the new shape from the current selection mask.',
+      value: 'subtract',
+    },
+    {
+      ariaLabel: 'Intersect with the current selection',
+      label: 'Int',
+      tooltip: 'Keep only the overlap between the new shape and current selection mask.',
+      value: 'intersect',
+    },
+  ];
+}
+
+export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Rectangle marquee shape',
+      label: 'Rect',
+      tooltip: 'Draw rectangular selections.',
+      value: 'rectangle',
+    },
+    {
+      ariaLabel: 'Ellipse marquee shape',
+      label: 'Ellipse',
+      tooltip: 'Draw elliptical selections.',
+      value: 'ellipse',
+    },
+  ];
+}
+
+export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Freehand lasso mode',
+      label: 'Free',
+      tooltip: 'Drag to draw a freehand selection outline.',
+      value: 'freehand',
+    },
+    {
+      ariaLabel: 'Polygon lasso mode',
+      label: 'Poly',
+      tooltip: 'Click points to build a straight-edge polygon selection.',
+      value: 'polygon',
+    },
+  ];
+}
+
+export function wandScopeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Select only contiguous matching pixels',
+      label: 'Contig',
+      tooltip: 'Limit the wand to matching pixels connected to the click point.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Select all matching pixels',
+      label: 'All',
+      tooltip: 'Select every matching pixel in the sampled source, even if separated.',
+      value: 'off',
+    },
+  ];
+}
+
+export function wandConnectivityToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Use 4-way connected neighbors',
+      label: '4-way',
+      tooltip: 'Match only pixels connected horizontally or vertically.',
+      value: 'orthogonal',
+    },
+    {
+      ariaLabel: 'Use 8-way diagonal connectivity',
+      label: '8-way',
+      tooltip: 'Also treat diagonally touching pixels as connected.',
+      value: 'diagonal',
+    },
+  ];
+}
+
+export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Sample the merged visible image',
+      label: 'Merged',
+      tooltip: 'Compare against the visible merged composite when finding matching pixels.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Sample only the active layer',
+      label: 'Layer',
+      tooltip: 'Compare against pixels from the active layer only.',
+      value: 'off',
+    },
+  ];
+}
+
+export function wandEdgeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Smooth magic wand selection edge',
+      label: 'Smooth',
+      tooltip: 'Antialias the wand edge for smoother selection boundaries.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Use hard magic wand selection edge',
+      label: 'Hard',
+      tooltip: 'Keep the wand edge hard without antialias smoothing.',
+      value: 'off',
+    },
+  ];
+}
+
+export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Fill only contiguous matching pixels',
+      label: 'Contig',
+      tooltip: 'Limit the fill to matching pixels connected to the click point.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Fill all similar pixels',
+      label: 'Similar',
+      tooltip: 'Fill every matching pixel in the sampled source, even if separated.',
+      value: 'off',
+    },
+  ];
+}
+
+export function bucketConnectivityToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Use 4-way connected fill neighbors',
+      label: '4-way',
+      tooltip: 'Fill only pixels connected horizontally or vertically.',
+      value: 'orthogonal',
+    },
+    {
+      ariaLabel: 'Use 8-way diagonal fill connectivity',
+      label: '8-way',
+      tooltip: 'Also fill diagonally touching matching pixels.',
+      value: 'diagonal',
+    },
+  ];
+}
+
+export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Sample the merged visible image for fill',
+      label: 'Merged',
+      tooltip: 'Compare against the visible merged composite when finding pixels to fill.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Sample only the active layer for fill',
+      label: 'Layer',
+      tooltip: 'Compare against pixels from the active layer only when filling.',
+      value: 'off',
+    },
+  ];
+}
+
+export function bucketEdgeToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Smooth bucket fill edge',
+      label: 'Smooth',
+      tooltip: 'Antialias the fill edge for smoother boundaries.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Use hard bucket fill edge',
+      label: 'Hard',
+      tooltip: 'Keep the fill edge hard without antialias smoothing.',
+      value: 'off',
+    },
+  ];
+}
+
+export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Blend gradient colors in sRGB space',
+      label: 'sRGB',
+      tooltip: 'Interpolate gradient colors in perceptual sRGB space.',
+      value: 'perceptual',
+    },
+    {
+      ariaLabel: 'Blend gradient colors in linear light',
+      label: 'Linear',
+      tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps.',
+      value: 'linear',
+    },
+  ];
+}
+
+export function gradientReverseToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Use normal gradient direction',
+      label: 'Normal',
+      tooltip: 'Use the gradient direction as dragged from start to end.',
+      value: 'off',
+    },
+    {
+      ariaLabel: 'Reverse gradient direction',
+      label: 'Reverse',
+      tooltip: 'Swap the gradient start and end colors for the next drag.',
+      value: 'on',
+    },
+  ];
+}
+
+export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Dither gradient ramp',
+      label: 'Dither',
+      tooltip: 'Add subtle noise to reduce visible banding in smooth gradients.',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Use clean gradient ramp',
+      label: 'Clean',
+      tooltip: 'Disable dithering for an untextured gradient ramp.',
+      value: 'off',
+    },
+  ];
+}
+
+export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Use fixed clone source',
+      label: 'Fixed',
+      tooltip: 'Each clone stroke starts from the original Alt-click source point.',
+      value: 'fixed',
+    },
+    {
+      ariaLabel: 'Use aligned clone source',
+      label: 'Aligned',
+      tooltip: 'Keep the clone source offset aligned as you paint across strokes.',
+      value: 'aligned',
+    },
+  ];
+}
+
+export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Clone from the active layer',
+      label: 'Layer',
+      tooltip: 'Sample clone pixels from the active raster layer only.',
+      value: 'layer',
+    },
+    {
+      ariaLabel: 'Clone from the merged visible image',
+      label: 'Merged',
+      tooltip: 'Sample clone pixels from the visible merged composite.',
+      value: 'merged',
+    },
+  ];
+}
+
+export function textAlignToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Align text left',
+      label: 'Left',
+      tooltip: 'Align text to the left edge of the text box.',
+      value: 'left',
+    },
+    {
+      ariaLabel: 'Center text',
+      label: 'Center',
+      tooltip: 'Center text within the text box.',
+      value: 'center',
+    },
+    {
+      ariaLabel: 'Align text right',
+      label: 'Right',
+      tooltip: 'Align text to the right edge of the text box.',
+      value: 'right',
+    },
+  ];
+}
+
+export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean): TextStyleToggleMeta {
+  if (field === 'bold') {
+    return active
+      ? {
+          ariaLabel: 'Turn bold text off',
+          tooltip: 'Bold is enabled; click to return text to regular weight.',
+        }
+      : {
+          ariaLabel: 'Turn bold text on',
+          tooltip: 'Apply bold weight to new text.',
+        };
+  }
+
+  return active
+    ? {
+        ariaLabel: 'Turn italic text off',
+        tooltip: 'Italic is enabled; click to return text to upright style.',
+      }
+    : {
+        ariaLabel: 'Turn italic text on',
+        tooltip: 'Apply italic style to new text.',
+      };
+}
+
+function roundedPercent(value: number): string {
+  return Math.round(value).toString() + '%';
+}
+
+function pickerTargetGuideLabel(target: PickerToolOptions['pickerTarget']): string {
+  return target === 'foreground' ? 'Foreground swatch' : 'Background swatch';
+}
+
+function pickerSampleSizeGuideLabel(size: PickerToolOptions['pickerSampleSize']): string {
+  return size === 1 ? 'Point sample' : size.toString() + 'x' + size.toString() + ' average';
+}
+
+function roundedInteger(value: number): string {
+  return Math.round(value).toString();
+}
+
+function sampleSourceLabel(sampleMerged: boolean): string {
+  return sampleMerged ? 'Merged' : 'Layer';
+}
+
+function edgeLabel(antialias: boolean): string {
+  return antialias ? 'Smooth' : 'Hard';
+}
+
+function selectionModeLabel(mode: SelectionToolOptions['selectionMode']): string {
+  return SELECTION_MODE_STATUS_LABELS[mode];
+}
+
+function similarityLabel(criterion: SelectCriterion, threshold: number): string {
+  return CRITERION_STATUS_LABELS[criterion] + ' <= ' + roundedInteger(threshold);
+}
+
+function regionScopeLabel(contiguous: boolean, diagonal: boolean): string {
+  if (!contiguous) {
+    return 'All similar';
+  }
+
+  return 'Contiguous ' + (diagonal ? '8-way' : '4-way');
+}
+
+function featherLabel(value: number): string {
+  return value > 0 ? 'Feather ' + roundedInteger(value) + ' px' : 'Hard edge';
+}
+
+function roundedDecimal(value: number): string {
+  return (Math.round(value * 100) / 100).toString();
+}
+
+function roundedDegrees(value: number): string {
+  return (Math.round(value * RAD_TO_DEG * 10) / 10).toString();
+}
+
+function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size'>, includeRotation: boolean): string {
+  const parts = [
+    'x ' + roundedInteger(layer.offset.x) + ', y ' + roundedInteger(layer.offset.y),
+    roundedInteger(layer.size.w) + ' x ' + roundedInteger(layer.size.h) + ' px',
+  ];
+
+  if (includeRotation) {
+    parts.push('Angle ' + roundedDegrees(layer.rotation) + ' deg');
+  }
+
+  return parts.join(' · ');
+}
+
+function textStyleLabel(bold: boolean, italic: boolean): string {
+  if (bold && italic) {
+    return 'Bold Italic';
+  }
+
+  if (bold) {
+    return 'Bold';
+  }
+
+  if (italic) {
+    return 'Italic';
+  }
+
+  return 'Regular';
+}
+
+function blendModeLabel(mode: PaintToolOptions['paintBlendMode']): string {
+  const legacyPrefix = 'legacy-';
+  const legacy = mode.startsWith(legacyPrefix);
+  const baseMode = legacy ? mode.slice(legacyPrefix.length) : mode;
+  const words = baseMode.split('-').map((word) => word.slice(0, 1).toUpperCase() + word.slice(1));
+
+  return (legacy ? 'Legacy ' : '') + words.join(' ');
+}
+
+export function paintToolStatusText(activeTool: ToolId, options: PaintToolOptions): string | null {
+  if (!PAINT_TOOLS.has(activeTool)) {
+    return null;
+  }
+
+  const hardness = activeTool === 'pencil' ? 100 : Math.round(options.brushHardness);
+  const parts = [
+    'Size ' + Math.round(options.brushSize).toString() + ' px',
+    'Hard ' + hardness.toString() + '%',
+    'Opac ' + roundedPercent(options.brushOpacity),
+    'Flow ' + roundedPercent(options.brushFlow),
+    'Spc ' + Math.round(options.brushSpacing).toString() + '%',
+  ];
+
+  if (activeTool === 'clone') {
+    parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
+    parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
+  }
+
+  return parts.join(' · ');
+}
+
+export function paintToolStatusLabel(activeTool: ToolId): string | null {
+  return PAINT_TOOL_STATUS_LABELS[activeTool] ?? null;
+}
+
+export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavior | null {
+  if (activeTool === 'pencil') {
+    return {
+      label: 'Hard edge',
+      tooltip: 'Pencil always paints with a hard edge; hardness is locked at 100%.',
+    };
+  }
+
+  if (activeTool === 'eraser') {
+    return {
+      label: 'Erases alpha',
+      tooltip: 'Eraser removes layer alpha instead of applying a paint blend mode.',
+    };
+  }
+
+  return null;
+}
+
+export function cloneToolGuideText(options: PaintToolOptions): string {
+  return [
+    'Alt-click source',
+    options.cloneAligned ? 'Aligned source' : 'Fixed source',
+    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
+    roundedInteger(options.brushSize) + ' px',
+    'Hard ' + roundedPercent(options.brushHardness),
+    'Opac ' + roundedPercent(options.brushOpacity),
+    'Flow ' + roundedPercent(options.brushFlow),
+    'Spc ' + roundedPercent(options.brushSpacing),
+  ].join(' · ');
+}
+
+export function paintToolGuideText(activeTool: ToolId, options: PaintToolOptions): string | null {
+  if (activeTool === 'brush') {
+    return [
+      'Brush pixels',
+      blendModeLabel(options.paintBlendMode) + ' mode',
+      roundedInteger(options.brushSize) + ' px',
+      'Hard ' + roundedPercent(options.brushHardness),
+      'Opac ' + roundedPercent(options.brushOpacity),
+      'Flow ' + roundedPercent(options.brushFlow),
+      'Spc ' + roundedPercent(options.brushSpacing),
+    ].join(' · ');
+  }
+
+  if (activeTool === 'pencil') {
+    return [
+      'Pencil pixels',
+      blendModeLabel(options.paintBlendMode) + ' mode',
+      roundedInteger(options.brushSize) + ' px',
+      'Hard edge',
+      'Opac ' + roundedPercent(options.brushOpacity),
+      'Flow ' + roundedPercent(options.brushFlow),
+      'Spc ' + roundedPercent(options.brushSpacing),
+    ].join(' · ');
+  }
+
+  if (activeTool === 'eraser') {
+    return [
+      'Erase alpha',
+      roundedInteger(options.brushSize) + ' px',
+      'Hard ' + roundedPercent(options.brushHardness),
+      'Opac ' + roundedPercent(options.brushOpacity),
+      'Flow ' + roundedPercent(options.brushFlow),
+      'Spc ' + roundedPercent(options.brushSpacing),
+    ].join(' · ');
+  }
+
+  return null;
+}
+
+export function pickerToolGuideText(options: PickerToolOptions): string {
+  const primaryTarget = pickerTargetGuideLabel(options.pickerTarget);
+  const alternateTarget = pickerTargetGuideLabel(options.pickerTarget === 'foreground' ? 'background' : 'foreground');
+  const source = options.pickerSampleMerged ? 'Merged composite' : 'Active layer';
+
+  return 'Click samples ' + primaryTarget + ' · Alt samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
+}
+
+export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
+  if (activeTool === 'marquee') {
+    return [
+      selectionModeLabel(options.selectionMode),
+      MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
+      ASPECT_RATIO_STATUS_LABELS[options.marqueeAspectRatio],
+      featherLabel(options.featherRadius),
+    ].join(' · ');
+  }
+
+  if (activeTool === 'lasso') {
+    return [
+      selectionModeLabel(options.selectionMode),
+      LASSO_MODE_STATUS_LABELS[options.lassoMode],
+      featherLabel(options.featherRadius),
+    ].join(' · ');
+  }
+
+  return null;
+}
+
+export function wandToolGuideText(options: WandToolOptions): string {
+  const parts = [
+    selectionModeLabel(options.selectionMode),
+    similarityLabel(options.wandCriterion, options.wandThreshold),
+    regionScopeLabel(options.wandContiguous, options.wandDiagonal),
+    sampleSourceLabel(options.wandSampleMerged),
+    edgeLabel(options.wandAntialias),
+  ];
+
+  if (options.wandFeather > 0) {
+    parts.push(featherLabel(options.wandFeather));
+  }
+
+  return parts.join(' · ');
+}
+
+export function bucketToolGuideText(options: BucketToolOptions): string {
+  return [
+    'Fill ' + regionScopeLabel(options.bucketContiguous, options.bucketDiagonal),
+    similarityLabel(options.bucketCriterion, options.bucketThreshold),
+    sampleSourceLabel(options.bucketSampleMerged),
+    edgeLabel(options.bucketAntialias),
+  ].join(' · ');
+}
+
+export function gradientToolGuideText(options: GradientToolOptions): string {
+  return [
+    GRADIENT_SHAPE_STATUS_LABELS[options.gradientShape],
+    GRADIENT_COLOR_STATUS_LABELS[options.gradientColorMode],
+    GRADIENT_BLEND_SPACE_STATUS_LABELS[options.gradientBlendSpace],
+    options.gradientReverse ? 'Reverse' : 'Normal',
+    options.gradientDither ? 'Dither' : 'Clean',
+    'Opac ' + roundedPercent(options.fillOpacity),
+  ].join(' · ');
+}
+
+export function textToolGuideText(options: TextToolOptions): string {
+  return [
+    options.textFontFamily,
+    roundedInteger(options.textFontSize) + ' px',
+    textStyleLabel(options.textBold, options.textItalic),
+    TEXT_ALIGN_STATUS_LABELS[options.textAlign],
+    'Line ' + roundedDecimal(options.textLineHeight),
+  ].join(' · ');
+}
+
+export function geometryToolGuideText(activeTool: ToolId, layer: GeometryGuideLayer | null): string | null {
+  if (activeTool !== 'move' && activeTool !== 'transform') {
+    return null;
+  }
+
+  const action = activeTool === 'transform' ? 'Transform' : 'Move';
+
+  if (!layer) {
+    return action + ' · No active layer';
+  }
+
+  if (layer.type !== 'raster') {
+    return action + ' · ' + LAYER_TYPE_STATUS_LABELS[layer.type] + ' · numeric controls unavailable';
+  }
+
+  if (layer.locked) {
+    return action + ' · Locked raster layer · ' + layer.name;
+  }
+
+  return [
+    action + ' raster',
+    layer.name,
+    geometryLabel(layer, activeTool === 'transform'),
+  ].join(' · ');
+}
+
+export function geometryControlMeta(field: GeometryControlField, layer: GeometryGuideLayer | null): GeometryControlMeta {
+  const target = GEOMETRY_CONTROL_LABELS[field];
+
+  if (!layer) {
+    return {
+      ariaLabel: 'Select a raster layer to edit ' + target,
+      tooltip: 'Select an unlocked raster layer to edit ' + target + '.',
+    };
+  }
+
+  if (layer.type !== 'raster') {
+    return {
+      ariaLabel: 'Select a raster layer to edit ' + target,
+      tooltip: layer.name + ' cannot use numeric geometry controls; select an unlocked raster layer to edit ' + target + '.',
+    };
+  }
+
+  if (layer.locked) {
+    return {
+      ariaLabel: 'Unlock ' + layer.name + ' to edit ' + target,
+      tooltip: 'Unlock ' + layer.name + ' to edit ' + target + '.',
+    };
+  }
+
+  return {
+    ariaLabel: 'Set ' + target + ' for ' + layer.name,
+    tooltip: 'Set ' + target + ' for ' + layer.name + '.',
+  };
+}
+
+export function cropToolGuideText(options: CropToolOptions): string {
+  return [
+    'Draw crop',
+    ASPECT_RATIO_STATUS_LABELS[options.cropAspectRatio],
+    'Resize handles/fields',
+    'Enter apply',
+    'Esc cancel',
+  ].join(' · ');
+}

@@ -3,8 +3,10 @@ import {
   byteRgbaToHex,
   clamp01,
   hexToRgba,
+  hsvToRgb,
   linearToSrgbChannel,
   lumaSrgb,
+  normalizeHexColor,
   rgbToHsv,
   rgbaToHex,
   rgbaToLinearTuple,
@@ -64,6 +66,29 @@ describe('hexToRgba', () => {
   });
 });
 
+describe('normalizeHexColor', () => {
+  it('normalizes 6-digit hex with or without a leading #', () => {
+    expect(normalizeHexColor('#3B82F6')).toBe('#3b82f6');
+    expect(normalizeHexColor('f97316')).toBe('#f97316');
+  });
+
+  it('expands 3-digit shorthand hex', () => {
+    expect(normalizeHexColor('#0af')).toBe('#00aaff');
+    expect(normalizeHexColor('ABC')).toBe('#aabbcc');
+  });
+
+  it('trims whitespace before normalizing', () => {
+    expect(normalizeHexColor('  #22c55e  ')).toBe('#22c55e');
+  });
+
+  it('rejects incomplete or invalid color strings', () => {
+    expect(normalizeHexColor('')).toBeNull();
+    expect(normalizeHexColor('#12')).toBeNull();
+    expect(normalizeHexColor('#1234')).toBeNull();
+    expect(normalizeHexColor('#gggggg')).toBeNull();
+  });
+});
+
 describe('rgbaToHex', () => {
   it('serializes and clamps', () => {
     expect(rgbaToHex({ r: 1, g: 0, b: 0, a: 1 })).toBe('#ff0000');
@@ -112,6 +137,29 @@ describe('rgbToHsv', () => {
 
   it('returns hue 0 for black/achromatic input', () => {
     expect(rgbToHsv(0, 0, 0)).toEqual({ h: 0, s: 0, v: 0 });
+  });
+});
+
+describe('hsvToRgb', () => {
+  it('maps primary hues to rgb colors', () => {
+    expect(rgbaToHex(hsvToRgb(0, 1, 1))).toBe('#ff0000');
+    expect(rgbaToHex(hsvToRgb(120, 1, 1))).toBe('#00ff00');
+    expect(rgbaToHex(hsvToRgb(240, 1, 1))).toBe('#0000ff');
+  });
+
+  it('wraps hue and clamps saturation/value', () => {
+    expect(rgbaToHex(hsvToRgb(360, 1, 1))).toBe('#ff0000');
+    expect(rgbaToHex(hsvToRgb(-120, 1, 1))).toBe('#0000ff');
+    expect(rgbaToHex(hsvToRgb(30, 2, 2))).toBe('#ff8000');
+    expect(rgbaToHex(hsvToRgb(30, -1, 0.5))).toBe('#808080');
+  });
+
+  it('round-trips representative rgb colors through hsv', () => {
+    for (const hex of ['#3b82f6', '#f97316', '#22c55e', '#a855f7', '#808080']) {
+      const rgb = hexToRgba(hex);
+      const hsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+      expect(rgbaToHex(hsvToRgb(hsv.h, hsv.s, hsv.v))).toBe(hex);
+    }
   });
 });
 

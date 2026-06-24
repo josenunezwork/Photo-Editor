@@ -107,7 +107,27 @@
 	    cursor: zoom-in;
 	  }
 
-	  .cursor-picker-tool {
-	    cursor: crosshair;
-	  }
-	}
+		  .cursor-picker-tool {
+		    cursor: crosshair;
+		  }
+
+		  .cursor-crop-move {
+		    cursor: move;
+		  }
+
+		  .cursor-crop-ns {
+		    cursor: ns-resize;
+		  }
+
+		  .cursor-crop-ew {
+		    cursor: ew-resize;
+		  }
+
+		  .cursor-crop-nesw {
+		    cursor: nesw-resize;
+		  }
+
+		  .cursor-crop-nwse {
+		    cursor: nwse-resize;
+		  }
+		}

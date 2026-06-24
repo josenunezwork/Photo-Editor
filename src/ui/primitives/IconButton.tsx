@@ -2,11 +2,30 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
-interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export type IconButtonSize = 'sm' | 'md';
+
+export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active?: boolean;
   label: string;
-  size?: 'sm' | 'md';
+  size?: IconButtonSize;
   children: ReactNode;
+}
+
+export function iconButtonClassName({
+  active = false,
+  className,
+  size = 'md',
+}: {
+  active?: boolean;
+  className?: string;
+  size?: IconButtonSize;
+}): string {
+  return clsx(
+    'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro hover:bg-hover hover:text-primary active:bg-active disabled:cursor-not-allowed disabled:opacity-40',
+    active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
+    size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
+    className,
+  );
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
@@ -17,12 +36,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
     <button
       aria-label={label}
       aria-pressed={active || undefined}
-      className={clsx(
-        'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro hover:bg-hover hover:text-primary active:bg-active disabled:cursor-not-allowed disabled:opacity-40',
-        active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
-        size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
-        className,
-      )}
+      className={iconButtonClassName({ active, className, size })}
       ref={ref}
       type="button"
       {...props}

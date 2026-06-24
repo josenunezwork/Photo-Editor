@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import type { ExportFormat } from '@/lib/export/encode';
-import type { NewDocumentFill } from '@/state/editorStore';
+import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
   width: number;
@@ -11,6 +11,7 @@ export interface NewDocumentRequest {
 }
 
 export interface ExportRequest {
+  fileName?: string;
   format: ExportFormat;
   quality: number;
   scale?: number;
@@ -20,6 +21,7 @@ export interface ExportRequest {
 export interface SizeRequest {
   width: number;
   height: number;
+  anchor?: CanvasAnchor;
 }
 
 export type ToastTone = 'info' | 'success' | 'error';
@@ -31,10 +33,12 @@ export interface CanvasActions {
   openProjectFile: (file: File) => Promise<void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<void>;
-  saveProject: () => Promise<void>;
+  saveProject: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
   quickExportPng: () => Promise<void>;
   copyCompositeToClipboard: () => Promise<void>;
+  cutPixelsToClipboard: () => Promise<void>;
+  pasteImageFromClipboard: () => Promise<void>;
   resizeCanvas: (request: SizeRequest) => void;
   scaleImage: (request: SizeRequest) => void;
   cropToSelection: () => void;

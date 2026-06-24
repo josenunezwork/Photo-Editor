@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
 import type { Layer } from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 import type { RgbaColor } from '@/lib/color';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
@@ -470,6 +471,7 @@ const paintCoverageFragmentShader = [
   'uniform vec4 uColor;',
   'uniform float uOpacity;',
   'uniform int uMode;',
+  'uniform int uBlendMode;',
   'out vec4 outColor;',
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
   '  float srcA = clamp(src.a * alpha, 0.0, 1.0);',
@@ -477,6 +479,12 @@ const paintCoverageFragmentShader = [
   '  vec3 premul = src.rgb * srcA + dst.rgb * dst.a * (1.0 - srcA);',
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
+  '}',
+  'vec3 paintBlend(vec4 dst, vec4 src) {',
+  '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
+  '  if (uBlendMode == 1) return dst.rgb * src.rgb;',
+  '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
+  '  return src.rgb;',
   '}',
   'void main() {',
   '  vec4 dst = texture(uSource, vUv);',
@@ -487,7 +495,7 @@ const paintCoverageFragmentShader = [
   '    float value = mix(dst.r, uColor.r, cov);',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
-  '    outColor = srcOver(dst, uColor, cov);',
+  '    outColor = srcOver(dst, vec4(paintBlend(dst, uColor), uColor.a), cov);',
   '  }',
   '}',
 ].join('\n');
@@ -520,6 +528,18 @@ const paintImageFragmentShader = [
   '  }',
   '}',
 ].join('\n');
+
+function paintBlendModeIndex(mode: BlendMode): number {
+  if (mode === 'multiply') {
+    return 1;
+  }
+
+  if (mode === 'screen') {
+    return 2;
+  }
+
+  return 0;
+}
 
 const resampleFragmentShader = [
   '#version 300 es',
@@ -979,6 +999,7 @@ export class Compositor {
     color: readonly [number, number, number, number],
     opacity: number,
     erase = false,
+    blendMode: BlendMode = 'normal',
   ): void {
     const destination = this.drawableTexture(layerId, kind);
 
@@ -1007,6 +1028,7 @@ export class Compositor {
     this.paintCoverageProgram.setUniform('uColor', color);
     this.paintCoverageProgram.setUniform('uOpacity', opacity);
     this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+    this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
     this.quad.drawFullscreen(this.paintCoverageProgram);
     this.copyTexture(temp.texture, destination);
     this.pool.release(temp);

@@ -61,6 +61,7 @@ describe('createRasterLayer', () => {
     expect(layer.styles).toEqual([]);
     expect(layer.parentId).toBeNull();
     expect(layer.collapsed).toBe(false);
+    expect(layer.colorLabel).toBe('none');
     expect(layer.text).toBeUndefined();
   });
 
@@ -95,6 +96,7 @@ describe('createRasterLayer', () => {
       hasMask: true,
       maskEnabled: false,
       maskLinked: false,
+      colorLabel: 'blue',
     });
     expect(layer.offset).toEqual({ x: 7, y: 9 });
     expect(layer.rotation).toBe(45);
@@ -107,6 +109,7 @@ describe('createRasterLayer', () => {
     expect(layer.maskEnabled).toBe(false);
     expect(layer.maskLinked).toBe(false);
     expect(layer.size).toEqual({ w: 50, h: 25 });
+    expect(layer.colorLabel).toBe('blue');
   });
 
   it('preserves zero and negative dimensions verbatim (no clamping)', () => {
@@ -135,6 +138,7 @@ describe('createGroupLayer', () => {
     expect(group.styles).toEqual([]);
     expect(group.parentId).toBeNull();
     expect(group.collapsed).toBe(false);
+    expect(group.colorLabel).toBe('none');
   });
 
   it('always pins offset to the origin (ignores any caller intent)', () => {
@@ -162,6 +166,7 @@ describe('createGroupLayer', () => {
       hasMask: true,
       maskEnabled: false,
       maskLinked: false,
+      colorLabel: 'green',
     });
     expect(group.collapsed).toBe(true);
     expect(group.opacity).toBe(0.7);
@@ -173,6 +178,7 @@ describe('createGroupLayer', () => {
     expect(group.hasMask).toBe(true);
     expect(group.maskEnabled).toBe(false);
     expect(group.maskLinked).toBe(false);
+    expect(group.colorLabel).toBe('green');
   });
 });
 
@@ -345,7 +351,7 @@ describe('createLayerStyle', () => {
 describe('createTextContent', () => {
   it('returns the expected static defaults', () => {
     const text = createTextContent(1000, 1000);
-    expect(text.content).toBe('Double-click to edit');
+    expect(text.content).toBe('New text');
     expect(text.fontFamily).toBe('Inter, system-ui, sans-serif');
     expect(text.color).toBe('#ffffff');
     expect(text.align).toBe('left');

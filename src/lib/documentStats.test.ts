@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { estimateDocumentMemoryBytes, formatBytes } from './documentStats';
+import {
+  documentMemoryStatusMeta,
+  documentSaveStatusMeta,
+  documentSaveStatusText,
+  documentStructureStatusMeta,
+  documentStructureStatusText,
+  documentTopbarStatusMeta,
+  estimateDocumentMemoryBytes,
+  formatBytes,
+} from './documentStats';
 import { createDocument, type Document } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Selection } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 
@@ -31,6 +41,15 @@ function fakeHistory(estimatedMemoryBytes: number): HistoryState {
     maxDepth: 120,
     maxMemoryBytes: 512 * 1024 * 1024,
     estimatedMemoryBytes,
+  };
+}
+
+function fakeEffect(id: string): AdjustmentNode {
+  return {
+    enabled: true,
+    id,
+    params: {},
+    type: 'curves',
   };
 }
 
@@ -138,6 +157,162 @@ describe('estimateDocumentMemoryBytes', () => {
   it('is always non-negative for valid (non-negative) sizes', () => {
     const layer = createRasterLayer({ name: 'L', width: 1, height: 1 });
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('documentStructureStatusText', () => {
+  it('returns a clear no-document label', () => {
+    expect(documentStructureStatusText(null)).toBe('No document');
+  });
+
+  it('summarizes an empty document without pretending anything is visible', () => {
+    expect(documentStructureStatusText(makeDoc([]))).toBe('0 layers');
+  });
+
+  it('summarizes a simple all-visible layer stack', () => {
+    expect(documentStructureStatusText(makeDoc([
+      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+    ]))).toBe('1 layer · all visible');
+  });
+
+  it('includes hidden layer, mask, effect, and style counts', () => {
+    const retouch = createRasterLayer({ name: 'Retouch', width: 10, height: 10, hasMask: true, visible: false });
+    retouch.effects = [fakeEffect('fx-1')];
+    retouch.styles = [createLayerStyle('stroke'), createLayerStyle('outer-glow')];
+    const look = createAdjustmentLayer({
+      effects: [fakeEffect('fx-2')],
+      name: 'Look',
+      visible: true,
+      width: 10,
+      height: 10,
+    });
+
+    expect(documentStructureStatusText(makeDoc([
+      createGroupLayer({ name: 'Group', width: 10, height: 10 }),
+      retouch,
+      look,
+    ]))).toBe('3 layers · 2 visible · 1 hidden · 1 mask · 2 effects · 2 styles');
+  });
+});
+
+describe('documentSaveStatusText', () => {
+  it('returns a clear no-document state', () => {
+    expect(documentSaveStatusText(null, true, 'Project.gimpshop')).toBe('No document');
+  });
+
+  it('labels a new dirty document as unsaved', () => {
+    expect(documentSaveStatusText(makeDoc([]), true, null)).toBe('Unsaved document');
+  });
+
+  it('labels dirty saved projects as having unsaved changes', () => {
+    expect(documentSaveStatusText(makeDoc([]), true, 'Retouch.gimpshop')).toBe('Unsaved changes');
+  });
+
+  it('labels clean saved projects explicitly', () => {
+    expect(documentSaveStatusText(makeDoc([]), false, 'Retouch.gimpshop')).toBe('Saved project');
+  });
+
+  it('labels clean opened images without pretending they have a project file', () => {
+    expect(documentSaveStatusText(makeDoc([]), false, null)).toBe('No unsaved changes');
+  });
+});
+
+describe('documentTopbarStatusMeta', () => {
+  it('gives the empty top chrome a useful startup cue', () => {
+    expect(documentTopbarStatusMeta(null, false, null, 1)).toEqual({
+      ariaLabel: 'No document open. Create, open, paste, or try the sample to start.',
+      label: 'No document',
+      tooltip: 'No document open - create, open, paste, or try the sample to start',
+    });
+  });
+
+  it('summarizes dirty saved projects with dimensions, dpi, and zoom', () => {
+    expect(documentTopbarStatusMeta(makeDoc([]), true, 'Test.gimpshop', 1.25)).toEqual({
+      ariaLabel: 'Document Test, Unsaved changes, 100 x 100 px, 72 dpi, zoom 125%',
+      label: 'Test* @ 125%',
+      tooltip: 'Test - Unsaved changes - 100 x 100 px - 72 dpi - zoom 125%',
+    });
+  });
+
+  it('summarizes clean opened images without inventing project status', () => {
+    expect(documentTopbarStatusMeta(makeDoc([]), false, null, 0.5)).toEqual({
+      ariaLabel: 'Document Test, No unsaved changes, 100 x 100 px, 72 dpi, zoom 50%',
+      label: 'Test @ 50%',
+      tooltip: 'Test - No unsaved changes - 100 x 100 px - 72 dpi - zoom 50%',
+    });
+  });
+
+  it('falls back to 100% for invalid zoom values', () => {
+    expect(documentTopbarStatusMeta(makeDoc([]), false, null, Number.NaN).label).toBe('Test @ 100%');
+    expect(documentTopbarStatusMeta(makeDoc([]), false, null, -1).tooltip).toContain('zoom 100%');
+  });
+});
+
+describe('documentSaveStatusMeta', () => {
+  it('packages empty save state for styled status-bar display', () => {
+    expect(documentSaveStatusMeta(null, true, 'Retouch.gimpshop')).toEqual({
+      ariaLabel: 'Document save state: No document',
+      label: 'No document',
+      tooltip: 'No document open - create or open a document before saving',
+    });
+  });
+
+  it('names the saved project file when changes are dirty', () => {
+    expect(documentSaveStatusMeta(makeDoc([]), true, 'Retouch.gimpshop')).toEqual({
+      ariaLabel: 'Document save state: Unsaved changes. Project file Retouch.gimpshop',
+      label: 'Unsaved changes',
+      tooltip: 'Unsaved changes - Project file Retouch.gimpshop',
+    });
+  });
+
+  it('explains when no project file has been saved yet', () => {
+    expect(documentSaveStatusMeta(makeDoc([]), false, null)).toEqual({
+      ariaLabel: 'Document save state: No unsaved changes. No project file saved yet',
+      label: 'No unsaved changes',
+      tooltip: 'No unsaved changes - No project file saved yet',
+    });
+  });
+});
+
+describe('documentStructureStatusMeta', () => {
+  it('packages document structure text for tooltip recovery', () => {
+    expect(documentStructureStatusMeta(makeDoc([
+      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+    ]))).toEqual({
+      ariaLabel: 'Document structure: 1 layer · all visible',
+      label: '1 layer · all visible',
+      tooltip: 'Document structure - 1 layer · all visible',
+    });
+  });
+
+  it('handles empty editor state explicitly', () => {
+    expect(documentStructureStatusMeta(null)).toEqual({
+      ariaLabel: 'Document structure: No document open',
+      label: 'No document',
+      tooltip: 'No document open',
+    });
+  });
+});
+
+describe('documentMemoryStatusMeta', () => {
+  it('packages approximate memory with history included', () => {
+    const doc = makeDoc([
+      createRasterLayer({ name: 'Base', width: 10, height: 10, hasMask: true }),
+    ]);
+
+    expect(documentMemoryStatusMeta(doc, fakeHistory(124))).toEqual({
+      ariaLabel: 'Approximate document memory: 1.0 KB',
+      label: '1.0 KB',
+      tooltip: 'Approximate document memory 1.0 KB including layer pixels, masks, selections, and undo history',
+    });
+  });
+
+  it('keeps no-document memory honest', () => {
+    expect(documentMemoryStatusMeta(null, fakeHistory(1000))).toEqual({
+      ariaLabel: 'Document memory: 0 B',
+      label: '0 B',
+      tooltip: 'No document memory allocated',
+    });
   });
 });
 

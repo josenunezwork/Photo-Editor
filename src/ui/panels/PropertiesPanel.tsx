@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { Eye, EyeOff, GripVertical, Layers, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Eye, EyeOff, FileImage, GripVertical, Italic, Layers, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 
 import {
   CHANNEL_LABELS,
@@ -14,6 +14,7 @@ import {
   isCurveMap,
   isLevelsMap,
   opDefinitionsByCategory,
+  type OpDefinition,
   type ParamSpec,
 } from '@/engine/ops/registry';
 import type {
@@ -27,20 +28,57 @@ import type {
 } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
+import { effectOpacityPercent, effectRowMetaText, emptyEffectQuickStartOptions } from '@/lib/effectMeta';
+import {
+  LAYER_STYLE_LABELS,
+  adjacentLayerStyleOption,
+  emptyLayerStyleQuickStartOptions,
+  filterLayerStyleOptions,
+  firstLayerStyleOption,
+  layerStyleAddOptions,
+  layerStyleMetaText,
+  layerStyleSearchEmptyState,
+} from '@/lib/layerStyleMeta';
+import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
+import { propertiesPanelEmptyState, type PropertiesPanelEmptyAction } from '@/lib/propertiesPanelState';
+import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
+import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer, LayerStyleType } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { IconButton, NumberInput, Select, Slider, Tooltip } from '@/ui/primitives';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ConfirmDialog, Dialog, IconButton, NumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
+const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
+const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
+
+function PropertiesEmptyActionIcon({ kind }: { kind: PropertiesPanelEmptyAction['kind'] }) {
+  if (kind === 'open-file') {
+    return <FileImage aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (kind === 'try-sample') {
+    return <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (kind === 'add-layer') {
+    return <Layers aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  return <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />;
+}
 
 export function PropertiesPanel() {
+  const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
   const bridge = useEditorStore((state) => state.resourceBridge);
   const selectEffect = useEditorStore((state) => state.selectEffect);
+  const addLayer = useEditorStore((state) => state.addLayer);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
   const applyPreset = useEditorStore((state) => state.applyPreset);
   const customPresets = useEditorStore((state) => state.customPresets);
@@ -48,6 +86,8 @@ export function PropertiesPanel() {
   const deleteCustomPreset = useEditorStore((state) => state.deleteCustomPreset);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const toggleEffect = useEditorStore((state) => state.toggleEffect);
+  const duplicateEffect = useEditorStore((state) => state.duplicateEffect);
+  const setEffectStackEnabled = useEditorStore((state) => state.setEffectStackEnabled);
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
   const reorderEffect = useEditorStore((state) => state.reorderEffect);
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
@@ -61,24 +101,63 @@ export function PropertiesPanel() {
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
   const categories = useMemo(opDefinitionsByCategory, []);
+  const [addPopoverOpen, setAddPopoverOpen] = useState(false);
   const [opSearch, setOpSearch] = useState('');
-  const filteredCategories = useMemo(() => {
-    const query = opSearch.trim().toLowerCase();
-
-    if (!query) {
-      return categories;
-    }
-
-    return categories
-      .map((group) => ({ ...group, ops: group.ops.filter((op) => op.label.toLowerCase().includes(query)) }))
-      .filter((group) => group.ops.length > 0);
-  }, [categories, opSearch]);
+  const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
+  const opSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [saveLookDialogOpen, setSaveLookDialogOpen] = useState(false);
+  const [saveLookName, setSaveLookName] = useState('Custom Look');
+  const [deletePresetId, setDeletePresetId] = useState<string | null>(null);
+  const filteredCategories = useMemo(() => filterOpCategories(categories, opSearch), [categories, opSearch]);
+  const visibleOpCount = countOps(filteredCategories);
+  const totalOpCount = countOps(categories);
+  const firstVisibleOp = firstOp(filteredCategories);
+  const visibleOps = useMemo(() => flattenOps(filteredCategories), [filteredCategories]);
+  const activeVisibleOp = visibleOps.find((op) => op.type === activeOpType) ?? firstVisibleOp;
+  const opSearchActive = opSearch.trim().length > 0;
+  const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
+  const emptyState = !activeLayer ? propertiesPanelEmptyState(Boolean(document)) : null;
 
   useEffect(() => {
     if (!selectedEffectId && activeLayer?.effects[0]) {
       selectEffect(activeLayer.effects[0].id);
     }
   }, [activeLayer, selectEffect, selectedEffectId]);
+
+  useEffect(() => {
+    if (!addPopoverOpen) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      opSearchInputRef.current?.focus();
+      opSearchInputRef.current?.select();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [addPopoverOpen]);
+
+  useEffect(() => {
+    if (!addPopoverOpen) {
+      return;
+    }
+
+    const activeStillVisible = activeOpType ? visibleOps.some((op) => op.type === activeOpType) : false;
+    const nextActiveType = activeStillVisible ? activeOpType : (visibleOps[0]?.type ?? null);
+
+    if (nextActiveType !== activeOpType) {
+      setActiveOpType(nextActiveType);
+    }
+  }, [activeOpType, addPopoverOpen, visibleOps]);
+
+  useEffect(() => {
+    if (!addPopoverOpen || !activeOpType) {
+      return;
+    }
+
+    activeOpButtonRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeOpType, addPopoverOpen]);
 
   useEffect(() => {
     if (!activeLayer || !bridge) {
@@ -93,19 +172,105 @@ export function PropertiesPanel() {
     return () => window.cancelAnimationFrame(frame);
   }, [activeLayer, bridge, document?.revision]);
 
+  const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {
+    if (kind === 'open-file') {
+      void actions?.openFilePicker();
+    } else if (kind === 'try-sample') {
+      void actions?.createSample();
+    } else if (kind === 'add-layer') {
+      addLayer();
+    } else {
+      addAdjustmentLayer('curves');
+    }
+  };
+
   if (!activeLayer) {
+    const state = emptyState ?? propertiesPanelEmptyState(Boolean(document));
+
     return (
       <div className="space-y-3 p-3">
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">Select a layer or adjustment</div>
-          <div className="mt-1 text-[11px] text-muted">Properties will appear here.</div>
+          <div className="text-[12px] font-medium text-secondary">{state.title}</div>
+          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {state.actions.map((action) => (
+              <button
+                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
+                key={action.kind}
+                onClick={() => runEmptyStateAction(action.kind)}
+                type="button"
+              >
+                <PropertiesEmptyActionIcon kind={action.kind} />
+                {action.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     );
   }
 
   const canAddToLayer = activeLayer.type === 'raster' || activeLayer.type === 'adjustment';
+  const closeAddPopover = () => {
+    setAddPopoverOpen(false);
+    setActiveOpType(null);
+  };
+  const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
+    if (asAdjustmentLayer || !canAddToLayer) {
+      addAdjustmentLayer(op.type);
+    } else {
+      addEffectToActiveLayer(op.type);
+    }
+
+    closeAddPopover();
+  };
+  const submitActiveOp = (asAdjustmentLayer: boolean) => {
+    if (activeVisibleOp) {
+      submitOp(activeVisibleOp, asAdjustmentLayer);
+    }
+  };
+  const moveActiveOp = (direction: -1 | 1) => {
+    setActiveOpType((currentType) => adjacentOp(filteredCategories, currentType, direction)?.type ?? null);
+  };
+  const openSaveLookDialog = () => {
+    if (activeLayer.effects.length === 0) {
+      return;
+    }
+
+    setSaveLookName(activeLayer.name.trim() ? activeLayer.name.trim() + ' Look' : 'Custom Look');
+    setSaveLookDialogOpen(true);
+  };
+  const submitSaveLook = () => {
+    saveCurrentLayerAsPreset(saveLookName);
+    setSaveLookDialogOpen(false);
+  };
+  const presetPendingDelete = customPresets.find((preset) => preset.id === deletePresetId) ?? null;
+  const confirmDeletePreset = () => {
+    if (deletePresetId) {
+      deleteCustomPreset(deletePresetId);
+      setDeletePresetId(null);
+    }
+  };
+  const layerKindLabel = activeLayer.text
+    ? 'Text layer'
+    : activeLayer.type === 'adjustment'
+      ? 'Adjustment layer'
+      : activeLayer.type === 'group'
+        ? 'Group layer'
+        : 'Raster layer';
+  const effectCount = activeLayer.effects.length;
+  const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
+  const allEffectsEnabled = effectCount > 0 && enabledEffectCount === effectCount;
+  const noEffectsEnabled = effectCount > 0 && enabledEffectCount === 0;
+  const nextEffectStackEnabled = !allEffectsEnabled;
+  const effectStackToggleLabel = allEffectsEnabled
+    ? 'Bypass effect stack'
+    : noEffectsEnabled
+      ? 'Enable effect stack'
+      : 'Enable disabled nodes';
+  const EffectStackIcon = allEffectsEnabled ? EyeOff : Eye;
 
   return (
     <div className="flex min-h-[520px] flex-col gap-3 p-3">
@@ -113,70 +278,158 @@ export function PropertiesPanel() {
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name}</div>
-            <div className="text-[10px] uppercase tracking-normal text-muted">{activeLayer.type} effects</div>
+            <div className="text-[10px] uppercase tracking-normal text-muted">{layerKindLabel}</div>
           </div>
-          <Popover.Root>
-            <Popover.Trigger asChild>
-              <button
-                className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                type="button"
+          <div className="flex items-center gap-1">
+            <Tooltip content={effectStackToggleLabel} side="bottom">
+              <IconButton
+                active={effectCount > 0 && !allEffectsEnabled}
+                disabled={effectCount === 0}
+                label={effectStackToggleLabel}
+                onClick={() => setEffectStackEnabled(activeLayer.id, nextEffectStackEnabled)}
+                size="sm"
               >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                Add
-              </button>
-            </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                align="end"
-                className="z-50 w-[260px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
-                sideOffset={6}
-              >
-                <input
-                  className="focus-ring mb-2 h-7 w-full rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
-                  onChange={(event) => setOpSearch(event.currentTarget.value)}
-                  placeholder="Search filters & adjustments…"
-                  value={opSearch}
-                />
-                <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
-                  {filteredCategories.length === 0 ? (
-                    <div className="px-1 py-3 text-center text-[11px] text-muted">No matches</div>
-                  ) : null}
-                  {filteredCategories.map((category) => (
-                    <div key={category.category}>
-                      <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-muted">{category.category}</div>
-                      <div className="space-y-1">
-                        {category.ops.map((op) => (
-                          <div className="grid grid-cols-[1fr_30px] gap-1" key={op.type}>
-                            <Popover.Close asChild>
-                              <button
-                                className="focus-ring h-7 rounded px-2 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                                disabled={!canAddToLayer}
-                                onClick={() => addEffectToActiveLayer(op.type)}
-                                type="button"
-                              >
-                                {op.label}
-                              </button>
-                            </Popover.Close>
-                            <Tooltip content="Add adjustment layer" side="left">
-                              <Popover.Close asChild>
-                                <button
-                                  className="focus-ring grid h-7 w-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                                  onClick={() => addAdjustmentLayer(op.type)}
-                                  type="button"
-                                >
-                                  <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-                                </button>
-                              </Popover.Close>
-                            </Tooltip>
-                          </div>
-                        ))}
+                <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
+            </Tooltip>
+            <Popover.Root
+              open={addPopoverOpen}
+              onOpenChange={(open) => {
+                setAddPopoverOpen(open);
+                if (!open) {
+                  setActiveOpType(null);
+                }
+              }}
+            >
+              <Popover.Trigger asChild>
+                <button
+                  className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  type="button"
+                >
+                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                  Add
+                </button>
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  align="end"
+                  className="z-50 w-[292px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                  sideOffset={6}
+                >
+                  <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
+                    <input
+                      aria-label="Search filters and adjustments"
+                      className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+                      onChange={(event) => setOpSearch(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowDown') {
+                          event.preventDefault();
+                          moveActiveOp(1);
+                          return;
+                        }
+
+                        if (event.key === 'ArrowUp') {
+                          event.preventDefault();
+                          moveActiveOp(-1);
+                          return;
+                        }
+
+                        if (event.key === 'Enter' && activeVisibleOp) {
+                          event.preventDefault();
+                          submitActiveOp(event.shiftKey);
+                        }
+                      }}
+                      placeholder="Search filters & adjustments…"
+                      ref={opSearchInputRef}
+                      value={opSearch}
+                    />
+                    <span className="numeric shrink-0 text-[10px] text-muted">
+                      {visibleOpCount}/{totalOpCount}
+                    </span>
+                    {opSearchActive ? (
+                      <button
+                        aria-label="Clear filter search"
+                        className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        onClick={() => setOpSearch('')}
+                        type="button"
+                      >
+                        <X aria-hidden="true" className="h-3 w-3" />
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                    {opEmptyState ? (
+                      <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
+                        <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+                        <div className="text-[12px] font-medium text-secondary">{opEmptyState.title}</div>
+                        <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{opEmptyState.body}</div>
+                        <button
+                          className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                          onClick={() => setOpSearch('')}
+                          type="button"
+                        >
+                          {opEmptyState.actionLabel}
+                        </button>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </Popover.Content>
-            </Popover.Portal>
-          </Popover.Root>
+                    ) : null}
+                    {filteredCategories.map((category) => (
+                      <div key={category.category}>
+                        <div className="mb-1 px-1 text-[10px] uppercase tracking-normal text-muted">{category.category}</div>
+                        <div className="space-y-1">
+                          {category.ops.map((op) => {
+                            const active = op.type === activeOpType;
+                            const description = opDescription(op);
+                            const addToLayerLabel = canAddToLayer
+                              ? 'Add ' + op.label + ' to ' + activeLayer.name + '. ' + description
+                              : 'Select a raster or adjustment layer to add ' + op.label + ' directly.';
+                            const addAdjustmentLayerLabel = 'Add ' + op.label + ' as adjustment layer';
+
+                            return (
+                              <div
+                                className="grid grid-cols-[1fr_30px] gap-1"
+                                key={op.type}
+                                onMouseEnter={() => setActiveOpType(op.type)}
+                              >
+                                <Popover.Close asChild>
+                                  <button
+                                    aria-current={active ? 'true' : undefined}
+                                    aria-label={addToLayerLabel}
+                                    className={clsx(
+                                      'focus-ring min-h-[50px] rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                                      active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                                    )}
+                                    disabled={!canAddToLayer}
+                                    onClick={() => submitOp(op, false)}
+                                    ref={active ? activeOpButtonRef : undefined}
+                                    type="button"
+                                  >
+                                    <span className="block truncate text-[12px] font-medium">{op.label}</span>
+                                    <span className="mt-0.5 block text-[10px] leading-4 text-muted">{description}</span>
+                                  </button>
+                                </Popover.Close>
+                                <Tooltip content={addAdjustmentLayerLabel} side="left">
+                                  <Popover.Close asChild>
+                                    <button
+                                      aria-label={addAdjustmentLayerLabel}
+                                      className="focus-ring grid h-full min-h-[50px] w-7 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                                      onClick={() => submitOp(op, true)}
+                                      type="button"
+                                    >
+                                      <Layers aria-hidden="true" className="h-3.5 w-3.5" />
+                                    </button>
+                                  </Popover.Close>
+                                </Tooltip>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          </div>
         </div>
         <div className="flex items-start gap-2 border-b border-border bg-panel px-3 py-1.5">
           <span className="shrink-0 pt-1 text-[10px] uppercase tracking-normal text-muted">Presets</span>
@@ -208,26 +461,51 @@ export function PropertiesPanel() {
                 <button
                   aria-label={'Delete ' + preset.label}
                   className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                  onClick={() => deleteCustomPreset(preset.id)}
+                  onClick={() => setDeletePresetId(preset.id)}
                   type="button"
                 >
                   ×
                 </button>
               </span>
             ))}
-            <button
-              className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              disabled={activeLayer.effects.length === 0}
-              onClick={saveCurrentLayerAsPreset}
-              title="Save this layer's effect stack as a reusable preset"
-              type="button"
-            >
-              + Save look
-            </button>
+            <Tooltip content="Save this layer's effect stack as a reusable preset" side="bottom">
+              <button
+                className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={activeLayer.effects.length === 0}
+                onClick={openSaveLookDialog}
+                type="button"
+              >
+                + Save look
+              </button>
+            </Tooltip>
           </div>
         </div>
         {activeLayer.effects.length === 0 ? (
-          <div className="px-3 py-5 text-center text-[12px] text-muted">No adjustment nodes</div>
+          <div className="px-3 py-5 text-center">
+            <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+            <div className="text-[12px] font-medium text-secondary">No live adjustments yet</div>
+            <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
+              Start with a common tone correction, or use Add for the full filter library.
+            </div>
+            <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+              {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
+                <button
+                  className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  key={option.type}
+                  onClick={() => {
+                    if (canAddToLayer) {
+                      addEffectToActiveLayer(option.type);
+                    } else {
+                      addAdjustmentLayer(option.type);
+                    }
+                  }}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : (
           <div className="max-h-[210px] overflow-y-auto">
             {activeLayer.effects.map((node) => (
@@ -237,6 +515,7 @@ export function PropertiesPanel() {
                 key={node.id}
                 node={node}
                 onDelete={() => deleteEffect(activeLayer.id, node.id)}
+                onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
                 onDragEnd={() => setDraggingNodeId(null)}
                 onDragOver={(event) => event.preventDefault()}
                 onDragStart={(event) => {
@@ -262,6 +541,8 @@ export function PropertiesPanel() {
         )}
       </div>
 
+      {activeLayer.text ? <TextEditorSection layer={activeLayer} /> : null}
+
       <HistogramStrip histogram={histogram} />
 
       {selectedNode ? (
@@ -276,30 +557,162 @@ export function PropertiesPanel() {
           setEffectOpacity={setEffectOpacity}
           setEffectParam={setEffectParam}
         />
-      ) : (
+      ) : activeLayer.text ? null : (
         <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center text-[12px] text-muted">
           Select or add an adjustment node
         </div>
       )}
 
-      {activeLayer.text ? <TextEditorSection layer={activeLayer} /> : null}
       {activeLayer.type === 'raster' ? <LayerStylesSection layer={activeLayer} /> : null}
+      <SaveLookDialog
+        name={saveLookName}
+        nodeCount={activeLayer.effects.length}
+        onNameChange={setSaveLookName}
+        onOpenChange={setSaveLookDialogOpen}
+        onSubmit={submitSaveLook}
+        open={saveLookDialogOpen}
+      />
+      <ConfirmDialog
+        body={
+          presetPendingDelete
+            ? 'Delete the custom look preset "' + presetPendingDelete.label + '"? This removes it from local storage.'
+            : 'Delete this custom look preset? This removes it from local storage.'
+        }
+        confirmLabel="Delete Preset"
+        onConfirm={confirmDeletePreset}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeletePresetId(null);
+          }
+        }}
+        open={deletePresetId !== null}
+        title="Delete Custom Look"
+      />
     </div>
   );
 }
 
-const TEXT_FONTS = [
-  { value: 'Inter, system-ui, sans-serif', label: 'Sans (Inter)' },
-  { value: 'Georgia, "Times New Roman", serif', label: 'Serif' },
-  { value: '"JetBrains Mono", ui-monospace, monospace', label: 'Mono' },
-  { value: 'Impact, "Arial Black", sans-serif', label: 'Display' },
-];
+function SaveLookDialog({
+  name,
+  nodeCount,
+  onNameChange,
+  onOpenChange,
+  onSubmit,
+  open,
+}: {
+  name: string;
+  nodeCount: number;
+  onNameChange: (name: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  open: boolean;
+}) {
+  const canSave = name.trim().length > 0;
 
-const TEXT_ALIGN_OPTIONS = [
-  { value: 'left', label: 'Left' },
-  { value: 'center', label: 'Center' },
-  { value: 'right', label: 'Right' },
-];
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Save Look">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (canSave) {
+            onSubmit();
+          }
+        }}
+      >
+        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
+          <span className="text-[11px] text-muted">Name</span>
+          <input
+            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
+        </label>
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          Saves {nodeCount.toString()} non-destructive adjustment {nodeCount === 1 ? 'node' : 'nodes'} as a reusable preset.
+        </div>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!canSave}
+            type="submit"
+          >
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function SaveLayerStylePresetDialog({
+  name,
+  onNameChange,
+  onOpenChange,
+  onSubmit,
+  open,
+  styleCount,
+}: {
+  name: string;
+  onNameChange: (name: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  open: boolean;
+  styleCount: number;
+}) {
+  const canSave = name.trim().length > 0;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Save Layer Effects Preset">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (canSave) {
+            onSubmit();
+          }
+        }}
+      >
+        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
+          <span className="text-[11px] text-muted">Name</span>
+          <input
+            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
+        </label>
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          Saves {styleCount.toString()} layer {styleCount === 1 ? 'effect' : 'effects'} as a reusable preset.
+        </div>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!canSave}
+            type="submit"
+          >
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
 
 function TextEditorSection({ layer }: { layer: Layer }) {
   const setTextContent = useEditorStore((state) => state.setTextContent);
@@ -310,10 +723,19 @@ function TextEditorSection({ layer }: { layer: Layer }) {
   }
 
   const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
+  const maxTextX = Math.max(0, layer.size.w - 1);
+  const maxTextY = Math.max(0, layer.size.h - 1);
+  const boldMeta = textStyleToggleMeta('bold', text.bold);
+  const italicMeta = textStyleToggleMeta('italic', text.italic);
 
   return (
-    <div className="space-y-2 border-t border-border pt-2">
-      <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
+    <div className="space-y-2 rounded border border-border bg-input p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
+        <span className="numeric text-[10px] text-muted">
+          {Math.round(text.x)}, {Math.round(text.y)}
+        </span>
+      </div>
       <textarea
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
         onChange={(event) => update({ content: event.currentTarget.value })}
@@ -322,16 +744,55 @@ function TextEditorSection({ layer }: { layer: Layer }) {
       />
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
-        <Select label="Font" onChange={(value) => update({ fontFamily: value })} options={TEXT_FONTS} value={text.fontFamily} />
+        <Select label="Font" onChange={(value) => update({ fontFamily: value })} options={TEXT_FONT_OPTIONS} value={text.fontFamily} />
       </div>
-      <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2">
-        <span className="text-[11px] text-muted">Size</span>
-        <input className="h-1.5 w-full cursor-pointer accent-[var(--accent)]" max={400} min={6} onChange={(event) => update({ fontSize: Number(event.currentTarget.value) })} step={1} type="range" value={text.fontSize} />
-        <span className="text-right text-[11px] tabular-nums text-secondary">{Math.round(text.fontSize)}</span>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="X"
+          max={maxTextX}
+          min={0}
+          onChange={(event) => update({ x: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.x)}
+        />
+        <NumberInput
+          label="Y"
+          max={maxTextY}
+          min={0}
+          onChange={(event) => update({ y: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.y)}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Size"
+          max={400}
+          min={6}
+          onChange={(event) => update({ fontSize: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.fontSize)}
+        />
+        <NumberInput
+          label="Line"
+          max={3}
+          min={0.5}
+          onChange={(event) => update({ lineHeight: event.currentTarget.valueAsNumber })}
+          step={0.05}
+          value={Math.round(text.lineHeight * 100) / 100}
+        />
       </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
-        <Select label="Align" onChange={(value) => update({ align: value as NonNullable<Layer['text']>['align'] })} options={TEXT_ALIGN_OPTIONS} value={text.align} />
+        <ToggleGroup
+          items={textAlignToggleItems().map((item) => ({
+            ...item,
+            icon: textAlignIcon(item.value as NonNullable<Layer['text']>['align']),
+          }))}
+          label="Text alignment"
+          onValueChange={(value) => update({ align: value as NonNullable<Layer['text']>['align'] })}
+          value={text.align}
+        />
       </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
@@ -341,35 +802,67 @@ function TextEditorSection({ layer }: { layer: Layer }) {
         </label>
       </div>
       <div className="flex gap-1">
-        <button
-          className={clsx('focus-ring h-7 flex-1 rounded border text-[12px] font-bold transition-colors duration-150 ease-pro', text.bold ? 'border-accent bg-accent-muted text-primary' : 'border-border bg-input text-secondary hover:text-primary')}
+        <TextStyleToggleButton
+          active={text.bold}
+          ariaLabel={boldMeta.ariaLabel}
+          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ bold: !text.bold })}
-          type="button"
-        >
-          B
-        </button>
-        <button
-          className={clsx('focus-ring h-7 flex-1 rounded border text-[12px] italic transition-colors duration-150 ease-pro', text.italic ? 'border-accent bg-accent-muted text-primary' : 'border-border bg-input text-secondary hover:text-primary')}
+          tooltip={boldMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.italic}
+          ariaLabel={italicMeta.ariaLabel}
+          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ italic: !text.italic })}
-          type="button"
-        >
-          I
-        </button>
+          tooltip={italicMeta.tooltip}
+        />
       </div>
     </div>
   );
 }
 
-const STYLE_LABELS: Record<LayerStyleType, string> = {
-  'drop-shadow': 'Drop Shadow',
-  'inner-shadow': 'Inner Shadow',
-  'outer-glow': 'Outer Glow',
-  'inner-glow': 'Inner Glow',
-  'bevel-emboss': 'Bevel & Emboss',
-  stroke: 'Stroke',
-  'color-overlay': 'Color Overlay',
-  'gradient-overlay': 'Gradient Overlay',
-};
+function TextStyleToggleButton({
+  active,
+  ariaLabel,
+  icon,
+  onClick,
+  tooltip,
+}: {
+  active: boolean;
+  ariaLabel: string;
+  icon: ReactNode;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-label={ariaLabel}
+        aria-pressed={active}
+        className={clsx(
+          'focus-ring grid h-7 flex-1 place-items-center rounded border text-[12px] transition-colors duration-150 ease-pro',
+          active ? 'border-accent bg-accent-muted text-primary' : 'border-border bg-input text-secondary hover:text-primary',
+        )}
+        onClick={onClick}
+        type="button"
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+}
+
+function textAlignIcon(align: NonNullable<Layer['text']>['align']): ReactNode {
+  if (align === 'center') {
+    return <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  if (align === 'right') {
+    return <AlignRight aria-hidden="true" className="h-3.5 w-3.5" />;
+  }
+
+  return <AlignLeft aria-hidden="true" className="h-3.5 w-3.5" />;
+}
 
 interface StyleParamSpec {
   name: string;
@@ -445,41 +938,242 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
   const toggleLayerStyle = useEditorStore((state) => state.toggleLayerStyle);
+  const duplicateLayerStyle = useEditorStore((state) => state.duplicateLayerStyle);
+  const setLayerStylesEnabled = useEditorStore((state) => state.setLayerStylesEnabled);
+  const reorderLayerStyle = useEditorStore((state) => state.reorderLayerStyle);
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
+  const customLayerStylePresets = useEditorStore((state) => state.customLayerStylePresets);
+  const saveCurrentLayerStylesAsPreset = useEditorStore((state) => state.saveCurrentLayerStylesAsPreset);
+  const deleteCustomLayerStylePreset = useEditorStore((state) => state.deleteCustomLayerStylePreset);
+  const [draggingStyleId, setDraggingStyleId] = useState<string | null>(null);
+  const [saveStyleDialogOpen, setSaveStyleDialogOpen] = useState(false);
+  const [saveStyleName, setSaveStyleName] = useState('Layer FX');
+  const [deleteStylePresetId, setDeleteStylePresetId] = useState<string | null>(null);
+  const [styleAddPopoverOpen, setStyleAddPopoverOpen] = useState(false);
+  const [styleSearch, setStyleSearch] = useState('');
+  const [activeStyleType, setActiveStyleType] = useState<LayerStyleType | null>(null);
+  const styleSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
-  const types: LayerStyleType[] = ['drop-shadow', 'inner-shadow', 'outer-glow', 'inner-glow', 'bevel-emboss', 'stroke', 'color-overlay', 'gradient-overlay'];
+  const styleCount = styles.length;
+  const enabledStyleCount = styles.filter((style) => style.enabled).length;
+  const allStylesEnabled = styleCount > 0 && enabledStyleCount === styleCount;
+  const noStylesEnabled = styleCount > 0 && enabledStyleCount === 0;
+  const nextLayerStylesEnabled = !allStylesEnabled;
+  const layerStylesToggleLabel = allStylesEnabled
+    ? 'Bypass layer effects'
+    : noStylesEnabled
+      ? 'Enable layer effects'
+      : 'Enable disabled layer effects';
+  const LayerStylesToggleIcon = allStylesEnabled ? EyeOff : Eye;
+  const styleOptions = useMemo(layerStyleAddOptions, []);
+  const filteredStyleOptions = useMemo(() => filterLayerStyleOptions(styleOptions, styleSearch), [styleOptions, styleSearch]);
+  const firstVisibleStyle = firstLayerStyleOption(filteredStyleOptions);
+  const activeVisibleStyle = filteredStyleOptions.find((option) => option.type === activeStyleType) ?? firstVisibleStyle;
+  const styleSearchActive = styleSearch.trim().length > 0;
+  const styleEmptyState = filteredStyleOptions.length === 0 ? layerStyleSearchEmptyState(styleSearch) : null;
+  const stylePresetPendingDelete = customLayerStylePresets.find((preset) => preset.id === deleteStylePresetId) ?? null;
+  useEffect(() => {
+    if (!styleAddPopoverOpen) {
+      return;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      styleSearchInputRef.current?.focus();
+      styleSearchInputRef.current?.select();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [styleAddPopoverOpen]);
+
+  useEffect(() => {
+    if (!styleAddPopoverOpen) {
+      return;
+    }
+
+    const activeStillVisible = activeStyleType ? filteredStyleOptions.some((option) => option.type === activeStyleType) : false;
+    const nextActiveType = activeStillVisible ? activeStyleType : (filteredStyleOptions[0]?.type ?? null);
+
+    if (nextActiveType !== activeStyleType) {
+      setActiveStyleType(nextActiveType);
+    }
+  }, [activeStyleType, filteredStyleOptions, styleAddPopoverOpen]);
+
+  useEffect(() => {
+    if (!styleAddPopoverOpen || !activeStyleType) {
+      return;
+    }
+
+    activeStyleButtonRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeStyleType, styleAddPopoverOpen]);
+
+  const closeStyleAddPopover = () => {
+    setStyleAddPopoverOpen(false);
+    setActiveStyleType(null);
+  };
+  const submitStyleOption = (type: LayerStyleType) => {
+    addLayerStyle(type);
+    closeStyleAddPopover();
+  };
+  const submitActiveStyle = () => {
+    if (activeVisibleStyle) {
+      submitStyleOption(activeVisibleStyle.type);
+    }
+  };
+  const moveActiveStyle = (direction: -1 | 1) => {
+    setActiveStyleType((currentType) => adjacentLayerStyleOption(filteredStyleOptions, currentType, direction)?.type ?? null);
+  };
+  const openSaveStyleDialog = () => {
+    if (styleCount === 0) {
+      return;
+    }
+
+    setSaveStyleName(layer.name.trim() ? layer.name.trim() + ' FX' : 'Layer FX');
+    setSaveStyleDialogOpen(true);
+  };
+  const submitSaveStylePreset = () => {
+    saveCurrentLayerStylesAsPreset(saveStyleName);
+    setSaveStyleDialogOpen(false);
+  };
+  const confirmDeleteStylePreset = () => {
+    if (deleteStylePresetId) {
+      deleteCustomLayerStylePreset(deleteStylePresetId);
+      setDeleteStylePresetId(null);
+    }
+  };
 
   return (
-    <div className="space-y-2 border-t border-border pt-2">
+    <>
+      <div className="space-y-2 border-t border-border pt-2">
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">Layer Effects</span>
-        <Popover.Root>
-          <Popover.Trigger asChild>
-            <button
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              type="button"
+        <div className="flex items-center gap-1">
+          <Tooltip content={layerStylesToggleLabel} side="bottom">
+            <IconButton
+              active={styleCount > 0 && !allStylesEnabled}
+              className="h-6 w-6"
+              disabled={styleCount === 0}
+              label={layerStylesToggleLabel}
+              onClick={() => setLayerStylesEnabled(layer.id, nextLayerStylesEnabled)}
+              size="sm"
             >
-              <Plus aria-hidden="true" className="h-3 w-3" />
-              Add
-            </button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content align="end" className="z-50 w-[180px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30" sideOffset={6}>
-              {types.map((type) => (
-                <Popover.Close asChild key={type}>
-                  <button
-                    className="focus-ring block h-7 w-full rounded px-2 text-left text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                    onClick={() => addLayerStyle(type)}
-                    type="button"
-                  >
-                    {STYLE_LABELS[type]}
-                  </button>
-                </Popover.Close>
-              ))}
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
+              <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
+            </IconButton>
+          </Tooltip>
+          <Popover.Root
+            open={styleAddPopoverOpen}
+            onOpenChange={(open) => {
+              setStyleAddPopoverOpen(open);
+              if (!open) {
+                setActiveStyleType(null);
+              }
+            }}
+          >
+            <Popover.Trigger asChild>
+              <button
+                className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                type="button"
+              >
+                <Plus aria-hidden="true" className="h-3 w-3" />
+                Add
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                align="end"
+                className="z-50 w-[278px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                sideOffset={6}
+              >
+                <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
+                  <input
+                    aria-label="Search layer effects"
+                    className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+                    onChange={(event) => setStyleSearch(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        moveActiveStyle(1);
+                        return;
+                      }
+
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        moveActiveStyle(-1);
+                        return;
+                      }
+
+                      if (event.key === 'Enter' && activeVisibleStyle) {
+                        event.preventDefault();
+                        submitActiveStyle();
+                      }
+                    }}
+                    placeholder="Search layer effects..."
+                    ref={styleSearchInputRef}
+                    value={styleSearch}
+                  />
+                  <span className="numeric shrink-0 text-[10px] text-muted">
+                    {filteredStyleOptions.length}/{styleOptions.length}
+                  </span>
+                  {styleSearchActive ? (
+                    <button
+                      aria-label="Clear layer effect search"
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                      onClick={() => setStyleSearch('')}
+                      type="button"
+                    >
+                      <X aria-hidden="true" className="h-3 w-3" />
+                    </button>
+                  ) : null}
+                </div>
+                <div className="max-h-[360px] space-y-1 overflow-y-auto pr-1">
+                  {styleEmptyState ? (
+                    <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
+                      <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+                      <div className="text-[12px] font-medium text-secondary">{styleEmptyState.title}</div>
+                      <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{styleEmptyState.body}</div>
+                      <button
+                        className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        onClick={() => setStyleSearch('')}
+                        type="button"
+                      >
+                        {styleEmptyState.actionLabel}
+                      </button>
+                    </div>
+                  ) : null}
+                  {filteredStyleOptions.map((option) => {
+                    const active = option.type === activeStyleType;
+
+                    return (
+                      <Popover.Close asChild key={option.type}>
+                        <button
+                          aria-current={active ? 'true' : undefined}
+                          aria-label={'Add ' + option.label + ' layer effect. ' + option.description}
+                          className={clsx(
+                            'focus-ring block min-h-[54px] w-full rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
+                            active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                          )}
+                          onClick={() => submitStyleOption(option.type)}
+                          onMouseEnter={() => setActiveStyleType(option.type)}
+                          ref={active ? activeStyleButtonRef : undefined}
+                          type="button"
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[12px] font-medium">{option.label}</span>
+                            <span className="shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">
+                              {option.category}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 block text-[10px] leading-4 text-muted">{option.description}</span>
+                        </button>
+                      </Popover.Close>
+                    );
+                  })}
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-1">
@@ -493,72 +1187,214 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
             {preset.label}
           </button>
         ))}
+        {customLayerStylePresets.map((preset) => (
+          <span
+            className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
+            key={preset.id}
+          >
+            <button
+              className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
+              onClick={() => applyLayerStylePreset(preset.id)}
+              type="button"
+            >
+              {preset.label}
+            </button>
+            <button
+              aria-label={'Delete ' + preset.label}
+              className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+              onClick={() => setDeleteStylePresetId(preset.id)}
+              type="button"
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <Tooltip content="Save this layer's effects as a reusable preset" side="bottom">
+          <button
+            className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={styleCount === 0}
+            onClick={openSaveStyleDialog}
+            type="button"
+          >
+            + Save FX
+          </button>
+        </Tooltip>
       </div>
 
       {styles.length === 0 ? (
-        <div className="rounded border border-dashed border-border bg-input px-3 py-3 text-center text-[11px] text-muted">No layer effects</div>
+        <div className="rounded border border-dashed border-border bg-input px-3 py-4 text-center">
+          <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+          <div className="text-[12px] font-medium text-secondary">No layer effects yet</div>
+          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
+            Add a common finish, or use presets for full effect stacks.
+          </div>
+          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+            {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
+              <button
+                className="focus-ring h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                key={option.type}
+                onClick={() => addLayerStyle(option.type)}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
       ) : (
-        styles.map((style) => (
-          <div className="rounded border border-border bg-canvas p-2" key={style.id}>
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[12px] font-medium text-primary">{STYLE_LABELS[style.type]}</span>
-              <div className="flex items-center gap-1">
-                <button aria-label="Toggle effect" className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary" onClick={() => toggleLayerStyle(style.id)} type="button">
-                  {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                </button>
-                <button aria-label="Delete effect" className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger" onClick={() => deleteLayerStyle(style.id)} type="button">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+        styles.map((style) => {
+          const styleLabel = LAYER_STYLE_LABELS[style.type];
+          const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleLabel;
+          const duplicateStyleLabel = 'Duplicate ' + styleLabel;
+          const deleteStyleLabel = 'Delete ' + styleLabel;
+
+          return (
+            <div
+              className={clsx(
+                'rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
+                draggingStyleId === style.id && 'opacity-50',
+              )}
+              key={style.id}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                const sourceStyleId = event.dataTransfer.getData('application/x-gimpshop-layer-style') || draggingStyleId;
+
+                if (sourceStyleId) {
+                  reorderLayerStyle(layer.id, sourceStyleId, style.id);
+                }
+
+                setDraggingStyleId(null);
+              }}
+            >
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1">
+                  <button
+                    aria-label={'Drag ' + styleLabel}
+                    className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
+                    draggable
+                    onDragEnd={() => setDraggingStyleId(null)}
+                    onDragStart={(event) => {
+                      setDraggingStyleId(style.id);
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('application/x-gimpshop-layer-style', style.id);
+                    }}
+                    type="button"
+                  >
+                    <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] font-medium text-primary">{styleLabel}</div>
+                    <div className="truncate text-[10px] text-muted">{layerStyleMetaText(style)}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Tooltip content={toggleStyleLabel} side="left">
+                    <button
+                      aria-label={toggleStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary"
+                      onClick={() => toggleLayerStyle(style.id)}
+                      type="button"
+                    >
+                      {style.enabled ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={duplicateStyleLabel} side="left">
+                    <button
+                      aria-label={duplicateStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary"
+                      onClick={() => duplicateLayerStyle(style.id)}
+                      type="button"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={deleteStyleLabel} side="left">
+                    <button
+                      aria-label={deleteStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-danger"
+                      onClick={() => deleteLayerStyle(style.id)}
+                      type="button"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {STYLE_PARAM_SPECS[style.type].map((spec) => {
+                  const value = style.params[spec.name];
+
+                  if (spec.kind === 'color') {
+                    const hex = typeof value === 'string' ? value : '#000000';
+                    return (
+                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                        <span className="text-[11px] text-muted">{spec.label}</span>
+                        <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
+                          <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
+                          <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
+                        </label>
+                      </div>
+                    );
+                  }
+
+                  if (spec.kind === 'choice') {
+                    return (
+                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                        <span className="text-[11px] text-muted">{spec.label}</span>
+                        <Select label={spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
+                      </div>
+                    );
+                  }
+
+                  const numeric = typeof value === 'number' ? value : 0;
+                  return (
+                    <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2" key={spec.name}>
+                      <span className="text-[11px] text-muted">{spec.label}</span>
+                      <input
+                        className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
+                        max={spec.max}
+                        min={spec.min}
+                        onChange={(event) => setLayerStyleParam(style.id, spec.name, Number(event.currentTarget.value))}
+                        step={spec.step}
+                        type="range"
+                        value={numeric}
+                      />
+                      <span className="text-right text-[11px] tabular-nums text-secondary">{spec.step && spec.step < 1 ? numeric.toFixed(2) : Math.round(numeric)}</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-            <div className="space-y-1.5">
-              {STYLE_PARAM_SPECS[style.type].map((spec) => {
-                const value = style.params[spec.name];
-
-                if (spec.kind === 'color') {
-                  const hex = typeof value === 'string' ? value : '#000000';
-                  return (
-                    <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                      <span className="text-[11px] text-muted">{spec.label}</span>
-                      <label className="flex h-7 cursor-pointer items-center gap-2 rounded border border-border bg-input px-2">
-                        <input className="h-4 w-6 cursor-pointer rounded border border-border bg-transparent p-0" onChange={(event) => setLayerStyleParam(style.id, spec.name, event.currentTarget.value)} type="color" value={hex} />
-                        <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
-                      </label>
-                    </div>
-                  );
-                }
-
-                if (spec.kind === 'choice') {
-                  return (
-                    <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                      <span className="text-[11px] text-muted">{spec.label}</span>
-                      <Select label={spec.label} onChange={(next) => setLayerStyleParam(style.id, spec.name, next)} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
-                    </div>
-                  );
-                }
-
-                const numeric = typeof value === 'number' ? value : 0;
-                return (
-                  <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2" key={spec.name}>
-                    <span className="text-[11px] text-muted">{spec.label}</span>
-                    <input
-                      className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                      max={spec.max}
-                      min={spec.min}
-                      onChange={(event) => setLayerStyleParam(style.id, spec.name, Number(event.currentTarget.value))}
-                      step={spec.step}
-                      type="range"
-                      value={numeric}
-                    />
-                    <span className="text-right text-[11px] tabular-nums text-secondary">{spec.step && spec.step < 1 ? numeric.toFixed(2) : Math.round(numeric)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))
+          );
+        })
       )}
-    </div>
+      </div>
+      <SaveLayerStylePresetDialog
+        name={saveStyleName}
+        onNameChange={setSaveStyleName}
+        onOpenChange={setSaveStyleDialogOpen}
+        onSubmit={submitSaveStylePreset}
+        open={saveStyleDialogOpen}
+        styleCount={styleCount}
+      />
+      <ConfirmDialog
+        body={
+          stylePresetPendingDelete
+            ? 'Delete the custom layer effects preset "' + stylePresetPendingDelete.label + '"? This removes it from local storage.'
+            : 'Delete this custom layer effects preset? This removes it from local storage.'
+        }
+        confirmLabel="Delete Preset"
+        onConfirm={confirmDeleteStylePreset}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteStylePresetId(null);
+          }
+        }}
+        open={deleteStylePresetId !== null}
+        title="Delete Layer Effects Preset"
+      />
+    </>
   );
 }
 
@@ -567,6 +1403,7 @@ interface EffectRowProps {
   dragging: boolean;
   node: AdjustmentNode;
   onDelete: () => void;
+  onDuplicate: () => void;
   onDragEnd: () => void;
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
@@ -575,14 +1412,15 @@ interface EffectRowProps {
   onToggle: () => void;
 }
 
-function EffectRow({ active, dragging, node, onDelete, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle }: EffectRowProps) {
+function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle }: EffectRowProps) {
   const definition = getOpDefinition(node.type);
+  const rowMeta = effectRowMetaText(node);
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
 
   return (
     <div
       className={clsx(
-        'grid min-h-[38px] grid-cols-[22px_1fr_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
+        'grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
         dragging && 'opacity-50',
@@ -597,7 +1435,7 @@ function EffectRow({ active, dragging, node, onDelete, onDragEnd, onDragOver, on
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
       <button className="focus-ring min-w-0 rounded px-1 text-left" type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
-        <span className="block truncate text-[10px] text-muted">{definition.category}</span>
+        <span className="block truncate text-[10px] text-muted">{rowMeta}</span>
       </button>
       <Tooltip content={node.enabled ? 'Disable node' : 'Enable node'} side="left">
         <IconButton
@@ -610,6 +1448,18 @@ function EffectRow({ active, dragging, node, onDelete, onDragEnd, onDragOver, on
           size="sm"
         >
           <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip content="Duplicate node" side="left">
+        <IconButton
+          label="Duplicate node"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDuplicate();
+          }}
+          size="sm"
+        >
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         </IconButton>
       </Tooltip>
       <Tooltip content="Delete node" side="left">
@@ -656,7 +1506,7 @@ function NodeEditor({
   const commit = () => commitEffectParamChange(layerId, node.id);
   const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
-  const opacityPercent = Math.round((node.opacity ?? 1) * 100);
+  const opacityPercent = effectOpacityPercent(node);
 
   return (
     <div className="min-h-0 rounded border border-border bg-input">

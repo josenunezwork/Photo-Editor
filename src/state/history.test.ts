@@ -1,8 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   type Command,
+  type HistoryIcon,
   clearHistory,
   createHistoryState,
+  filterHistoryTimelineEntries,
+  historyEntryActionLabel,
+  historyEntryPhase,
+  historyIconForCommand,
+  historyPanelActionMeta,
+  historyPanelEmptyState,
+  historyPanelSearchMeta,
+  historyTimelineStats,
+  historyTimelineEntries,
   pushCommand,
   redoCommand,
   undoCommand,
@@ -37,6 +47,249 @@ describe('pushCommand / undo / redo', () => {
     h = redone.history;
     expect(redone.command?.label).toBe('a');
     expect(disposeA).not.toHaveBeenCalled();
+  });
+
+  it('keeps retained memory accounting for commands moved into redo', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('paint', undefined, { memoryBytes: 2048 }));
+    expect(h.estimatedMemoryBytes).toBe(2048);
+
+    h = undoCommand(h).history;
+    expect(h.undoStack).toHaveLength(0);
+    expect(h.redoStack).toHaveLength(1);
+    expect(h.estimatedMemoryBytes).toBe(2048);
+
+    h = redoCommand(h).history;
+    expect(h.undoStack).toHaveLength(1);
+    expect(h.redoStack).toHaveLength(0);
+    expect(h.estimatedMemoryBytes).toBe(2048);
+  });
+});
+
+describe('history timeline filtering', () => {
+  it('includes the opened-document baseline and preserves command indices', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Add layer'));
+    h = pushCommand(h, cmd('Paint stroke'));
+
+    expect(historyTimelineEntries(h).map((entry) => ({ index: entry.index, label: entry.label }))).toEqual([
+      { index: -1, label: 'Opened document' },
+      { index: 0, label: 'Add layer' },
+      { index: 1, label: 'Paint stroke' },
+    ]);
+  });
+
+  it('filters labels case-insensitively without renumbering entries', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Add layer'));
+    h = pushCommand(h, cmd('Paint stroke'));
+    h = pushCommand(h, cmd('Delete layer'));
+
+    const filtered = filterHistoryTimelineEntries(historyTimelineEntries(h), 'LAYER');
+
+    expect(filtered.map((entry) => ({ index: entry.index, label: entry.label }))).toEqual([
+      { index: 0, label: 'Add layer' },
+      { index: 2, label: 'Delete layer' },
+    ]);
+  });
+
+  it('returns every entry for a blank query', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Add layer'));
+
+    const entries = historyTimelineEntries(h);
+
+    expect(filterHistoryTimelineEntries(entries, '  ')).toEqual(entries);
+  });
+});
+
+describe('history panel empty state', () => {
+  it('explains the document requirement before a timeline exists', () => {
+    expect(historyPanelEmptyState({ filtering: false, hasDocument: false })).toEqual({
+      body: 'Open or create a document, then edits will appear as undoable states.',
+      kind: 'no-document',
+      title: 'No document',
+    });
+  });
+
+  it('offers search recovery when filtering hides every history row', () => {
+    expect(historyPanelEmptyState({ filtering: true, hasDocument: true, query: '  paint  ' })).toEqual({
+      body: 'No history states match "paint". Clear search to return to the full timeline.',
+      kind: 'clear-search',
+      title: 'No matching history',
+    });
+  });
+
+  it('keeps a safe fallback when filtering is active without query text', () => {
+    expect(historyPanelEmptyState({ filtering: true, hasDocument: true })).toEqual({
+      body: 'Clear the history search to return to the full timeline.',
+      kind: 'clear-search',
+      title: 'No matching history',
+    });
+  });
+
+  it('does not invent an empty state for a normal document timeline', () => {
+    expect(historyPanelEmptyState({ filtering: false, hasDocument: true })).toBeNull();
+  });
+});
+
+describe('history panel search metadata', () => {
+  it('explains the document requirement before history can be searched', () => {
+    expect(historyPanelSearchMeta(false, 0)).toEqual({
+      ariaLabel: 'Open or create a document to search history',
+      tooltip: 'Open or create a document to search history',
+    });
+  });
+
+  it('explains that edits create searchable history', () => {
+    expect(historyPanelSearchMeta(true, 1)).toEqual({
+      ariaLabel: 'Make an edit to build searchable history',
+      tooltip: 'Make an edit to build searchable history',
+    });
+  });
+
+  it('describes enabled history search', () => {
+    expect(historyPanelSearchMeta(true, 2)).toEqual({
+      ariaLabel: 'Search history',
+      tooltip: 'Search undo and redo history states',
+    });
+  });
+});
+
+describe('history panel action metadata', () => {
+  it('explains document requirements before history actions can run', () => {
+    const h = createHistoryState();
+
+    expect(historyPanelActionMeta('undo', h, false)).toEqual({
+      ariaLabel: 'Open or create a document to undo edits',
+      label: 'Undo',
+      tooltip: 'Open or create a document to undo edits',
+    });
+    expect(historyPanelActionMeta('redo', h, false)).toEqual({
+      ariaLabel: 'Open or create a document to redo edits',
+      label: 'Redo',
+      tooltip: 'Open or create a document to redo edits',
+    });
+    expect(historyPanelActionMeta('clear', h, false)).toEqual({
+      ariaLabel: 'Open or create a document to clear history',
+      label: 'Clear',
+      tooltip: 'Open or create a document to clear history',
+    });
+  });
+
+  it('describes empty document history actions without pretending they can run', () => {
+    const h = createHistoryState();
+
+    expect(historyPanelActionMeta('undo', h, true)).toEqual({
+      ariaLabel: 'No edits to undo',
+      label: 'Undo',
+      tooltip: 'No edits to undo',
+    });
+    expect(historyPanelActionMeta('redo', h, true)).toEqual({
+      ariaLabel: 'No edits to redo',
+      label: 'Redo',
+      tooltip: 'No edits to redo',
+    });
+    expect(historyPanelActionMeta('clear', h, true)).toEqual({
+      ariaLabel: 'No history to clear',
+      label: 'Clear',
+      tooltip: 'No history to clear',
+    });
+  });
+
+  it('names the next undo and redo command targets', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Add layer'));
+    h = pushCommand(h, cmd('Paint stroke'));
+    h = undoCommand(h).history;
+
+    expect(historyPanelActionMeta('undo', h, true)).toEqual({
+      ariaLabel: 'Undo Add layer',
+      label: 'Undo',
+      tooltip: 'Undo Add layer',
+    });
+    expect(historyPanelActionMeta('redo', h, true)).toEqual({
+      ariaLabel: 'Redo Paint stroke',
+      label: 'Redo',
+      tooltip: 'Redo Paint stroke',
+    });
+  });
+
+  it('summarizes the full undo and redo history when clearing', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Add layer'));
+    h = pushCommand(h, cmd('Paint stroke'));
+    h = undoCommand(h).history;
+
+    expect(historyPanelActionMeta('clear', h, true)).toEqual({
+      ariaLabel: 'Clear 2 history states from history',
+      label: 'Clear',
+      tooltip: 'Clear history (1 undo, 1 redo)',
+    });
+  });
+});
+
+describe('history timeline phase helpers', () => {
+  it('classifies rows relative to the active history index', () => {
+    expect(historyEntryPhase(-1, 1)).toBe('past');
+    expect(historyEntryPhase(1, 1)).toBe('current');
+    expect(historyEntryPhase(2, 1)).toBe('future');
+  });
+
+  it('describes the jump action for each row phase', () => {
+    expect(historyEntryActionLabel(0, 2)).toBe('Undo to this state');
+    expect(historyEntryActionLabel(2, 2)).toBe('Current state');
+    expect(historyEntryActionLabel(3, 2)).toBe('Redo to this state');
+  });
+});
+
+describe('history command icons', () => {
+  it('uses the opened-document file icon and honors explicit command icons', () => {
+    expect(historyIconForCommand(null)).toBe('file');
+    expect(historyIconForCommand(cmd('Paint stroke', undefined, { icon: 'file' }))).toBe('file');
+  });
+
+  it('classifies common editor commands by semantic family', () => {
+    const cases: Array<[string, HistoryIcon]> = [
+      ['Paint stroke', 'brush'],
+      ['Bucket fill', 'fill'],
+      ['Apply Gradient Map', 'adjustment'],
+      ['Delete layer mask', 'mask'],
+      ['Add mask from selection', 'mask'],
+      ['Select all', 'selection'],
+      ['Feather selection', 'selection'],
+      ['Crop to Selection', 'transform'],
+      ['Canvas size', 'transform'],
+      ['Save Project', 'file'],
+      ['Paste / Place Image', 'file'],
+      ['Change layer opacity', 'layer'],
+      ['Group layer', 'layer'],
+      ['Change effect opacity', 'adjustment'],
+      ['Reorder layer effect', 'adjustment'],
+      ['Apply Neon Glow', 'adjustment'],
+    ];
+
+    for (const [label, icon] of cases) {
+      expect(historyIconForCommand(cmd(label))).toBe(icon);
+    }
+  });
+});
+
+describe('history timeline stats', () => {
+  it('summarizes undo, redo, and retained snapshot memory', () => {
+    let h = createHistoryState(12, 4096);
+    h = pushCommand(h, cmd('paint', undefined, { memoryBytes: 1024 }));
+    h = pushCommand(h, cmd('erase', undefined, { memoryBytes: 512 }));
+    h = undoCommand(h).history;
+
+    expect(historyTimelineStats(h)).toEqual({
+      undoCount: 1,
+      redoCount: 1,
+      totalCommandCount: 2,
+      retainedMemoryBytes: 1536,
+      maxDepth: 12,
+      maxMemoryBytes: 4096,
+    });
   });
 });
 

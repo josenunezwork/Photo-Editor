@@ -5,6 +5,8 @@ export interface OpPresetNode {
   params?: Record<string, AdjustmentParamValue>;
   /** Optional per-node effect strength 0..1 (Fade). Defaults to 1 when omitted. */
   opacity?: number;
+  /** Optional disabled/bypassed state. Defaults to enabled when omitted. */
+  enabled?: boolean;
 }
 
 export interface OpPreset {

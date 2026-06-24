@@ -10,8 +10,9 @@ The project goal is not a toy editor. The editor should feel like a polished pro
 - **Non-destructive GEGL-style node graph.** 50 adjustment/filter operations across eight categories run as an editable per-layer effect stack; nothing is baked into pixels, and each effect has an Opacity (Fade) control.
 - **Faithful image-processing math.** Tone, color, blend, and filter behavior follows the documented formulas in [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md).
 - **Bounded, leak-free GPU memory.** Undo/redo snapshots are tracked as history-owned GPU textures and released exactly when a command leaves history, with a memory cap that trims under pressure — no per-stroke leak.
+- **Global command palette.** A Cmd/Ctrl+K fuzzy launcher searches and runs every menu command, adjustment, filter, and tool from one dialog, with curated synonyms (e.g. "resize"→Image Size, "grayscale"→Desaturate, "soften"→Gaussian Blur). The command list is generated from the same data-driven menus and tool registry, so it stays in sync automatically and inherits each action's shortcut hint and enabled/disabled state.
 - **100% client-side.** No backend, server, or native dependencies; a complete editor that runs entirely in the browser, including a native `.gimpshop` project format (zip + manifest).
-- **Tested and audited.** 290+ Vitest unit tests over the pure-function core, a multi-agent adversarial code audit, and TypeScript `strict` throughout.
+- **Tested and audited.** 700+ Vitest unit tests over the pure-function core, a multi-agent adversarial code audit, and TypeScript `strict` throughout.
 
 ## Current Status
 
@@ -28,6 +29,7 @@ At a high level, the app currently includes:
 - Selections (marquee/lasso/wand), mask editing, brush/pencil/eraser, bucket, gradient, crop, move, transform, color picker, zoom, and hand tools.
 - Open/place/paste, export to PNG/JPEG/WebP with scale, background/matte, and quality controls, copy-to-clipboard, and a native `.gimpshop` project format.
 - Undo/redo command history with memory-bounded, leak-free GPU snapshots; history navigation; dirty tracking; recent-file metadata; and custom presets.
+- A Cmd/Ctrl+K command palette with fuzzy search, keyboard navigation, and match highlighting over every menu command, adjustment, filter, and tool.
 
 ## Run Locally
 
@@ -57,7 +59,7 @@ Useful scripts:
 
 ## Testing & Quality
 
-- **290 unit tests** (Vitest) cover the pure-function core: color management (sRGB↔linear, HSV), tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry, command-history semantics, project serialization, flood-fill selection, and gradient sampling. Run them with `npm test`.
+- **700+ unit tests** (Vitest) cover the pure-function core: color management (sRGB↔linear, HSV), tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry, command-history semantics, project serialization, flood-fill selection, gradient sampling, and command-palette fuzzy matching/ranking/synonyms. Run them with `npm test`.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — e.g. every operation is reachable from a menu category, and every preset references a real op with valid params — which catches the "silently dropped from the UI / project file" class of bug at build time.
 - **History tests** prove undo/redo snapshots are released exactly when a command leaves history permanently (trim, redo-clear, clear) and never during ordinary undo/redo, guarding against both leaks and use-after-free.
 - TypeScript runs in `strict` mode with no `any` in committed code; `npm run build` (tsc + Vite) must be clean.

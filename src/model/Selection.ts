@@ -307,6 +307,10 @@ export function featherSelection(selection: Selection, radius: number, edgeLock 
   return createSelectionFromMask(selection.width, selection.height, blurred, radius);
 }
 
+export function applyFeatherRadius(selection: Selection, radius: number, edgeLock = true): Selection {
+  return radius > 0 ? featherSelection(selection, radius, edgeLock) : selection;
+}
+
 export function growSelection(selection: Selection, radius: number): Selection {
   return morphSelection(selection, Math.max(0, Math.round(radius)), 'max', false);
 }

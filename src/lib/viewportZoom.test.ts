@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  clampZoomPercent,
+  formatZoomPercent,
+  nextZoomPercent,
+  parseZoomPercentInput,
+  viewportZoomActionLabel,
+  viewportZoomActionTooltip,
+  viewportZoomInputMeta,
+} from './viewportZoom';
+
+describe('clampZoomPercent', () => {
+  it('clamps typed percentages to the editor zoom bounds', () => {
+    expect(clampZoomPercent(1)).toBe(2);
+    expect(clampZoomPercent(250)).toBe(250);
+    expect(clampZoomPercent(9000)).toBe(6400);
+  });
+
+  it('falls back to actual size for non-finite percentages', () => {
+    expect(clampZoomPercent(Number.NaN)).toBe(100);
+    expect(clampZoomPercent(Number.POSITIVE_INFINITY)).toBe(100);
+  });
+});
+
+describe('formatZoomPercent', () => {
+  it('formats zoom scale as a rounded percent string', () => {
+    expect(formatZoomPercent(1)).toBe('100');
+    expect(formatZoomPercent(1.256)).toBe('126');
+  });
+});
+
+describe('parseZoomPercentInput', () => {
+  it('accepts plain percent numbers and optional percent signs', () => {
+    expect(parseZoomPercentInput('200')).toBe(200);
+    expect(parseZoomPercentInput('  83% ')).toBe(83);
+  });
+
+  it('rejects blank and non-numeric zoom input', () => {
+    expect(parseZoomPercentInput('')).toBeNull();
+    expect(parseZoomPercentInput('zoom')).toBeNull();
+  });
+
+  it('clamps parsed zoom input to editor bounds', () => {
+    expect(parseZoomPercentInput('1')).toBe(2);
+    expect(parseZoomPercentInput('9000')).toBe(6400);
+  });
+});
+
+describe('nextZoomPercent', () => {
+  it('steps zoom percentages by the editor zoom factor', () => {
+    expect(nextZoomPercent(1, 'in')).toBe(120);
+    expect(nextZoomPercent(1, 'out')).toBe(83);
+  });
+
+  it('clamps to the editor zoom bounds', () => {
+    expect(nextZoomPercent(64, 'in')).toBe(6400);
+    expect(nextZoomPercent(0.02, 'out')).toBe(2);
+  });
+
+  it('falls back to actual size when the current zoom is not finite', () => {
+    expect(nextZoomPercent(Number.NaN, 'in')).toBe(120);
+    expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(83);
+  });
+});
+
+describe('viewport zoom control metadata', () => {
+  it('uses direct action labels when a document is open', () => {
+    expect(viewportZoomActionLabel('zoom-out', true)).toBe('Zoom out');
+    expect(viewportZoomActionTooltip('zoom-out', true, 'Cmd+-')).toBe('Zoom out (Cmd+-)');
+    expect(viewportZoomActionTooltip('fit', true, 'Cmd+0')).toBe('Fit on screen (Cmd+0)');
+    expect(viewportZoomActionTooltip('actual-size', true, 'Cmd+1')).toBe('Actual size (Cmd+1)');
+  });
+
+  it('explains no-document disabled zoom actions without advertising shortcuts', () => {
+    expect(viewportZoomActionLabel('zoom-out', false)).toBe('Open a document to zoom out');
+    expect(viewportZoomActionTooltip('zoom-out', false, 'Cmd+-')).toBe('Open a document to zoom out');
+    expect(viewportZoomActionLabel('zoom-in', false)).toBe('Open a document to zoom in');
+    expect(viewportZoomActionTooltip('fit', false, 'Cmd+0')).toBe('Open a document to fit on screen');
+    expect(viewportZoomActionTooltip('actual-size', false, 'Cmd+1')).toBe('Open a document to view actual size');
+  });
+
+  it('builds input metadata for enabled and disabled zoom fields', () => {
+    expect(viewportZoomInputMeta(true)).toEqual({
+      ariaLabel: 'Canvas zoom percentage',
+      tooltip: 'Type a zoom percentage, then press Enter',
+    });
+    expect(viewportZoomInputMeta(false)).toEqual({
+      ariaLabel: 'Open a document to edit canvas zoom',
+      tooltip: 'Open a document to edit zoom',
+    });
+  });
+});

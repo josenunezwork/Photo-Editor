@@ -1,24 +1,64 @@
-import type { InputHTMLAttributes } from 'react';
+import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
 
 import { clsx } from 'clsx';
 
+import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
+import { Tooltip } from './Tooltip';
+
 interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  disabledTooltip?: ReactNode;
   label: string;
+  tooltip?: ReactNode;
+  tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
 
-export function NumberInput({ label, className, ...props }: NumberInputProps) {
-  return (
-    <label className="flex items-center gap-2 text-[11px] text-secondary">
+export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(function NumberInput({
+  disabledTooltip,
+  label,
+  className,
+  tooltip,
+  tooltipSide = 'bottom',
+  ...props
+}, ref) {
+  const disabled = Boolean(props.disabled);
+  const inputClassName = clsx(
+    'focus-ring numeric h-7 w-full rounded border border-border bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input',
+    disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
+    className,
+  );
+  const disabledTooltipContent = disabledTooltip ?? tooltip;
+
+  if (disabled && disabledTooltipContent) {
+    const displayValue = numberInputDisplayValue(props.value, props.placeholder);
+
+    return (
+      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
+        <label
+          aria-disabled="true"
+          aria-label={numberInputDisabledLabel(label, props['aria-label'], displayValue)}
+          aria-valuetext={displayValue || undefined}
+          className="focus-ring flex items-center gap-2 text-[11px] text-secondary"
+          ref={ref}
+          role="spinbutton"
+          tabIndex={0}
+        >
+          <span className="w-8 text-muted">{label}</span>
+          <span className={inputClassName}>{displayValue}</span>
+        </label>
+      </Tooltip>
+    );
+  }
+
+  const control = (
+    <label className="flex items-center gap-2 text-[11px] text-secondary" ref={ref}>
       <span className="w-8 text-muted">{label}</span>
       <input
-        className={clsx(
-          'focus-ring numeric h-7 w-full rounded border border-border bg-input px-2 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover',
-          className,
-        )}
+        className={inputClassName}
         type="number"
         {...props}
       />
     </label>
   );
-}
 
+  return tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{control}</Tooltip> : control;
+});

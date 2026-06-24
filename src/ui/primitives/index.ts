@@ -1,9 +1,12 @@
 export { Dialog } from './Dialog';
+export { ConfirmDialog } from './ConfirmDialog';
 export { Dropdown, SubmenuIndicator } from './Dropdown';
 export type { DropdownItem } from './Dropdown';
 export { IconButton } from './IconButton';
+export { TooltipIconButton } from './TooltipIconButton';
 export { NumberInput } from './NumberInput';
 export { Panel, PanelHeader } from './Panel';
+export { SearchInput } from './SearchInput';
 export { Select } from './Select';
 export type { SelectOption, SelectOptionGroup } from './Select';
 export { Separator } from './Separator';

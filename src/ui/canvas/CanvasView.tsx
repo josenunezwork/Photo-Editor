@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 
-import { FilePlus2, FolderOpen, Maximize2, Sparkles } from 'lucide-react';
+import { Blend, Check, ClipboardPaste, FilePlus2, FolderOpen, Grid3X3, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
-import { Compositor } from '@/engine/Compositor';
+import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import {
-  featherSelection,
+  applyFeatherRadius,
   createSelectionFromMask,
   rasterizeEllipse,
   rasterizePolygon,
@@ -16,16 +16,34 @@ import {
   type Selection,
 } from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
+import {
+  canvasHudToggleLabel,
+  canvasHudToggleTooltip,
+  canvasHudZoomActionLabel,
+  canvasHudZoomActionTooltip,
+  canvasHudZoomInputMeta,
+} from '@/lib/canvasHud';
 import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
-import { useEditorStore, type CursorPosition, type LayerThumbnail } from '@/state/editorStore';
-import { Dialog, IconButton, Tooltip } from '@/ui/primitives';
+import { DOCUMENT_SIZE_PRESETS } from '@/lib/documentPresets';
+import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta } from '@/lib/emptyCanvas';
+import type { RecentFileEntry } from '@/lib/recent';
+import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
+import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
-import { isEditableTarget } from '@/lib/keymap';
+import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle, type RectResizeHandle } from '@/lib/rect';
+import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
+import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary } from '@/lib/selectionHud';
+import { isEditableTarget, SHORTCUTS } from '@/lib/keymap';
+import { brushCursorMetrics } from '@/lib/brushCursor';
+import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
+import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
 import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
-import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
   isGimpshopProjectFile,
@@ -59,6 +77,17 @@ interface StrokeSession {
   stroke: BrushStroke;
 }
 
+interface CloneSession {
+  pointerId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: BrushStroke;
+  sourcePixels: ExportPixelBuffer;
+  sampleOffset: LocalPoint;
+}
+
 interface MoveSession {
   pointerId: number;
   before: EditorDocument;
@@ -67,11 +96,21 @@ interface MoveSession {
   offset: LocalPoint;
 }
 
+type RectDragKind = 'draw' | 'move' | RectResizeHandle;
+
+interface RectDragSession {
+  pointerId: number;
+  kind: RectDragKind;
+  start: LocalPoint;
+  baseRect: RectShape;
+}
+
 interface RectInteraction {
   type: 'marquee' | 'crop';
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
+  drag?: RectDragSession;
 }
 
 interface TransformInteraction {
@@ -101,6 +140,8 @@ interface GradientInteraction {
 
 type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteraction | GradientInteraction | null;
 type FilePickerMode = 'open' | 'place';
+
+const RULER_TOP_HEIGHT = 24;
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -140,6 +181,36 @@ function firstOpenableFile(fileList: FileList | File[]): File | null {
   return Array.from(fileList).find((file) => isGimpshopProjectFile(file) || isSupportedImageFile(file)) ?? null;
 }
 
+function normalizeProjectFileName(name: string): string {
+  const withoutExtension = name.trim().replace(/(?:\.gimpshop)+$/i, '');
+  return sanitizeFileName(withoutExtension) + '.gimpshop';
+}
+
+function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
+  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp)$/i, '');
+  return sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
+}
+
+async function readImageFileFromClipboard(): Promise<File | null> {
+  if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
+    throw new Error('Reading images from the clipboard is not supported in this browser.');
+  }
+
+  const items = await navigator.clipboard.read();
+
+  for (const item of items) {
+    const type = item.types.find((candidate) => candidate.startsWith('image/'));
+
+    if (type) {
+      const blob = await item.getType(type);
+      const extension = type.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+      return new File([blob], `Clipboard Image.${extension}`, { type });
+    }
+  }
+
+  return null;
+}
+
 function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   for (const layer of layers) {
     layer.bitmap?.close();
@@ -151,31 +222,39 @@ function activeRasterLayer(document: EditorDocument | null): Layer | null {
   return layer?.type === 'raster' && !layer.locked ? layer : null;
 }
 
-function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean): RectShape {
-  let x0 = a.x;
-  let y0 = a.y;
-  let x1 = b.x;
-  let y1 = b.y;
+function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
+  if (aspectRatio === '1:1') return 1;
+  if (aspectRatio === '4:3') return 4 / 3;
+  if (aspectRatio === '3:2') return 3 / 2;
+  if (aspectRatio === '16:9') return 16 / 9;
+  return null;
+}
 
-  if (shiftKey) {
-    const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-    x1 = x0 + Math.sign(x1 - x0 || 1) * size;
-    y1 = y0 + Math.sign(y1 - y0 || 1) * size;
+function recentKindLabel(kind: RecentFileEntry['kind']): string {
+  if (kind === 'project') {
+    return 'Project';
   }
 
-  if (altKey) {
-    x0 = a.x - (x1 - a.x);
-    y0 = a.y - (y1 - a.y);
+  if (kind === 'export') {
+    return 'Export';
   }
 
-  const x = Math.min(x0, x1);
-  const y = Math.min(y0, y1);
-  return {
-    x,
-    y,
-    w: Math.abs(x1 - x0),
-    h: Math.abs(y1 - y0),
-  };
+  return 'Image';
+}
+
+function formatRecentTime(timestamp: number): string {
+  if (!Number.isFinite(timestamp)) {
+    return '-';
+  }
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(timestamp));
+}
+
+function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean, aspectRatio: number | null = null): RectShape {
+  return constrainedRectFromPoints(a, b, { aspectRatio, fromCenter: altKey, square: shiftKey });
 }
 
 function layerRect(layer: Layer): RectShape {
@@ -279,6 +358,126 @@ function rectHasArea(rect: RectShape): boolean {
   return rect.w >= 1 && rect.h >= 1;
 }
 
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+
+function cropHandlePoint(rect: RectShape, handle: RectResizeHandle): LocalPoint {
+  const centerX = rect.x + rect.w * 0.5;
+  const centerY = rect.y + rect.h * 0.5;
+
+  switch (handle) {
+    case 'nw':
+      return { x: rect.x, y: rect.y };
+    case 'n':
+      return { x: centerX, y: rect.y };
+    case 'ne':
+      return { x: rect.x + rect.w, y: rect.y };
+    case 'e':
+      return { x: rect.x + rect.w, y: centerY };
+    case 'se':
+      return { x: rect.x + rect.w, y: rect.y + rect.h };
+    case 's':
+      return { x: centerX, y: rect.y + rect.h };
+    case 'sw':
+      return { x: rect.x, y: rect.y + rect.h };
+    case 'w':
+      return { x: rect.x, y: centerY };
+  }
+}
+
+function hitCropTarget(rect: RectShape, point: LocalPoint, zoom: number): RectDragKind | null {
+  const handleRadius = 8 / Math.max(zoom, 0.001);
+
+  for (const handle of CROP_RESIZE_HANDLES) {
+    const handlePoint = cropHandlePoint(rect, handle);
+
+    if (Math.abs(point.x - handlePoint.x) <= handleRadius && Math.abs(point.y - handlePoint.y) <= handleRadius) {
+      return handle;
+    }
+  }
+
+  if (point.x >= rect.x && point.y >= rect.y && point.x <= rect.x + rect.w && point.y <= rect.y + rect.h) {
+    return 'move';
+  }
+
+  return null;
+}
+
+function isCropResizeHandle(kind: RectDragKind): kind is RectResizeHandle {
+  return kind !== 'draw' && kind !== 'move';
+}
+
+function cropCursorClass(target: RectDragKind | null): string | null {
+  switch (target) {
+    case 'move':
+      return 'cursor-crop-move';
+    case 'n':
+    case 's':
+      return 'cursor-crop-ns';
+    case 'e':
+    case 'w':
+      return 'cursor-crop-ew';
+    case 'ne':
+    case 'sw':
+      return 'cursor-crop-nesw';
+    case 'nw':
+    case 'se':
+      return 'cursor-crop-nwse';
+    case 'draw':
+      return 'cursor-crosshair';
+    default:
+      return null;
+  }
+}
+
+function CropGeometryInput({
+  label,
+  max,
+  onValue,
+  value,
+}: {
+  label: string;
+  max: number;
+  onValue: (value: number) => void;
+  value: number;
+}) {
+  return (
+    <label className="flex items-center gap-1 text-[10px] text-muted">
+      <span>{label}</span>
+      <input
+        className="focus-ring numeric h-7 w-14 rounded border border-border bg-input px-1.5 text-right text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+        max={max}
+        min={0}
+        onChange={(event) => {
+          const nextValue = event.currentTarget.valueAsNumber;
+
+          if (Number.isFinite(nextValue)) {
+            onValue(nextValue);
+          }
+        }}
+        step={1}
+        type="number"
+        value={value}
+      />
+    </label>
+  );
+}
+
+function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
+  return target === 'foreground' ? 'FG' : 'BG';
+}
+
+function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
+  return source === 'merged' ? 'Merged' : 'Layer';
+}
+
+function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
+  return sampleSize === 1 ? 'Point' : sampleSize.toString() + 'x' + sampleSize.toString();
+}
+
 function selectionValue(selection: Selection | null, x: number, y: number): number {
   if (!selection) {
     return 1;
@@ -316,6 +515,157 @@ function coverageFromSelection(
   return coverageToTextureBytes(data);
 }
 
+function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
+  if (documentSelection?.bounds === null) {
+    return null;
+  }
+
+  const layerDocBounds = {
+    x: layer.offset.x,
+    y: layer.offset.y,
+    w: layer.size.w,
+    h: layer.size.h,
+  };
+  const region = documentSelection?.bounds
+    ? intersectRects(layerDocBounds, documentSelection.bounds)
+    : layerDocBounds;
+
+  if (!region || region.w < 1 || region.h < 1) {
+    return null;
+  }
+
+  const data = new Uint8Array(region.w * region.h * 4);
+
+  for (let y = 0; y < region.h; y += 1) {
+    for (let x = 0; x < region.w; x += 1) {
+      const docX = region.x + x;
+      const docY = region.y + y;
+      const localX = docX - layer.offset.x;
+      const localY = docY - layer.offset.y;
+      const coverage = selectionValue(documentSelection, docX, docY);
+
+      if (coverage <= 0 || localX < 0 || localY < 0 || localX >= source.width || localY >= source.height) {
+        continue;
+      }
+
+      const sourceOffset = (localY * source.width + localX) * 4;
+      const targetOffset = (y * region.w + x) * 4;
+      data[targetOffset] = source.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
+    }
+  }
+
+  return { width: region.w, height: region.h, data };
+}
+
+function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {
+  const data = new Float32Array(target.width * target.height);
+
+  for (let y = 0; y < target.height; y += 1) {
+    for (let x = 0; x < target.width; x += 1) {
+      data[y * target.width + x] = selectionValue(documentSelection, target.offset.x + x, target.offset.y + y);
+    }
+  }
+
+  return coverageToTextureBytes(data);
+}
+
+function clonePixelsFromStroke(stroke: BrushStroke, source: ExportPixelBuffer, sampleOffset: LocalPoint): Uint8Array {
+  const data = new Uint8Array(stroke.width * stroke.height * 4);
+
+  for (let y = 0; y < stroke.height; y += 1) {
+    for (let x = 0; x < stroke.width; x += 1) {
+      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
+
+      if (coverage <= 0) {
+        continue;
+      }
+
+      const sx = Math.floor(x + sampleOffset.x);
+      const sy = Math.floor(y + sampleOffset.y);
+
+      if (sx < 0 || sy < 0 || sx >= source.width || sy >= source.height) {
+        continue;
+      }
+
+      const sourceOffset = (sy * source.width + sx) * 4;
+      const targetOffset = (y * stroke.width + x) * 4;
+      data[targetOffset] = source.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
+    }
+  }
+
+  return data;
+}
+
+function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampleSize: number): RgbaColor | null {
+  const centerX = Math.floor(x);
+  const centerY = Math.floor(y);
+
+  if (centerX < 0 || centerY < 0 || centerX >= pixels.width || centerY >= pixels.height) {
+    return null;
+  }
+
+  const radius = Math.floor(Math.max(1, sampleSize) / 2);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let a = 0;
+  let count = 0;
+
+  for (let sampleY = centerY - radius; sampleY <= centerY + radius; sampleY += 1) {
+    if (sampleY < 0 || sampleY >= pixels.height) {
+      continue;
+    }
+
+    for (let sampleX = centerX - radius; sampleX <= centerX + radius; sampleX += 1) {
+      if (sampleX < 0 || sampleX >= pixels.width) {
+        continue;
+      }
+
+      const offset = (sampleY * pixels.width + sampleX) * 4;
+      r += pixels.data[offset] ?? 0;
+      g += pixels.data[offset + 1] ?? 0;
+      b += pixels.data[offset + 2] ?? 0;
+      a += pixels.data[offset + 3] ?? 255;
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    return null;
+  }
+
+  return {
+    r: r / count / 255,
+    g: g / count / 255,
+    b: b / count / 255,
+    a: a / count / 255,
+  };
+}
+
+function intersectRects(a: RectShape, b: RectShape): RectShape | null {
+  const x0 = Math.max(a.x, b.x);
+  const y0 = Math.max(a.y, b.y);
+  const x1 = Math.min(a.x + a.w, b.x + b.w);
+  const y1 = Math.min(a.y + a.h, b.y + b.h);
+
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+
+  return {
+    x: x0,
+    y: y0,
+    w: x1 - x0,
+    h: y1 - y0,
+  };
+}
+
 function updateLayerOffset(document: EditorDocument, layerId: string, offset: LocalPoint): EditorDocument {
   return updateLayer(document, layerId, (layer) => ({ ...layer, offset }));
 }
@@ -342,6 +692,60 @@ function layerSelectionToDocument(document: EditorDocument, layer: Layer, select
   }
 
   return createSelectionFromMask(document.width, document.height, data, selection.feather);
+}
+
+function RulerOverlay({
+  horizontalTicks,
+  verticalTicks,
+}: {
+  horizontalTicks: RulerTick[];
+  verticalTicks: RulerTick[];
+}) {
+  return (
+    <>
+      <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel/85 backdrop-blur-sm">
+        <div className="absolute inset-y-0 left-0 z-10 w-7 border-r border-strong bg-panel-raised/90" />
+        {horizontalTicks.map((tick) => (
+          <div
+            className="absolute bottom-0 w-px bg-border"
+            key={'x-' + tick.value.toString()}
+            style={{ height: tick.major ? 12 : 6, left: tick.position }}
+          />
+        ))}
+        {horizontalTicks.map((tick) => (
+          tick.label ? (
+            <span
+              className="numeric absolute top-1 -translate-x-1/2 text-[10px] text-muted"
+              key={'x-label-' + tick.value.toString()}
+              style={{ left: tick.position }}
+            >
+              {tick.label}
+            </span>
+          ) : null
+        ))}
+      </div>
+      <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel/85 backdrop-blur-sm">
+        {verticalTicks.map((tick) => (
+          <div
+            className="absolute right-0 h-px bg-border"
+            key={'y-' + tick.value.toString()}
+            style={{ top: tick.position - RULER_TOP_HEIGHT, width: tick.major ? 12 : 6 }}
+          />
+        ))}
+        {verticalTicks.map((tick) => (
+          tick.label ? (
+            <span
+              className="numeric absolute right-3 origin-center -translate-y-1/2 -rotate-90 text-[10px] text-muted"
+              key={'y-label-' + tick.value.toString()}
+              style={{ top: tick.position - RULER_TOP_HEIGHT }}
+            >
+              {tick.label}
+            </span>
+          ) : null
+        ))}
+      </div>
+    </>
+  );
 }
 
 function drawMarchingAnts(
@@ -397,11 +801,15 @@ export function CanvasView() {
   const compositorRef = useRef<Compositor | null>(null);
   const panRef = useRef<PanState | null>(null);
   const strokeRef = useRef<StrokeSession | null>(null);
+  const cloneRef = useRef<CloneSession | null>(null);
+  const cloneSourceRef = useRef<LocalPoint | null>(null);
+  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
   const commitCropRef = useRef<((rect: RectShape) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const lastCursorRef = useRef<CursorPosition | null>(null);
   const spacePressedRef = useRef(false);
+  const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
@@ -418,10 +826,15 @@ export function CanvasView() {
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
   const showRulers = useEditorStore((state) => state.showRulers);
+  const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const toggleRulers = useEditorStore((state) => state.toggleRulers);
+  const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const setDocument = useEditorStore((state) => state.setDocument);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
+  const recentFiles = useEditorStore((state) => state.recentFiles);
   const setViewport = useEditorStore((state) => state.setViewport);
+  const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
@@ -436,7 +849,11 @@ export function CanvasView() {
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+  const recordPickedColor = useEditorStore((state) => state.recordPickedColor);
+  const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const applySelection = useEditorStore((state) => state.applySelection);
+  const selectNone = useEditorStore((state) => state.selectNone);
+  const invertSelection = useEditorStore((state) => state.invertSelection);
   const previewDocument = useEditorStore((state) => state.previewDocument);
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const commitCompletedResourceCommand = useEditorStore((state) => state.commitCompletedResourceCommand);
@@ -446,15 +863,35 @@ export function CanvasView() {
   const [dragActive, setDragActive] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
+  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
+  const currentZoomPercent = formatZoomPercent(viewport.zoom);
+  const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
   useEffect(() => {
     latestRef.current = { document, viewport, canvasSize };
     dirtyRef.current = true;
   }, [document, viewport, canvasSize]);
+
+  useEffect(() => {
+    cloneSourceRef.current = null;
+    cloneAlignedOffsetRef.current = null;
+    cloneRef.current = null;
+  }, [document?.id]);
+
+  useEffect(() => {
+    cloneAlignedOffsetRef.current = null;
+    cloneRef.current = null;
+  }, [document?.activeLayerId]);
+
+  useEffect(() => {
+    cloneAlignedOffsetRef.current = null;
+    cloneRef.current = null;
+  }, [toolOptions.cloneSampleMerged]);
 
   useEffect(() => {
     const titleName = document?.name ?? 'GIMPshop Web';
@@ -521,8 +958,8 @@ export function CanvasView() {
         replaceMask: (sourceId, layerId) => compositor.replaceMaskTexture(sourceId, layerId),
         uploadMask: (layerId, width, height, data) => compositor.resources.uploadMaskData(layerId, width, height, data),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
-        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase) =>
-          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase),
+        applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode) =>
+          compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode),
         applyImage: (layerId, kind, width, height, pixels, opacity) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
@@ -662,6 +1099,73 @@ export function CanvasView() {
       }
     };
 
+    const drawRectMeasurement = (rect: RectShape) => {
+      if (rect.w < 1 || rect.h < 1) {
+        return;
+      }
+
+      const a = toScreen({ x: rect.x, y: rect.y });
+      const w = rect.w * viewport.zoom;
+      const h = rect.h * viewport.zoom;
+      const label = Math.round(rect.w).toString() + ' x ' + Math.round(rect.h).toString() + ' px';
+      const padX = 6;
+      const height = 20;
+
+      context.font = '11px Inter, system-ui, sans-serif';
+      context.textBaseline = 'middle';
+
+      const width = Math.ceil(context.measureText(label).width) + padX * 2;
+      let x = a.x + w + 8;
+      let y = a.y + h + 8;
+
+      if (x + width > canvasSize.width - 8 && a.x - width - 8 >= 8) {
+        x = a.x - width - 8;
+      }
+
+      if (y + height > canvasSize.height - 8 && a.y - height - 8 >= 8) {
+        y = a.y - height - 8;
+      }
+
+      x = Math.min(Math.max(8, canvasSize.width - width - 8), Math.max(8, x));
+      y = Math.min(Math.max(8, canvasSize.height - height - 8), Math.max(8, y));
+
+      context.setLineDash([]);
+      context.fillStyle = 'rgba(31,31,34,0.94)';
+      context.strokeStyle = 'rgba(58,58,66,0.95)';
+      context.lineWidth = 1;
+      context.fillRect(x, y, width, height);
+      context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+      context.fillStyle = '#ececf0';
+      context.fillText(label, x + padX, y + height / 2);
+    };
+
+    const drawCropShield = (rect: RectShape) => {
+      if (!document) {
+        return;
+      }
+
+      const crop = clampRectToDocument(rect, document);
+
+      if (!rectHasArea(crop)) {
+        return;
+      }
+
+      const documentOrigin = toScreen({ x: 0, y: 0 });
+      const documentWidth = document.width * viewport.zoom;
+      const documentHeight = document.height * viewport.zoom;
+      const cropOrigin = toScreen({ x: crop.x, y: crop.y });
+      const cropWidth = crop.w * viewport.zoom;
+      const cropHeight = crop.h * viewport.zoom;
+
+      context.save();
+      context.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      context.beginPath();
+      context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
+      context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
+      context.fill('evenodd');
+      context.restore();
+    };
+
     const drawTransformedRect = (rect: RectShape, rotation: number, accent = '#5a98ff') => {
       const corners = rotatedRectCorners(rect, rotation).map(toScreen);
       const first = corners[0];
@@ -704,9 +1208,182 @@ export function CanvasView() {
       }
     };
 
+    const drawPixelGrid = () => {
+      if (!document || !showPixelGrid || viewport.zoom < 8) {
+        return;
+      }
+
+      const left = viewport.panX;
+      const top = viewport.panY;
+      const right = viewport.panX + document.width * viewport.zoom;
+      const bottom = viewport.panY + document.height * viewport.zoom;
+      const startX = Math.max(0, Math.floor((0 - viewport.panX) / viewport.zoom));
+      const endX = Math.min(document.width, Math.ceil((canvasSize.width - viewport.panX) / viewport.zoom));
+      const startY = Math.max(0, Math.floor((0 - viewport.panY) / viewport.zoom));
+      const endY = Math.min(document.height, Math.ceil((canvasSize.height - viewport.panY) / viewport.zoom));
+      const minY = Math.max(0, top);
+      const maxY = Math.min(canvasSize.height, bottom);
+      const minX = Math.max(0, left);
+      const maxX = Math.min(canvasSize.width, right);
+
+      if (minX >= maxX || minY >= maxY) {
+        return;
+      }
+
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = viewport.zoom >= 16 ? 'rgba(236,236,240,0.18)' : 'rgba(236,236,240,0.11)';
+      context.beginPath();
+
+      for (let x = startX; x <= endX; x += 1) {
+        const screenX = Math.round(viewport.panX + x * viewport.zoom) + 0.5;
+        context.moveTo(screenX, minY);
+        context.lineTo(screenX, maxY);
+      }
+
+      for (let y = startY; y <= endY; y += 1) {
+        const screenY = Math.round(viewport.panY + y * viewport.zoom) + 0.5;
+        context.moveTo(minX, screenY);
+        context.lineTo(maxX, screenY);
+      }
+
+      context.stroke();
+    };
+
+    const drawPickerSampleFootprint = () => {
+      const cursor = brushCursorRef.current;
+
+      if (!document || activeTool !== 'picker' || !cursor) {
+        return;
+      }
+
+      const sampleSize = toolOptions.pickerSampleSize;
+      const radius = Math.floor(sampleSize / 2);
+      const docX = Math.floor((cursor.x - viewport.panX) / viewport.zoom);
+      const docY = Math.floor((cursor.y - viewport.panY) / viewport.zoom);
+
+      if (docX < 0 || docY < 0 || docX >= document.width || docY >= document.height) {
+        return;
+      }
+
+      let rect: RectShape = {
+        x: docX - radius,
+        y: docY - radius,
+        w: sampleSize,
+        h: sampleSize,
+      };
+
+      if (toolOptions.pickerSampleMerged) {
+        rect = {
+          x: Math.max(0, rect.x),
+          y: Math.max(0, rect.y),
+          w: Math.min(document.width, rect.x + rect.w) - Math.max(0, rect.x),
+          h: Math.min(document.height, rect.y + rect.h) - Math.max(0, rect.y),
+        };
+      } else {
+        const layer = activeRasterLayer(document);
+
+        if (!layer) {
+          return;
+        }
+
+        const sampleX = Math.floor(docX - layer.offset.x);
+        const sampleY = Math.floor(docY - layer.offset.y);
+
+        if (sampleX < 0 || sampleY < 0 || sampleX >= layer.size.w || sampleY >= layer.size.h) {
+          return;
+        }
+
+        const localRect = {
+          x: Math.max(0, sampleX - radius),
+          y: Math.max(0, sampleY - radius),
+          w: Math.min(layer.size.w, sampleX + radius + 1) - Math.max(0, sampleX - radius),
+          h: Math.min(layer.size.h, sampleY + radius + 1) - Math.max(0, sampleY - radius),
+        };
+
+        rect = {
+          x: layer.offset.x + localRect.x,
+          y: layer.offset.y + localRect.y,
+          w: localRect.w,
+          h: localRect.h,
+        };
+      }
+
+      if (rect.w <= 0 || rect.h <= 0) {
+        return;
+      }
+
+      const origin = toScreen({ x: rect.x, y: rect.y });
+      const width = Math.max(5, rect.w * viewport.zoom);
+      const height = Math.max(5, rect.h * viewport.zoom);
+
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.fillStyle = 'rgba(59,130,246,0.12)';
+      context.strokeStyle = 'rgba(14,14,16,0.9)';
+      context.fillRect(origin.x, origin.y, width, height);
+      context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
+      context.strokeStyle = 'rgba(90,152,255,0.95)';
+      context.strokeRect(origin.x, origin.y, width, height);
+    };
+
+    const drawPickedColorHud = () => {
+      if (!document || activeTool !== 'picker' || !lastPickedColor) {
+        return;
+      }
+
+      if (lastPickedColor.x < 0 || lastPickedColor.y < 0 || lastPickedColor.x >= document.width || lastPickedColor.y >= document.height) {
+        return;
+      }
+
+      const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
+      const sampleLabel = pickerSampleSizeShortLabel(lastPickedColor.sampleSize);
+      const detailText = pickerTargetShortLabel(lastPickedColor.target) + ' · ' + pickerSourceShortLabel(lastPickedColor.source) + ' · ' + sampleLabel;
+      const panelWidth = 154;
+      const panelHeight = 39;
+      const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
+      const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
+
+      context.setLineDash([]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(14,14,16,0.95)';
+      context.beginPath();
+      context.moveTo(anchor.x - 7, anchor.y);
+      context.lineTo(anchor.x + 7, anchor.y);
+      context.moveTo(anchor.x, anchor.y - 7);
+      context.lineTo(anchor.x, anchor.y + 7);
+      context.stroke();
+      context.strokeStyle = 'rgba(90,152,255,0.95)';
+      context.beginPath();
+      context.moveTo(anchor.x - 6, anchor.y);
+      context.lineTo(anchor.x + 6, anchor.y);
+      context.moveTo(anchor.x, anchor.y - 6);
+      context.lineTo(anchor.x, anchor.y + 6);
+      context.stroke();
+      context.strokeRect(anchor.x - 3, anchor.y - 3, 6, 6);
+
+      context.fillStyle = 'rgba(31,31,34,0.94)';
+      context.strokeStyle = 'rgba(58,58,66,0.98)';
+      context.fillRect(panelX, panelY, panelWidth, panelHeight);
+      context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
+      context.fillStyle = lastPickedColor.hex;
+      context.fillRect(panelX + 7, panelY + 7, 24, 24);
+      context.strokeStyle = 'rgba(14,14,16,0.9)';
+      context.strokeRect(panelX + 6.5, panelY + 6.5, 25, 25);
+      context.font = '12px Inter, system-ui, sans-serif';
+      context.fillStyle = '#ececf0';
+      context.fillText(lastPickedColor.hex, panelX + 39, panelY + 16);
+      context.font = '10px Inter, system-ui, sans-serif';
+      context.fillStyle = '#a6a6b0';
+      context.fillText(detailText, panelX + 39, panelY + 30);
+    };
+
     const draw = () => {
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
+
+      drawPixelGrid();
+      drawPickerSampleFootprint();
 
       if (document?.selection?.bounds) {
         drawMarchingAnts(context, document.selection, viewport, performance.now() / 80);
@@ -714,6 +1391,7 @@ export function CanvasView() {
 
       if (interaction?.type === 'marquee') {
         drawRect(interaction.rect);
+        drawRectMeasurement(interaction.rect);
       } else if (interaction?.type === 'lasso') {
         context.setLineDash([]);
         context.strokeStyle = '#5a98ff';
@@ -757,52 +1435,189 @@ export function CanvasView() {
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
       } else if (interaction?.type === 'crop') {
-        drawRect(interaction.rect, '#5a98ff');
-        const a = toScreen({ x: interaction.rect.x, y: interaction.rect.y });
-        const w = interaction.rect.w * viewport.zoom;
-        const h = interaction.rect.h * viewport.zoom;
-        context.strokeStyle = 'rgba(236,236,240,0.45)';
-        context.beginPath();
-        context.moveTo(a.x + w / 3, a.y);
-        context.lineTo(a.x + w / 3, a.y + h);
-        context.moveTo(a.x + (w * 2) / 3, a.y);
-        context.lineTo(a.x + (w * 2) / 3, a.y + h);
-        context.moveTo(a.x, a.y + h / 3);
-        context.lineTo(a.x + w, a.y + h / 3);
-        context.moveTo(a.x, a.y + (h * 2) / 3);
-        context.lineTo(a.x + w, a.y + (h * 2) / 3);
-        context.stroke();
+        const cropRect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+
+        if (rectHasArea(cropRect)) {
+          drawCropShield(cropRect);
+          drawRect(cropRect, '#5a98ff');
+          drawRectMeasurement(cropRect);
+          const a = toScreen({ x: cropRect.x, y: cropRect.y });
+          const w = cropRect.w * viewport.zoom;
+          const h = cropRect.h * viewport.zoom;
+          context.strokeStyle = 'rgba(236,236,240,0.45)';
+          context.beginPath();
+          context.moveTo(a.x + w / 3, a.y);
+          context.lineTo(a.x + w / 3, a.y + h);
+          context.moveTo(a.x + (w * 2) / 3, a.y);
+          context.lineTo(a.x + (w * 2) / 3, a.y + h);
+          context.moveTo(a.x, a.y + h / 3);
+          context.lineTo(a.x + w, a.y + h / 3);
+          context.moveTo(a.x, a.y + (h * 2) / 3);
+          context.lineTo(a.x + w, a.y + (h * 2) / 3);
+          context.stroke();
+        }
       } else if (interaction?.type === 'transform') {
         drawTransformedRect(interaction.rect, interaction.rotation, '#5a98ff');
-	      } else if (activeTool === 'transform' && document) {
-	        const layer = activeRasterLayer(document);
+        drawRectMeasurement(interaction.rect);
+      } else if (activeTool === 'transform' && document) {
+        const layer = activeRasterLayer(document);
 
-	        if (layer) {
-	          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
-	        }
-	      }
+        if (layer) {
+          drawTransformedRect(layerRect(layer), layer.rotation, '#5a98ff');
+          drawRectMeasurement(layerRect(layer));
+        }
+      }
 
-	      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') && brushCursorRef.current && document) {
-	        const cursor = brushCursorRef.current;
-	        const radius = Math.max(0.5, (toolOptions.brushSize * viewport.zoom) / 2);
-	        context.setLineDash([]);
-	        context.lineWidth = 1;
-	        context.strokeStyle = activeTool === 'eraser' ? 'rgba(239,68,68,0.95)' : 'rgba(236,236,240,0.95)';
-	        context.beginPath();
-	        context.arc(cursor.x, cursor.y, radius, 0, Math.PI * 2);
-	        context.stroke();
-	        context.strokeStyle = 'rgba(0,0,0,0.7)';
-	        context.beginPath();
-	        context.arc(cursor.x, cursor.y, radius + 1, 0, Math.PI * 2);
-	        context.stroke();
-	      }
+      drawPickedColorHud();
 
-	      frame = window.requestAnimationFrame(draw);
-	    };
+      if (activeTool === 'clone' && cloneSourceRef.current && document) {
+        const sourcePoint = cloneSourceRef.current;
+        const source = toScreen(sourcePoint);
+        const markerSize = 7;
+        const panelWidth = 142;
+        const panelHeight = 34;
+        const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
+        const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
+        const modeText = (toolOptions.cloneAligned ? 'Aligned' : 'Fixed') + ' · ' + (toolOptions.cloneSampleMerged ? 'Merged' : 'Layer');
+        const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
+
+        context.setLineDash([]);
+        context.lineWidth = 1;
+        context.strokeStyle = 'rgba(14,14,16,0.95)';
+        context.beginPath();
+        context.moveTo(source.x - markerSize - 1, source.y);
+        context.lineTo(source.x + markerSize + 1, source.y);
+        context.moveTo(source.x, source.y - markerSize - 1);
+        context.lineTo(source.x, source.y + markerSize + 1);
+        context.stroke();
+        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.beginPath();
+        context.moveTo(source.x - markerSize, source.y);
+        context.lineTo(source.x + markerSize, source.y);
+        context.moveTo(source.x, source.y - markerSize);
+        context.lineTo(source.x, source.y + markerSize);
+        context.stroke();
+        context.strokeRect(source.x - 3, source.y - 3, 6, 6);
+
+        if (brushCursorRef.current) {
+          const layer = activeRasterLayer(document);
+          const cursor = brushCursorRef.current;
+          const brushPoint = {
+            x: (cursor.x - viewport.panX) / viewport.zoom,
+            y: (cursor.y - viewport.panY) / viewport.zoom,
+          };
+          const destinationIsValid = layer &&
+            brushPoint.x >= layer.offset.x &&
+            brushPoint.y >= layer.offset.y &&
+            brushPoint.x < layer.offset.x + layer.size.w &&
+            brushPoint.y < layer.offset.y + layer.size.h;
+          const metrics = brushCursorMetrics('clone', toolOptions, viewport.zoom);
+
+          if (layer && destinationIsValid && metrics) {
+            const previewSource = clonePreviewSourcePoint(sourcePoint, brushPoint, {
+              aligned: toolOptions.cloneAligned,
+              alignedOffset: cloneAlignedOffsetRef.current,
+              sampleMerged: toolOptions.cloneSampleMerged,
+              targetOffset: layer.offset,
+            });
+            const sourceIsValid = toolOptions.cloneSampleMerged
+              ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
+              : previewSource.x >= layer.offset.x &&
+                previewSource.y >= layer.offset.y &&
+                previewSource.x < layer.offset.x + layer.size.w &&
+                previewSource.y < layer.offset.y + layer.size.h;
+
+            if (sourceIsValid) {
+              const preview = toScreen(previewSource);
+
+              if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
+                context.setLineDash([4, 4]);
+                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.beginPath();
+                context.moveTo(cursor.x, cursor.y);
+                context.lineTo(preview.x, preview.y);
+                context.stroke();
+              }
+
+              context.setLineDash([]);
+              context.strokeStyle = 'rgba(90,152,255,0.85)';
+              context.beginPath();
+              context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
+              context.stroke();
+
+              if (metrics.innerRadius) {
+                context.setLineDash([3, 3]);
+                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.beginPath();
+                context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
+                context.stroke();
+                context.setLineDash([]);
+              }
+            }
+          }
+        }
+
+        context.fillStyle = 'rgba(31,31,34,0.94)';
+        context.strokeStyle = 'rgba(58,58,66,0.98)';
+        context.fillRect(panelX, panelY, panelWidth, panelHeight);
+        context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
+        context.fillStyle = 'rgba(59,130,246,0.25)';
+        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.fillRect(panelX + 7, panelY + 8, 20, 18);
+        context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
+        context.font = '10px Inter, system-ui, sans-serif';
+        context.fillStyle = '#ececf0';
+        context.fillText('SRC', panelX + 9, panelY + 21);
+        context.font = '11px Inter, system-ui, sans-serif';
+        context.fillStyle = '#ececf0';
+        context.fillText(modeText, panelX + 35, panelY + 15);
+        context.font = '10px Inter, system-ui, sans-serif';
+        context.fillStyle = '#a6a6b0';
+        context.fillText(coordText, panelX + 35, panelY + 28);
+      }
+
+      if ((activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone') && brushCursorRef.current && document) {
+        const cursor = brushCursorRef.current;
+        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
+
+        if (metrics) {
+          context.setLineDash([]);
+          context.lineWidth = 1;
+          context.strokeStyle = activeTool === 'eraser'
+            ? 'rgba(239,68,68,0.95)'
+            : activeTool === 'clone'
+              ? 'rgba(90,152,255,0.95)'
+              : 'rgba(236,236,240,0.95)';
+          context.beginPath();
+          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
+          context.stroke();
+
+          if (metrics.innerRadius) {
+            context.setLineDash([3, 3]);
+            context.strokeStyle = activeTool === 'eraser'
+              ? 'rgba(239,68,68,0.55)'
+              : activeTool === 'clone'
+                ? 'rgba(90,152,255,0.55)'
+                : 'rgba(236,236,240,0.55)';
+            context.beginPath();
+            context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
+            context.stroke();
+            context.setLineDash([]);
+          }
+
+          context.strokeStyle = 'rgba(0,0,0,0.7)';
+          context.beginPath();
+          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
+          context.stroke();
+        }
+      }
+
+      frame = window.requestAnimationFrame(draw);
+    };
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-	  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, toolOptions.brushSize, viewport]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, lastPickedColor, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, viewport]);
 
   useEffect(() => {
     const compositor = compositorRef.current;
@@ -839,6 +1654,37 @@ export function CanvasView() {
 
     zoomReadoutTimeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
   }, []);
+
+  const stepViewportZoom = useCallback((direction: ZoomStepDirection) => {
+    const nextZoom = nextZoomPercent(viewport.zoom, direction) / 100;
+    zoomTo(nextZoom);
+    showZoomReadout(nextZoom);
+  }, [showZoomReadout, viewport.zoom, zoomTo]);
+
+  const commitZoomDraft = useCallback(() => {
+    if (skipZoomCommitRef.current) {
+      skipZoomCommitRef.current = false;
+      setZoomDraft(null);
+      return;
+    }
+
+    if (!document) {
+      setZoomDraft(null);
+      return;
+    }
+
+    const nextPercent = parseZoomPercentInput(zoomDraft ?? currentZoomPercent);
+
+    setZoomDraft(null);
+
+    if (nextPercent === null) {
+      return;
+    }
+
+    const nextZoom = nextPercent / 100;
+    zoomTo(nextZoom);
+    showZoomReadout(nextZoom);
+  }, [currentZoomPercent, document, showZoomReadout, zoomDraft, zoomTo]);
 
   const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
     toastIdRef.current += 1;
@@ -1115,7 +1961,7 @@ export function CanvasView() {
       compositor.uploadImageToLayer(layerId, source);
     });
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
-    showToast('Opened sample document', 'success');
+    showToast('Opened layered sample project', 'success');
   }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
 
   const openFilePicker = useCallback(async () => {
@@ -1128,7 +1974,7 @@ export function CanvasView() {
     fileInputRef.current?.click();
   }, []);
 
-  const saveProject = useCallback(async () => {
+  const saveProject = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
@@ -1143,7 +1989,9 @@ export function CanvasView() {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
       });
-      const fileName = projectDownloadName(currentDocument);
+      const fileName = requestedFileName
+        ? normalizeProjectFileName(requestedFileName)
+        : useEditorStore.getState().savedProjectName ?? projectDownloadName(currentDocument);
       downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
       markDocumentSaved(fileName);
       rememberRecentFile(fileName, 'project');
@@ -1154,7 +2002,7 @@ export function CanvasView() {
   }, [markDocumentSaved, rememberRecentFile, showToast]);
 
   const exportComposite = useCallback(
-    async ({ format, quality, scale, background }: ExportRequest) => {
+    async ({ fileName: requestedFileName, format, quality, scale, background }: ExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -1168,7 +2016,9 @@ export function CanvasView() {
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
         const blob = await encodePixelsToBlob(pixels, { format, quality, matte, scale, flattenAlpha });
-        const fileName = `${sanitizeFileName(currentDocument.name)}.${exportExtension(format)}`;
+        const fileName = requestedFileName
+          ? normalizeExportFileName(requestedFileName, format)
+          : normalizeExportFileName(currentDocument.name, format);
         downloadBlob(blob, fileName);
         rememberRecentFile(fileName, 'export');
         showToast(`Exported ${fileName}`, 'success');
@@ -1202,8 +2052,81 @@ export function CanvasView() {
     }
   }, [showToast]);
 
+  const cutPixelsToClipboard = useCallback(async () => {
+    const compositor = compositorRef.current;
+    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+    const layer = activeRasterLayer(currentDocument);
+
+    if (!compositor || !currentDocument || !resourceBridge || !layer) {
+      showToast('Select an unlocked raster layer to cut pixels.', 'error');
+      return;
+    }
+
+    try {
+      const sourcePixels = compositor.readLayerPixelsSrgb(layer);
+      const clipboardPixels = sourcePixels
+        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, currentDocument.selection)
+        : null;
+
+      if (!clipboardPixels) {
+        showToast('No selected pixels on the active layer.', 'info');
+        return;
+      }
+
+      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png' });
+      await copyImageBlobToClipboard(blob);
+
+      const backupId = createId('cut-backup');
+      const finalId = createId('cut-final');
+      resourceBridge.copyLayer(layer.id, backupId);
+      resourceBridge.applyCoverage(
+        layer.id,
+        'layer',
+        layer.size.w,
+        layer.size.h,
+        eraseCoverageForTarget({
+          layer,
+          kind: 'layer',
+          width: layer.size.w,
+          height: layer.size.h,
+          offset: layer.offset,
+        }, currentDocument.selection),
+        [0, 0, 0, 0],
+        1,
+        true,
+      );
+      dirtyRef.current = true;
+      resourceBridge.copyLayer(layer.id, finalId);
+      commitCompletedResourceCommand(
+        'Cut pixels',
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+        [finalId, backupId],
+        layer.size.w * layer.size.h * 8 * 2,
+      );
+      showToast('Cut pixels to clipboard', 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Cut failed.', 'error');
+    }
+  }, [commitCompletedResourceCommand, showToast]);
+
+  const pasteImageFromClipboard = useCallback(async () => {
+    try {
+      const file = await readImageFileFromClipboard();
+
+      if (!file) {
+        showToast('Clipboard does not contain an image.', 'info');
+        return;
+      }
+
+      await openImage(file, useEditorStore.getState().document ? 'place' : 'open');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Paste from clipboard failed.', 'error');
+    }
+  }, [openImage, showToast]);
+
   const resizeCanvasAction = useCallback(
-    ({ width, height }: SizeRequest) => {
+    ({ width, height, anchor }: SizeRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const safeWidth = Math.max(1, Math.round(width));
@@ -1218,7 +2141,7 @@ export function CanvasView() {
         return;
       }
 
-      resizeCanvasInStore(safeWidth, safeHeight);
+      resizeCanvasInStore(safeWidth, safeHeight, anchor);
       showToast(`Canvas resized to ${safeWidth} x ${safeHeight}px`, 'success');
     },
     [resizeCanvasInStore, showToast],
@@ -1444,6 +2367,8 @@ export function CanvasView() {
       exportComposite,
       quickExportPng,
       copyCompositeToClipboard,
+      cutPixelsToClipboard,
+      pasteImageFromClipboard,
       resizeCanvas: resizeCanvasAction,
       scaleImage,
       cropToSelection,
@@ -1458,6 +2383,7 @@ export function CanvasView() {
   }, [
     actualSize,
     copyCompositeToClipboard,
+    cutPixelsToClipboard,
     createNewDocument,
     createSample,
     cropToSelection,
@@ -1468,6 +2394,7 @@ export function CanvasView() {
     openFilePicker,
     openImage,
     openProject,
+    pasteImageFromClipboard,
     placeFilePicker,
     quickExportPng,
     resizeCanvasAction,
@@ -1628,7 +2555,7 @@ export function CanvasView() {
   );
 
   const applyCoverage = useCallback(
-    (target: DrawableTarget, coverage: Uint8Array, erase: boolean) => {
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100) => {
       const fg = hexToRgba(foregroundColor);
       const maskValue = lumaSrgb(fg);
       const color = target.kind === 'mask'
@@ -1641,8 +2568,9 @@ export function CanvasView() {
         target.height,
         coverage,
         color,
-        toolOptions.brushOpacity / 100,
+        opacity,
         erase,
+        blendMode,
       );
       dirtyRef.current = true;
     },
@@ -1697,7 +2625,7 @@ export function CanvasView() {
         backupId,
         stroke,
       };
-      applyCoverage(target, coverageToTextureBytes(stroke.coverage), activeTool === 'eraser');
+      applyCoverage(target, coverageToTextureBytes(stroke.coverage), activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode);
       return true;
     },
     [activeTool, applyCoverage, copyTarget, document, getDrawableTarget, toolOptions],
@@ -1727,7 +2655,7 @@ export function CanvasView() {
         document?.selection ?? null,
       );
       restoreTarget(target, session.backupId);
-      applyCoverage(target, coverageToTextureBytes(session.stroke.coverage), activeTool === 'eraser');
+      applyCoverage(target, coverageToTextureBytes(session.stroke.coverage), activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode);
       return true;
     },
     [activeTool, applyCoverage, document, getDrawableTarget, restoreTarget, toolOptions],
@@ -1756,6 +2684,139 @@ export function CanvasView() {
       strokeRef.current = null;
     },
     [activeTool, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+  );
+
+  const beginClone = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+      const sourcePoint = cloneSourceRef.current;
+
+      if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
+        return false;
+      }
+
+      if (!sourcePoint) {
+        showToast('Alt-click the Clone tool to set a source point.', 'info');
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      const sourcePixels = toolOptions.cloneSampleMerged
+        ? compositor.readCompositePixelsSrgb(currentDocument)
+        : compositor.readLayerPixelsSrgb(target.layer);
+
+      if (!sourcePixels) {
+        return false;
+      }
+
+      const sourceBufferPoint = toolOptions.cloneSampleMerged
+        ? sourcePoint
+        : { x: sourcePoint.x - target.offset.x, y: sourcePoint.y - target.offset.y };
+
+      if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
+        showToast(toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
+        return false;
+      }
+
+      const backupId = createId('clone-backup');
+      copyTarget(target, backupId);
+      const stroke = beginBrushStroke(
+        target.width,
+        target.height,
+        target.offset,
+        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        {
+          size: toolOptions.brushSize,
+          hardness: toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: 'brush',
+        },
+        currentDocument.selection,
+      );
+      const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
+        sourceBufferPoint,
+        layerPoint,
+        cloneAlignedOffsetRef.current,
+        toolOptions.cloneAligned,
+      );
+      cloneAlignedOffsetRef.current = nextAlignedOffset;
+      cloneRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        width: target.width,
+        height: target.height,
+        backupId,
+        stroke,
+        sourcePixels,
+        sampleOffset,
+      };
+      applyImage(target, clonePixelsFromStroke(stroke, sourcePixels, sampleOffset), toolOptions.brushOpacity / 100);
+      return true;
+    },
+    [applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
+  );
+
+  const continueClone = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = cloneRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
+        return false;
+      }
+
+      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      extendBrushStroke(
+        session.stroke,
+        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        {
+          size: toolOptions.brushSize,
+          hardness: toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: 'brush',
+        },
+        document?.selection ?? null,
+      );
+      restoreTarget(target, session.backupId);
+      applyImage(target, clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset), toolOptions.brushOpacity / 100);
+      return true;
+    },
+    [applyImage, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const finishClone = useCallback(
+    (pointerId: number) => {
+      const session = cloneRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
+        return;
+      }
+
+      const finalId = createId('clone-final');
+      copyTarget(target, finalId);
+      const backupId = session.backupId;
+      commitCompletedResourceCommand(
+        'Clone stamp',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+      );
+      cloneRef.current = null;
+    },
+    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
   );
 
   const runBucketFill = useCallback(
@@ -1788,7 +2849,7 @@ export function CanvasView() {
             threshold: toolOptions.bucketThreshold,
             criterion: toolOptions.bucketCriterion,
             antialias: toolOptions.bucketAntialias,
-            diagonal: false,
+            diagonal: toolOptions.bucketDiagonal,
           })
         : selectByColor(pixelBuffer, sy * sourcePixels.width + sx, {
             threshold: toolOptions.bucketThreshold,
@@ -1799,7 +2860,7 @@ export function CanvasView() {
       const backupId = createId('bucket-backup');
       const finalId = createId('bucket-final');
       copyTarget(target, backupId);
-      applyCoverage(target, coverage, false);
+      applyCoverage(target, coverage, false, 'normal', toolOptions.fillOpacity / 100);
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Bucket fill',
@@ -1841,7 +2902,7 @@ export function CanvasView() {
             threshold: toolOptions.wandThreshold,
             criterion: toolOptions.wandCriterion,
             antialias: toolOptions.wandAntialias,
-            diagonal: false,
+            diagonal: toolOptions.wandDiagonal,
           })
         : selectByColor(sourcePixels, sy * sourcePixels.width + sx, {
             threshold: toolOptions.wandThreshold,
@@ -1849,7 +2910,7 @@ export function CanvasView() {
             antialias: toolOptions.wandAntialias,
           });
       const selection = sourceIsDocument ? rawSelection : layerSelectionToDocument(currentDocument, layer, rawSelection);
-      applySelection(toolOptions.wandFeather > 0 ? featherSelection(selection, toolOptions.wandFeather, true) : selection, toolOptions.selectionMode, 'Fuzzy select');
+      applySelection(applyFeatherRadius(selection, toolOptions.wandFeather, true), toolOptions.selectionMode, 'Fuzzy select');
     },
     [applySelection, toolOptions],
   );
@@ -1866,7 +2927,25 @@ export function CanvasView() {
       let color: RgbaColor | null = null;
 
       try {
-        color = compositor.sampleCompositePixel(currentDocument, Math.floor(docPoint.x), Math.floor(docPoint.y));
+        if (toolOptions.pickerSampleMerged) {
+          color = samplePixels(compositor.readCompositePixelsSrgb(currentDocument), docPoint.x, docPoint.y, toolOptions.pickerSampleSize);
+        } else {
+          const layer = activeRasterLayer(currentDocument);
+
+          if (!layer) {
+            showToast('No active raster layer to sample.', 'error');
+            return;
+          }
+
+          const pixels = compositor.readLayerPixelsSrgb(layer);
+
+          if (!pixels) {
+            showToast('Could not sample the active layer.', 'error');
+            return;
+          }
+
+          color = samplePixels(pixels, docPoint.x - layer.offset.x, docPoint.y - layer.offset.y, toolOptions.pickerSampleSize);
+        }
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'Could not sample that pixel.', 'error');
         return;
@@ -1876,13 +2955,24 @@ export function CanvasView() {
         return;
       }
 
+      const hex = rgbaToHex(color);
+
       if (background) {
-        setBackgroundColor(rgbaToHex(color));
+        setBackgroundColor(hex);
       } else {
-        setForegroundColor(rgbaToHex(color));
+        setForegroundColor(hex);
       }
+
+      recordPickedColor({
+        hex,
+        target: background ? 'background' : 'foreground',
+        source: toolOptions.pickerSampleMerged ? 'merged' : 'layer',
+        sampleSize: toolOptions.pickerSampleSize,
+        x: Math.floor(docPoint.x),
+        y: Math.floor(docPoint.y),
+      });
     },
-    [setBackgroundColor, setForegroundColor, showToast],
+    [recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
   );
 
   const commitGradient = useCallback(
@@ -1917,7 +3007,7 @@ export function CanvasView() {
       const backupId = createId('gradient-backup');
       const finalId = createId('gradient-final');
       copyTarget(target, backupId);
-      applyImage(target, pixels, toolOptions.brushOpacity / 100);
+      applyImage(target, pixels, toolOptions.fillOpacity / 100);
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
         'Gradient fill',
@@ -2146,12 +3236,52 @@ export function CanvasView() {
 
     const docPoint = screenToDocument(point);
 
+    if (activeTool === 'crop' && interaction?.type === 'crop') {
+      const cropRect = clampRectToDocument(interaction.rect, document);
+      const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+
+      if (target && target !== 'draw') {
+        setInteraction({
+          ...interaction,
+          current: docPoint,
+          rect: cropRect,
+          start: docPoint,
+          drag: {
+            pointerId: event.pointerId,
+            kind: target,
+            start: docPoint,
+            baseRect: cropRect,
+          },
+        });
+        setCropHoverTarget(target);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+    }
+
     if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
       return;
     }
 
     if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
       if (beginPaint(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'clone') {
+      if (event.altKey) {
+        cloneSourceRef.current = docPoint;
+        cloneAlignedOffsetRef.current = null;
+        showToast('Clone source set', 'success');
+        event.preventDefault();
+        return;
+      }
+
+      if (beginClone(event, docPoint)) {
         event.currentTarget.setPointerCapture(event.pointerId);
         event.preventDefault();
       }
@@ -2171,7 +3301,33 @@ export function CanvasView() {
     }
 
     if (activeTool === 'picker') {
-      runPicker(docPoint, event.altKey);
+      const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
+      runPicker(docPoint, pickBackground);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'text') {
+      useEditorStore.getState().addTextLayer({
+        align: toolOptions.textAlign,
+        bold: toolOptions.textBold,
+        color: foregroundColor,
+        content: toolOptions.textContent,
+        fontFamily: toolOptions.textFontFamily,
+        fontSize: toolOptions.textFontSize,
+        italic: toolOptions.textItalic,
+        lineHeight: toolOptions.textLineHeight,
+        position: docPoint,
+      });
+      showToast('Text layer added', 'success');
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'zoom') {
+      const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
+      zoomAtPoint(point.x, point.y, nextZoom);
+      showZoomReadout(nextZoom);
       event.preventDefault();
       return;
     }
@@ -2196,11 +3352,21 @@ export function CanvasView() {
     }
 
     if (activeTool === 'marquee' || activeTool === 'crop') {
+      const aspectRatio = activeTool === 'crop'
+        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
       setInteraction({
         type: activeTool,
         start: docPoint,
         current: docPoint,
-        rect: normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey),
+        rect,
+        drag: {
+          pointerId: event.pointerId,
+          kind: 'draw',
+          start: docPoint,
+          baseRect: rect,
+        },
       });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -2213,8 +3379,9 @@ export function CanvasView() {
         const points = existing ? [...existing.points, docPoint] : [docPoint];
 
         if (event.detail >= 2 && points.length >= 3) {
+          const selection = rasterizePolygon(points, { width: document.width, height: document.height, antialias: true });
           applySelection(
-            rasterizePolygon(points, { width: document.width, height: document.height, antialias: true }),
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
             toolOptions.selectionMode,
             'Polygon lasso select',
           );
@@ -2289,8 +3456,21 @@ export function CanvasView() {
 
     updateCursor(point);
     const docPoint = screenToDocument(point);
+    const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
+      ? (() => {
+          const cropRect = clampRectToDocument(interaction.rect, document);
+          return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+        })()
+      : null;
+
+    setCropHoverTarget((current) => (current === cropTarget ? current : cropTarget));
 
     if (continuePaint(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
+    if (continueClone(event, docPoint)) {
       event.preventDefault();
       return;
     }
@@ -2305,11 +3485,32 @@ export function CanvasView() {
       return;
     }
 
-    if (interaction?.type === 'marquee' || interaction?.type === 'crop') {
+    if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
+      const aspectRatio = interaction.type === 'crop'
+        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+      const dx = docPoint.x - interaction.drag.start.x;
+      const dy = docPoint.y - interaction.drag.start.y;
+      const rect = interaction.drag.kind === 'draw'
+        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
+        : interaction.drag.kind === 'move' && document
+          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
+          : interaction.type === 'crop' && document && isCropResizeHandle(interaction.drag.kind)
+            ? resizeRectFromHandle(
+                interaction.drag.baseRect,
+                dx,
+                dy,
+                interaction.drag.kind,
+                {
+                  aspectRatio: event.shiftKey ? 1 : aspectRatio,
+                  bounds: { width: document.width, height: document.height },
+                },
+              )
+            : interaction.rect;
       setInteraction({
         ...interaction,
         current: docPoint,
-        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey),
+        rect,
       });
       event.preventDefault();
       return;
@@ -2382,6 +3583,7 @@ export function CanvasView() {
     }
 
     finishPaint(event.pointerId);
+    finishClone(event.pointerId);
 
     const move = moveRef.current;
 
@@ -2410,7 +3612,7 @@ export function CanvasView() {
           ? rasterizeEllipse(rect, { width: document.width, height: document.height, antialias: true })
           : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
         applySelection(
-          toolOptions.featherRadius > 0 ? featherSelection(selection, toolOptions.featherRadius, true) : selection,
+          applyFeatherRadius(selection, toolOptions.featherRadius, true),
           toolOptions.selectionMode,
           'Marquee select',
         );
@@ -2419,8 +3621,9 @@ export function CanvasView() {
       setInteraction(null);
     } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
       if (interaction.points.length >= 3) {
+        const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         applySelection(
-          rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true }),
+          applyFeatherRadius(selection, toolOptions.featherRadius, true),
           toolOptions.selectionMode,
           'Lasso select',
         );
@@ -2431,10 +3634,17 @@ export function CanvasView() {
       commitGradient({ start: interaction.start, end: interaction.current });
       setInteraction(null);
     } else if (interaction?.type === 'crop') {
-      if (rectHasArea(interaction.rect)) {
-        commitCrop(interaction.rect);
-      } else {
+      const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+
+      if (!rectHasArea(rect)) {
         setInteraction(null);
+      } else if (interaction.drag?.pointerId === event.pointerId) {
+        setInteraction({
+          ...interaction,
+          current: rectCenter(rect),
+          rect,
+          drag: undefined,
+        });
       }
     }
 
@@ -2465,6 +3675,34 @@ export function CanvasView() {
         return;
       }
 
+      if (interaction?.type === 'crop' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        const currentDocument = useEditorStore.getState().document;
+
+        if (!currentDocument) {
+          return;
+        }
+
+        const rect = clampRectToDocument(interaction.rect, currentDocument);
+
+        if (!rectHasArea(rect)) {
+          return;
+        }
+
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const nextRect = moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
+        setInteraction({
+          ...interaction,
+          current: rectCenter(nextRect),
+          rect: nextRect,
+          drag: undefined,
+        });
+        setCropHoverTarget('move');
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Enter' && interaction?.type === 'transform') {
         if (interaction.mode === 'rotate') {
           commitRotation(interaction);
@@ -2480,8 +3718,9 @@ export function CanvasView() {
         const currentDocument = useEditorStore.getState().document;
 
         if (currentDocument && interaction.points.length >= 3) {
+          const selection = rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true });
           applySelection(
-            rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true }),
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
             toolOptions.selectionMode,
             'Polygon lasso select',
           );
@@ -2511,7 +3750,7 @@ export function CanvasView() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, interaction, previewDocument, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, interaction, previewDocument, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -2526,19 +3765,116 @@ export function CanvasView() {
     showZoomReadout(nextZoom);
   };
 
+  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
+  const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   const cursorClass = isPanning
     ? 'cursor-grabbing'
     : activeTool === 'hand' || spacePanning
       ? 'cursor-grab'
-      : activeTool === 'move' || activeTool === 'transform'
-        ? 'cursor-move'
-        : activeTool === 'zoom'
-          ? 'cursor-zoom-tool'
-          : activeTool === 'picker'
-            ? 'cursor-picker-tool'
-            : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
-              ? 'cursor-crosshair'
-              : 'cursor-default';
+      : activeCropCursorClass
+        ? activeCropCursorClass
+        : activeTool === 'move' || activeTool === 'transform'
+          ? 'cursor-move'
+          : activeTool === 'zoom'
+            ? 'cursor-zoom-tool'
+            : activeTool === 'picker'
+              ? 'cursor-picker-tool'
+              : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                ? 'cursor-crosshair'
+                : 'cursor-default';
+  const horizontalRulerTicks = document && showRulers
+    ? buildRulerTicks({
+        documentLength: document.width,
+        viewportLength: canvasSize.width,
+        viewportStart: viewport.panX,
+        zoom: viewport.zoom,
+      })
+    : [];
+  const verticalRulerTicks = document && showRulers
+    ? buildRulerTicks({
+        documentLength: document.height,
+        viewportLength: canvasSize.height,
+        viewportStart: viewport.panY,
+        zoom: viewport.zoom,
+      })
+    : [];
+  const selectionBounds = document?.selection?.bounds ?? null;
+  const hasDocument = Boolean(document);
+  const recentPreview = recentFiles.slice(0, 3);
+  const emptyNewMeta = emptyCanvasActionMeta('new');
+  const emptyOpenMeta = emptyCanvasActionMeta('open');
+  const emptyPasteMeta = emptyCanvasActionMeta('paste');
+  const emptySampleMeta = emptyCanvasActionMeta('sample');
+  const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument);
+  const zoomOutMeta = {
+    label: canvasHudZoomActionLabel('zoom-out', hasDocument),
+    tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
+  };
+  const zoomInMeta = {
+    label: canvasHudZoomActionLabel('zoom-in', hasDocument),
+    tooltip: canvasHudZoomActionTooltip('zoom-in', hasDocument, SHORTCUTS.zoomIn),
+  };
+  const fitMeta = {
+    label: canvasHudZoomActionLabel('fit', hasDocument),
+    tooltip: canvasHudZoomActionTooltip('fit', hasDocument, SHORTCUTS.fit),
+  };
+  const actualSizeMeta = {
+    label: canvasHudZoomActionLabel('actual-size', hasDocument),
+    tooltip: canvasHudZoomActionTooltip('actual-size', hasDocument, SHORTCUTS.actualSize),
+  };
+  const zoomInputMeta = canvasHudZoomInputMeta(hasDocument);
+  const rulersMeta = {
+    label: canvasHudToggleLabel('rulers', showRulers, hasDocument),
+    tooltip: canvasHudToggleTooltip('rulers', showRulers, SHORTCUTS.showRulers, hasDocument),
+  };
+  const pixelGridMeta = {
+    label: canvasHudToggleLabel('pixel-grid', showPixelGrid, hasDocument),
+    tooltip: canvasHudToggleTooltip('pixel-grid', showPixelGrid, SHORTCUTS.showPixelGrid, hasDocument),
+  };
+  const cropPreview = interaction?.type === 'crop' && document
+    ? (() => {
+        const rect = clampRectToDocument(interaction.rect, document);
+        return rectHasArea(rect) ? { rect } : null;
+      })()
+    : null;
+  const cropActionPosition = cropPreview
+    ? (() => {
+        const rect = cropPreview.rect;
+        const boxWidth = 420;
+        const boxHeight = 38;
+        const right = viewport.panX + (rect.x + rect.w) * viewport.zoom;
+        const bottom = viewport.panY + (rect.y + rect.h) * viewport.zoom;
+
+        return {
+          x: clampNumber(right - boxWidth, 6, Math.max(6, canvasSize.width - boxWidth - 6)),
+          y: clampNumber(bottom + 10, 6, Math.max(6, canvasSize.height - boxHeight - 6)),
+        };
+      })()
+    : null;
+  const updateCropPreviewRect = (rect: RectShape) => {
+    if (!document) {
+      return;
+    }
+
+    const nextRect = clampSizedRectWithinBounds(
+      {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        w: Math.round(rect.w),
+        h: Math.round(rect.h),
+      },
+      { width: document.width, height: document.height },
+    );
+
+    setInteraction((current) => current?.type === 'crop'
+      ? {
+          ...current,
+          current: rectCenter(nextRect),
+          rect: nextRect,
+          drag: undefined,
+        }
+      : current);
+  };
 
   return (
     <section
@@ -2569,6 +3905,7 @@ export function CanvasView() {
       onPointerLeave={() => {
         brushCursorRef.current = null;
         lastCursorRef.current = null;
+        setCropHoverTarget(null);
         setCursor(null);
       }}
       onPointerMove={onPointerMove}
@@ -2578,6 +3915,52 @@ export function CanvasView() {
     >
       <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      {cropPreview && cropActionPosition ? (
+        <div
+          className="absolute z-20 flex max-w-[calc(100%-12px)] items-center gap-2 overflow-x-auto rounded border border-border bg-panel/95 p-1 shadow-xl shadow-black/30"
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          style={{ left: cropActionPosition.x, top: cropActionPosition.y }}
+        >
+          <div className="flex items-center gap-2 border-r border-border pr-2">
+            <CropGeometryInput
+              label="X"
+              max={Math.max(0, (document?.width ?? 0) - cropPreview.rect.w)}
+              onValue={(x) => updateCropPreviewRect({ ...cropPreview.rect, x })}
+              value={Math.round(cropPreview.rect.x)}
+            />
+            <CropGeometryInput
+              label="Y"
+              max={Math.max(0, (document?.height ?? 0) - cropPreview.rect.h)}
+              onValue={(y) => updateCropPreviewRect({ ...cropPreview.rect, y })}
+              value={Math.round(cropPreview.rect.y)}
+            />
+            <CropGeometryInput
+              label="W"
+              max={document?.width ?? 0}
+              onValue={(w) => updateCropPreviewRect({ ...cropPreview.rect, w })}
+              value={Math.round(cropPreview.rect.w)}
+            />
+            <CropGeometryInput
+              label="H"
+              max={document?.height ?? 0}
+              onValue={(h) => updateCropPreviewRect({ ...cropPreview.rect, h })}
+              value={Math.round(cropPreview.rect.h)}
+            />
+          </div>
+          <Tooltip content="Apply crop (Enter)" side="top">
+            <IconButton label="Apply crop" onClick={() => commitCrop(cropPreview.rect)} size="sm">
+              <Check aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content="Cancel crop (Esc)" side="top">
+            <IconButton label="Cancel crop" onClick={() => setInteraction(null)} size="sm">
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        </div>
+      ) : null}
       <input
         accept=".gimpshop,image/png,image/jpeg,image/webp,image/*"
         className="hidden"
@@ -2593,76 +3976,133 @@ export function CanvasView() {
         ref={fileInputRef}
         type="file"
       />
-      {showRulers ? (
-        <>
-          <div className="pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 border-b border-strong bg-panel/80 backdrop-blur-sm">
-            <div className="numeric flex h-full items-center gap-6 pl-9 text-[10px] text-muted">
-              <span>0</span>
-              <span>256</span>
-              <span>512</span>
-              <span>768</span>
-              <span>1024</span>
-              <span>1280</span>
-            </div>
-          </div>
-          <div className="pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 border-r border-strong bg-panel/80 backdrop-blur-sm">
-            <div className="numeric flex h-full flex-col items-center gap-12 pt-8 text-[10px] text-muted">
-              <span>0</span>
-              <span className="-rotate-90">256</span>
-              <span className="-rotate-90">512</span>
-              <span className="-rotate-90">768</span>
-            </div>
-          </div>
-        </>
-      ) : null}
+      {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
       {!document ? (
         <div className="relative z-20 flex h-full items-center justify-center p-8">
-          <div className="w-[440px] rounded border border-border bg-panel/95 shadow-2xl shadow-black/35">
+          <div className="w-[500px] rounded border border-border bg-panel/95 shadow-2xl shadow-black/35">
             <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-3">
               <div>
                 <h1 className="text-[15px] font-semibold text-primary">Open an image to start</h1>
-                <p className="mt-1 text-[12px] text-muted">Create a blank document or open PNG, JPEG, or WebP.</p>
+                <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a .gimpshop project.</p>
               </div>
               <Maximize2 aria-hidden="true" className="h-4 w-4 text-muted" />
             </div>
-            <div className="grid grid-cols-3 gap-3 p-4">
-              <button
-                className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                onClick={() => void createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
-                type="button"
-              >
-                <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
-                <span className="block text-[13px] font-medium text-primary">New</span>
-                <span className="mt-1 block text-[11px] text-muted">Transparent</span>
-              </button>
-              <button
-                className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                onClick={openFilePicker}
-                type="button"
-              >
-                <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
-                <span className="block text-[13px] font-medium text-primary">Open</span>
-                <span className="mt-1 block text-[11px] text-muted">Local file</span>
-              </button>
-              <button
-                className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                onClick={() => void createSample()}
-                type="button"
-              >
-                <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
-                <span className="block text-[13px] font-medium text-primary">Try Sample</span>
-                <span className="mt-1 block text-[11px] text-muted">Generated</span>
-              </button>
+            <div className="grid grid-cols-2 gap-3 p-4">
+              <Tooltip content={emptyNewMeta.tooltip} side="top">
+                <button
+                  aria-label={emptyNewMeta.ariaLabel}
+                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  onClick={() => void createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
+                  type="button"
+                >
+                  <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <span className="block text-[13px] font-medium text-primary">{emptyNewMeta.label}</span>
+                  <span className="numeric mt-1 block text-[11px] text-muted">{emptyNewMeta.subtitle}</span>
+                </button>
+              </Tooltip>
+              <Tooltip content={emptyOpenMeta.tooltip} side="top">
+                <button
+                  aria-label={emptyOpenMeta.ariaLabel}
+                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  onClick={openFilePicker}
+                  type="button"
+                >
+                  <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <span className="block text-[13px] font-medium text-primary">{emptyOpenMeta.label}</span>
+                  <span className="mt-1 block text-[11px] text-muted">{emptyOpenMeta.subtitle}</span>
+                </button>
+              </Tooltip>
+              <Tooltip content={emptyPasteMeta.tooltip} side="top">
+                <button
+                  aria-label={emptyPasteMeta.ariaLabel}
+                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  onClick={() => void pasteImageFromClipboard()}
+                  type="button"
+                >
+                  <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <span className="block text-[13px] font-medium text-primary">{emptyPasteMeta.label}</span>
+                  <span className="mt-1 block text-[11px] text-muted">{emptyPasteMeta.subtitle}</span>
+                </button>
+              </Tooltip>
+              <Tooltip content={emptySampleMeta.tooltip} side="top">
+                <button
+                  aria-label={emptySampleMeta.ariaLabel}
+                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  onClick={() => void createSample()}
+                  type="button"
+                >
+                  <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <span className="block text-[13px] font-medium text-primary">{emptySampleMeta.label}</span>
+                  <span className="mt-1 block text-[11px] text-muted">{emptySampleMeta.subtitle}</span>
+                </button>
+              </Tooltip>
             </div>
-            <div className="mx-4 mb-4 rounded border border-dashed border-border bg-canvas/70 px-4 py-3 text-center text-[12px] text-secondary">
-              Drop or paste an image, or open a .gimpshop project
+            <div className="border-t border-border px-4 py-3">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
+                <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {DOCUMENT_SIZE_PRESETS.map((preset) => {
+                  const presetMeta = emptyCanvasPresetMeta(preset);
+
+                  return (
+                    <Tooltip content={presetMeta.tooltip} key={preset.label} side="top">
+                      <button
+                        aria-label={presetMeta.ariaLabel}
+                        className="focus-ring rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                        onClick={() => void createNewDocument({ width: preset.width, height: preset.height, dpi: 72, fill: 'transparent' })}
+                        type="button"
+                      >
+                        <span className="block text-[12px] font-medium text-primary">{presetMeta.label}</span>
+                        <span className="numeric mt-0.5 block text-[10px] text-muted">{presetMeta.subtitle}</span>
+                      </button>
+                    </Tooltip>
+                  );
+                })}
+              </div>
+            </div>
+            {recentPreview.length > 0 ? (
+              <div className="border-t border-border px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Recent activity</div>
+                    <div className="mt-0.5 text-[11px] text-secondary">Pick the file again to reopen it.</div>
+                  </div>
+                  <button
+                    className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                    onClick={openFilePicker}
+                    type="button"
+                  >
+                    Pick file...
+                  </button>
+                </div>
+                <div className="mt-2 divide-y divide-border rounded border border-border bg-input">
+                  {recentPreview.map((entry) => (
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-2 py-1.5" key={entry.kind + '-' + entry.name + '-' + entry.timestamp.toString()}>
+                      <div className="min-w-0">
+                        <div className="truncate text-[12px] text-primary">{entry.name}</div>
+                        <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentKindLabel(entry.kind)}</div>
+                      </div>
+                      <div className="numeric text-right text-[10px] text-muted">{formatRecentTime(entry.timestamp)}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="border-t border-border bg-canvas/70 px-4 py-3 text-center text-[12px] text-secondary">
+              Drop an image or .gimpshop project anywhere on the canvas
             </div>
           </div>
         </div>
       ) : null}
       {dragActive ? (
-        <div className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-[13px] font-medium text-primary">
-          Drop to open or place
+        <div
+          aria-label={dropOverlayMeta.ariaLabel}
+          className="pointer-events-none absolute inset-4 z-30 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-center text-[13px] font-medium text-primary"
+          role="status"
+        >
+          {dropOverlayMeta.label}
         </div>
       ) : null}
       {toasts.length > 0 ? (
@@ -2698,25 +4138,97 @@ export function CanvasView() {
           {Math.round(zoomReadout * 100)}%
         </div>
       ) : null}
-      <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1 rounded border border-border bg-panel/90 p-1">
-        <Tooltip content="Fit on screen" side="top">
-          <IconButton disabled={!document} label="Fit on screen" onClick={fitToWindow} size="sm">
-            <span className="numeric text-[10px]">Fit</span>
-          </IconButton>
-        </Tooltip>
-        <Tooltip content="Actual size" side="top">
-          <IconButton
-            disabled={!document}
-            label="Actual size"
-            onClick={() => {
-              actualSize();
-              showZoomReadout(1);
-            }}
-            size="sm"
+      {document && selectionBounds ? (
+        <div className="absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20">
+          <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
+            <span className="text-muted">Selection</span>
+            <span className="numeric truncate text-secondary">{selectionHudSummary(selectionBounds, document.selection?.feather ?? 0)}</span>
+          </div>
+          <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
+            <IconButton label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
+            <IconButton label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
+              <Blend aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        </div>
+      ) : null}
+      <div className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20">
+        <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
+          <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <Tooltip content={zoomInputMeta.tooltip} side="top">
+          <div
+            aria-disabled={!document || undefined}
+            aria-label={!document ? zoomInputMeta.ariaLabel : undefined}
+            aria-valuetext={!document ? '--' : undefined}
+            className="focus-ring relative h-7 w-[58px] shrink-0 rounded border border-border bg-input"
+            role={!document ? 'spinbutton' : undefined}
+            tabIndex={!document ? 0 : undefined}
           >
-            <span className="numeric text-[10px]">100</span>
-          </IconButton>
+            <input
+              aria-label={zoomInputMeta.ariaLabel}
+              className="focus-ring numeric h-full w-full rounded bg-transparent pl-2 pr-4 text-right text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              disabled={!document}
+              inputMode="decimal"
+              onBlur={commitZoomDraft}
+              onChange={(event) => setZoomDraft(event.currentTarget.value)}
+              onFocus={(event) => {
+                setZoomDraft(currentZoomPercent);
+                event.currentTarget.select();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                }
+
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  skipZoomCommitRef.current = true;
+                  setZoomDraft(null);
+                  event.currentTarget.blur();
+                }
+              }}
+              placeholder="--"
+              type="text"
+              value={document ? zoomInputValue : ''}
+            />
+            <span aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] text-muted">
+              %
+            </span>
+          </div>
         </Tooltip>
+        <TooltipIconButton disabled={!document} label={zoomInMeta.label} onClick={() => stepViewportZoom('in')} side="top" size="sm" tooltip={zoomInMeta.tooltip}>
+          <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+        <TooltipIconButton disabled={!document} label={fitMeta.label} onClick={fitToWindow} side="top" size="sm" tooltip={fitMeta.tooltip}>
+          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton
+          disabled={!document}
+          label={actualSizeMeta.label}
+          onClick={() => {
+            actualSize();
+            showZoomReadout(1);
+          }}
+          side="top"
+          size="sm"
+          tooltip={actualSizeMeta.tooltip}
+        >
+          <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+        <TooltipIconButton active={showRulers} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
+          <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton active={showPixelGrid} disabled={!document} label={pixelGridMeta.label} onClick={togglePixelGrid} side="top" size="sm" tooltip={pixelGridMeta.tooltip}>
+          <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
       </div>
       <Dialog
         open={confirmDiscard !== null}
@@ -2732,7 +4244,7 @@ export function CanvasView() {
           <p className="text-[12px] leading-5 text-secondary">
             The current document has unsaved changes. Opening or creating another document will discard them.
           </p>
-          <div className="flex justify-end gap-2 border-t border-border pt-3">
+          <div className={DIALOG_FOOTER_CLASS}>
             <button
               className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
               onClick={() => {

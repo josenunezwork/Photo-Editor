@@ -6,6 +6,39 @@ export interface RecentFileEntry {
   timestamp: number;
 }
 
+export interface RecentFilesClearSummary {
+  body: string;
+  confirmLabel: string;
+  exportCount: number;
+  imageCount: number;
+  projectCount: number;
+  title: string;
+  totalCount: number;
+}
+
+export type RecentFilesEmptyStateKind = 'open-file' | 'clear-search';
+
+export interface RecentFilesEmptyState {
+  actionLabel: string;
+  body: string;
+  kind: RecentFilesEmptyStateKind;
+  title: string;
+}
+
+export interface RecentFileActionMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export interface RecentFilesOverviewMeta {
+  ariaLabel: string;
+  countLabel: string;
+  kindBreakdown: string;
+  newestLabel: string;
+  tooltip: string;
+}
+
 const RECENT_FILES_KEY = 'gimpshop.recentFiles.v1';
 const MAX_RECENT_FILES = 8;
 
@@ -38,6 +71,159 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'timestamp'>): R
   const next = [nextEntry, ...deduped].slice(0, MAX_RECENT_FILES);
   window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
   return next;
+}
+
+export function clearRecentFiles(): RecentFileEntry[] {
+  try {
+    window.localStorage.removeItem(RECENT_FILES_KEY);
+  } catch {
+    // Treat storage failures as an empty in-memory recent list.
+  }
+
+  return [];
+}
+
+export function filterRecentFiles(entries: RecentFileEntry[], query: string): RecentFileEntry[] {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return [...entries];
+  }
+
+  return entries.filter((entry) =>
+    entry.name.toLowerCase().includes(normalizedQuery) ||
+    entry.kind.toLowerCase().includes(normalizedQuery),
+  );
+}
+
+export function recentFileKindLabel(kind: RecentFileKind): string {
+  if (kind === 'project') {
+    return 'Project';
+  }
+
+  if (kind === 'export') {
+    return 'Export';
+  }
+
+  return 'Image';
+}
+
+export function recentFilePickAgainMeta(entry: RecentFileEntry): RecentFileActionMeta {
+  const kindLabel = recentFileKindLabel(entry.kind).toLowerCase();
+
+  return {
+    ariaLabel: 'Pick ' + kindLabel + ' ' + entry.name + ' again',
+    label: 'Pick',
+    tooltip: 'Open the file picker to select ' + entry.name + ' again',
+  };
+}
+
+export function recentFilesOverviewMeta(entries: RecentFileEntry[]): RecentFilesOverviewMeta | null {
+  if (entries.length === 0) {
+    return null;
+  }
+
+  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
+  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
+  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
+  const kindParts = [
+    imageCount > 0 ? countLabel(imageCount, 'image') : null,
+    projectCount > 0 ? countLabel(projectCount, 'project') : null,
+    exportCount > 0 ? countLabel(exportCount, 'export') : null,
+  ].filter((part): part is string => part !== null);
+  const newest = entries.reduce((latest, entry) => (entry.timestamp > latest.timestamp ? entry : latest), entries[0]);
+  const countText = countLabel(entries.length, 'recent item');
+  const kindBreakdown = formatList(kindParts);
+  const newestText = 'Newest: ' + newest.name;
+  const tooltip = countText + ' remembered' + (kindBreakdown ? ' (' + kindBreakdown + ')' : '') + '. ' + newestText + '.';
+
+  return {
+    ariaLabel: tooltip,
+    countLabel: countText,
+    kindBreakdown,
+    newestLabel: newestText,
+    tooltip,
+  };
+}
+
+export function recentFilesEmptyState({
+  hasEntries,
+  query,
+}: {
+  hasEntries: boolean;
+  query: string;
+}): RecentFilesEmptyState | null {
+  const trimmedQuery = query.trim();
+
+  if (!hasEntries) {
+    return {
+      actionLabel: 'Open file',
+      body: 'Open an image or project and it will appear here for quicker re-picking.',
+      kind: 'open-file',
+      title: 'No recent files yet',
+    };
+  }
+
+  if (trimmedQuery.length > 0) {
+    return {
+      actionLabel: 'Clear search',
+      body: 'No recent files match "' + trimmedQuery + '". Clear search to return to the full recent-file list.',
+      kind: 'clear-search',
+      title: 'No matching recent files',
+    };
+  }
+
+  return null;
+}
+
+function countLabel(count: number, singular: string, plural = singular + 's'): string {
+  return count.toString() + ' ' + (count === 1 ? singular : plural);
+}
+
+function formatList(items: string[]): string {
+  if (items.length === 0) {
+    return '';
+  }
+
+  if (items.length === 1) {
+    return items[0];
+  }
+
+  if (items.length === 2) {
+    return items[0] + ' and ' + items[1];
+  }
+
+  return items.slice(0, -1).join(', ') + ', and ' + items[items.length - 1];
+}
+
+export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFilesClearSummary | null {
+  if (entries.length === 0) {
+    return null;
+  }
+
+  const imageCount = entries.filter((entry) => entry.kind === 'image').length;
+  const projectCount = entries.filter((entry) => entry.kind === 'project').length;
+  const exportCount = entries.filter((entry) => entry.kind === 'export').length;
+  const kindParts = [
+    imageCount > 0 ? countLabel(imageCount, 'image') : null,
+    projectCount > 0 ? countLabel(projectCount, 'project') : null,
+    exportCount > 0 ? countLabel(exportCount, 'export') : null,
+  ].filter((part): part is string => part !== null);
+  const kindSentence = kindParts.length > 0 ? ' (' + formatList(kindParts) + ')' : '';
+
+  return {
+    body:
+      'Clear ' +
+      countLabel(entries.length, 'recent item') +
+      kindSentence +
+      '? This only removes the Open Recent list; it does not delete files from disk or change the current document.',
+    confirmLabel: 'Clear Recent',
+    exportCount,
+    imageCount,
+    projectCount,
+    title: 'Clear Recent Files',
+    totalCount: entries.length,
+  };
 }
 
 function isRecentFileEntry(value: unknown): value is RecentFileEntry {

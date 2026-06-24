@@ -4,6 +4,7 @@ import {
   bumpRevision,
   createBlankDocument,
   createDocument,
+  filterLayerTreeTopDown,
   flattenLayerTreeTopDown,
   getLayerAndDescendantIds,
   getLayerChildren,
@@ -14,13 +15,23 @@ import {
   setDocumentSelection,
   updateLayer,
 } from './Document';
-import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createGroupLayer, createLayerStyle, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 const raster = (name: string, parentId: string | null = null): Layer =>
   createRasterLayer({ name, width: 10, height: 10, parentId });
 
 const group = (name: string, parentId: string | null = null): Layer =>
   createGroupLayer({ name, width: 10, height: 10, parentId });
+
+function effect(type: AdjustmentNode['type']): AdjustmentNode {
+  return {
+    enabled: true,
+    id: 'effect-' + type,
+    params: {},
+    type,
+  };
+}
 
 describe('createDocument', () => {
   it('builds a document with the supplied shape and defaults', () => {
@@ -319,6 +330,129 @@ describe('flattenLayerTreeTopDown', () => {
     // closed group is on top (last in array), then open group with its child
     expect(flat).toEqual([collapsed.id, expanded.id, expandedChild.id]);
     expect(flat).not.toContain(collapsedChild.id);
+  });
+});
+
+describe('filterLayerTreeTopDown', () => {
+  it('returns the normal visible tree for an empty query', () => {
+    const expanded = createGroupLayer({ name: 'open', width: 1, height: 1, collapsed: false });
+    const expandedChild = raster('open-child', expanded.id);
+    const collapsed = createGroupLayer({ name: 'closed', width: 1, height: 1, collapsed: true });
+    const collapsedChild = raster('closed-child', collapsed.id);
+    const doc = createDocument({
+      name: 'x',
+      width: 1,
+      height: 1,
+      layers: [expanded, expandedChild, collapsed, collapsedChild],
+    });
+
+    const result = filterLayerTreeTopDown(doc, '  ');
+
+    expect(result.layers.map((l) => l.id)).toEqual(flattenLayerTreeTopDown(doc).map((l) => l.id));
+    expect(result.matchingLayerIds.size).toBe(0);
+  });
+
+  it('includes collapsed-group matches with their ancestors', () => {
+    const base = raster('Background');
+    const groupLayer = createGroupLayer({ name: 'Retouch', width: 1, height: 1, collapsed: true });
+    const child = raster('Dodge pass', groupLayer.id);
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [base, groupLayer, child] });
+
+    const result = filterLayerTreeTopDown(doc, 'dodge');
+
+    expect(result.layers.map((l) => l.id)).toEqual([groupLayer.id, child.id]);
+    expect(result.matchingLayerIds).toEqual(new Set([child.id]));
+  });
+
+  it('includes descendants when a group name matches', () => {
+    const groupLayer = createGroupLayer({ name: 'Retouch Stack', width: 1, height: 1, collapsed: true });
+    const high = raster('Highlights', groupLayer.id);
+    const low = raster('Shadows', groupLayer.id);
+    const unrelated = raster('Background');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [unrelated, groupLayer, high, low] });
+
+    const result = filterLayerTreeTopDown(doc, 'retouch');
+
+    expect(result.layers.map((l) => l.id)).toEqual([groupLayer.id, low.id, high.id]);
+    expect(result.matchingLayerIds).toEqual(new Set([groupLayer.id]));
+  });
+
+  it('filters by color label while preserving ancestor context', () => {
+    const base = raster('Background');
+    const groupLayer = createGroupLayer({ name: 'Retouch', width: 1, height: 1, collapsed: true });
+    const dodge = createRasterLayer({ name: 'Dodge pass', width: 10, height: 10, parentId: groupLayer.id, colorLabel: 'blue' });
+    const burn = raster('Burn pass', groupLayer.id);
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [base, groupLayer, dodge, burn] });
+
+    const result = filterLayerTreeTopDown(doc, { colorLabel: 'blue' });
+
+    expect(result.layers.map((l) => l.id)).toEqual([groupLayer.id, dodge.id]);
+    expect(result.matchingLayerIds).toEqual(new Set([dodge.id]));
+    expect(result.colorLabel).toBe('blue');
+  });
+
+  it('combines name and color filters for direct matches', () => {
+    const redDodge = createRasterLayer({ name: 'Dodge pass', width: 10, height: 10, colorLabel: 'red' });
+    const blueDodge = createRasterLayer({ name: 'Dodge pass', width: 10, height: 10, colorLabel: 'blue' });
+    const blueBurn = createRasterLayer({ name: 'Burn pass', width: 10, height: 10, colorLabel: 'blue' });
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [redDodge, blueDodge, blueBurn] });
+
+    const result = filterLayerTreeTopDown(doc, { query: 'dodge', colorLabel: 'blue' });
+
+    expect(result.layers.map((l) => l.id)).toEqual([blueDodge.id]);
+    expect(result.matchingLayerIds).toEqual(new Set([blueDodge.id]));
+  });
+
+  it('matches layer state, blend mode, mask, and label metadata', () => {
+    const searchable = createRasterLayer({
+      blendMode: 'multiply',
+      colorLabel: 'gray',
+      hasMask: true,
+      height: 10,
+      locked: true,
+      maskEnabled: false,
+      name: 'Retouch pass',
+      visible: false,
+      width: 10,
+    });
+    const plain = raster('Background');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [plain, searchable] });
+
+    for (const query of ['multiply', 'mask', 'mask off', 'locked', 'hidden', 'grey']) {
+      const result = filterLayerTreeTopDown(doc, query);
+
+      expect(result.layers.map((l) => l.id)).toEqual([searchable.id]);
+      expect(result.matchingLayerIds).toEqual(new Set([searchable.id]));
+    }
+  });
+
+  it('matches live effects and layer styles by readable names and fx terms', () => {
+    const filtered = raster('Filtered look');
+    filtered.effects = [effect('color-temperature')];
+    filtered.styles = [createLayerStyle('drop-shadow')];
+    const plain = raster('Background');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [plain, filtered] });
+
+    expect(filterLayerTreeTopDown(doc, 'color-temperature').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, 'color temperature').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, 'drop shadow').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, 'fx').matchingLayerIds).toEqual(new Set([filtered.id]));
+  });
+
+  it('matches text layer content and typography metadata', () => {
+    const textLayer = raster('Copy block');
+    textLayer.text = {
+      ...createTextContent(320, 180),
+      bold: true,
+      content: 'Summer Sale Headline',
+      fontFamily: 'Inter',
+      italic: true,
+    };
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [raster('Background'), textLayer] });
+
+    expect(filterLayerTreeTopDown(doc, 'summer sale').matchingLayerIds).toEqual(new Set([textLayer.id]));
+    expect(filterLayerTreeTopDown(doc, 'typography').matchingLayerIds).toEqual(new Set([textLayer.id]));
+    expect(filterLayerTreeTopDown(doc, 'italic').matchingLayerIds).toEqual(new Set([textLayer.id]));
   });
 });
 

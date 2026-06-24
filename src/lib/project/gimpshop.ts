@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { createId, type Layer, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { LAYER_COLOR_LABELS, createId, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
@@ -189,6 +189,22 @@ export function projectDownloadName(document: Document): string {
   return sanitizeFileName(document.name || 'Untitled') + '.gimpshop';
 }
 
+export interface ProjectFileNamePreview {
+  downloadName: string;
+  note: string;
+}
+
+export function projectFileNamePreview(fileName: string): ProjectFileNamePreview {
+  const trimmed = fileName.trim();
+  const withoutExtension = trimmed.replace(/(?:\.gimpshop)+$/i, '');
+  const downloadName = sanitizeFileName(withoutExtension) + '.gimpshop';
+
+  return {
+    downloadName,
+    note: trimmed.length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
+  };
+}
+
 export function sanitizeFileName(name: string): string {
   const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
   return cleaned.length > 0 ? cleaned : 'Untitled';
@@ -247,6 +263,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     text: parseTextContent(record.text),
     parentId: nullableString(record.parentId),
     collapsed: booleanValue(record.collapsed, false),
+    colorLabel: parseLayerColorLabel(record.colorLabel),
     rasterAsset: nullableString(record.rasterAsset),
     maskAsset: nullableString(record.maskAsset),
   };
@@ -346,6 +363,14 @@ const LAYER_STYLE_TYPES = new Set<LayerStyleType>([
   'color-overlay',
   'gradient-overlay',
 ]);
+
+const LAYER_COLOR_LABEL_SET = new Set<LayerColorLabel>(LAYER_COLOR_LABELS);
+
+export function parseLayerColorLabel(value: unknown): LayerColorLabel {
+  return typeof value === 'string' && LAYER_COLOR_LABEL_SET.has(value as LayerColorLabel)
+    ? value as LayerColorLabel
+    : 'none';
+}
 
 export function parseTextContent(value: unknown): TextContent | undefined {
   if (!isRecord(value) || typeof value.content !== 'string') {
