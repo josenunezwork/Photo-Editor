@@ -1,0 +1,85 @@
+import type { ExportFormat } from './encode';
+import { exportExtension } from './encode';
+import { sanitizeFileName } from '../project/gimpshop';
+
+export type ExportBackground = 'transparent' | 'white' | 'black';
+
+export interface ExportSummaryInput {
+  background: ExportBackground;
+  format: ExportFormat;
+  quality: number;
+  scale: number;
+  sourceHeight: number | null;
+  sourceWidth: number | null;
+}
+
+export interface ExportSummary {
+  alphaText: string;
+  encodingText: string;
+  scaleText: string;
+  sizeText: string;
+}
+
+export interface ExportFileNamePreview {
+  downloadName: string;
+  note: string;
+}
+
+function safeScale(scale: number): number {
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+function qualityPercent(quality: number): number {
+  if (!Number.isFinite(quality)) {
+    return 92;
+  }
+
+  return Math.min(100, Math.max(1, Math.round(quality * 100)));
+}
+
+function backgroundLabel(background: ExportBackground): string {
+  return background === 'black' ? 'black' : 'white';
+}
+
+export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: number | null, scale: number): string {
+  if (!sourceWidth || !sourceHeight) {
+    return '-';
+  }
+
+  const resolvedScale = safeScale(scale);
+  const targetWidth = Math.max(1, Math.round(sourceWidth * resolvedScale));
+  const targetHeight = Math.max(1, Math.round(sourceHeight * resolvedScale));
+
+  return targetWidth.toString() + ' x ' + targetHeight.toString() + ' px';
+}
+
+export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
+  const trimmed = fileName.trim();
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp)$/i, '');
+  const downloadName = sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
+
+  return {
+    downloadName,
+    note: trimmed.length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
+  };
+}
+
+export function exportSummary(input: ExportSummaryInput): ExportSummary {
+  const resolvedScale = safeScale(input.scale);
+  const scaleText = resolvedScale === 1 ? 'Native size' : Math.round(resolvedScale * 100).toString() + '% scale';
+  const alphaText = input.format === 'jpeg'
+    ? 'Alpha flattens to ' + backgroundLabel(input.background)
+    : input.background === 'transparent'
+      ? 'Keeps transparency'
+      : 'Alpha flattens to ' + input.background;
+  const encodingText = input.format === 'png'
+    ? 'PNG lossless'
+    : (input.format === 'jpeg' ? 'JPEG ' : 'WebP ') + qualityPercent(input.quality).toString() + '%';
+
+  return {
+    alphaText,
+    encodingText,
+    scaleText,
+    sizeText: exportTargetSizeText(input.sourceWidth, input.sourceHeight, resolvedScale),
+  };
+}

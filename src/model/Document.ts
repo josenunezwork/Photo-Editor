@@ -1,4 +1,4 @@
-import { createId, createRasterLayer, type Layer } from './Layer';
+import { createId, createRasterLayer, type Layer, type LayerColorLabel } from './Layer';
 import type { Selection } from './Selection';
 
 export interface Document {
@@ -153,6 +153,199 @@ export function flattenLayerTreeTopDown(document: Document): Layer[] {
 
   visit(null);
   return result;
+}
+
+export interface LayerSearchResult {
+  layers: Layer[];
+  matchingLayerIds: Set<string>;
+  query: string;
+  colorLabel: LayerColorFilter;
+}
+
+export type LayerColorFilter = LayerColorLabel | 'all';
+
+export interface LayerTreeFilter {
+  query?: string;
+  colorLabel?: LayerColorFilter;
+}
+
+const LAYER_COLOR_SEARCH_TEXT: Record<LayerColorLabel, string> = {
+  none: 'none unlabeled no label',
+  red: 'red label',
+  orange: 'orange label',
+  yellow: 'yellow label',
+  green: 'green label',
+  blue: 'blue label',
+  purple: 'purple label',
+  gray: 'gray grey label',
+};
+
+function normalizeSearchText(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function layerTypeSearchText(layer: Layer): string {
+  if (layer.text) {
+    return 'text type typography font';
+  }
+
+  if (layer.type === 'group') {
+    return 'group folder stack container';
+  }
+
+  if (layer.type === 'adjustment') {
+    return 'adjustment adjustment layer live filter';
+  }
+
+  return 'raster pixel image paint layer';
+}
+
+function layerEffectSearchText(layer: Layer): string {
+  const effectTerms = layer.effects.flatMap((effect) => [
+    effect.type,
+    effect.type.replace(/-/g, ' '),
+    effect.enabled ? 'effect enabled' : 'effect disabled fx off',
+  ]);
+  const styleTerms = layer.styles.flatMap((style) => [
+    style.type,
+    style.type.replace(/-/g, ' '),
+    style.enabled ? 'layer style enabled layer effect enabled' : 'layer style disabled layer effect disabled fx off',
+  ]);
+
+  if (layer.effects.length > 0) {
+    effectTerms.push('fx effects live filters adjustments');
+  }
+
+  if (layer.styles.length > 0) {
+    styleTerms.push('fx layer effects styles');
+  }
+
+  return [...effectTerms, ...styleTerms].join(' ');
+}
+
+function layerTextContentSearchText(layer: Layer): string {
+  if (!layer.text) {
+    return '';
+  }
+
+  return [
+    layer.text.content,
+    layer.text.fontFamily,
+    layer.text.align,
+    layer.text.bold ? 'bold' : '',
+    layer.text.italic ? 'italic' : '',
+  ].join(' ');
+}
+
+function layerSearchText(layer: Layer): string {
+  return normalizeSearchText([
+    layer.name,
+    layerTypeSearchText(layer),
+    layer.visible ? 'visible shown' : 'hidden invisible',
+    layer.locked ? 'locked protected' : 'unlocked editable',
+    layer.blendMode,
+    layer.blendMode.replace(/-/g, ' '),
+    LAYER_COLOR_SEARCH_TEXT[layer.colorLabel],
+    layer.hasMask
+      ? 'mask layer mask ' + (layer.maskEnabled ? 'mask enabled' : 'mask disabled mask off') + ' ' + (layer.maskLinked ? 'mask linked' : 'mask unlinked')
+      : 'unmasked bare',
+    layer.collapsed ? 'collapsed closed' : 'expanded open',
+    layerEffectSearchText(layer),
+    layerTextContentSearchText(layer),
+  ].join(' '));
+}
+
+function layerSearchTextMatches(searchText: string, query: string): boolean {
+  if (!query) {
+    return true;
+  }
+
+  const searchTokens = searchText.split(' ').filter(Boolean);
+  const queryTokens = query.split(' ').filter(Boolean);
+
+  return queryTokens.every((queryToken) => searchTokens.some((searchToken) => searchToken.startsWith(queryToken)));
+}
+
+function layerMatchesFilter(layer: Layer, query: string, colorLabel: LayerColorFilter): boolean {
+  const queryMatches = layerSearchTextMatches(layerSearchText(layer), query);
+  const colorMatches = colorLabel === 'all' || layer.colorLabel === colorLabel;
+  return queryMatches && colorMatches;
+}
+
+export function filterLayerTreeTopDown(document: Document, filter: string | LayerTreeFilter): LayerSearchResult {
+  const normalizedQuery = normalizeSearchText(typeof filter === 'string' ? filter : filter.query ?? '');
+  const colorLabel = typeof filter === 'string' ? 'all' : filter.colorLabel ?? 'all';
+
+  if (!normalizedQuery && colorLabel === 'all') {
+    return {
+      layers: flattenLayerTreeTopDown(document),
+      matchingLayerIds: new Set(),
+      query: '',
+      colorLabel: 'all',
+    };
+  }
+
+  const childrenByParent = new Map<string | null, Layer[]>();
+
+  for (const layer of document.layers) {
+    const parentId = layer.parentId ?? null;
+    const siblings = childrenByParent.get(parentId) ?? [];
+    siblings.push(layer);
+    childrenByParent.set(parentId, siblings);
+  }
+
+  const includedLayerIds = new Set<string>();
+  const matchingLayerIds = new Set<string>();
+
+  const collectIncluded = (parentId: string | null, ancestorMatched: boolean): boolean => {
+    let hasIncludedDescendant = false;
+    const children = childrenByParent.get(parentId) ?? [];
+
+    for (const layer of children) {
+      const selfMatches = layerMatchesFilter(layer, normalizedQuery, colorLabel);
+
+      if (selfMatches) {
+        matchingLayerIds.add(layer.id);
+      }
+
+      const childIncluded = collectIncluded(layer.id, ancestorMatched || selfMatches);
+      const includeLayer = ancestorMatched || selfMatches || childIncluded;
+
+      if (includeLayer) {
+        includedLayerIds.add(layer.id);
+        hasIncludedDescendant = true;
+      }
+    }
+
+    return hasIncludedDescendant;
+  };
+
+  collectIncluded(null, false);
+
+  const layers: Layer[] = [];
+  const emitIncluded = (parentId: string | null) => {
+    const children = childrenByParent.get(parentId) ?? [];
+
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const layer = children[index];
+
+      if (!includedLayerIds.has(layer.id)) {
+        continue;
+      }
+
+      layers.push(layer);
+      emitIncluded(layer.id);
+    }
+  };
+
+  emitIncluded(null);
+
+  return {
+    layers,
+    matchingLayerIds,
+    query: normalizedQuery,
+    colorLabel,
+  };
 }
 
 export function reorderLayer(document: Document, layerId: string, toIndex: number): Document {

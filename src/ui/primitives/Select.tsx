@@ -1,38 +1,89 @@
+import type { ReactNode } from 'react';
+
 import * as SelectPrimitive from '@radix-ui/react-select';
+import { clsx } from 'clsx';
 import { Check, ChevronDown } from 'lucide-react';
 
-export interface SelectOption {
-  value: string;
-  label: string;
-}
+import { Tooltip } from './Tooltip';
+import {
+  selectDisabledTriggerLabel,
+  selectDisplayLabel,
+  type SelectMetaOption,
+  type SelectMetaOptionGroup,
+} from './selectMeta';
 
-export interface SelectOptionGroup {
-  label: string;
-  options: SelectOption[];
-}
+export interface SelectOption extends SelectMetaOption {}
+
+export interface SelectOptionGroup extends SelectMetaOptionGroup {}
 
 interface SelectProps {
   value: string;
   options?: SelectOption[];
   groups?: SelectOptionGroup[];
   label: string;
+  className?: string;
+  disabled?: boolean;
+  disabledTooltip?: ReactNode;
   onChange?: (value: string) => void;
+  tooltip?: ReactNode;
+  tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
 
-export function Select({ value, options = [], groups = [], label, onChange }: SelectProps) {
+export function Select({
+  value,
+  options = [],
+  groups = [],
+  label,
+  className,
+  disabled = false,
+  disabledTooltip,
+  onChange,
+  tooltip,
+  tooltipSide = 'bottom',
+}: SelectProps) {
   const hasGroups = groups.length > 0;
+  const triggerClassName = clsx(
+    'focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
+    disabled && 'cursor-not-allowed opacity-40 hover:bg-input',
+    className,
+  );
+  const disabledTooltipContent = disabledTooltip ?? tooltip;
+
+  if (disabled && disabledTooltipContent) {
+    const displayLabel = selectDisplayLabel(value, options, groups);
+
+    return (
+      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
+        <span
+          aria-disabled="true"
+          aria-label={selectDisabledTriggerLabel(label, displayLabel)}
+          className={triggerClassName}
+          role="button"
+          tabIndex={0}
+        >
+          <span className="min-w-0 truncate">{displayLabel}</span>
+          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+        </span>
+      </Tooltip>
+    );
+  }
+
+  const trigger = (
+    <SelectPrimitive.Trigger
+      aria-label={label}
+      className={triggerClassName}
+      disabled={disabled}
+    >
+      <SelectPrimitive.Value />
+      <SelectPrimitive.Icon asChild>
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+      </SelectPrimitive.Icon>
+    </SelectPrimitive.Trigger>
+  );
 
   return (
-    <SelectPrimitive.Root onValueChange={onChange} value={value}>
-      <SelectPrimitive.Trigger
-        aria-label={label}
-        className="focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover data-[placeholder]:text-muted"
-      >
-        <SelectPrimitive.Value />
-        <SelectPrimitive.Icon asChild>
-          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-        </SelectPrimitive.Icon>
-      </SelectPrimitive.Trigger>
+    <SelectPrimitive.Root disabled={disabled} onValueChange={disabled ? undefined : onChange} value={value}>
+      {tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{trigger}</Tooltip> : trigger}
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
           className="z-50 min-w-[8rem] overflow-hidden rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30"

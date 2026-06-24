@@ -28,6 +28,165 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   return bytes + (history?.estimatedMemoryBytes ?? 0);
 }
 
+function countLabel(count: number, singular: string, plural = singular + 's'): string {
+  return count.toString() + ' ' + (count === 1 ? singular : plural);
+}
+
+export function documentStructureStatusText(document: Document | null): string {
+  if (!document) {
+    return 'No document';
+  }
+
+  const layerCount = document.layers.length;
+  const visibleCount = document.layers.filter((layer) => layer.visible).length;
+  const hiddenCount = layerCount - visibleCount;
+  const maskCount = document.layers.filter((layer) => layer.hasMask).length;
+  const effectCount = document.layers.reduce((total, layer) => total + layer.effects.length, 0);
+  const styleCount = document.layers.reduce((total, layer) => total + layer.styles.length, 0);
+  const parts = [countLabel(layerCount, 'layer')];
+
+  if (layerCount > 0) {
+    parts.push(hiddenCount === 0 ? 'all visible' : visibleCount.toString() + ' visible');
+  }
+
+  if (hiddenCount > 0) {
+    parts.push(countLabel(hiddenCount, 'hidden'));
+  }
+
+  if (maskCount > 0) {
+    parts.push(countLabel(maskCount, 'mask', 'masks'));
+  }
+
+  if (effectCount > 0) {
+    parts.push(countLabel(effectCount, 'effect'));
+  }
+
+  if (styleCount > 0) {
+    parts.push(countLabel(styleCount, 'style'));
+  }
+
+  return parts.join(' · ');
+}
+
+export function documentSaveStatusText(
+  document: Document | null,
+  dirty: boolean,
+  savedProjectName: string | null,
+): string {
+  if (!document) {
+    return 'No document';
+  }
+
+  if (dirty) {
+    return savedProjectName ? 'Unsaved changes' : 'Unsaved document';
+  }
+
+  return savedProjectName ? 'Saved project' : 'No unsaved changes';
+}
+
+export interface DocumentTopbarStatusMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export interface DocumentStatusMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+function zoomPercentLabel(zoom: number): string {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  return Math.round(safeZoom * 100).toString() + '%';
+}
+
+export function documentTopbarStatusMeta(
+  document: Document | null,
+  dirty: boolean,
+  savedProjectName: string | null,
+  zoom: number,
+): DocumentTopbarStatusMeta {
+  if (!document) {
+    return {
+      ariaLabel: 'No document open. Create, open, paste, or try the sample to start.',
+      label: 'No document',
+      tooltip: 'No document open - create, open, paste, or try the sample to start',
+    };
+  }
+
+  const zoomLabel = zoomPercentLabel(zoom);
+  const sizeLabel = document.width.toString() + ' x ' + document.height.toString() + ' px';
+  const dpiLabel = document.dpi.toString() + ' dpi';
+  const saveStatus = documentSaveStatusText(document, dirty, savedProjectName);
+
+  return {
+    ariaLabel: 'Document ' + document.name + ', ' + saveStatus + ', ' + sizeLabel + ', ' + dpiLabel + ', zoom ' + zoomLabel,
+    label: document.name + (dirty ? '*' : '') + ' @ ' + zoomLabel,
+    tooltip: document.name + ' - ' + saveStatus + ' - ' + sizeLabel + ' - ' + dpiLabel + ' - zoom ' + zoomLabel,
+  };
+}
+
+export function documentSaveStatusMeta(
+  document: Document | null,
+  dirty: boolean,
+  savedProjectName: string | null,
+): DocumentStatusMeta {
+  const label = documentSaveStatusText(document, dirty, savedProjectName);
+
+  if (!document) {
+    return {
+      ariaLabel: 'Document save state: No document',
+      label,
+      tooltip: 'No document open - create or open a document before saving',
+    };
+  }
+
+  const projectDetail = savedProjectName ? 'Project file ' + savedProjectName : 'No project file saved yet';
+
+  return {
+    ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,
+    label,
+    tooltip: label + ' - ' + projectDetail,
+  };
+}
+
+export function documentStructureStatusMeta(document: Document | null): DocumentStatusMeta {
+  const label = documentStructureStatusText(document);
+
+  if (!document) {
+    return {
+      ariaLabel: 'Document structure: No document open',
+      label,
+      tooltip: 'No document open',
+    };
+  }
+
+  return {
+    ariaLabel: 'Document structure: ' + label,
+    label,
+    tooltip: 'Document structure - ' + label,
+  };
+}
+
+export function documentMemoryStatusMeta(document: Document | null, history?: HistoryState): DocumentStatusMeta {
+  const label = formatBytes(estimateDocumentMemoryBytes(document, history));
+
+  if (!document) {
+    return {
+      ariaLabel: 'Document memory: 0 B',
+      label,
+      tooltip: 'No document memory allocated',
+    };
+  }
+
+  return {
+    ariaLabel: 'Approximate document memory: ' + label,
+    label,
+    tooltip: 'Approximate document memory ' + label + ' including layer pixels, masks, selections, and undo history',
+  };
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes <= 0) {
     return '0 B';

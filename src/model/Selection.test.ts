@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyFeatherRadius,
   borderSelection,
   boundsFromMask,
   clamp01,
@@ -438,6 +439,28 @@ describe('featherSelection', () => {
     for (const v of out.data) {
       expect(v).toBeCloseTo(1, 5);
     }
+  });
+});
+
+describe('applyFeatherRadius', () => {
+  it('returns the original selection when the tool feather radius is 0', () => {
+    const sel = createSelectionFromMask(3, 1, mask(0, 1, 0));
+    expect(applyFeatherRadius(sel, 0)).toBe(sel);
+  });
+
+  it('returns the original selection when the tool feather radius is negative', () => {
+    const sel = createSelectionFromMask(3, 1, mask(0, 1, 0));
+    expect(applyFeatherRadius(sel, -3)).toBe(sel);
+  });
+
+  it('feathers and records the radius when the tool feather radius is positive', () => {
+    const sel = createSelectionFromMask(7, 1, mask(0, 0, 0, 1, 1, 1, 1));
+    const out = applyFeatherRadius(sel, 7);
+
+    expect(out).not.toBe(sel);
+    expect(out.feather).toBe(7);
+    expect(out.data[3]).toBeGreaterThan(0);
+    expect(out.data[3]).toBeLessThanOrEqual(1);
   });
 });
 

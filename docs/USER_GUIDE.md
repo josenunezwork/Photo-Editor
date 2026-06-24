@@ -125,6 +125,10 @@ Destructive operations should appear in history so they can be undone.
 
 ## Shortcuts
 
+General:
+
+- Cmd+K: open the command palette to fuzzy-search and run any menu command, adjustment, filter, or tool.
+
 File and edit:
 
 - Cmd+N: new document.

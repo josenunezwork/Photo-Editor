@@ -361,3 +361,1476 @@ The fuzzy tests caught + we fixed a `fuzzySelect(diagonal:true)` infinite loop (
 README gains accurate feature counts (50 ops / 20 presets / 8 styles / 54 blend modes), a Testing & Quality
 section, and correct run/test scripts; USER_GUIDE + ARCHITECTURE op/preset lists corrected; AGENTS panel list
 + Node version (`engines: node>=20`) fixed; added MIT LICENSE.
+
+## I31 — Edit-menu clipboard workflow  ✅
+Made the visible Edit clipboard commands real instead of disabled placeholders: Edit ▸ Copy Composite now uses
+the existing PNG clipboard export path and Cmd+C dispatches it; Edit ▸ Paste / Place Image reads image blobs
+from the async Clipboard API and routes them through the existing open/place importer (open when no document,
+place as a new layer when a document exists). The existing browser paste-event path remains intact for Cmd+V.
+Verified: `npm run build` clean; `npm run test` green (297 tests).
+
+## I32 — Cut Pixels command  ✅
+Edit ▸ Cut Pixels now works for the active unlocked raster layer instead of staying disabled. It copies the
+active layer's selected pixels (or the whole layer when there is no selection) to the system clipboard as a PNG,
+then clears the exact same selection coverage through the existing GPU paint/erase path so undo/redo uses the
+resource-backed command history. Clipboard permission failure leaves pixels untouched. Cmd+X dispatches the same
+command and the shortcuts dialog documents it.
+
+## I33 — Clone Stamp tool  ✅
+The toolbar's Clone tool is no longer decorative: Alt-click sets a document-space sample source, then dragging
+paints sampled pixels from the active unlocked raster layer using the shared brush engine controls (size,
+hardness, opacity, flow, spacing), active selection clipping, and the existing GPU image-apply path. Each stroke
+is a single undoable resource command (`Clone stamp`). The options bar now shows clone brush controls plus the
+Alt-click source hint.
+
+## I34 — Canvas text insertion  ✅
+The Text tool now places text where the user clicks instead of only existing as a toolbar shortcut to a
+Properties-driven workflow. `addTextLayer` accepts an optional document-space point, clamps it inside the
+canvas, creates uniquely named text layers, renders through the existing text-to-raster path, and selects the new
+layer for immediate Properties editing. The options bar now tells users to click the canvas to add text.
+
+## I35 — Zoom tool click behavior  ✅
+The toolbar's Zoom tool now behaves like a real canvas tool: clicking zooms in around the clicked point,
+Alt-clicking zooms out around the clicked point, and both paths reuse the existing viewport-centered
+`zoomAtPoint` math plus the transient zoom readout. The options bar now documents the click / Alt-click gesture.
+
+## I36 — Brush/Pencil paint blend modes  ✅
+The paint options bar's Normal / Multiply / Screen selector now affects Brush and Pencil strokes instead of
+being decorative. The GPU paint-coverage shader blends the selected foreground color against the destination
+using Normal, Multiply, or Screen before compositing with brush coverage/opacity. Eraser, mask painting, bucket
+fill, cut, and selection-derived coverage paths keep their existing behavior.
+
+## I37 — Tool options honesty polish  ✅
+The options bar now hides paint blend mode for Eraser, where it cannot apply, and shows an explicit "Erases
+alpha" hint instead. Picker now documents its real gesture split: click samples foreground, Alt-click samples
+background. This keeps the visible tool chrome aligned with actual canvas behavior.
+
+## I38 — Honest Open Recent dialog  ✅
+File ▸ Open Recent is no longer disabled clutter. It opens a recent-activity dialog showing stored image/project/
+export metadata with timestamps, explains the browser security limitation that local files must be re-picked,
+offers a direct Open picker button, and adds Clear Recent backed by localStorage cleanup. The app no longer
+pretends it can reopen local files without a user gesture and file permission.
+
+## I39 — Preferences dialog  ✅
+Edit ▸ Preferences is no longer disabled. It opens a compact workspace dialog backed by existing app state:
+show/hide rulers, show/hide panels, foreground/background color pickers, and reset colors. This removes another
+dead menu item while keeping preferences scoped to real controls the editor already supports.
+
+## I40 — Save Project As naming workflow  ✅
+File ▸ Save Project As is no longer a duplicate of Save Project. It opens a filename dialog, normalizes and
+sanitizes the requested name to a `.gimpshop` archive, then uses the existing project writer/download path.
+Cmd+S still performs quick Save Project using the current saved name or document-derived default.
+
+## I41 — New Layer dialog  ✅
+Layer ▸ New Layer and Shift+Cmd+N now open a real dialog instead of silently creating a default layer. The
+dialog offers a unique layer name plus transparent, white, foreground, or background fill options, and the store
+creates the layer through the existing undoable resource bridge with linear-light fill colors.
+
+## I42 — Active-layer status feedback  ✅
+The status bar now shows the active layer name, type, and opacity beside tool/cursor/selection feedback, with
+bounded truncation so long layer names do not shove the rest of the chrome out of view.
+
+## I43 — Constrained Image Size scaling  ✅
+Image ▸ Image Size now supports a Constrain proportions checkbox and live scale percentage readout. Width and
+height stay linked by the current image ratio while the lock is enabled, while Image ▸ Canvas Size keeps its
+independent width/height behavior.
+
+## I44 — Anchored Canvas Size resizing  ✅
+Image ▸ Canvas Size now has a nine-point anchor control. Resizing with a non-top-left anchor shifts raster
+layer offsets by the appropriate canvas delta while keeping groups and adjustment layers document-aligned.
+Focused store tests cover the legacy default and center-anchor offset behavior.
+
+## I45 — Precise selection adjustment dialogs  ✅
+Select ▸ Feather, Grow, Shrink, and Border now open radius dialogs instead of applying hardcoded pixel amounts.
+Each dialog shows the current selection bounds, accepts a user-controlled radius, and dispatches through the
+existing undoable selection commands.
+
+## I46 — High-zoom pixel grid overlay  ✅
+View ▸ Show Pixel Grid toggles a zoom-aware canvas overlay for pixel-level editing. The grid appears only at
+high zoom, is bounded to the visible document area, and draws underneath selections and active tool overlays.
+
+## I47 — Named custom look presets  ✅
+Properties ▸ Presets ▸ Save look now opens a naming dialog instead of silently creating a generic Custom N
+preset. The store sanitizes blank names, suffixes duplicates, persists the named preset, and focused tests cover
+custom names plus duplicate-name suffixing.
+
+## I48 — Named New Group workflow  ✅
+Layer ▸ New Group now opens a naming dialog and creates the group through the existing undoable layer command
+path. The store still supports quick unnamed group creation, while focused tests cover requested group names.
+
+## I49 — Confirmed Clear History  ✅
+Edit ▸ Clear History and the History panel Clear button now open a shared confirmation dialog before permanently
+disposing undo/redo history. The current canvas remains unchanged, but the destructive history cleanup is no
+longer a single accidental click.
+
+## I50 — Confirmed custom look deletion  ✅
+Custom look preset delete buttons now open a confirmation dialog before removing the preset from localStorage.
+The saved-look lifecycle now has focused tests for naming, duplicate suffixes, and deletion by id.
+
+## I51 — Layer menu active-layer controls  ✅
+Layer ▸ Rename Layer, Show/Hide Layer, and Lock/Unlock Layer now expose active-layer controls that previously
+required the Layers panel. Rename uses a dialog, all commands flow through the existing undoable store actions,
+and focused store tests cover rename, visibility, and lock state changes.
+
+## I52 — Add Text Layer dialog  ✅
+Layer ▸ Add Text Layer now opens a dialog for initial layer name and text content instead of inserting the
+default placeholder immediately. Canvas click-to-place text still works via the point-based API, and focused
+tests cover both custom content/name and point-placement compatibility.
+
+## I53 — Export As filename control  ✅
+File ▸ Export As now includes a filename field, keeps the visible extension in sync with the chosen PNG/JPEG/WebP
+format, and passes the requested name into the export pipeline. The exporter normalizes/sanitizes the final
+download filename while Quick Export PNG keeps its fast document-name default.
+
+## I54 — Duplicate Layer naming workflow  ✅
+Layer ▸ Duplicate Layer now opens a naming dialog for deliberate menu-driven duplication, while Cmd+J and the
+Layers panel still keep the fast duplicate behavior. The store accepts an optional duplicate root name and
+focused tests cover named duplicates.
+
+## I55 — Searchable Layers panel  ✅
+The Layers panel now has a compact search field for dense documents. Filtering is case-insensitive, preserves
+group ancestry, reveals matches inside collapsed groups without changing the saved collapsed state, highlights
+direct matches, and disables drag-reorder while filtered so hierarchy edits stay predictable.
+
+## I56 — Layer visibility isolation  ✅
+The Layers panel and Layer menu now support Show Only This Layer plus Show All Layers, with Option-click on a
+row eye icon as the fast solo shortcut. Visibility isolation is undoable, keeps parent groups visible for nested
+targets, and avoids rewriting hidden descendants inside an isolated group.
+
+## I57 — Layer color labels  ✅
+Layers and groups can now be tagged with persistent color labels from the Layer menu or Layers panel context
+menu. The Layers panel renders a compact color rail plus label text for fast stack scanning, the change is
+undoable, and .gimpshop project loading validates unknown labels back to None for compatibility.
+
+## I58 — Layer color filtering  ✅
+The Layers panel now has a compact swatch filter for color labels, including All and unlabeled layers. Color
+filters combine with text search, preserve parent-group context, reveal matches inside collapsed groups without
+mutating collapse state, highlight direct matches, and disable drag-reorder while filtered.
+
+## I59 — Layer stack jump ordering  ✅
+Layer ordering now includes Move Layer to Top and Move Layer to Bottom in the Layer menu plus footer icon
+buttons in the Layers panel. The commands are undoable, keep nested layers inside their parent group, preserve
+the active layer, and focused tests cover top, bottom, and grouped-sibling behavior.
+
+## I60 — Searchable History panel  ✅
+The History panel now includes compact text search for dense edit timelines. Filtering is case-insensitive,
+preserves original jump indices, includes the opened-document baseline, shows match counts, and keeps history
+jumps wired to the exact underlying command state.
+
+## I61 — Synced keyboard shortcut reference  ✅
+Help ▸ Keyboard Shortcuts now renders from the same shortcut catalog used by the keymap, covering Clone Stamp,
+Text, Free Transform, file/edit/layer/view commands, brush controls, and color shortcuts. Cmd+R now actually
+toggles rulers to match the View menu, and focused tests guard that the dialog documents every declared command
+and tool shortcut.
+
+## I62 — Feathered lasso and marquee selections  ✅
+Marquee and Lasso now expose a feather radius directly in the tool options bar, turning an existing hidden
+selection parameter into an obvious professional control. Marquee, freehand lasso, polygon lasso, and wand
+selection commits now share the same feather-application helper, so soft-edged selections behave consistently
+whether they are dragged, double-clicked closed, or confirmed with Enter.
+
+## I63 — Editable numeric color controls  ✅
+The Color panel's RGB and HSV foreground fields are now real controls instead of read-only readouts. Editing R/G/B
+updates the foreground swatch through clamped sRGB bytes, editing H/S/V updates it through a shared HSV-to-RGB
+utility, and focused color tests cover primary hues, hue wrapping, clamping, and representative round-trips.
+
+## I64 — Visible foreground/background swatch actions  ✅
+Foreground/background swap and default-color reset now live in shared editor-store actions used by the X/D
+keyboard shortcuts, Preferences, the Toolbar swatches, and the Color panel. The Toolbar and Color panel expose
+compact icon buttons with shortcut-aware tooltips, so standard desktop color muscle memory is visible instead
+of hidden behind the keyboard, and focused store tests cover swap/reset behavior.
+
+## I65 — Active foreground/background numeric editing  ✅
+The Color panel now has an explicit FG/BG target selector, and the RGB/HSV number fields edit the selected
+foreground or background swatch. The active swatch is highlighted in both the stacked swatches and selector row,
+so background color editing is no longer hidden behind the native color picker while foreground editing gets all
+the precision controls.
+
+## I66 — Reset Workspace command  ✅
+Window ▸ Reset Workspace and Preferences now restore the default visible workspace chrome in one action: panels
+shown, panel sections expanded, rulers on, and the pixel grid off. The command lives in the editor store so menu
+and dialog controls share the same behavior, with focused store coverage for the full reset state.
+
+## I67 — Active swatch HEX color entry  ✅
+The Color panel now includes a HEX field for the selected FG/BG swatch. The field drafts typed input without
+fighting partial values, commits valid 3- or 6-digit hex on Enter or blur, shows an invalid state for malformed
+values, and shares a tested hex normalizer that canonicalizes colors to the app's #rrggbb format.
+
+## I68 — Crop aspect ratio presets  ✅
+The Crop tool now exposes Free, Square, 4:3, 3:2, and 16:9 ratio presets in the tool options bar. Crop drag
+previews honor the selected ratio while retaining Shift-for-square and Alt-from-center modifiers, backed by a
+shared tested rectangle constraint helper so future rectangular tools can reuse the same geometry.
+
+## I69 — Marquee aspect ratio presets  ✅
+Rectangular and elliptical marquee selections now share the same Free, Square, 4:3, 3:2, and 16:9 ratio presets
+as Crop. The marquee tool keeps its own saved ratio preference, Shift still forces a square, and both selection
+shapes use the shared tested rectangle constraint helper for predictable fixed-ratio selection bounds.
+
+## I70 — Live rectangle measurement overlay  ✅
+Marquee, Crop, and Free Transform previews now show a compact live pixel-size readout beside the active rectangle.
+The overlay clamps inside the canvas viewport, uses the existing crisp pro chrome styling, and gives precision
+feedback without changing the underlying document or history behavior.
+
+## I71 — Move tool precision position controls  ✅
+The Move tool options bar now exposes undoable X/Y position fields for the active unlocked raster layer instead
+of falling back to generic Ready text. The shared editor store owns the rounded layer-offset command, locked
+layers stay protected, and focused store tests cover precise positioning plus undo behavior.
+
+## I72 — Free Transform numeric position and angle controls  ✅
+Free Transform now exposes the active layer's X/Y position plus a numeric degree-based angle control in the tool
+options bar. Rotation edits use an undoable editor-store command, locked layers remain protected, and focused
+store tests cover rotate, undo, and locked-layer no-op behavior.
+
+## I73 — Live pan-and-zoom-aware rulers  ✅
+The canvas rulers now render real document ticks instead of hardcoded placeholder labels. A shared tested ruler
+helper chooses readable 1/2/5-style intervals from the current zoom, clamps ticks to the visible document span,
+and CanvasView maps those ticks to horizontal and vertical ruler chrome as the user pans and zooms.
+
+## I74 — Active layer geometry status readout  ✅
+The status bar now mirrors the active layer's rounded X/Y position, pixel size, and rotation angle beside the
+layer name/type/opacity summary. This keeps the new Move and Free Transform precision controls visible in the
+global editor chrome without opening an additional panel.
+
+## I75 — Color panel swatches and recent colors  ✅
+The Color panel now includes a compact professional swatch grid plus a recent-colors row for the active FG/BG
+target. Foreground/background color updates are normalized through the editor store, recent colors dedupe with
+most-recent-first ordering, invalid color writes no-op safely, and focused store tests cover history limits.
+
+## I76 — Zoom and Hand precision viewport controls  ✅
+Zoom and Hand tool options now expose an editable zoom percentage plus Fit and 100% viewport commands instead
+of passive helper text or generic Ready state. The controls reuse the existing viewport store actions and stay
+disabled when no document is open, keeping navigation controls available right where users expect them.
+
+## I77 — Explicit Color Picker target controls  ✅
+The Color Picker tool options now expose FG/BG target toggles instead of relying on passive helper text. Canvas
+sampling uses the selected target by default while Alt temporarily flips to the alternate swatch, preserving the
+fast desktop gesture and making the default behavior visible.
+
+## I78 — Text tool content and size controls  ✅
+The Text tool options bar now exposes initial text content and font size controls instead of passive helper text.
+Click-to-place text uses those options plus the current foreground color, while the store still preserves the
+existing menu/dialog and point-based text-layer APIs with focused tests for custom content, color, font size, and
+clamping.
+
+## I79 — Editable text position and line spacing  ✅
+Text layers now expose precise X/Y position, font size, and line-height controls in the Properties panel instead
+of hiding text geometry inside the model. Text edits are normalized in the editor store, clamping position and
+typographic values to safe ranges while preserving invalid color/font updates, with focused tests covering the
+new editable text path.
+
+## I80 — Text-first Properties panel polish  ✅
+Selecting a text layer now reads as a text-layer editing workflow instead of a generic raster/effects surface.
+The Properties header labels text layers correctly, the text editor appears before histogram/adjustment details,
+and the redundant adjustment empty state is hidden when text controls are already available.
+
+## I81 — Text layer dialog style controls  ✅
+Layer ▸ Add Text Layer now captures initial font size and color in the dialog instead of only name/content.
+The dialog seeds size from the Text tool options and color from the current foreground swatch, then passes those
+values through the existing undoable text-layer creation path so menu-created text matches canvas-created text.
+
+## I82 — Text tool quick typography controls  ✅
+The Text tool options bar now exposes bold, italic, and left/center/right alignment controls alongside content
+and size. Canvas click-to-place text passes those choices into the existing text-layer model, with focused store
+coverage proving initial alignment and style are preserved at creation time.
+
+## I83 — Font-aware text creation  ✅
+Text creation now carries font family through the same model path as content, size, color, and style. The Text
+tool options bar and Layer ▸ Add Text Layer dialog share the same font list used by Properties, menu-created text
+seeds from the active Text tool font, and focused store coverage proves custom font families survive creation.
+
+## I84 — Styled Add Text Layer dialog parity  ✅
+Layer ▸ Add Text Layer now also exposes bold, italic, and left/center/right alignment controls. The dialog seeds
+those values from the current Text tool options and passes them through the existing text-layer creation path, so
+menu-created text has the same up-front typography control as canvas click-to-place text.
+
+## I85 — Line-height-aware text creation  ✅
+Text creation now exposes line-height control before placement, not only after selecting an existing text layer.
+The Text tool options bar and Layer ▸ Add Text Layer dialog both seed and pass line height into the text model,
+with focused store coverage proving creation-time line height is preserved and clamped to the same safe range as
+Properties edits.
+
+## I86 — First-screen paste quick action  ✅
+The empty canvas start panel now exposes Paste as a first-class quick action alongside New, Open, and Try Sample.
+It reuses the existing clipboard image import path and turns the previous hidden "paste an image" hint into a
+visible professional workflow, while the drag/drop hint now focuses on dropping images or .gimpshop projects.
+
+## I87 — Honest first-screen project restore copy  ✅
+The empty canvas start panel now explicitly says Open handles both regular images and .gimpshop projects. This
+aligns the first-screen wording with the actual picker support and makes project restore discoverable without
+requiring users to inspect the File menu first.
+
+## I88 — First-screen recent activity  ✅
+The empty canvas start panel now surfaces the three most recent image/project/export entries when recent activity
+exists. It keeps browser limitations honest by asking users to pick the file again, while making prior work
+visible immediately instead of burying it under File ▸ Open Recent.
+
+## I89 — First-screen canvas presets  ✅
+The empty canvas start panel now exposes HD, Print, and Square document presets directly below the primary New,
+Open, Paste, and Sample actions. The presets reuse the same shared definitions as the New Document dialog, so
+startup creation feels intentional and the preset vocabulary stays consistent.
+
+## I90 — Explicit default canvas size copy  ✅
+The empty canvas start panel's primary New action now states that it creates a 1600 x 1000 transparent document.
+This removes the last mystery default from the startup panel and keeps the default action as transparent as the
+new preset buttons.
+
+## I91 — Wand and bucket edge quality controls  ✅
+Magic Wand and Bucket Fill now expose Smooth/Hard edge toggles in the tool options bar instead of hiding their
+existing antialias behavior in state. The controls wire directly into the fuzzy selection/fill engine, giving
+users explicit control over soft region edges versus crisp hard fills.
+
+## I92 — Alpha-aware fuzzy tool criteria  ✅
+Magic Wand and Bucket Fill now expose Alpha as a first-class selection/fill criterion alongside Composite, RGB,
+and HSV channels. This makes transparent-edge cleanup and opacity-based region work discoverable in the visible
+tool chrome, backed by focused fuzzy-selection coverage for alpha-only matching.
+
+## I93 — Contiguous fuzzy connectivity controls  ✅
+Magic Wand and Bucket Fill now expose 4-way versus 8-way connectivity when contiguous mode is active, wiring the
+existing diagonal-connectivity fuzzy-select engine option into visible tool chrome. The default remains the
+previous 4-way behavior, while users can deliberately include corner-touching regions for faster cleanup work.
+
+## I94 — Explicit fill opacity controls  ✅
+Bucket Fill and Gradient now expose their own opacity control instead of silently borrowing Brush opacity. Fresh
+sessions keep the previous full-strength fill behavior, while fill-tool opacity can now be adjusted without
+surprising the next brush stroke.
+
+## I95 — Honest Pencil hardness chrome  ✅
+The Pencil tool no longer shows a Hardness slider that the paint engine ignores. Its options now show the fixed
+hard-edge behavior directly, while Brush, Eraser, and Clone retain the real hardness control.
+
+## I96 — Clone stamp canvas feedback  ✅
+Clone Stamp now shows the active brush-size cursor ring like the other brush tools, and Alt-clicking a source
+leaves a crisp blue source marker on the canvas overlay. This makes the clone workflow visible before dragging,
+instead of hiding the sampled point behind a toast.
+
+## I97 — Clone source resets on document change  ✅
+Clone Stamp now clears its sampled source point when a different document is opened, created, or restored. The
+new visible source marker can no longer linger from a previous canvas, keeping clone feedback tied to the active
+document instead of stale ref state.
+
+## I98 — Honest layer-mask commands  ✅
+Layer-mask creation now refuses duplicate masks and requires a real active selection before creating a mask from
+selection. The Layer menu, Layers panel footer, and layer context menus disable those commands up front, so mask
+actions no longer appear available when they would silently overwrite or fall back to a plain white mask.
+
+## I99 — Visible mask edit target  ✅
+The status bar now reports whether the active layer target is Pixels, Mask, or Mask disabled, matching the
+layer-mask thumbnail selection used by paint and fill tools. Mask thumbnails also gain explicit accessible labels
+and hover titles, so the active paint target is no longer conveyed only by a small border highlight.
+
+## I100 — Layer thumbnail pixel-target selection  ✅
+Layer rows now treat the layer thumbnail and mask thumbnail as paired edit-target controls: clicking the layer
+thumbnail explicitly returns painting and fills to layer pixels, while clicking the mask thumbnail targets the
+mask. The active thumbnail gets the same accent ring in either mode, and deleting an active mask automatically
+falls back to the layer pixel target so paint commands cannot hold a stale mask target.
+
+## I101 — Fast mask enable toggle  ✅
+Layer-mask thumbnails now follow the desktop-editor Shift-click gesture: normal click selects the mask for
+editing, while Shift-click toggles whether the mask is enabled. The thumbnail hover copy exposes the gesture, and
+the store now refuses mask-enable toggles when a layer has no mask so future callers cannot create invisible
+mask state through a no-op-looking command.
+
+## I102 — Newly added masks become the edit target  ✅
+Adding a layer mask now immediately selects that mask as the active paint/fill target, matching the workflow users
+expect when they add a mask and start brushing. Undo restores the previous pixel target, redo selects the mask
+again, and undoing mask creation now also removes the transient GPU mask resource instead of leaving it hidden
+behind document state.
+
+## I103 — Color Picker sample source control  ✅
+The Color Picker now exposes a Merged/Layer source toggle beside the foreground/background target control. Merged
+keeps the previous composite sampling behavior, while Layer samples the active raster layer directly, giving
+retouching and color-matching workflows the standard desktop-editor choice between visible result and source
+pixels.
+
+## I104 — Color Picker sample size control  ✅
+The Color Picker now offers Point, 3x3, and 5x5 sample sizes. Point preserves the previous exact-pixel behavior,
+while the averaged modes smooth noisy pixels from either the merged composite or active-layer source, making the
+eyedropper more useful for real retouching and color-matching work.
+
+## I105 — Honest default text-layer copy  ✅
+Blank or fallback text layers now use New text instead of the stale Double-click to edit phrase. This keeps the
+canvas content aligned with the real editing workflow, where text is edited through the Text tool options, Add
+Text Layer dialog, and Properties panel rather than an unimplemented canvas double-click editor.
+
+## I106 — Color Picker sample footprint overlay  ✅
+The canvas now shows the Color Picker's actual sampling footprint under the cursor. Point, 3x3, and 5x5 modes
+draw a crisp blue sample box, and active-layer sampling clips that box to the active raster layer's bounds so the
+visual feedback matches the pixels being averaged.
+
+## I107 — Color Picker sampled-color readout  ✅
+Color Picker clicks now record the sampled hex color together with the target, source, sample size, and document
+coordinate used for the pick. The status bar shows a compact swatch-backed Last pick readout while the picker is
+active, and before the first pick it shows the current FG/BG, Merged/Layer, and Point/3x3/5x5 sampling setup.
+
+## I108 — Color Picker on-canvas sample HUD  ✅
+The Color Picker now anchors the last sampled color directly on the canvas with a crisp picked-pixel marker and a
+compact swatch/hex HUD. The HUD reuses the existing sampled-color readout metadata, clamps inside the viewport,
+and avoids extra hover readbacks so the confirmation is visible without adding sampling cost.
+
+## I109 — Clone Stamp aligned source mode  ✅
+Clone Stamp now exposes Fixed versus Aligned source behavior in the tool options bar. Fixed preserves the prior
+repeat-from-source behavior for each new stroke, while Aligned records the first source-to-brush offset and reuses
+it across later strokes until the source or active layer changes, matching a standard pro retouching workflow.
+
+## I110 — Clone Stamp source HUD  ✅
+Clone Stamp now labels the sampled source directly on the canvas with a compact HUD showing Fixed or Aligned mode
+and the source coordinate. The HUD is clamped to the visible viewport and builds on the existing source marker, so
+retouching state stays legible while painting without adding document mutations or extra sampling work.
+
+## I111 — Clone Stamp layer/merged source control  ✅
+Clone Stamp now exposes Layer versus Merged sample source controls. Layer preserves the prior active-layer source
+behavior, while Merged samples the rendered document composite in document coordinates; switching source modes
+clears aligned-stroke tracking so offsets cannot leak between incompatible source spaces.
+
+## I112 — Confirmable crop preview controls  ✅
+Crop no longer commits destructively on pointer release. Dragging now leaves a live crop preview with on-canvas
+Apply and Cancel controls, while Enter and Escape keep their keyboard behavior. This makes crop edits deliberate
+and reversible before the undoable crop command is created.
+
+## I113 — Crop preview outside-area dimming  ✅
+Crop previews now dim the document area outside the pending crop while keeping the selected crop, handles,
+rule-of-thirds grid, measurement, and Apply/Cancel controls clear. The overlay clips to the real document bounds
+so the viewport chrome stays clean while the soon-to-be-discarded pixels are visually obvious.
+
+## I114 — Document-clamped crop preview chrome  ✅
+Crop preview chrome now uses the same document-clamped rectangle as the crop command. Handles, rule-of-thirds
+guides, measurements, and the Apply/Cancel action bar stay aligned with the pixels that will actually be kept,
+and a drag entirely outside the document no longer presents a no-op Apply control.
+
+## I115 — Adjustable crop preview handles  ✅
+Live crop previews are now stable after pointer release and can be adjusted before Apply. Drag inside the crop
+box to move it within the document, drag any of the eight handles to resize it, use the active crop ratio preset
+or Shift-for-square while resizing, and get directional cursor feedback on every handle.
+
+## I116 — Pixel-precise crop preview nudging  ✅
+Live crop previews now respond to arrow keys before Apply. Arrow keys nudge the pending crop by 1 px, Shift+Arrow
+nudges by 10 px, movement stays clamped inside the document, and the preview remains non-destructive until Enter
+or the Apply control commits the crop command.
+
+## I117 — On-canvas crop geometry controls  ✅
+The live crop action bar now includes precise X, Y, W, and H numeric fields. Editing geometry reshapes the
+pending crop preview inside document bounds without committing pixels, while the existing Apply/Cancel controls
+and Enter/Escape shortcuts keep the destructive crop command deliberate.
+
+## I118 — Paint tool status readout  ✅
+Brush, Pencil, Eraser, and Clone now surface live brush settings in the status bar: size, hardness, opacity,
+flow, spacing, plus Clone's Fixed/Aligned and Layer/Merged source state. Bracket-key size/hardness shortcuts and
+slider edits now have immediate numeric feedback in the persistent editor chrome.
+
+## I119 — Brush cursor hardness ring  ✅
+Brush, Eraser, and Clone cursors now show a dashed inner hardness ring when the brush has a soft edge, while
+Pencil keeps a single hard footprint. The canvas cursor now reflects both brush size and hardness directly,
+including bracket-key and Shift+bracket adjustments.
+
+## I120 — Clone Stamp linked source preview  ✅
+Clone Stamp now previews the source footprint that corresponds to the current brush destination. The overlay draws
+a dashed link from the clone brush cursor to the sampled source footprint, follows Fixed versus Aligned offsets,
+respects Layer versus Merged source bounds, and reuses the same size/hardness rings as the destination cursor.
+
+## I121 — Polished layer row metadata  ✅
+Layer rows now show human blend mode names and compact state chips instead of internal blend IDs. Raster,
+adjustment, and group rows summarize opacity, non-default group compositing, masks, enabled or paused effects,
+and color labels in the same calm metadata line used throughout the panel.
+
+## I122 — Layer target tooltips  ✅
+Layer rows now use the app's styled tooltip system for visibility, pixel-target, and mask-target controls. The
+tooltips reflect the current row state, expose Option-click solo visibility and Shift-click mask toggling, and
+replace browser title popups with consistent pro-editor chrome.
+
+## I123 — Legible history timeline phases  ✅
+The History panel now labels every timeline row as an undo target, the current state, or a redo target. Rows expose
+matching tooltip actions, mark the active state with aria-current, and dim future redo entries so history jumping
+feels like a deliberate pro-editor timeline instead of a plain command list.
+
+## I124 — History depth and memory stats  ✅
+The History panel now surfaces compact Undo, Redo, and retained snapshot memory stats, including the configured
+history memory limit in a tooltip. History accounting now includes redo-stack snapshots too, so the visible memory
+number matches the GPU resources still retained for redo instead of underreporting after stepping backward.
+
+## I125 — Effect stack row metadata  ✅
+Properties effect rows now expose category, node opacity, and disabled state directly in the stack list, so the
+non-destructive pipeline is scannable before selecting a node. The same tested opacity formatter feeds both the
+row metadata and the detailed node editor, and Save Look now uses the app tooltip system instead of a browser title.
+
+## I126 — Layer Effects card summaries  ✅
+Layer Effects cards now show compact, tested summaries for opacity plus the most important style-specific values:
+shadow distance/blur, glow size, stroke width/placement, overlay color, gradient angle, and disabled state. Style
+labels now come from one shared helper, and enable/delete controls have state-aware tooltips and aria labels.
+
+## I127 — Color harmony swatches  ✅
+The Color panel now generates complementary, analogous, and triadic harmony swatches from the active foreground or
+background color. Harmony swatches behave like regular swatches, include tooltip labels with exact hex values, and
+share tested HSV rotation logic so color exploration is visible instead of hidden in manual channel edits.
+
+## I128 — Foreground/background contrast readout  ✅
+The Color panel now shows a live foreground/background contrast ratio with Low, AA, or AAA status and a compact
+two-chip color preview. The ratio uses tested relative-luminance math, updates when either color changes, and keeps
+the color relationship visible next to the existing swap/reset controls.
+
+## I129 — Active color tint and shade ramp  ✅
+The Color panel now generates a tested Tints & Shades row from the active foreground or background color. Three
+lighter tints and three darker shades behave like normal swatches, include exact hex tooltips, and make tonal
+exploration visible without manual RGB/HSV channel editing.
+
+## I130 — Interactive HSV color field  ✅
+The Color panel's spectrum area is now a real color control instead of decorative chrome. A saturation/value
+field and hue strip update the selected foreground or background color by pointer drag or keyboard nudging,
+with tested coordinate helpers for hue wrapping, clamped pointer offsets, and HSV plane mapping.
+
+## I131 — Saved color palette  ✅
+The Color panel now has a durable saved-colors palette in addition to transient recent colors. Users can pin the
+active foreground or background color, reuse saved chips like normal swatches, and remove stale chips; the store
+normalizes, dedupes, caps, persists, and ignores malformed palette writes through tested helpers.
+
+## I132 — Copy active HEX color  ✅
+The Color panel now has a Copy HEX action beside the editable HEX field. It copies the selected foreground or
+background color as canonical uppercase #RRGGBB, reports success or browser clipboard errors through the app's
+toast system, and uses a tested clipboard helper so normalization and unsupported-browser behavior stay reliable.
+
+## I133 — Saved palette hue sorting  ✅
+The saved-colors palette now includes a Sort by Hue control so curated colors can be organized deliberately after
+capture. The tested sort keeps chromatic colors in hue-wheel order, places neutral colors afterward from light to
+dark, normalizes/dedupes malformed input through the existing saved-color pipeline, and persists the sorted order.
+
+## I134 — Copy saved palette  ✅
+The saved-colors palette now has a Copy Palette action that exports the current saved colors as uppercase HEX
+lines for design handoff, notes, CSS, or chat. The shared clipboard helper normalizes and dedupes palette text,
+rejects empty palettes before touching the clipboard, and reports browser clipboard support errors through toasts.
+
+## I135 — Paste saved palette from clipboard  ✅
+The saved-colors palette now has a Paste Palette action that reads text clipboard HEX colors, imports them in
+source order, moves existing matches forward, and keeps the existing saved-palette cap. Palette parsing accepts
+copied lines, comma-separated values, CSS-style snippets, and shorthand HEX while avoiding false positives inside
+ordinary words such as "background"; empty or unsupported clipboard reads report through the existing toast path.
+
+## I136 — Confirmed clear saved palette  ✅
+The saved-colors palette now has a guarded Clear Palette action for cleaning up imported or stale palette chips in
+one step. The button is disabled for empty palettes, opens a confirmation dialog with the exact saved-color count,
+clears through a tested store action, and reports the cleanup through the same toast system as copy/paste actions.
+
+## I137 — Filter Add search count and clear  ✅
+The Properties panel Add popover now makes filter discovery more deliberate: search uses a tested category helper,
+shows the visible/total operation count, and exposes an inline clear button when filtered. Empty-result behavior is
+unchanged, but users can now see search scope and reset quickly while browsing the 50+ operation library.
+
+## I138 — Keyboard-fast Add filter search  ✅
+The Properties panel Add popover now focuses the search field when opened and supports keyboard-fast insertion:
+Enter applies the first visible filter to the active raster/adjustment layer, while Shift+Enter creates it as an
+adjustment layer. A tested first-match helper keeps the shortcut path aligned with the visible filtered results.
+
+## I139 — Arrow-key Add filter picker  ✅
+The Properties panel Add popover now behaves more like a command picker: the first visible operation is highlighted
+when search opens, ArrowUp/ArrowDown move through the visible filter list with wraparound, mouse hover syncs the
+active row, and Enter/Shift+Enter apply the highlighted operation. Tested list and adjacency helpers keep keyboard
+selection aligned with the filtered category order.
+
+## I140 — Layers panel rename polish  ✅
+Layer renaming is now an explicit, discoverable Layers panel action instead of a hidden double-click trick. Each
+row exposes a compact Rename button and context-menu item, F2 starts renaming from the name control, edit fields
+select their text on focus, Escape cancels safely, and blank/unchanged names no longer create undo-history noise.
+
+## I141 — Smart duplicate layer naming  ✅
+Duplicating layers now keeps the Layers panel readable by assigning sibling-aware copy names. Repeated duplicates
+advance from "Layer copy" to "Layer copy 2" and beyond, while duplicating an existing copy continues the same
+series instead of producing awkward names like "Layer copy copy". Store coverage verifies requested names still win
+and default duplicate names stay predictable.
+
+## I142 — Confirmed layer deletion  ✅
+The Layers panel now routes destructive delete actions through a confirmation dialog that names the target layer and
+warns when deleting a group will also remove nested layers. Bottom-toolbar deletes and row context-menu deletes share
+the same path, with tested summary copy so single-layer and group deletes stay clear and undo-friendly.
+
+## I143 — Confirmed Layer menu deletion  ✅
+The top Layer menu now uses the same named delete confirmation as the Layers panel instead of deleting the active
+layer immediately. Menu-driven deletes preserve the active target before confirming, warn about nested group
+children through the shared summary helper, and keep destructive layer removal consistent across visible entry points.
+
+## I144 — Smart Duplicate Layer dialog names  ✅
+The Duplicate Layer dialog now proposes the same sibling-aware copy name that the duplicate command uses internally.
+A shared, tested name-drafting helper prevents the dialog from suggesting awkward names like "Layer copy copy",
+keeps copy numbering scoped to sibling stacks, and preserves requested custom duplicate names.
+
+## I145 — Confirmed layer mask deletion  ✅
+Layer mask deletion now uses the same deliberate confirmation pattern as layer deletion. The Layers panel context
+menu and top Layer menu both name the masked layer before deleting its mask, with tested summary copy that rejects
+missing or unmasked targets and reminds users the mask can be restored through History.
+
+## I146 — Confirmed layer mask application  ✅
+Applying a layer mask now asks for confirmation before baking the mask into raster pixels. The Layers panel context
+menu and top Layer menu share tested confirmation copy that names the target layer, rejects invalid or non-raster
+targets, and explains that the editable mask will be removed but can still be recovered through History.
+
+## I147 — Confirmed image flattening  ✅
+Flatten Image now asks for confirmation before collapsing the document into a single Background layer. The dialog
+summarizes the visible layer count, masks, live effects, layer styles, hidden layers, and active selection state so
+users understand exactly what will be rasterized or discarded while keeping the action undoable through History.
+
+## I148 — Confirmed Merge Down  ✅
+Merge Down now opens a named confirmation from both the Layer menu and Cmd+E before replacing the active/lower
+source pair with a single raster layer. The dialog describes the destination layer name, visible-source compositing,
+hidden source behavior, and any masks, live effects, or layer styles that will be baked into pixels.
+
+## I149 — Confirmed Crop to Selection  ✅
+Crop to Selection now asks for confirmation from the Image menu before changing document dimensions. The dialog
+summarizes the original canvas size, target selection origin and size, raster layers and masks that will be cropped,
+and the offset/selection cleanup that happens while keeping the command undoable through History.
+
+## I150 — Confirmed Clear Recent  ✅
+Open Recent now asks for confirmation before clearing the recent-file list. The dialog summarizes the number and
+types of recent entries and reassures users that clearing the list does not delete files from disk or alter the
+current document, making app-state cleanup feel deliberate instead of abrupt.
+
+## I151 — Confirmed Reset Workspace  ✅
+Reset Workspace now disables itself when the layout is already at defaults and asks for confirmation before changing
+panel/ruler/grid state. The shared dialog explains exactly which workspace settings will be restored while reassuring
+users that the current document, layers, and history remain untouched.
+
+## I152 — Duplicate adjustment nodes  ✅
+The Properties panel effect stack now supports duplicating an adjustment node directly from each row. Duplicates are
+deep-cloned, inserted immediately after the source node, selected for editing, and tracked as undoable history, making
+non-destructive look-building faster without forcing users to recreate tuned parameters by hand.
+
+## I153 — Effect stack bypass  ✅
+The Properties panel now has a stack-level bypass/enable control for the active layer's adjustment nodes. It reflects
+all-active, all-bypassed, and mixed stacks, flips the whole stack in one undoable history command, and skips no-op
+history entries when the requested stack state is already current.
+
+## I154 — Duplicate layer effects  ✅
+Layer Effects cards now expose a duplicate action for tuned shadows, glows, strokes, overlays, and bevels. Duplicates
+are deep-cloned, inserted immediately after the source style, preserve enabled state and params, and are undoable as a
+single named history command so users can build style variants without recreating settings by hand.
+
+## I155 — Layer effects stack bypass  ✅
+The Layer Effects section now has a stack-level bypass/enable control that mirrors the adjustment stack workflow. It
+reflects all-enabled, all-bypassed, and mixed style stacks, flips every layer style in one undoable history command,
+and avoids no-op history entries when the requested state is already current.
+
+## I156 — Reorder layer effects  ✅
+Layer Effects cards now support drag reordering through a dedicated grip handle, matching the adjustment-node stack
+workflow without making sliders or color inputs draggable. Reorders are tracked as one undoable history command and
+self-drops are ignored so the history stack stays clean.
+
+## I157 — Custom layer effects presets  ✅
+The Layer Effects section now lets users save the active layer's tuned style stack as a reusable custom preset. Custom
+style chips persist in localStorage, preserve ordering plus enabled/disabled state, apply as fresh undoable layer
+effects, and can be deleted with the same confirmation pattern used by adjustment looks.
+
+## I158 — Full-fidelity saved looks  ✅
+Custom adjustment looks now preserve per-node Fade opacity and enabled/bypassed state when saved and reapplied. Saved
+looks still instantiate fresh nodes and remain undoable, but a deliberately muted or partially faded stack now comes
+back exactly as tuned instead of silently resetting to fully enabled, full-strength nodes.
+
+## I159 — Smarter History icons  ✅
+The History panel now uses a shared, tested command-icon classifier instead of local label guessing. Timeline rows
+honor explicit command icons, distinguish masks, selections, transforms, file commands, paint/fill actions, layers,
+adjustments, and layer effects, and keep tricky labels like Paint stroke, Crop to Selection, and Change layer opacity
+under the icon family users expect.
+
+## I160 — Paste HEX active color  ✅
+The Color panel's active FG/BG HEX control now has a visible Paste action beside Copy. Pasted clipboard text flows
+through the shared palette parser, accepts CSS snippets or shorthand HEX, applies the first normalized color to the
+currently selected foreground/background swatch, and reports success or clipboard errors through the existing toast
+path so color transfer feels like a real desktop-editor workflow.
+
+## I161 — Layered sample project  ✅
+Try Sample now opens a real layered demo instead of one flat generated raster. The sample contains a base plate,
+a grouped design stack, separate screen/soft-light raster layers, a styled hero card, color labels, live layer
+effects, and a top cinematic adjustment layer, with focused model tests proving the sample advertises the editor's
+actual non-destructive layer workflow.
+
+## I162 — Editable sample text layer  ✅
+The layered sample now includes a real editable text layer selected on open, instead of baking all headline copy
+into the hero card pixels. The text layer keeps its Text panel metadata, uploads rendered text pixels as its own
+raster resource, carries visible layer styles, and is covered by sample-model tests so Try Sample immediately
+lands users on a workflow they can edit.
+
+## I163 — Masked sample bloom layer  ✅
+Try Sample now demonstrates an enabled layer mask on the Screen light blooms layer instead of leaving masks out of
+the demo project. The bloom layer uploads a generated feathered spotlight mask, keeps the mask linked and enabled
+on open, and has focused sample tests covering both mask metadata and the procedural mask data shape.
+
+## I164 — Polished creation dialog controls  ✅
+The New Document dialog now presents preset tiles with their exact pixel dimensions and highlights the currently
+matching size, so HD/Print/Square are self-explanatory instead of cryptic labels. Text styling and canvas-anchor
+icon controls now use the app's styled tooltip system instead of native browser title popups, keeping dialog chrome
+consistent with the rest of the editor.
+
+## I165 — Visible layer mask creation menu  ✅
+The Layers panel bottom toolbar now opens a mask creation menu instead of only offering a white mask shortcut.
+Users can create white masks, black masks, or masks from the current selection from the always-visible layer
+controls, with tested enablement logic so selection masks only activate when a selection exists and masked layers
+do not offer duplicate mask creation.
+
+## I166 — Pixel Grid preference  ✅
+Preferences now includes the Pixel Grid workspace display toggle alongside rulers and panels, with helper text that
+explains the grid appears at high zoom. Workspace checkboxes also get a real focus-border state, making the dialog a
+more complete and keyboard-friendly place to tune editor chrome instead of leaving Pixel Grid hidden only in View.
+
+## I167 — Searchable keyboard shortcuts  ✅
+The Keyboard Shortcuts dialog now has a search field, visible/total shortcut count, clear action, and empty state so
+users can find actions or key chords like Brush, Duplicate layer, or Cmd+J without scanning every section. Shortcut
+filtering is covered by keymap tests and resets when the dialog closes, keeping the power-user help surface tidy.
+
+## I168 — Searchable Open Recent  ✅
+Open Recent now has a search field, visible/total count, clear action, and no-match state so a longer recent list
+can be narrowed by file name or kind while keeping the browser re-pick explanation honest. Recent filtering is
+covered by focused tests and resets when the dialog closes, matching the polish of the searchable shortcuts dialog.
+
+## I169 — Adjustment stack quick starts  ✅
+The Properties panel no longer leaves an empty live-adjustment stack as a dead text row. Empty stacks now show a
+polished empty state with one-click Brightness-Contrast, Levels, and Curves quick starts, falling back to creating an
+adjustment layer when the active target cannot host effects directly. The quick-start metadata is covered by tests.
+
+## I170 — Layer effects quick starts  ✅
+The Properties panel now treats an empty Layer Effects stack as an invitation to style, not a dead placeholder.
+Empty stacks show a polished state with one-click Drop Shadow, Stroke, and Outer Glow actions while preserving the
+full Add menu, preset chips, and save-preset workflow. The quick-start metadata is covered by focused tests.
+
+## I171 — Actionable Layers empty state  ✅
+The Layers panel no longer leaves empty layer lists or filter misses as plain labels. Empty documents now offer
+one-click Add Layer and Add Group actions from the list area itself, while search or color-label misses explain the
+filter state and provide a Clear filters recovery action. The empty-state decision copy is covered by focused tests.
+
+## I172 — Actionable History empty state  ✅
+The History panel now uses the same polished empty-state treatment as the other pro panels. With no document it
+explains why no timeline is available, and when a history search hides every row it shows a focused no-match state
+with a Clear search recovery action. The state decision copy is covered by focused history tests.
+
+## I173 — Saved palette starter state  ✅
+The Color panel's empty Saved palette is now a real starter workflow instead of a lone low-context button. It explains
+saved palettes, previews the active color, offers a labeled Save action for that exact HEX value, and keeps Paste
+palette available from the empty state itself. The empty-state copy and color normalization are covered by tests.
+
+## I174 — Actionable Open Recent empty state  ✅
+The Open Recent dialog now treats empty and no-match states as recoverable workflow states. A new empty recent list
+offers an Open file action directly in the dashed state, while filtered misses explain the search state and provide a
+Clear search action. The empty-state decision copy is covered by focused recent-file tests.
+
+## I175 — Actionable Properties empty state  ✅
+The Properties panel no longer stops at a passive “select a layer” message when nothing can be edited. With no
+document, it offers Open image and Try sample actions through the canvas action bridge; with a document but no active
+target, it offers Add layer and Add Curves actions from the panel itself. The empty-state action metadata is covered
+by focused tests.
+
+## I176 — Clear picker target guidance  ✅
+The Color Picker options now explain the actual click behavior inline: normal clicks write to the selected FG/BG
+target, while Alt-click temporarily samples the opposite target. The guide also reflects merged-vs-layer sampling and
+point/area sample size, with focused tests covering both foreground and background primary targets.
+
+## I177 — Tool-specific paint status labels ✅
+The status bar no longer labels every paint-like tool as "Brush". Shared paint settings now display under Brush,
+Pencil, Eraser, or Clone according to the active tool, keeping eraser and clone feedback semantically honest while
+preserving the existing compact size/hardness/opacity/flow/spacing readout. The label mapping is covered by focused
+tool-status tests.
+
+## I178 — Selection and fill option guide chips ✅
+Magic Wand and Bucket Fill now explain their dense option state directly in the options bar. Dynamic guide chips
+summarize threshold, all-similar versus contiguous behavior, 4-way/8-way connectivity, layer versus merged sampling,
+edge smoothing, and wand feathering, so selection and fill tools read like deliberate pro controls instead of
+abbreviations. The summary text is covered by focused tool-status tests.
+
+## I179 — Gradient recipe guide chip ✅
+The Gradient tool now gets the same scan-friendly treatment as selection and fill tools. A dynamic options-bar chip
+summarizes the active shape, FG/BG versus transparent ramp, sRGB versus linear-light interpolation, direction, dither
+state, and fill opacity, so the gradient recipe is readable without mentally stitching together every compact
+control. The summary text is covered by focused tool-status tests.
+
+## I180 — Selection intent guide chips ✅
+Marquee and Lasso now expose the same scan-friendly summary treatment as the other dense tool options. Their guide
+chips summarize selection combine intent, shape or lasso mode, marquee ratio, and feather edge, while Magic Wand's
+existing guide now includes New/Add/Subtract/Intersect intent as part of its summary. The selection guide text is
+covered by focused tool-status tests.
+
+## I181 — Text typography guide chip ✅
+The Text tool now summarizes its typography recipe directly in the options bar. The guide chip shows the active
+font, rounded size, regular/bold/italic style, alignment, and line-height value alongside the existing content,
+font, size, line, style, and alignment controls, so click-to-place text reads like a deliberate design workflow.
+The text summary is covered by focused tool-status tests.
+
+## I182 — Move and transform target guide chip ✅
+Move and Free Transform now explain their numeric geometry target state in the options bar. Editable raster layers
+show the active layer name, rounded x/y position, pixel dimensions, and transform angle where relevant, while empty,
+locked, group, and adjustment targets explain why numeric controls are unavailable instead of leaving disabled fields
+to speak for themselves. The target summary is covered by focused tool-status tests.
+
+## I183 — Crop workflow guide chip ✅
+The Crop tool now explains its workflow before a crop box exists. The options bar pairs the existing ratio selector
+with a guide chip that summarizes draw-to-start, the active ratio, handle/field refinement, Enter to apply, and Esc
+to cancel, making the crop workflow discoverable before the in-canvas geometry HUD appears. The crop guide text is
+covered by focused tool-status tests.
+
+## I184 — Viewport zoom step buttons ✅
+Zoom and Hand tool options now expose icon buttons for zooming out, zooming in, and fitting the document alongside
+the exact zoom percentage and 100% controls. The step buttons reuse the editor's 1.2 zoom factor and 2%-6400% bounds,
+with focused helper tests covering stepping, clamping, and non-finite zoom recovery.
+
+## I185 — Context-rich toolbar color well ✅
+The side toolbar color well now behaves more like a pro editor control: foreground and background swatches expose
+normalized HEX values in their accessible labels and tooltips, while swap and reset controls show the active FG/BG
+context alongside their shortcuts. The label formatting is covered by focused toolbar color tests.
+
+## I186 — Canvas viewport control cluster ✅
+The always-visible canvas HUD now acts like a real viewport control cluster with zoom out, live zoom percent, zoom in,
+fit, and actual-size controls. The HUD, Zoom/Hand options, and View menu all reuse the same tested zoom-step helper,
+keeping the editor's 1.2 zoom factor and 2%-6400% bounds consistent across visible entry points.
+
+## I187 — Canvas inspection toggles in the HUD ✅
+The canvas HUD now brings ruler and pixel-grid toggles into the same always-visible viewport cluster instead of
+leaving them buried in View or Preferences. The toggles show active pressed state, keep shortcut-aware tooltips for
+rulers, explain the pixel-grid zoom threshold, and wrap safely on narrow canvases. HUD toggle labels are covered by
+focused tests.
+
+## I188 — Contextual status-bar tool hints ✅
+The status bar now includes a compact Hint readout that changes with the active tool and document state. It tells
+users the next useful gesture for paint, clone, move, transform, selection, crop, fill, gradient, text, picker, zoom,
+and hand workflows, including blocked-layer guidance and selection-clear hints when relevant. The hint copy is
+covered by focused tests.
+
+## I189 — Pixel Grid keyboard path ✅
+Pixel Grid now has a pro-editor keyboard shortcut, Cmd+', that is advertised in the View menu, Keyboard Shortcuts
+dialog, and canvas HUD tooltip. The global keymap toggles the grid only when a document is open, and keyboard zoom
+commands now reuse the same tested zoom-step helper as the HUD, options bar, and View menu.
+
+## I190 — Selection quick actions on canvas ✅
+Active selections now get a compact canvas HUD that shows the selection bounds and feathering beside quick Deselect
+and Invert buttons. The actions use the editor's undo-safe selection commands, advertise their keyboard shortcuts in
+tooltips, and keep common selection cleanup available without leaving the canvas. The HUD text is covered by focused
+tests.
+
+## I191 — Visible panel restore rail ✅
+Hiding the right panel dock no longer leaves the workspace without an obvious way back. When panels are hidden, the
+canvas gains a slim right-edge restore button with a tooltip for Layers, Properties, History, and Color, preserving
+the expanded canvas workspace while making the action reversible without a menu dive. The restore copy is covered by
+focused tests.
+
+## I192 — Clone tool recipe guide chip ✅
+The Clone tool options now explain the full retouching recipe in the same scan-friendly format as selections, fill,
+gradient, text, crop, and geometry tools. Its guide chip summarizes Alt-click source setup, fixed versus aligned
+sampling, layer versus merged sampling, size, hardness, opacity, and flow, replacing the loose one-off source hint
+with tested copy that matches the active controls.
+
+## I193 — Paint-family recipe guide chips ✅
+Brush, Pencil, and Eraser now get the same scan-friendly recipe treatment as Clone and the other dense tools. Brush
+and Pencil chips summarize pixel painting, active blend mode, size, edge behavior, opacity, flow, and spacing, while
+Eraser explicitly says it removes alpha instead of implying a blend mode applies. Clone's chip now sits with the rest
+of the paint dynamics and includes spacing too. The paint-family guide copy is covered by focused tool-status tests.
+
+## I194 — Actionable Recent colors empty state ✅
+The Color panel's Recent strip no longer collapses to a bare placeholder before color history exists. Empty Recent now
+explains how the session history fills, previews the active color, and offers a Save action that promotes the current
+color into the saved palette, matching the more polished Saved palette starter treatment. The recent empty-state copy
+is covered by focused tests.
+
+## I195 — Document structure status readout ✅
+The status bar now summarizes the document structure alongside size, DPI, and memory. It reports layer count,
+visibility, hidden layers, masks, live effect nodes, and layer styles in one compact readout, giving users a quick
+pro-editor sense of document complexity without opening panels. The summary formatting is covered by focused
+document-stats tests.
+
+## I196 — Explicit document save-state readout ✅
+The status bar no longer relies on a tiny filename asterisk as the only save-state signal. It now shows a clear
+State readout for unsaved new documents, dirty saved projects, clean saved projects, clean opened images, and the no
+document state, making project risk visible in the same place as document size, structure, and memory. The copy is
+covered by focused document-stats tests.
+
+## I197 — Export outcome summary ✅
+The Export As dialog now shows a compact outcome summary instead of leaving users to infer consequences from separate
+fields. It reports the final pixel dimensions, native versus scaled output, PNG/JPEG/WebP encoding, quality for lossy
+formats, and whether alpha is preserved or flattened to the chosen matte. The summary formatting is covered by focused
+export tests.
+
+## I198 — Export filename download preview ✅
+The Export As dialog now previews the exact sanitized download name below the file-name field. It reflects extension
+changes when switching PNG/JPEG/WebP, sanitizes unsupported filename characters, and explains the Untitled fallback
+for blank names, so the export path no longer hides a last-second rename behind the browser download. The preview
+logic is covered by focused export tests.
+
+## I199 — Save Project filename download preview ✅
+The Save Project As dialog now mirrors the export flow by previewing the exact sanitized .gimpshop download name.
+It strips repeated project extensions, sanitizes unsupported filename characters, and explains the Untitled fallback
+for blank names, making project-archive saves as transparent as image exports. The preview logic is covered by focused
+project tests.
+
+## I200 — New Document setup summary ✅
+The New Document dialog now previews the canvas it will create before users commit. It summarizes final pixel
+dimensions, DPI, and fill/background choice in the same compact outcome style as export and save dialogs, making the
+first canvas creation feel deliberate instead of field-only. The setup summary formatting is covered by focused
+document-preset tests.
+
+## I201 — New Layer setup summary ✅
+The New Layer dialog now previews the raster layer it will create before users commit. It summarizes the final layer
+name or automatic-name fallback, raster type, document-sized dimensions, and transparent/white/foreground/background
+fill behavior, keeping layer creation as explicit as the New Document, Export, and Save dialogs. The setup summary
+formatting is covered by focused layer-meta tests.
+
+## I202 — Text Layer setup summary ✅
+The Add Text Layer dialog now resolves its name, copy, font, size/style, alignment, line height, and color controls
+into a compact preview before users commit. Long or multi-line text is collapsed into a safe snippet, blank names and
+empty copy get explicit fallback labels, and custom font/color inputs are normalized in the summary. The setup summary
+formatting is covered by focused text-options tests.
+
+## I203 — Layer stack edit summaries ✅
+The New Group, Duplicate Layer, and Rename Layer dialogs now show compact outcome previews before users commit stack
+changes. Group creation summarizes the empty container and document bounds, duplication previews the source layer's
+current metadata, and rename distinguishes a real rename from blank or unchanged names. The Rename button is disabled
+for no-op names so the dialog no longer offers an action that the store ignores. The summary formatting is covered by
+focused layer-meta tests.
+
+## I204 — Geometry change previews ✅
+The Canvas Size and Image Size dialogs now preview whole-document geometry changes before users apply them. Canvas
+resizing shows source-to-target dimensions, signed width/height deltas, and the selected anchor, while image scaling
+shows source-to-target dimensions, per-axis scale percentages, and whether proportions are locked. The summary cards
+use the same compact outcome style as the layer and export dialogs, and the formatting is covered by focused
+dimension tests.
+
+## I205 — Selection adjustment previews ✅
+The Feather, Grow, Shrink, and Border selection dialogs now preview the adjustment before users apply it. The result
+guide shows current bounds, rounded radius, clipped grow/feather/border outer bounds, shrink envelopes, and explicit
+may-empty/unchanged states where exact mask shape can differ from rectangular bounds. The summary formatting is
+covered by focused selection-adjustment tests.
+
+## I206 — Preferences state summary ✅
+The Preferences dialog now opens with a compact current-state summary for workspace visibility and color settings. It
+shows ruler, pixel-grid, and panel visibility, normalized foreground/background colors, and whether the workspace has
+anything to reset, giving users an immediate read on what the toggles mean before they change settings. The summary
+formatting is covered by focused preferences tests.
+
+## I207 — Shortcut search recovery state ✅
+The Keyboard Shortcuts dialog now treats a failed search as an actionable state instead of a bare placeholder. Empty
+results show the searched term, explain that no shortcut actions or key chords matched, and offer a Clear search
+button directly in the result area. The empty-state copy is covered by focused keymap tests.
+
+## I208 — History search recovery copy ✅
+The History panel now carries the active search term into its empty state when filtering hides every timeline row.
+Instead of a generic no-match message, it says which history query failed and keeps the inline Clear search recovery
+action, making history filtering feel as deliberate as shortcut search. The empty-state copy is covered by focused
+history tests.
+
+## I209 — Layer filter recovery copy ✅
+The Layers panel now carries active search and color-label filters into its empty state when no layers match. The
+empty state names the failed query, the selected color label or unlabeled filter, and keeps the Clear filters recovery
+action, making layer-stack filtering as explicit as shortcut and history search. The copy is covered by focused
+layer-meta tests.
+
+## I210 — Operation search recovery state ✅
+The Properties panel's Add filter/adjustment popover now treats a failed operation search as an actionable recovery
+state instead of a bare "No matches" line. Empty results name the searched filter/adjustment text, explain that no
+operations matched, and offer a Clear search button directly in the result area. The empty-state copy is covered by
+focused op-search tests.
+
+## I211 — Recent file search recovery copy ✅
+The Open Recent dialog now carries the active search term into its empty state when no remembered files match. Empty
+results name the failed recent-file query and keep the Clear search recovery action, making recent-file filtering as
+explicit as shortcut, history, layer, and operation search. The copy is covered by focused recent-file tests.
+
+## I212 — Color picker recipe guidance ✅
+The Color Picker options now explain the active sampling recipe in plain language instead of shorthand. The guide
+spells out which swatch a click updates, which swatch Alt updates, whether sampling reads the merged composite or
+active layer, and whether the picker is using a point sample or averaged area. The picker guide now uses the same
+compact tooltip-backed pill as the other tool recipes, and the copy is covered by focused tool-status tests.
+
+## I213 — Paint fixed-behavior chips ✅
+The Pencil and Eraser options now explain their fixed behaviors instead of showing bare static labels. Pencil's
+Hard edge chip clarifies that hardness is locked at 100%, and Eraser's Erases alpha chip clarifies that it removes
+layer alpha instead of applying a paint blend mode. Both chips now use the same tooltip-backed treatment as the rest
+of the option-bar guidance, with the behavior copy covered by focused tool-status tests.
+
+## I214 — Compact option field labels ✅
+The dense numeric fields in the tool options bar now keep their compact visible labels while exposing full accessible
+names and hover guidance. Abbreviations like Thr, Fea, and Spc are now backed by tool-specific meanings such as Magic
+wand threshold, Selection feather radius, Magic wand feather radius, Bucket fill threshold, and Brush spacing, so the
+professional compact layout no longer depends on users guessing the label. The metadata is covered by focused
+tool-status tests.
+
+## I215 — Option slider guidance ✅
+The tool options bar sliders now keep their compact visible labels while exposing full accessible names and hover
+guidance. Size, Hard, Opac, and Flow are now backed by tool-specific meanings such as Brush size, Brush hardness,
+Brush opacity, Brush flow, and Fill opacity, so repeated compact labels no longer hide whether a slider affects paint
+strokes, fills, or gradients. The slider metadata is covered by focused tool-status tests.
+
+## I216 — Toolbar shortcut accessibility ✅
+The main toolbar now exposes the same shortcut affordance to assistive technology that sighted users see in tooltips.
+Tool buttons keep their visual shortcut hints, while their accessible labels now include the displayed shortcut and
+their aria-keyshortcuts values normalize app-style chords such as Cmd+T into ARIA-friendly Meta+T. The shortcut
+normalization and toolbar labels are covered by focused keymap tests.
+
+## I217 — Color shortcut accessibility ✅
+The foreground/background color action buttons now expose their shortcut affordances consistently across the main
+toolbar and Color panel. Swap and reset still show X and D in their tooltips, and their accessible labels now include
+the same shortcut text while aria-keyshortcuts exposes the normalized key chords. The shared color-action labels are
+covered by focused toolbar-color tests.
+
+## I218 — Color panel action context ✅
+The Color panel's swap and reset color buttons now use the same context-rich tooltip copy as the main toolbar. Swap
+shows the current foreground/background HEX values alongside the X shortcut, and reset spells out the default black
+and white targets alongside the D shortcut, keeping both color-control surfaces equally explicit. The shared tooltip
+copy is covered by focused toolbar-color tests.
+
+## I219 — Color target button context ✅
+The Color panel's FG and BG target buttons now keep their compact labels while exposing the current HEX value and
+target-selection meaning in accessible labels and tooltips. Active targets are described as the current edit target,
+and inactive targets explain that clicking will select them for color edits. The shared target-button copy is covered
+by focused toolbar-color tests.
+
+## I220 — Color edit swatch context ✅
+The Color panel's large foreground and background edit swatches now use the same HEX-aware labels and edit tooltips as
+the main toolbar swatches. The color wells still keep their compact overlapping Photoshop-style layout, but hovering or
+focusing them now reveals the normalized foreground/background color being edited instead of generic color labels. The
+shared swatch copy is covered by focused toolbar-color tests.
+
+## I221 — Color swatch label normalization ✅
+The Color panel's palette, recent, saved, harmony, and tint/shade swatches now share normalized HEX labels and
+tooltips instead of mixing raw lowercase color strings with uppercased display copy. Saved color deletion, recent
+color reuse, harmony picks, and tone picks now all expose the same polished color naming style. The shared swatch
+label helpers are covered by focused toolbar-color tests.
+
+## I222 — Color channel input guidance ✅
+The Color panel's compact RGB and HSV fields now keep their R/G/B/H/S/V labels while exposing full
+foreground/background channel names and value ranges in accessible labels and tooltips. Red, green, blue, hue,
+saturation, and value controls now describe what they edit instead of relying on single-letter labels alone. The
+channel metadata is covered by focused toolbar-color tests.
+
+## I223 — Color spectrum interaction guidance ✅
+The Color panel's saturation/value field and hue strip now expose the same hover guidance as the rest of the compact
+color controls. Their accessible labels still report the current saturation, value, and hue, while their tooltips now
+spell out that users can drag or use arrow keys, with Shift for larger steps. The spectrum control copy is covered by
+focused color-picker-control tests.
+
+## I224 — Color HEX field guidance ✅
+The Color panel's HEX row now names the active foreground/background target instead of relying on a bare compact
+label. The field tooltip explains accepted #RGB and #RRGGBB formats plus Enter/Escape behavior, copy and paste buttons
+name the active target and normalized HEX value, and invalid drafts now show a small format message linked to the
+input. The shared HEX metadata is covered by focused toolbar-color tests.
+
+## I225 — Saved palette action context ✅
+The Color panel's Saved palette icon strip now describes the current palette state instead of using generic button
+labels. Copy, clear, and sort actions include the saved-color count when available, disabled states explain why there
+is nothing to copy, clear, or sort, and the save action names the active HEX value or explains when it is already
+saved. The action metadata is covered by focused saved-color tests.
+
+## I226 — Recent color target context ✅
+The Color panel's Recent swatches now explain which foreground/background target a picked color will update instead
+of using generic recent-color labels. Recent swatches include recency position, normalized HEX, target-aware aria
+labels, and hover tooltips, while the empty-state save action now names the active target and HEX value it will send
+to Saved colors. The recent-color metadata is covered by focused recent-color tests.
+
+## I227 — Global command palette ✅
+A Cmd/Ctrl+K command palette now provides fuzzy search across every menu command, adjustment, filter, and tool from a
+single dialog, mirroring the launchers in pro editors and modern IDEs. Commands are derived directly from the existing
+data-driven `MenuBar` menus plus the tool registry, so the palette stays in sync automatically and inherits each
+action's enabled/disabled state and shortcut hint; disabled commands are shown dimmed and are not runnable. The pure
+matching/ranking core (`src/lib/commandPalette.ts`) prioritizes title-prefix over word-boundary over substring over
+subsequence matches, highlights matched ranges, and is covered by 17 focused tests. The dialog reuses the Radix
+dialog/ARIA combobox+listbox pattern with full keyboard navigation (↑/↓/Home/End/Enter/Esc), an active-row indicator,
+group tags, and a query-aware empty state. Commands run on a deferred macrotask after the palette closes so launching a
+command that opens another dialog cannot collide with Radix focus/scroll-lock teardown (and, unlike `requestAnimationFrame`,
+the macrotask still fires in background/occluded tabs instead of silently dropping the command).
+
+## I228 — Command palette search synonyms ✅
+The command palette now matches curated synonyms so queries find actions by intent, not just exact wording: "resize"
+surfaces Image Size, "grayscale"/"bw" surface Desaturate and Black & White, "soften" surfaces Gaussian Blur,
+"eyedropper" surfaces the Color Picker tool, "hotkeys" surfaces Keyboard Shortcuts, and so on across every tool,
+adjustment, and filter. Aliases live in a single pure table (`src/lib/commandAliases.ts`) keyed by normalized command
+title and flow into the existing `PaletteCommand.keywords` field, so synonym hits still rank below real title matches and
+nothing new renders in the row. The alias lookup, keyword merging/de-duplication, and synonym-driven ranking are covered
+by 13 focused tests.
+
+## I229 — Palette swatch target context ✅
+The Color panel's palette, saved, harmony, and tint/shade swatches now explain which foreground/background target a
+selection will update instead of relying on generic color labels. Palette swatches now have hover guidance, saved
+swatches keep their delete affordance while making the select action target-aware, and generated harmony/tone swatches
+name both their recipe and active target. The shared target-aware swatch metadata is covered by focused toolbar-color
+tests.
+
+## I230 — Contrast readout guidance ✅
+The Color panel's foreground/background contrast pill now explains the actual color pair behind the ratio instead of
+showing a generic AA threshold tooltip. Its accessible label and tooltip include normalized foreground/background HEX
+values, the current ratio, the rating, and what Low/AA/AAA means for normal text, while the compact visual row remains
+unchanged. The contrast readout metadata is covered by focused color-contrast tests.
+
+## I231 — Command palette footer state ✅
+The command palette footer now reflects the current result set instead of showing static shortcut text. It reports how
+many commands or filtered results are visible, notes disabled results when present, exposes the existing Home/End jump
+navigation, and only promises Enter can run something when an enabled command is selected. The footer metadata is pure
+command-palette logic and is covered by focused command-palette tests.
+
+## I232 — Visible command palette launcher ✅
+The top app chrome now advertises the global command palette with a compact search-style launcher instead of hiding it
+behind a menu item and shortcut knowledge. The launcher shows the Cmd+K shortcut, exposes command-count context in its
+accessible label and tooltip, and opens the same data-driven palette from the header while keeping the document status
+anchored on the right. The launcher metadata is covered by focused command-palette tests.
+
+## I233 — Command palette close affordance ✅
+The command palette now has an explicit close button in its header instead of relying only on Esc or outside clicks.
+The close control uses Radix dialog close behavior, carries shortcut-aware accessible labels and tooltip copy, and
+keeps the existing Esc hint visible beside the search field. The close metadata is covered by focused
+command-palette tests.
+
+## I234 — Command palette clear query affordance ✅
+The command palette header now keeps a stable clear-search control beside the input so users can reset a non-empty
+query without waiting for the no-results state. The control preserves header layout, returns focus to the search
+field, and uses query-aware accessible labels and tooltips. The clear-query metadata is covered by focused
+command-palette tests.
+
+## I235 — Command palette alias match cues ✅
+The command palette now explains synonym-only results instead of leaving them as mysterious fuzzy matches. Commands
+found through hidden aliases show a compact `Alias: ...` chip beside their group, while direct title and menu-group
+matches stay visually clean. Keyboard and assistive-tech navigation also gets the same context through row labels,
+and the match-source ranking plus accessible-label copy are covered by focused command-palette tests.
+
+## I236 — Empty canvas starter action context ✅
+The first-run empty canvas now gives its starter cards and preset buttons the same polished context as the rest of
+the editor. New, Open, Paste, Sample, and preset actions use tested metadata for labels, tooltips, and accessible
+names, while the drag overlay now distinguishes opening a file from placing an image into an existing document. The
+empty-canvas metadata is covered by focused tests and keeps the visual layout stable.
+
+## I237 — Compact command palette launcher ✅
+The top app chrome now keeps command search visible on tighter widths instead of hiding the launcher until the full
+search field fits. A compact search-icon launcher appears below the `lg` breakpoint, shares the same command-count
+tooltip and accessible label as the full launcher, and uses tested launcher metadata so both entry points stay in
+sync.
+
+## I238 — Top chrome document status context ✅
+The top-right document readout now exposes real document context instead of only showing a terse name and zoom. It
+keeps the compact visible label, but its tooltip and screen-reader text now include save state, dimensions, DPI, and
+zoom, with a useful startup cue when no document is open. The status metadata is covered by focused document-stat
+tests and avoids noisy live announcements during zoom changes.
+
+## I239 — Picker option segment context ✅
+The Color Picker tool options now explain their compact segmented controls instead of relying on terse FG/BG,
+Merged/Layer, and Point/3x3/5x5 labels alone. Picker target, sample source, and sample-size segments now carry
+tested accessible labels plus hover titles describing Alt-target behavior, composite-vs-layer sampling, and averaged
+sample footprints. The shared toggle primitive accepts optional item metadata without changing existing groups.
+
+## I240 — Selection option segment context ✅
+The Marquee, Lasso, and Magic Wand selection options now explain their compact segmented controls without expanding
+the options bar. New/Add/Sub/Int combine modes, Rect/Ellipse marquee shape, and Free/Poly lasso mode now use tested
+toggle metadata for accessible labels and hover titles, making selection composition easier to understand while
+keeping the dense pro-editor layout intact.
+
+## I241 — Magic Wand option segment context ✅
+The Magic Wand's remaining compact option segments now explain their behavior without widening the dense options bar.
+Contig/All scope, 4-way/8-way connectivity, Merged/Layer sampling, and Smooth/Hard edge modes now use tested toggle
+metadata for accessible labels and hover titles, so the wand reads like a precise selection tool instead of a row of
+expert-only abbreviations.
+
+## I242 — Bucket Fill option segment context ✅
+Bucket Fill's compact option segments now carry fill-specific context instead of terse pro-editor shorthand alone.
+Contig/Similar fill scope, 4-way/8-way connectivity, Merged/Layer sampling, and Smooth/Hard edge modes now use tested
+toggle metadata for accessible labels and hover titles, making the fill recipe understandable without expanding the
+dense options bar.
+
+## I243 — Gradient option segment context ✅
+Gradient's compact recipe segments now explain the rendering choices behind their short labels. sRGB/Linear blend
+space, Normal/Reverse direction, and Dither/Clean ramp quality now use tested toggle metadata for accessible labels
+and hover titles, so gradient setup communicates color interpolation, direction, and banding tradeoffs while keeping
+the dense pro-editor options bar intact.
+
+## I244 — Clone Stamp option segment context ✅
+Clone Stamp's compact source controls now explain the sampling behavior behind their short labels. Fixed/Aligned
+source alignment and Layer/Merged sampling now use tested toggle metadata for accessible labels and hover titles, so
+Alt-click clone setup communicates whether the source restarts from the original point or keeps its offset, and whether
+pixels come from the active layer or the visible composite.
+
+## I245 — Text tool style toggle context ✅
+The Text tool's quick typography controls now expose their state and intent instead of acting like generic icon
+buttons. Bold and Italic report pressed state plus action-aware hover and accessible labels, while Left/Center/Right
+alignment segments use tested metadata that explains where text will sit inside the text box, keeping the compact text
+options bar precise without adding visual clutter.
+
+## I246 — Text layer dialog style toggle context ✅
+Layer ▸ Add Text Layer now uses the same tested typography control metadata as the Text tool options bar. Bold and
+Italic buttons report pressed state plus action-aware hover and accessible labels, and the Left/Center/Right alignment
+segments explain where text will sit inside the text box, keeping menu-created text layers consistent with
+canvas-created text setup.
+
+## I247 — Properties text editor toggle context ✅
+The Properties panel text-layer editor now matches the polished typography controls used when creating text. Bold and
+Italic editing buttons use icon controls with pressed state plus action-aware hover and accessible labels, and
+Left/Center/Right alignment now uses the same contextual segmented control metadata instead of a generic select,
+making existing text-layer edits feel like part of the same pro typography workflow.
+
+## I248 — Layers row action context ✅
+The Layers panel row controls now expose tested action metadata instead of assembling terse labels inline. Visibility
+buttons name the target layer and advertise Option-click isolation, thumbnails describe whether they select raster
+pixels, adjustment layers, or groups, and mask thumbnails name the target layer plus Shift-click mask enable/disable
+behavior, making dense layer-stack editing clearer without changing the compact panel layout.
+
+## I249 — Layers footer action context ✅
+The Layers panel footer icon strip now explains its actions from the current document and active-layer state instead
+of using generic labels. Add layer/group controls explain when a document is required, mask creation names the target
+layer or why a mask cannot be added, and duplicate/delete/reorder buttons name the active layer or explain that a
+layer must be selected, keeping the dense layer-management footer useful even when controls are disabled.
+
+## I250 — Layers header control disabled context ✅
+The Layers panel header now treats blend mode, opacity, and lock controls as active-layer controls instead of letting
+them look editable while callbacks no-op. The shared Select, Slider, and NumberInput primitives support real disabled
+styling, and the layer header controls use tested metadata that names the active layer or explains that a layer must
+be selected before blend, opacity, or lock edits can apply.
+
+## I251 — Editable canvas HUD zoom percentage ✅
+The always-visible canvas HUD zoom readout is now a compact editable percentage field instead of passive text. Users
+can type exact zoom values directly in the viewport chrome, commit with Enter or blur, cancel drafts with Escape, and
+the shared zoom helper clamps typed values to the same 2%–6400% range used by wheel, button, and menu zoom behavior.
+
+## I252 — History panel action target context ✅
+The History panel's Undo, Redo, and Clear buttons now describe their exact target instead of using generic button copy
+alone. Undo and Redo name the next command they will traverse, disabled states explain whether a document or history
+state is missing, and Clear summarizes the retained undo/redo counts before opening the destructive-history
+confirmation.
+
+## I253 — Saved palette capacity visibility ✅
+The Color panel now makes saved-palette capacity explicit instead of quietly relying on the 24-color cap. Saved colors
+show a compact count badge beside the section title, full palettes explain that saving a new color removes the oldest
+entry, and paste/save action metadata now acknowledges that the palette keeps the newest 24 colors.
+
+## I254 — Generated palette save actions ✅
+The Color panel's Harmony and Tints & Shades generators can now save their whole generated palette into Saved colors
+with one click. Each generated-palette header exposes a tested save action, uses the existing saved-color import path
+for dedupe/order/persistence, and keeps the 24-color cap behavior visible through the saved-palette metadata.
+
+## I255 — Generated palette copy actions ✅
+The Color panel's generated palettes can now be copied directly as HEX color lists without first moving them into
+Saved colors. Harmony and Tints & Shades each expose tested copy-all metadata, use the existing palette clipboard
+writer, and show success/error toasts through the canvas action bridge.
+
+## I256 — Recent color palette management ✅
+The Color panel's Recent colors strip is now a managed palette lane instead of a passive history. Recent colors can
+be copied as HEX values, saved into Saved colors in one click, or cleared without changing the active foreground or
+background color, with tested action metadata and store coverage for the clear behavior.
+
+## I257 — Layer Effects searchable add picker ✅
+The Properties panel's Layer Effects add menu now behaves like a professional picker instead of a raw label list.
+Layer effects can be searched by label, category, description, or intent keywords; the popover shows visible-result
+counts, a clear-search affordance, keyboard navigation, and a query-aware empty state. Each effect row now explains
+the finish it creates before adding it to the active raster layer, and the catalog/search metadata is covered by
+focused layer-style tests.
+
+## I258 — Live filter picker intent search ✅
+The Properties panel's live adjustment/filter picker now explains the creative purpose of each non-destructive op
+instead of forcing users to recognize names alone. Operation search now matches label, category, parameter label,
+description, and intent keywords such as "soften", "grayscale", "white balance", and "rgb shift"; picker rows show
+compact descriptions and the adjustment-layer button names the exact layer it will create. The matching and metadata
+contract is covered by focused op-search tests.
+
+## I259 — Layers stack semantic search ✅
+The Layers panel search now finds the structure users remember, not only layer names. Layer filtering matches type,
+blend mode, visibility, lock state, color labels, real masks, live effects, layer styles, and text-layer content, with
+token-prefix matching so partial searches stay useful without confusing opposite states like "locked" and "unlocked".
+The document tree filter keeps ancestor/descendant context intact and is covered by focused model tests for mask,
+blend, label, effect, style, fx, and typography searches.
+
+## I260 — Status bar professional telemetry ✅
+The always-visible status bar now uses tested metadata for its compact layer, edit-target, geometry, picker, tool, and
+selection readouts instead of assembling terse inline fragments. Layer status now uses readable layer kinds plus the
+same stack metadata as the Layers panel, mask targets distinguish enabled masks from disabled masks, selections show
+clear feather units, picker readouts include accessible target/source/sample context, and passive values expose hover
+tooltips without pretending to be interactive controls.
+
+## I261 — Open Recent pick-again actions ✅
+The Open Recent dialog now turns remembered filenames into an honest recovery workflow instead of a passive list.
+Each recent image, project, or export row exposes a compact Pick action that opens the file picker while naming the
+remembered item, with tooltip/accessibility copy that avoids pretending the browser can reopen local paths without
+the user reselecting the file. Recent-file kind labels and pick-again metadata are covered by focused tests.
+
+## I262 — Live panel dock status badges ✅
+The dock headers now carry compact live badges so Layers, Properties, History, and Color remain informative even when
+sections are collapsed. Layers shows document stack size, Properties shows the active layer effect count, History shows
+undo/redo depth, and Color shows saved-palette size with hover/accessibility copy that expands the counts. The shared
+badge metadata is covered by focused panel-dock tests.
+
+## I263 — Open Recent overview telemetry ✅
+The Open Recent dialog now summarizes the remembered recovery list before users scan individual rows. It shows the
+total recent count, image/project/export mix, and newest remembered filename with tooltip/accessibility copy, while
+keeping the honest browser re-pick guidance and per-row Pick actions intact. The overview metadata is covered by
+focused recent-file tests.
+
+## I264 — Truthful default color reset copy ✅
+The toolbar and Color panel reset-color controls now describe the actual app default swatches instead of stale
+black/white copy. The store exports the default foreground/background constants, reset tooltips normalize those values,
+and focused toolbar-color tests cover both the real defaults and invalid-color fallback behavior.
+
+## I265 — Contextual toolbar tooltips ✅
+Toolbar icon hovers now show the canonical tool name, shortcut, and current-state guidance from the same tested hint
+engine used by the status bar. Tooltips can now explain locked-layer blockers, mask-vs-pixel paint targets, clone
+source setup, selection shortcuts, and empty-document startup guidance without widening the toolbar or adding new
+chrome.
+
+## I266 — Status hint hover recovery ✅
+The status bar's active-tool Hint readout now behaves like the rest of the compact telemetry instead of becoming
+dead truncated text. It is packaged as tested status metadata with an accessible label and styled hover tooltip, so
+long selection, transform, clone, and empty-document guidance remains recoverable even when the bottom chrome is
+crowded.
+
+## I267 — Document status tooltip parity ✅
+The status bar's document state, structure, and memory readouts now use the same styled metadata/tooltip pattern as
+layer, target, tool, selection, and hint telemetry. Truncated stack summaries are recoverable on hover, save-state
+copy explains whether a project file exists, and memory labels expose their approximate scope including pixels,
+masks, selections, and undo history.
+
+## I268 — Command palette recent-command memory ✅
+The global command palette now behaves more like a professional command launcher by remembering recently run
+commands. Recently used actions float within the existing enabled/disabled ordering, show a compact Recent badge,
+and carry accessible "recently used" context while using best-effort local storage that never blocks command
+execution. Focused tests cover MRU normalization, storage failure handling, recent ranking, and aria copy.
+
+## I269 — Styled primitive tooltip parity ✅
+Shared segmented controls, dock panel headers, the Layers opacity field, and the Open Recent overview now use the
+app's Radix-styled tooltip surface instead of native browser title popups. Options-bar recipes, compact mode toggles,
+collapsed panel count badges, and dense dialog summaries now feel like one cohesive pro UI surface while keeping their
+existing accessible labels and layout.
+
+## I270 — Styled dropdown trigger tooltips ✅
+Dropdown triggers can now opt into the same styled tooltip surface as buttons and segmented controls. The Layers
+panel's add-mask dropdown uses it instead of a native browser title, keeping the footer action strip visually
+consistent while preserving the existing Radix dropdown trigger behavior and accessibility copy.
+
+## I271 — Contextual options-bar tool header ✅
+The options bar header now mirrors the active tool's canonical name, shortcut, and contextual guidance instead of
+showing a static duplicated tool label. The visible shortcut chip makes tool switching easier to learn, and hovering
+the header shows the same state-aware hint used by the toolbar and status bar, including locked-layer blockers and
+mask-vs-pixel targets.
+
+## I272 — Command palette selected-action footer ✅
+The command palette footer now names the currently selected command instead of showing a generic "Enter to run" hint.
+As users arrow through results, the bottom chrome says exactly what Enter will launch, and disabled selections are
+called out as unavailable. The footer metadata is covered by focused command-palette tests.
+
+## I273 — Context-aware dialog close affordance ✅
+The shared Dialog primitive now names the modal being closed instead of using a generic "Close dialog" label.
+Every app dialog inherits a styled close tooltip such as "Close Export As (Esc)" plus an accessible
+"Close Export As dialog" label, with focused metadata tests covering trimming, shortcut copy, and fallback titles.
+
+## I274 — Viewport and color-pipeline status tooltips ✅
+The status bar's zoom and RGB/Linear badges now use the same tested metadata and styled tooltip surface as the rest
+of the bottom chrome. Hovering the zoom value recovers the exact viewport scale, while the compact color-pipeline
+badge explains the linear-light compositing path and sRGB display conversion without adding more visible text.
+
+## I275 — Command palette disabled reasons ✅
+Disabled command-palette rows now explain why they cannot run instead of only looking dimmed. Menu-derived commands
+carry conservative unavailable-state reasons for missing documents, missing selections, inactive layers, locked raster
+edits, mask prerequisites, history emptiness, and default workspace state; those reasons render as compact row badges
+and are included in footer/aria metadata so blocked actions remain understandable while browsing or searching.
+
+## I276 — Command palette creation-phrase aliases ✅
+The command palette now understands common creation phrases for File ▸ New instead of requiring users to know the
+short menu label. Queries like "new document" and "new canvas" surface the New command directly, matching the
+first-screen workflow language and covering the real multi-word search path with focused alias-ranking tests.
+
+## I277 — Command palette layer-workflow aliases ✅
+The command palette now understands layer workflow intent, not just literal menu labels. Natural queries such as
+"create raster layer", "create group", "create text", "histogram adjustment", "mask selection", "solo layer",
+and "combine layer below" route to the right Layer commands, with focused alias-ranking tests covering creation,
+adjustment, mask, visibility, and merge-down search paths.
+
+## I278 — Disabled-only command palette focus ✅
+Command palette searches that return only unavailable commands now keep the first result active instead of leaving the
+footer generic. Arrow navigation cycles through disabled-only matches so each row's unavailable reason remains
+readable, while mixed result sets still skip disabled rows and keep Enter focused on runnable commands.
+
+## I279 — Responsive shared dialog shell ✅
+The shared Dialog primitive now fits narrow and short viewports instead of using a fixed 420px surface. Every app
+modal inherits a responsive max width, viewport-bounded height, scrollable content body, fixed header, and truncating
+title lane so dense dialogs remain usable without their close control drifting off-screen.
+
+## I280 — Disabled-only command palette pointer inspection ✅
+Disabled-only command palette result lists now work for pointer users as well as keyboard users. Hovering disabled
+rows can move the active highlight only when every match is unavailable, so the footer follows each row's unavailable
+reason, while mixed result sets still keep pointer focus and Enter behavior on runnable commands.
+
+## I281 — Sticky shared dialog action rows ✅
+Shared dialog action rows now stay reachable inside the responsive modal body instead of scrolling away on short
+viewports. The dialog layout helper owns sticky full-width footer classes, common menu dialogs, confirmation dialogs,
+save-preset dialogs, discard confirmation, Preferences, and Open Recent use those classes, and focused layout tests
+cover the footer contract.
+
+## I282 — Honest disabled canvas HUD affordances ✅
+The bottom canvas HUD no longer advertises zoom, fit, actual-size, ruler, or pixel-grid shortcuts while no document is
+open. Those controls now use tested metadata that names the disabled requirement, and their icon buttons sit inside
+tooltip trigger wrappers so pointer users can still recover why the controls are unavailable.
+
+## I283 — Disabled menu item reasons ✅
+Disabled menu rows now explain why they are unavailable instead of only dimming out. The menu bar reuses the same
+state-aware unavailable reasons as the command palette, dropdown rows render compact reason badges with fuller aria
+labels, and focused primitive tests cover enabled, unknown-disabled, and reason-backed disabled item metadata.
+
+## I284 — Layer mask disabled reason parity ✅
+The Layers panel's mask creation dropdown and layer context menu now explain disabled mask actions instead of showing
+silent inactive rows. Mask options name missing selections, existing masks, missing masks, and raster-only apply
+requirements, reusing the shared disabled-row badge metadata with focused mask-option tests covering the state copy.
+
+## I285 — Disabled Layers footer tooltip triggers ✅
+The Layers footer now keeps disabled action tooltips reachable instead of letting native disabled buttons swallow the
+hover target. A reusable tooltip-aware icon button preserves normal enabled button behavior while wrapping disabled
+buttons, and dropdown triggers can opt into the same disabled-tooltip wrapper for unavailable actions such as adding a
+mask before a document exists.
+
+## I286 — Shared color palette disabled tooltip reachability ✅
+The shared tooltip-aware icon button now renders disabled icon actions as focusable aria-disabled controls instead of
+nesting disabled buttons inside tooltip triggers. The Color panel's Recent, Saved, Harmony, and Tints & Shades action
+buttons use that shared primitive, so empty palettes, one-color sort blockers, duplicate active-color saves, and
+generated-palette empty states keep their precise explanatory tooltip copy reachable.
+
+## I287 — Shared canvas HUD icon affordances ✅
+The bottom canvas HUD now uses the same tooltip-aware icon button primitive as Layers and Color for zoom out, zoom in,
+fit, actual size, rulers, and pixel grid controls. Disabled no-document controls still expose their explanatory
+tooltips, but the HUD no longer carries bespoke disabled-button wrapper markup for each action.
+
+## I288 — History toolbar disabled tooltip reachability ✅
+The History panel's Undo, Redo, and Clear History toolbar buttons now keep their unavailable-state tooltips reachable
+when no document or no history stack is present. The buttons still use native disabled semantics for command safety,
+but disabled pointer events are passed through to the styled tooltip trigger so the existing state-aware copy is
+recoverable on hover.
+
+## I289 — Layers header lock tooltip reachability ✅
+The Layers panel header lock control now uses the shared tooltip-aware icon primitive, so its no-layer disabled state
+is still discoverable from the first-screen panel chrome. The control keeps the same lock/unlock action when a layer
+is active, while the empty-document state renders as an aria-disabled tooltip trigger instead of an unreachable
+disabled icon button.
+
+## I290 — Keyboard-reachable disabled dropdown triggers ✅
+Disabled dropdown triggers can now become focusable aria-disabled tooltip targets through the shared Dropdown
+primitive. The Layers add-mask footer trigger passes its unavailable-state label into that wrapper, so no-document,
+no-active-layer, and already-masked states stay discoverable without relying only on pointer hover.
+
+## I291 — Zoom options actual-size disabled affordance ✅
+The Zoom and Hand tool options bar now gives the 100% actual-size button the same keyboard-reachable disabled tooltip
+treatment as the viewport icon buttons. Its no-document state uses the tested viewport zoom metadata and renders as a
+focusable aria-disabled control instead of a native disabled button hidden inside a tooltip wrapper.
+
+## I292 — History toolbar keyboard-reachable disabled reasons ✅
+The History panel toolbar now renders unavailable Undo, Redo, and Clear actions as focusable aria-disabled tooltip
+targets instead of native disabled buttons. Enabled actions remain real buttons, while no-document, empty-undo, empty-redo,
+and empty-history reasons are reachable from both hover and keyboard focus.
+
+## I293 — Shared viewport zoom options metadata ✅
+Viewport zoom action labels and zoom input copy now live in the generic viewport zoom helper instead of being scoped
+only to the canvas HUD. The Zoom and Hand tool options bar uses that tested metadata for zoom out, zoom in, fit, the
+zoom percentage input, and actual size, so top-bar no-document controls expose the same honest disabled copy as the
+canvas HUD.
+
+## I294 — Keyboard-reachable disabled select triggers ✅
+The shared Select primitive can now render disabled selects as focusable aria-disabled tooltip targets while preserving
+normal Radix select behavior when enabled. The Layers blend-mode dropdown uses that path, so the no-layer state explains
+itself from both hover and keyboard focus without pretending the menu can open.
+
+## I295 — Keyboard-reachable disabled numeric controls ✅
+The shared NumberInput primitive now renders disabled numeric fields with tooltip copy as focusable aria-disabled
+readouts while preserving native inputs when enabled. Layers opacity plus Zoom, Move, and Free Transform numeric
+controls use that path, and the bottom canvas HUD zoom field now exposes its no-document reason from keyboard focus too.
+
+## I296 — Geometry options disabled field reasons ✅
+Move and Transform numeric geometry fields now explain their unavailable state instead of showing silent disabled X, Y,
+or angle inputs on the first screen. Shared geometry-control metadata names no-layer, non-raster, locked-layer, and
+editable states, and the Tool Options Bar wraps X, Y, and rotation fields in styled tooltips with state-aware aria
+labels.
+
+## I297 — Keyboard-reachable disabled slider readouts ✅
+The shared Slider primitive can now render disabled sliders with tooltip copy as focusable aria-disabled readouts while
+preserving Radix slider behavior when enabled. The Layers opacity slider uses that path, so the no-layer state is
+discoverable from keyboard focus as well as hover without pretending opacity can be dragged.
+
+## I298 — Panel search disabled-state clarity ✅
+Layers and History search now use a shared compact SearchInput primitive with a focusable disabled readout path. The
+no-document layer search and no-document/no-edits history search states carry tested reason copy, so dimmed search
+fields explain themselves from keyboard focus instead of becoming silent panel chrome.

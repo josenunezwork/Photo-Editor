@@ -1,0 +1,565 @@
+/**
+ * Pure logic for the global command palette (Cmd/Ctrl+K).
+ *
+ * The palette is driven by the same data-model the menu bar already builds, so
+ * there is a single source of truth for every action. This module owns the
+ * fuzzy matcher and ranking used to filter that command list; it has no React
+ * or store dependencies and is unit-tested in isolation.
+ */
+
+export interface PaletteCommand {
+  /** Stable identity for React keys and active-descendant tracking. */
+  id: string;
+  /** Primary, human-readable command label (what the row highlights). */
+  title: string;
+  /** Source group, e.g. the owning menu or "Tools". Shown as a dim hint. */
+  group: string;
+  /** Optional displayed keyboard shortcut, e.g. "Cmd+N". */
+  shortcut?: string;
+  /** Extra search terms that never render but widen matching. */
+  keywords?: string;
+  /** Whether the command can run in the current document state. */
+  enabled: boolean;
+  /** Optional reason shown when a disabled command cannot run. */
+  disabledReason?: string;
+  /** Invoked when the command is chosen. */
+  run: () => void;
+}
+
+/** Inclusive-exclusive `[start, end)` character spans to highlight in a string. */
+export type MatchRange = readonly [number, number];
+
+export interface FuzzyMatch {
+  score: number;
+  ranges: MatchRange[];
+}
+
+export interface PaletteCommandMatch {
+  command: PaletteCommand;
+  /** True when this command appears in the user's command-palette MRU list. */
+  recent: boolean;
+  score: number;
+  /** Highlight ranges within `command.title` (empty when matched via group/keywords). */
+  ranges: MatchRange[];
+  /** Optional visible cue when a hidden keyword/alias produced the match. */
+  matchHint?: PaletteCommandMatchHint;
+}
+
+export interface PaletteCommandMatchHint {
+  kind: 'keyword';
+  label: string;
+}
+
+export interface PaletteEmptyState {
+  actionLabel: string;
+  body: string;
+  title: string;
+}
+
+export interface PaletteFooterMeta {
+  resultSummary: string;
+  runHint: string;
+}
+
+export interface PaletteLauncherMeta {
+  ariaLabel: string;
+  compactLabel: string;
+  label: string;
+  shortcut: string;
+  tooltip: string;
+}
+
+export interface PaletteCloseMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+export interface PaletteClearQueryMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+const WORD_BOUNDARY_CHARS = new Set([' ', '-', '_', '/', '.', '(', '+', '&', ':']);
+const RECENCY_BONUS_MAX = 3;
+const RECENCY_BONUS_MIN = 0.4;
+const RECENCY_BONUS_STEP = 0.2;
+
+function pluralize(count: number, singular: string, plural = singular + 's'): string {
+  return count.toString() + ' ' + (count === 1 ? singular : plural);
+}
+
+function normalizedDisabledReason(command: PaletteCommand): string | null {
+  if (command.enabled) {
+    return null;
+  }
+
+  const reason = command.disabledReason?.trim();
+  return reason && reason.length > 0 ? reason : null;
+}
+
+export function commandPaletteDisabledReasonLabel(command: PaletteCommand): string | null {
+  if (command.enabled) {
+    return null;
+  }
+
+  return normalizedDisabledReason(command) ?? 'Unavailable';
+}
+
+function mergeRanges(indices: readonly number[]): MatchRange[] {
+  const ranges: Array<[number, number]> = [];
+
+  for (const index of indices) {
+    const last = ranges[ranges.length - 1];
+
+    if (last && last[1] === index) {
+      last[1] = index + 1;
+    } else {
+      ranges.push([index, index + 1]);
+    }
+  }
+
+  return ranges;
+}
+
+/**
+ * Greedy subsequence fuzzy match. Returns a score plus the contiguous character
+ * ranges that matched, or `null` when `query` is not a subsequence of `text`.
+ * An empty query is a neutral match against everything.
+ */
+export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (normalizedQuery.length === 0) {
+    return { score: 0, ranges: [] };
+  }
+
+  const lower = text.toLowerCase();
+  const matched: number[] = [];
+  let score = 0;
+  let searchFrom = 0;
+  let previousIndex = -2;
+
+  for (let i = 0; i < normalizedQuery.length; i += 1) {
+    const character = normalizedQuery[i];
+    const foundIndex = lower.indexOf(character, searchFrom);
+
+    if (foundIndex === -1) {
+      return null;
+    }
+
+    let bonus = 1;
+
+    if (foundIndex === previousIndex + 1) {
+      bonus += 3; // contiguous run with the previous match
+    }
+
+    if (foundIndex === 0) {
+      bonus += 6; // very start of the string
+    } else if (WORD_BOUNDARY_CHARS.has(lower[foundIndex - 1])) {
+      bonus += 4; // start of a word
+    }
+
+    if (i > 0 && foundIndex > previousIndex + 1) {
+      bonus -= Math.min((foundIndex - previousIndex - 1) * 0.5, 3); // penalize gaps
+    }
+
+    score += bonus;
+    matched.push(foundIndex);
+    previousIndex = foundIndex;
+    searchFrom = foundIndex + 1;
+  }
+
+  // Nudge shorter targets ahead of longer ones on otherwise-equal matches.
+  score += Math.max(0, 12 - lower.length) * 0.1;
+
+  return { score, ranges: mergeRanges(matched) };
+}
+
+function byEnabledThen(
+  a: { command: PaletteCommand; index: number },
+  b: { command: PaletteCommand; index: number },
+  tieBreak: number,
+): number {
+  if (a.command.enabled !== b.command.enabled) {
+    return a.command.enabled ? -1 : 1;
+  }
+
+  if (tieBreak !== 0) {
+    return tieBreak;
+  }
+
+  return a.index - b.index;
+}
+
+function recencyRankMap(recentCommandIds: readonly string[]): Map<string, number> {
+  const ranks = new Map<string, number>();
+
+  for (const rawId of recentCommandIds) {
+    const id = rawId.trim();
+
+    if (id.length === 0 || ranks.has(id)) {
+      continue;
+    }
+
+    ranks.set(id, ranks.size);
+  }
+
+  return ranks;
+}
+
+function recencyRank(ranks: ReadonlyMap<string, number>, id: string): number {
+  return ranks.get(id) ?? Number.POSITIVE_INFINITY;
+}
+
+function recencyBonus(ranks: ReadonlyMap<string, number>, id: string): number {
+  const rank = ranks.get(id);
+
+  if (rank === undefined) {
+    return 0;
+  }
+
+  return Math.max(RECENCY_BONUS_MIN, RECENCY_BONUS_MAX - rank * RECENCY_BONUS_STEP);
+}
+
+function byRecentThenOriginal(
+  ranks: ReadonlyMap<string, number>,
+  a: { command: PaletteCommand; index: number },
+  b: { command: PaletteCommand; index: number },
+): number {
+  const rankA = recencyRank(ranks, a.command.id);
+  const rankB = recencyRank(ranks, b.command.id);
+
+  if (rankA !== rankB) {
+    return rankA - rankB;
+  }
+
+  return 0;
+}
+
+interface MatchCandidate {
+  hint?: PaletteCommandMatchHint;
+  priority: number;
+  ranges: MatchRange[];
+  score: number;
+}
+
+interface KeywordMatch {
+  label: string;
+  match: FuzzyMatch;
+}
+
+function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null {
+  const trimmedKeywords = keywords?.trim();
+
+  if (!trimmedKeywords) {
+    return null;
+  }
+
+  const fullMatch = fuzzyMatch(query, trimmedKeywords);
+
+  if (!fullMatch) {
+    return null;
+  }
+
+  let bestToken: KeywordMatch | null = null;
+
+  for (const token of trimmedKeywords.split(/\s+/)) {
+    const tokenMatch = fuzzyMatch(query, token);
+
+    if (tokenMatch && (!bestToken || tokenMatch.score > bestToken.match.score)) {
+      bestToken = { label: token, match: tokenMatch };
+    }
+  }
+
+  return bestToken ?? { label: query.trim(), match: fullMatch };
+}
+
+function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandidate | null {
+  let strongest: MatchCandidate | null = null;
+
+  for (const candidate of candidates) {
+    if (
+      !strongest ||
+      candidate.score > strongest.score ||
+      (candidate.score === strongest.score && candidate.priority > strongest.priority)
+    ) {
+      strongest = candidate;
+    }
+  }
+
+  return strongest;
+}
+
+/**
+ * Filter and rank commands for a query. With an empty query every command is
+ * returned in declaration order (runnable commands first). Otherwise commands
+ * are fuzzy-matched against the title first, then group + keywords, sorted so
+ * runnable commands and stronger matches surface first.
+ */
+export function rankPaletteCommands(
+  commands: readonly PaletteCommand[],
+  query: string,
+  limit = 60,
+  recentCommandIds: readonly string[] = [],
+): PaletteCommandMatch[] {
+  const trimmed = query.trim();
+  const recentRanks = recencyRankMap(recentCommandIds);
+
+  if (trimmed.length === 0) {
+    return commands
+      .map((command, index) => ({ command, index }))
+      .sort((a, b) => byEnabledThen(a, b, byRecentThenOriginal(recentRanks, a, b)))
+      .slice(0, limit)
+      .map(({ command }) => ({
+        command,
+        recent: recentRanks.has(command.id),
+        score: recencyBonus(recentRanks, command.id),
+        ranges: [] as MatchRange[],
+      }));
+  }
+
+  const matches: Array<{
+    command: PaletteCommand;
+    hint?: PaletteCommandMatchHint;
+    index: number;
+    ranges: MatchRange[];
+    score: number;
+  }> = [];
+
+  commands.forEach((command, index) => {
+    const titleMatch = fuzzyMatch(trimmed, command.title);
+    const groupMatch = fuzzyMatch(trimmed, command.group);
+    const keywordMatch = bestKeywordMatch(trimmed, command.keywords);
+    const candidates: MatchCandidate[] = [];
+
+    if (titleMatch) {
+      candidates.push({
+        priority: 2,
+        ranges: titleMatch.ranges,
+        // Title hits are strongly preferred over incidental group/keyword hits.
+        score: titleMatch.score + 6,
+      });
+    }
+
+    if (groupMatch) {
+      candidates.push({
+        priority: 1,
+        ranges: [],
+        score: groupMatch.score - 1,
+      });
+    }
+
+    if (keywordMatch) {
+      candidates.push({
+        hint: { kind: 'keyword', label: keywordMatch.label },
+        priority: 0,
+        ranges: [],
+        score: keywordMatch.match.score - 1,
+      });
+    }
+
+    const strongest = strongestCandidate(candidates);
+
+    if (!strongest) {
+      return;
+    }
+
+    const recentScore = recencyBonus(recentRanks, command.id);
+
+    matches.push({
+      command,
+      hint: strongest.hint,
+      score: strongest.score + recentScore,
+      ranges: strongest.ranges,
+      index,
+    });
+  });
+
+  return matches
+    .sort((a, b) => byEnabledThen(a, b, b.score - a.score))
+    .slice(0, limit)
+    .map(({ command, hint, score, ranges }) => ({
+      command,
+      recent: recentRanks.has(command.id),
+      score,
+      ranges,
+      matchHint: hint,
+    }));
+}
+
+/** Index of the next selectable (enabled) match when navigating with the keyboard. */
+export function nextSelectableIndex(
+  matches: readonly PaletteCommandMatch[],
+  from: number,
+  direction: 1 | -1,
+): number {
+  if (matches.length === 0) {
+    return -1;
+  }
+
+  const count = matches.length;
+
+  for (let step = 1; step <= count; step += 1) {
+    const candidate = (((from + direction * step) % count) + count) % count;
+
+    if (matches[candidate]?.command.enabled) {
+      return candidate;
+    }
+  }
+
+  return matches.findIndex((match) => match.command.enabled);
+}
+
+/** First selectable (enabled) match index, or `-1` when none can run. */
+export function firstSelectableIndex(matches: readonly PaletteCommandMatch[]): number {
+  return matches.findIndex((match) => match.command.enabled);
+}
+
+/**
+ * First row that should be visually active. Prefer runnable commands, but keep a
+ * disabled row active when every result is disabled so the footer can explain it.
+ */
+export function firstActiveResultIndex(matches: readonly PaletteCommandMatch[]): number {
+  const firstSelectable = firstSelectableIndex(matches);
+
+  if (firstSelectable >= 0) {
+    return firstSelectable;
+  }
+
+  return matches.length > 0 ? 0 : -1;
+}
+
+/**
+ * Next row that should become active while navigating. Mixed lists keep keyboard
+ * navigation on runnable commands; disabled-only lists still move so users can
+ * inspect each unavailable reason.
+ */
+export function nextActiveResultIndex(
+  matches: readonly PaletteCommandMatch[],
+  from: number,
+  direction: 1 | -1,
+): number {
+  const nextSelectable = nextSelectableIndex(matches, from, direction);
+
+  if (nextSelectable >= 0 || matches.length === 0) {
+    return nextSelectable;
+  }
+
+  const count = matches.length;
+  const normalizedFrom = from >= 0 && from < count ? from : 0;
+  return (((normalizedFrom + direction) % count) + count) % count;
+}
+
+export function canActivatePaletteResultByPointer(matches: readonly PaletteCommandMatch[], index: number): boolean {
+  const match = matches[index];
+
+  if (!match) {
+    return false;
+  }
+
+  if (match.command.enabled) {
+    return true;
+  }
+
+  return firstSelectableIndex(matches) === -1;
+}
+
+export function commandPaletteEmptyState(query: string): PaletteEmptyState | null {
+  const trimmed = query.trim();
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  return {
+    actionLabel: 'Clear search',
+    body: 'No commands match "' + trimmed + '". Clear the search to browse every action.',
+    title: 'No matching commands',
+  };
+}
+
+export function commandPaletteFooterMeta(
+  matches: readonly PaletteCommandMatch[],
+  totalCommands: number,
+  query: string,
+  activeIndex: number,
+): PaletteFooterMeta {
+  const disabledCount = matches.filter((match) => !match.command.enabled).length;
+  const resultBase = query.trim().length === 0
+    ? matches.length === totalCommands
+      ? pluralize(totalCommands, 'command')
+      : matches.length.toString() + ' of ' + pluralize(totalCommands, 'command')
+    : pluralize(matches.length, 'result');
+  const resultSummary = disabledCount > 0 ? resultBase + ' - ' + disabledCount.toString() + ' disabled' : resultBase;
+  const selected = activeIndex >= 0 ? matches[activeIndex] : undefined;
+  const selectedDisabledReason = selected ? normalizedDisabledReason(selected.command) : null;
+  const runHint = selected?.command.enabled
+    ? 'Enter to run ' + selected.command.title
+    : selected
+      ? selected.command.title + ' unavailable' + (selectedDisabledReason ? ' - ' + selectedDisabledReason : '')
+      : 'No runnable command';
+
+  return {
+    resultSummary,
+    runHint,
+  };
+}
+
+export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
+  const parts = [match.command.title, match.command.group];
+
+  if (match.matchHint?.kind === 'keyword') {
+    parts.push('matched alias ' + match.matchHint.label);
+  }
+
+  if (match.recent) {
+    parts.push('recently used');
+  }
+
+  if (match.command.shortcut) {
+    parts.push('shortcut ' + match.command.shortcut);
+  }
+
+  if (!match.command.enabled) {
+    const reason = normalizedDisabledReason(match.command);
+    parts.push(reason ? 'unavailable: ' + reason : 'unavailable');
+  }
+
+  return parts.join(', ');
+}
+
+export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string): PaletteLauncherMeta {
+  const count = Math.max(0, Math.floor(Number.isFinite(totalCommands) ? totalCommands : 0));
+  const countLabel = count > 0 ? pluralize(count, 'command') : 'commands';
+
+  return {
+    ariaLabel: 'Open command palette, ' + countLabel + ', shortcut ' + shortcut,
+    compactLabel: 'Commands',
+    label: 'Search commands',
+    shortcut,
+    tooltip: 'Search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')',
+  };
+}
+
+export function commandPaletteCloseMeta(shortcut = 'Esc'): PaletteCloseMeta {
+  return {
+    ariaLabel: 'Close command palette, shortcut ' + shortcut,
+    tooltip: 'Close command palette (' + shortcut + ')',
+  };
+}
+
+export function commandPaletteClearQueryMeta(query: string): PaletteClearQueryMeta {
+  const trimmed = query.trim();
+
+  if (trimmed.length === 0) {
+    return {
+      ariaLabel: 'Clear command palette search',
+      tooltip: 'Clear search',
+    };
+  }
+
+  return {
+    ariaLabel: 'Clear command palette search "' + trimmed + '"',
+    tooltip: 'Clear search "' + trimmed + '"',
+  };
+}

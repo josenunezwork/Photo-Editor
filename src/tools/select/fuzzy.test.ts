@@ -285,6 +285,21 @@ describe('fuzzySelect — criterion selectivity', () => {
     expect(at(sel, 1, 0)).toBe(0);
     expect(at(sel, 0, 1)).toBe(1);
   });
+
+  it("'alpha' criterion ignores RGB differences while matching opacity", () => {
+    const OPAQUE_RED: RGBA = [255, 0, 0, 255];
+    const OPAQUE_BLUE: RGBA = [0, 0, 255, 255];
+    const TRANSPARENT_RED: RGBA = [255, 0, 0, 0];
+    const buf = makeBuffer([
+      [OPAQUE_RED, OPAQUE_BLUE],
+      [TRANSPARENT_RED, TRANSPARENT_RED],
+    ]);
+
+    const sel = fuzzySelect(buf, 0, 0, { ...baseOptions, criterion: 'alpha', threshold: 0 });
+
+    expect(at(sel, 1, 0)).toBe(1);
+    expect(at(sel, 0, 1)).toBe(0);
+  });
 });
 
 describe('fuzzySelect — antialias', () => {
@@ -377,6 +392,24 @@ describe('selectByColor — global by-color selection', () => {
     expect(at(sel, 0, 0)).toBe(1);
     expect(at(sel, 1, 0)).toBe(1); // same red channel
     expect(at(sel, 0, 1)).toBe(0); // different red channel
+    expect(at(sel, 1, 1)).toBe(0);
+  });
+
+  it('matches by opacity under the "alpha" criterion', () => {
+    const OPAQUE_RED: RGBA = [255, 0, 0, 255];
+    const OPAQUE_BLUE: RGBA = [0, 0, 255, 255];
+    const TRANSPARENT_BLUE: RGBA = [0, 0, 255, 0];
+    const buf = makeBuffer([
+      [OPAQUE_RED, TRANSPARENT_BLUE],
+      [OPAQUE_BLUE, TRANSPARENT_BLUE],
+    ]);
+    const opts = { threshold: 0, criterion: 'alpha' as const, antialias: false };
+
+    const sel = selectByColor(buf, 0, opts);
+
+    expect(at(sel, 0, 0)).toBe(1);
+    expect(at(sel, 0, 1)).toBe(1);
+    expect(at(sel, 1, 0)).toBe(0);
     expect(at(sel, 1, 1)).toBe(0);
   });
 });

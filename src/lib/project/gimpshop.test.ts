@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerStyleType } from '@/model/Layer';
-import { parseEffects, parseLayerStyles, parseTextContent } from './gimpshop';
+import { parseEffects, parseLayerColorLabel, parseLayerStyles, parseTextContent, projectFileNamePreview } from './gimpshop';
 
 describe('parseEffects', () => {
   it('preserves valid nodes and their params/enabled/opacity', () => {
@@ -78,6 +78,18 @@ describe('parseLayerStyles', () => {
   });
 });
 
+describe('parseLayerColorLabel', () => {
+  it('preserves known layer color labels', () => {
+    expect(parseLayerColorLabel('red')).toBe('red');
+    expect(parseLayerColorLabel('purple')).toBe('purple');
+  });
+
+  it('defaults missing or unknown labels to none', () => {
+    expect(parseLayerColorLabel(undefined)).toBe('none');
+    expect(parseLayerColorLabel('neon')).toBe('none');
+  });
+});
+
 describe('parseTextContent', () => {
   it('fills defaults for a minimal record', () => {
     const text = parseTextContent({ content: 'Hi' });
@@ -89,5 +101,35 @@ describe('parseTextContent', () => {
   it('returns undefined when content is missing', () => {
     expect(parseTextContent({})).toBeUndefined();
     expect(parseTextContent(null)).toBeUndefined();
+  });
+});
+
+describe('projectFileNamePreview', () => {
+  it('keeps a single .gimpshop extension for project downloads', () => {
+    expect(projectFileNamePreview('Retouch.gimpshop')).toEqual({
+      downloadName: 'Retouch.gimpshop',
+      note: 'Downloads as Retouch.gimpshop',
+    });
+  });
+
+  it('strips repeated project extensions before previewing the final download name', () => {
+    expect(projectFileNamePreview('Retouch.gimpshop.gimpshop')).toEqual({
+      downloadName: 'Retouch.gimpshop',
+      note: 'Downloads as Retouch.gimpshop',
+    });
+  });
+
+  it('sanitizes unsupported filename characters', () => {
+    expect(projectFileNamePreview('Hero: edit?')).toEqual({
+      downloadName: 'Hero_ edit_.gimpshop',
+      note: 'Downloads as Hero_ edit_.gimpshop',
+    });
+  });
+
+  it('explains the blank-name fallback', () => {
+    expect(projectFileNamePreview('   ')).toEqual({
+      downloadName: 'Untitled.gimpshop',
+      note: 'Blank names download as Untitled.gimpshop',
+    });
   });
 });

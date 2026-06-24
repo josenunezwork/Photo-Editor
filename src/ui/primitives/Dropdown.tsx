@@ -3,10 +3,14 @@ import type { ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronRight } from 'lucide-react';
 
+import { Tooltip } from './Tooltip';
+import { dropdownItemDisabledMeta } from './dropdownMeta';
+
 export interface DropdownItem {
   label: string;
   shortcut?: string;
   disabled?: boolean;
+  disabledReason?: string;
   onSelect?: () => void;
 }
 
@@ -14,33 +18,79 @@ interface DropdownProps {
   trigger: ReactNode;
   items: DropdownItem[];
   align?: 'start' | 'center' | 'end';
+  triggerDisabled?: boolean;
+  triggerDisabledLabel?: string;
+  triggerTooltip?: ReactNode;
+  triggerTooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
 
-export function Dropdown({ trigger, items, align = 'start' }: DropdownProps) {
+export function Dropdown({
+  trigger,
+  items,
+  align = 'start',
+  triggerDisabled = false,
+  triggerDisabledLabel,
+  triggerTooltip,
+  triggerTooltipSide = 'bottom',
+}: DropdownProps) {
+  const triggerNode = (
+    <DropdownMenu.Trigger asChild disabled={triggerDisabled}>
+      {trigger}
+    </DropdownMenu.Trigger>
+  );
+  const disabledTooltipLabel = triggerDisabledLabel ?? (typeof triggerTooltip === 'string' ? triggerTooltip : undefined);
+  const tooltipTrigger = triggerDisabled ? (
+    <span
+      aria-disabled="true"
+      aria-label={disabledTooltipLabel}
+      className="focus-ring inline-grid cursor-not-allowed rounded"
+      role="button"
+      tabIndex={0}
+    >
+      {triggerNode}
+    </span>
+  ) : triggerNode;
+
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+      {triggerTooltip ? (
+        <Tooltip content={triggerTooltip} side={triggerTooltipSide}>
+          {tooltipTrigger}
+        </Tooltip>
+      ) : triggerNode}
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align={align}
-          className="z-50 min-w-[210px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 max-w-[min(420px,calc(100vw-24px))] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
           sideOffset={4}
         >
-          {items.map((item, index) =>
-            item.label === '-' ? (
-              <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />
-            ) : (
+          {items.map((item, index) => {
+            if (item.label === '-') {
+              return <DropdownMenu.Separator className="my-1 h-px bg-border" key={`separator-${index}`} />;
+            }
+
+            const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
+
+            return (
               <DropdownMenu.Item
-                className="focus-ring flex h-7 cursor-default select-none items-center justify-between gap-8 rounded px-2 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+                aria-label={disabledMeta.ariaLabel}
+                className="focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
                 disabled={item.disabled}
                 key={`${item.label}-${index}`}
                 onSelect={item.onSelect}
               >
-                <span>{item.label}</span>
-                {item.shortcut ? <span className="numeric text-[11px] text-muted">{item.shortcut}</span> : null}
+                <span className="min-w-0 truncate">{item.label}</span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {disabledMeta.reasonLabel ? (
+                    <span className="max-w-[168px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+                      {disabledMeta.reasonLabel}
+                    </span>
+                  ) : null}
+                  {item.shortcut ? <span className="numeric text-[11px] text-muted">{item.shortcut}</span> : null}
+                </span>
               </DropdownMenu.Item>
-            ),
-          )}
+            );
+          })}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

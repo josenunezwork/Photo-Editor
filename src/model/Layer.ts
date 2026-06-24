@@ -15,6 +15,8 @@ export interface TextContent {
 }
 
 export type LayerStyleType = 'drop-shadow' | 'inner-shadow' | 'outer-glow' | 'inner-glow' | 'bevel-emboss' | 'stroke' | 'color-overlay' | 'gradient-overlay';
+export const LAYER_COLOR_LABELS = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'] as const;
+export type LayerColorLabel = (typeof LAYER_COLOR_LABELS)[number];
 
 export interface LayerStyle {
   id: string;
@@ -42,11 +44,12 @@ export interface Layer {
   text?: TextContent;
   parentId: string | null;
   collapsed: boolean;
+  colorLabel: LayerColorLabel;
 }
 
 export function createTextContent(width: number, height: number): TextContent {
   return {
-    content: 'Double-click to edit',
+    content: 'New text',
     fontFamily: 'Inter, system-ui, sans-serif',
     fontSize: Math.max(24, Math.round(height / 9)),
     color: '#ffffff',
@@ -74,6 +77,7 @@ export interface RasterLayerOptions {
   hasMask?: boolean;
   maskEnabled?: boolean;
   maskLinked?: boolean;
+  colorLabel?: LayerColorLabel;
 }
 
 export interface GroupLayerOptions {
@@ -91,6 +95,7 @@ export interface GroupLayerOptions {
   hasMask?: boolean;
   maskEnabled?: boolean;
   maskLinked?: boolean;
+  colorLabel?: LayerColorLabel;
 }
 
 export interface AdjustmentLayerOptions {
@@ -104,6 +109,7 @@ export interface AdjustmentLayerOptions {
   visible?: boolean;
   parentId?: string | null;
   rotation?: number;
+  colorLabel?: LayerColorLabel;
 }
 
 export function createLayerStyle(type: LayerStyleType): LayerStyle {
@@ -144,6 +150,7 @@ export function createRasterLayer({
   hasMask = false,
   maskEnabled = true,
   maskLinked = true,
+  colorLabel = 'none',
 }: RasterLayerOptions): Layer {
   return {
     id,
@@ -163,6 +170,7 @@ export function createRasterLayer({
     styles: [],
     parentId,
     collapsed: false,
+    colorLabel,
   };
 }
 
@@ -181,6 +189,7 @@ export function createGroupLayer({
   hasMask = false,
   maskEnabled = true,
   maskLinked = true,
+  colorLabel = 'none',
 }: GroupLayerOptions): Layer {
   return {
     id,
@@ -200,6 +209,7 @@ export function createGroupLayer({
     styles: [],
     parentId,
     collapsed,
+    colorLabel,
   };
 }
 
@@ -214,6 +224,7 @@ export function createAdjustmentLayer({
   visible = true,
   parentId = null,
   rotation = 0,
+  colorLabel = 'none',
 }: AdjustmentLayerOptions): Layer {
   return {
     id,
@@ -233,5 +244,6 @@ export function createAdjustmentLayer({
     styles: [],
     parentId,
     collapsed: false,
+    colorLabel,
   };
 }

@@ -15,12 +15,103 @@ export interface Command {
 
 export type HistoryIcon = 'brush' | 'fill' | 'layer' | 'mask' | 'adjustment' | 'selection' | 'transform' | 'file' | 'generic';
 
+const ADJUSTMENT_LABEL_TERMS = [
+  'effect',
+  'adjustment',
+  'preset',
+  'look',
+  'auto levels',
+  'auto color',
+  'auto contrast',
+  'auto white balance',
+  'brightness',
+  'contrast',
+  'levels',
+  'curves',
+  'exposure',
+  'vibrance',
+  'saturation',
+  'temperature',
+  'color balance',
+  'channel mixer',
+  'black & white',
+  'photo filter',
+  'gradient map',
+  'color fill',
+  'clarity',
+  'split toning',
+  'vignette',
+  'blur',
+  'sharpen',
+  'noise',
+  'glow',
+  'shadow',
+  'stroke',
+  'overlay',
+  'bevel',
+  'emboss',
+  'halftone',
+  'pixelize',
+  'sketch',
+  'comic',
+  'dither',
+  'lens flare',
+  'light leak',
+  'layer style',
+] as const;
+
+const FILL_LABEL_TERMS = ['fill', 'bucket', 'gradient'] as const;
+const FILE_LABEL_TERMS = ['open', 'save', 'export', 'import', 'place', 'paste', 'clipboard', 'project', 'sample'] as const;
+const LAYER_LABEL_TERMS = ['layer', 'group', 'blend mode', 'text'] as const;
+const MASK_LABEL_TERMS = ['mask'] as const;
+const PAINT_LABEL_TERMS = ['brush', 'pencil', 'paint', 'erase', 'eraser', 'clone'] as const;
+const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border'] as const;
+const TRANSFORM_LABEL_TERMS = ['transform', 'move', 'rotate', 'crop', 'resize', 'scale', 'flip', 'canvas size', 'image size'] as const;
+
 export interface HistoryState {
   undoStack: Command[];
   redoStack: Command[];
   maxDepth: number;
   maxMemoryBytes: number;
   estimatedMemoryBytes: number;
+}
+
+export interface HistoryTimelineEntry {
+  command: Command | null;
+  index: number;
+  label: string;
+}
+
+export type HistoryEntryPhase = 'past' | 'current' | 'future';
+
+export interface HistoryTimelineStats {
+  undoCount: number;
+  redoCount: number;
+  totalCommandCount: number;
+  retainedMemoryBytes: number;
+  maxDepth: number;
+  maxMemoryBytes: number;
+}
+
+export type HistoryPanelEmptyStateKind = 'no-document' | 'clear-search';
+
+export interface HistoryPanelEmptyState {
+  body: string;
+  kind: HistoryPanelEmptyStateKind;
+  title: string;
+}
+
+export type HistoryPanelAction = 'clear' | 'redo' | 'undo';
+
+export interface HistoryPanelActionMeta {
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export interface HistoryPanelSearchMeta {
+  ariaLabel: string;
+  tooltip: string;
 }
 
 const DEFAULT_MAX_HISTORY_MEMORY = 512 * 1024 * 1024;
@@ -56,7 +147,7 @@ export function pushCommand(history: HistoryState, command: Command): HistorySta
     ...history,
     undoStack,
     redoStack: [],
-    estimatedMemoryBytes: estimateStackMemory(undoStack),
+    estimatedMemoryBytes: estimateRetainedMemory(undoStack, []),
   };
 }
 
@@ -67,13 +158,16 @@ export function undoCommand(history: HistoryState): { history: HistoryState; com
     return { history, command };
   }
 
+  const undoStack = history.undoStack.slice(0, -1);
+  const redoStack = [...history.redoStack, command];
+
   return {
     command,
     history: {
       ...history,
-      undoStack: history.undoStack.slice(0, -1),
-      redoStack: [...history.redoStack, command],
-      estimatedMemoryBytes: estimateStackMemory(history.undoStack.slice(0, -1)),
+      undoStack,
+      redoStack,
+      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
     },
   };
 }
@@ -86,14 +180,15 @@ export function redoCommand(history: HistoryState): { history: HistoryState; com
   }
 
   const undoStack = trimUndoStack([...history.undoStack, command], history.maxDepth, history.maxMemoryBytes);
+  const redoStack = history.redoStack.slice(0, -1);
 
   return {
     command,
     history: {
       ...history,
       undoStack,
-      redoStack: history.redoStack.slice(0, -1),
-      estimatedMemoryBytes: estimateStackMemory(undoStack),
+      redoStack,
+      estimatedMemoryBytes: estimateRetainedMemory(undoStack, redoStack),
     },
   };
 }
@@ -118,6 +213,69 @@ export function nextRedoLabel(history: HistoryState): string | null {
   return history.redoStack[history.redoStack.length - 1]?.label ?? null;
 }
 
+export function historyPanelActionMeta(
+  action: HistoryPanelAction,
+  history: HistoryState,
+  hasDocument: boolean,
+): HistoryPanelActionMeta {
+  if (action === 'undo') {
+    const nextLabel = nextUndoLabel(history);
+
+    if (!hasDocument) {
+      return {
+        ariaLabel: 'Open or create a document to undo edits',
+        label: 'Undo',
+        tooltip: 'Open or create a document to undo edits',
+      };
+    }
+
+    return nextLabel
+      ? { ariaLabel: 'Undo ' + nextLabel, label: 'Undo', tooltip: 'Undo ' + nextLabel }
+      : { ariaLabel: 'No edits to undo', label: 'Undo', tooltip: 'No edits to undo' };
+  }
+
+  if (action === 'redo') {
+    const nextLabel = nextRedoLabel(history);
+
+    if (!hasDocument) {
+      return {
+        ariaLabel: 'Open or create a document to redo edits',
+        label: 'Redo',
+        tooltip: 'Open or create a document to redo edits',
+      };
+    }
+
+    return nextLabel
+      ? { ariaLabel: 'Redo ' + nextLabel, label: 'Redo', tooltip: 'Redo ' + nextLabel }
+      : { ariaLabel: 'No edits to redo', label: 'Redo', tooltip: 'No edits to redo' };
+  }
+
+  const stats = historyTimelineStats(history);
+  const commandCount = stats.totalCommandCount;
+
+  if (!hasDocument) {
+    return {
+      ariaLabel: 'Open or create a document to clear history',
+      label: 'Clear',
+      tooltip: 'Open or create a document to clear history',
+    };
+  }
+
+  if (commandCount === 0) {
+    return {
+      ariaLabel: 'No history to clear',
+      label: 'Clear',
+      tooltip: 'No history to clear',
+    };
+  }
+
+  return {
+    ariaLabel: 'Clear ' + historyStateCountLabel(commandCount) + ' from history',
+    label: 'Clear',
+    tooltip: 'Clear history (' + stats.undoCount.toString() + ' undo, ' + stats.redoCount.toString() + ' redo)',
+  };
+}
+
 export function allHistoryEntries(history: HistoryState): Command[] {
   return [...history.undoStack, ...history.redoStack.slice().reverse()];
 }
@@ -126,10 +284,167 @@ export function currentHistoryIndex(history: HistoryState): number {
   return history.undoStack.length - 1;
 }
 
+export function historyEntryPhase(entryIndex: number, activeIndex: number): HistoryEntryPhase {
+  if (entryIndex < activeIndex) {
+    return 'past';
+  }
+
+  if (entryIndex > activeIndex) {
+    return 'future';
+  }
+
+  return 'current';
+}
+
+export function historyEntryActionLabel(entryIndex: number, activeIndex: number): string {
+  const phase = historyEntryPhase(entryIndex, activeIndex);
+
+  if (phase === 'past') {
+    return 'Undo to this state';
+  }
+
+  if (phase === 'future') {
+    return 'Redo to this state';
+  }
+
+  return 'Current state';
+}
+
+export function historyTimelineStats(history: HistoryState): HistoryTimelineStats {
+  return {
+    undoCount: history.undoStack.length,
+    redoCount: history.redoStack.length,
+    totalCommandCount: history.undoStack.length + history.redoStack.length,
+    retainedMemoryBytes: estimateRetainedMemory(history.undoStack, history.redoStack),
+    maxDepth: history.maxDepth,
+    maxMemoryBytes: history.maxMemoryBytes,
+  };
+}
+
+export function historyIconForCommand(command: Command | null): HistoryIcon {
+  if (!command) {
+    return 'file';
+  }
+
+  if (command.icon) {
+    return command.icon;
+  }
+
+  const label = command.label.toLowerCase();
+
+  if (labelHasAny(label, MASK_LABEL_TERMS)) {
+    return 'mask';
+  }
+
+  if (labelHasAny(label, PAINT_LABEL_TERMS)) {
+    return 'brush';
+  }
+
+  if (labelHasAny(label, ADJUSTMENT_LABEL_TERMS)) {
+    return 'adjustment';
+  }
+
+  if (labelHasAny(label, TRANSFORM_LABEL_TERMS)) {
+    return 'transform';
+  }
+
+  if (labelHasAny(label, SELECTION_LABEL_TERMS)) {
+    return 'selection';
+  }
+
+  if (labelHasAny(label, FILE_LABEL_TERMS)) {
+    return 'file';
+  }
+
+  if (labelHasAny(label, FILL_LABEL_TERMS)) {
+    return 'fill';
+  }
+
+  if (labelHasAny(label, LAYER_LABEL_TERMS)) {
+    return 'layer';
+  }
+
+  return 'generic';
+}
+
+export function historyTimelineEntries(history: HistoryState): HistoryTimelineEntry[] {
+  return [
+    { command: null, index: -1, label: 'Opened document' },
+    ...allHistoryEntries(history).map((command, index) => ({ command, index, label: command.label })),
+  ];
+}
+
+export function filterHistoryTimelineEntries(entries: readonly HistoryTimelineEntry[], query: string): HistoryTimelineEntry[] {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return [...entries];
+  }
+
+  return entries.filter((entry) => entry.label.toLowerCase().includes(normalizedQuery));
+}
+
+export function historyPanelEmptyState({
+  filtering,
+  hasDocument,
+  query = '',
+}: {
+  filtering: boolean;
+  hasDocument: boolean;
+  query?: string;
+}): HistoryPanelEmptyState | null {
+  if (!hasDocument) {
+    return {
+      body: 'Open or create a document, then edits will appear as undoable states.',
+      kind: 'no-document',
+      title: 'No document',
+    };
+  }
+
+  if (filtering) {
+    const trimmedQuery = query.trim();
+
+    return {
+      body: trimmedQuery
+        ? 'No history states match "' + trimmedQuery + '". Clear search to return to the full timeline.'
+        : 'Clear the history search to return to the full timeline.',
+      kind: 'clear-search',
+      title: 'No matching history',
+    };
+  }
+
+  return null;
+}
+
+export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount: number): HistoryPanelSearchMeta {
+  if (!hasDocument) {
+    return {
+      ariaLabel: 'Open or create a document to search history',
+      tooltip: 'Open or create a document to search history',
+    };
+  }
+
+  if (timelineEntryCount <= 1) {
+    return {
+      ariaLabel: 'Make an edit to build searchable history',
+      tooltip: 'Make an edit to build searchable history',
+    };
+  }
+
+  return {
+    ariaLabel: 'Search history',
+    tooltip: 'Search undo and redo history states',
+  };
+}
+
 function disposeCommands(commands: Command[]): void {
   for (const command of commands) {
     command.dispose?.();
   }
+}
+
+function labelHasAny(label: string, terms: readonly string[]): boolean {
+  return terms.some((term) => label.includes(term));
 }
 
 function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: number): Command[] {
@@ -155,4 +470,12 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
 
 function estimateStackMemory(commands: Command[]): number {
   return commands.reduce((total, command) => total + (command.memoryBytes ?? 0), 0);
+}
+
+function estimateRetainedMemory(undoStack: Command[], redoStack: Command[]): number {
+  return estimateStackMemory(undoStack) + estimateStackMemory(redoStack);
+}
+
+function historyStateCountLabel(count: number): string {
+  return count.toString() + ' history ' + (count === 1 ? 'state' : 'states');
 }

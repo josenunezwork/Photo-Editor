@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+
+import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle } from './rect';
+
+describe('constrainedRectFromPoints', () => {
+  it('creates a freeform normalized rectangle from two points', () => {
+    expect(constrainedRectFromPoints({ x: 10, y: 20 }, { x: 4, y: 32 })).toEqual({ x: 4, y: 20, w: 6, h: 12 });
+  });
+
+  it('expands from center when requested', () => {
+    expect(constrainedRectFromPoints({ x: 10, y: 10 }, { x: 14, y: 12 }, { fromCenter: true })).toEqual({
+      x: 6,
+      y: 8,
+      w: 8,
+      h: 4,
+    });
+  });
+
+  it('constrains to a square using the dominant drag axis', () => {
+    expect(constrainedRectFromPoints({ x: 0, y: 0 }, { x: 8, y: 3 }, { square: true })).toEqual({ x: 0, y: 0, w: 8, h: 8 });
+    expect(constrainedRectFromPoints({ x: 0, y: 0 }, { x: 3, y: 8 }, { square: true })).toEqual({ x: 0, y: 0, w: 8, h: 8 });
+  });
+
+  it('preserves drag direction while constraining aspect ratio', () => {
+    expect(constrainedRectFromPoints({ x: 20, y: 20 }, { x: 4, y: 14 }, { aspectRatio: 16 / 9 })).toEqual({
+      x: 4,
+      y: 11,
+      w: 16,
+      h: 9,
+    });
+  });
+
+  it('supports portrait-friendly ratios', () => {
+    expect(constrainedRectFromPoints({ x: 0, y: 0 }, { x: 4, y: 12 }, { aspectRatio: 2 / 3 })).toEqual({
+      x: 0,
+      y: 0,
+      w: 8,
+      h: 12,
+    });
+  });
+});
+
+describe('moveRectWithinBounds', () => {
+  it('moves a rectangle while preserving size inside bounds', () => {
+    expect(moveRectWithinBounds({ x: 10, y: 8, w: 20, h: 12 }, 6, -3, { width: 80, height: 60 })).toEqual({
+      x: 16,
+      y: 5,
+      w: 20,
+      h: 12,
+    });
+  });
+
+  it('clamps movement at document edges', () => {
+    expect(moveRectWithinBounds({ x: 10, y: 8, w: 20, h: 12 }, -50, 90, { width: 80, height: 60 })).toEqual({
+      x: 0,
+      y: 48,
+      w: 20,
+      h: 12,
+    });
+  });
+
+  it('supports coarse keyboard nudges without changing crop size', () => {
+    expect(moveRectWithinBounds({ x: 12, y: 18, w: 30, h: 20 }, 10, 10, { width: 80, height: 60 })).toEqual({
+      x: 22,
+      y: 28,
+      w: 30,
+      h: 20,
+    });
+  });
+});
+
+describe('clampSizedRectWithinBounds', () => {
+  it('keeps an edited rectangle inside bounds without changing valid size', () => {
+    expect(clampSizedRectWithinBounds({ x: 70, y: 55, w: 20, h: 12 }, { width: 80, height: 60 })).toEqual({
+      x: 60,
+      y: 48,
+      w: 20,
+      h: 12,
+    });
+  });
+
+  it('clamps oversized edited dimensions to the document', () => {
+    expect(clampSizedRectWithinBounds({ x: 12, y: 9, w: 120, h: 90 }, { width: 80, height: 60 })).toEqual({
+      x: 0,
+      y: 0,
+      w: 80,
+      h: 60,
+    });
+  });
+});
+
+describe('resizeRectFromHandle', () => {
+  it('resizes from a freeform corner handle', () => {
+    expect(resizeRectFromHandle({ x: 10, y: 10, w: 40, h: 30 }, 6, -4, 'se')).toEqual({
+      x: 10,
+      y: 10,
+      w: 46,
+      h: 26,
+    });
+  });
+
+  it('normalizes when resizing across the opposite edge', () => {
+    expect(resizeRectFromHandle({ x: 10, y: 10, w: 40, h: 30 }, 55, 0, 'w')).toEqual({
+      x: 50,
+      y: 10,
+      w: 15,
+      h: 30,
+    });
+  });
+
+  it('keeps corner resizing on the requested aspect ratio', () => {
+    expect(resizeRectFromHandle(
+      { x: 10, y: 10, w: 40, h: 30 },
+      20,
+      4,
+      'se',
+      { aspectRatio: 1 },
+    )).toEqual({
+      x: 10,
+      y: 10,
+      w: 60,
+      h: 60,
+    });
+  });
+
+  it('clamps resized rectangles to bounds', () => {
+    expect(resizeRectFromHandle(
+      { x: 10, y: 10, w: 40, h: 30 },
+      80,
+      50,
+      'se',
+      { bounds: { width: 70, height: 45 } },
+    )).toEqual({
+      x: 10,
+      y: 10,
+      w: 60,
+      h: 35,
+    });
+  });
+});

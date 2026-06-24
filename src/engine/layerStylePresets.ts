@@ -3,7 +3,7 @@ import { createId, type LayerStyle, type LayerStyleType } from '@/model/Layer';
 export interface LayerStylePreset {
   id: string;
   label: string;
-  styles: Array<{ type: LayerStyleType; params: Record<string, number | string | boolean> }>;
+  styles: Array<{ type: LayerStyleType; params: Record<string, number | string | boolean>; enabled?: boolean }>;
 }
 
 export const LAYER_STYLE_PRESETS: LayerStylePreset[] = [
@@ -77,5 +77,43 @@ export function getLayerStylePreset(id: string): LayerStylePreset | undefined {
 }
 
 export function instantiateStylePreset(preset: LayerStylePreset): LayerStyle[] {
-  return preset.styles.map((style) => ({ id: createId('style'), type: style.type, enabled: true, params: { ...style.params } }));
+  return preset.styles.map((style) => ({ id: createId('style'), type: style.type, enabled: style.enabled ?? true, params: { ...style.params } }));
+}
+
+const CUSTOM_LAYER_STYLE_PRESETS_KEY = 'gimpshop:customLayerStylePresets';
+
+export function loadCustomLayerStylePresets(): LayerStylePreset[] {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(CUSTOM_LAYER_STYLE_PRESETS_KEY) : null;
+
+    if (!raw) {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed.filter(
+      (preset): preset is LayerStylePreset =>
+        Boolean(preset) &&
+        typeof (preset as LayerStylePreset).id === 'string' &&
+        typeof (preset as LayerStylePreset).label === 'string' &&
+        Array.isArray((preset as LayerStylePreset).styles),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function persistCustomLayerStylePresets(presets: LayerStylePreset[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CUSTOM_LAYER_STYLE_PRESETS_KEY, JSON.stringify(presets));
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
 }

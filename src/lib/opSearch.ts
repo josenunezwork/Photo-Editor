@@ -1,0 +1,332 @@
+import type { OpCategory, OpDefinition } from '@/engine/ops/registry';
+
+export interface OpCategoryGroup {
+  category: OpCategory;
+  ops: OpDefinition[];
+}
+
+export interface OpSearchEmptyState {
+  actionLabel: string;
+  body: string;
+  title: string;
+}
+
+interface OpSearchMetadata {
+  description: string;
+  keywords: readonly string[];
+}
+
+const OP_SEARCH_METADATA = {
+  'brightness-contrast': {
+    description: 'Quickly rebalance overall lightness and punch with two familiar tone controls.',
+    keywords: ['brighten', 'darken', 'contrast', 'punch', 'basic'],
+  },
+  levels: {
+    description: 'Set black, white, gamma, and output points against the image histogram.',
+    keywords: ['histogram', 'black point', 'white point', 'gamma', 'input', 'output'],
+  },
+  curves: {
+    description: 'Shape tonal response with editable points per value, RGB, or alpha channel.',
+    keywords: ['tone curve', 'rgb curve', 's curve', 'contrast', 'channel'],
+  },
+  exposure: {
+    description: 'Adjust scene exposure in stops while keeping black-level control close at hand.',
+    keywords: ['stops', 'light', 'ev', 'black level', 'brightness'],
+  },
+  threshold: {
+    description: 'Convert tones into hard black and white using low and high cutoff points.',
+    keywords: ['binary', 'black white', 'cutoff', 'mask', 'poster'],
+  },
+  'invert-perceptual': {
+    description: 'Invert colors in perceptual space for a classic photographic negative.',
+    keywords: ['negative', 'reverse', 'opposite', 'gamma'],
+  },
+  'invert-linear': {
+    description: 'Invert colors in linear light for physically consistent value reversal.',
+    keywords: ['negative', 'reverse', 'linear', 'light'],
+  },
+  desaturate: {
+    description: 'Remove color using GIMP-style luminance, luma, lightness, average, or value modes.',
+    keywords: ['grayscale', 'greyscale', 'black white', 'monochrome', 'bw'],
+  },
+  posterize: {
+    description: 'Reduce tonal levels for banded graphic color and poster-style looks.',
+    keywords: ['banding', 'levels', 'flat', 'graphic', 'poster'],
+  },
+  'hue-saturation': {
+    description: 'Tune hue, saturation, and lightness globally or by individual color range.',
+    keywords: ['hsl', 'colorize', 'range', 'vibrance', 'saturation'],
+  },
+  'color-balance': {
+    description: 'Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes.',
+    keywords: ['cast', 'tint', 'shadows', 'midtones', 'highlights', 'grade'],
+  },
+  'gaussian-blur': {
+    description: 'Soften detail with a smooth Gaussian radius on X and Y axes.',
+    keywords: ['soften', 'smooth', 'defocus', 'blur', 'bokeh'],
+  },
+  'unsharp-mask': {
+    description: 'Sharpen edges with radius, amount, and threshold controls.',
+    keywords: ['usm', 'crisp', 'detail', 'edge', 'clarity'],
+  },
+  sharpen: {
+    description: 'Apply direct detail sharpening with radius, strength, and threshold.',
+    keywords: ['crisp', 'detail', 'edge', 'clarity'],
+  },
+  'noise-rgb': {
+    description: 'Add channel-specific RGB noise with seed and distribution controls.',
+    keywords: ['grain', 'static', 'speckle', 'texture', 'random'],
+  },
+  'noise-hsv': {
+    description: 'Perturb hue, saturation, and value for colorful texture and variation.',
+    keywords: ['grain', 'static', 'speckle', 'color noise', 'random'],
+  },
+  pixelize: {
+    description: 'Block pixels into configurable mosaic cells with offset and aspect controls.',
+    keywords: ['mosaic', 'pixelate', 'censor', 'blocks', 'retro'],
+  },
+  vibrance: {
+    description: 'Boost muted colors while protecting already saturated areas.',
+    keywords: ['saturation', 'color pop', 'vivid', 'muted', 'boost'],
+  },
+  'color-temperature': {
+    description: 'Warm, cool, or tint the image for white-balance correction.',
+    keywords: ['white balance', 'kelvin', 'warm', 'cool', 'tint'],
+  },
+  'black-white': {
+    description: 'Build a monochrome mix from individual color-channel contributions.',
+    keywords: ['grayscale', 'greyscale', 'monochrome', 'bw', 'channel mix'],
+  },
+  'channel-mixer': {
+    description: 'Remap RGB channels into each output channel, with optional monochrome output.',
+    keywords: ['rgb', 'channels', 'monochrome', 'mix', 'matrix'],
+  },
+  solarize: {
+    description: 'Partially invert tones above a threshold for darkroom-style solarization.',
+    keywords: ['negative', 'darkroom', 'invert', 'threshold', 'surreal'],
+  },
+  'box-blur': {
+    description: 'Apply a fast rectangular blur with independent horizontal and vertical radius.',
+    keywords: ['soften', 'smooth', 'blur', 'fast'],
+  },
+  'motion-blur': {
+    description: 'Smear detail along an angle to suggest camera movement or speed.',
+    keywords: ['speed', 'streak', 'directional', 'movement', 'blur'],
+  },
+  vignette: {
+    description: 'Darken or lighten image edges with midpoint, roundness, and feather controls.',
+    keywords: ['edges', 'corners', 'frame', 'focus', 'lomo'],
+  },
+  emboss: {
+    description: 'Convert luminance into raised relief using azimuth, elevation, and depth.',
+    keywords: ['relief', '3d', 'engrave', 'raised', 'surface'],
+  },
+  'edge-detect': {
+    description: 'Find high-contrast contours and turn them into an outline-style layer.',
+    keywords: ['outline', 'contour', 'sobel', 'lines', 'edges'],
+  },
+  glow: {
+    description: 'Bloom bright areas with soft radius, strength, and threshold controls.',
+    keywords: ['bloom', 'halo', 'dreamy', 'light', 'soft'],
+  },
+  halftone: {
+    description: 'Translate tones into angled print-style dots with adjustable dot size.',
+    keywords: ['dots', 'comic', 'newspaper', 'print', 'screen'],
+  },
+  twirl: {
+    description: 'Spin pixels around the center with controllable angle and radius.',
+    keywords: ['swirl', 'spin', 'rotate', 'distort', 'warp'],
+  },
+  ripple: {
+    description: 'Wave pixels horizontally, vertically, or both with amplitude and wavelength.',
+    keywords: ['wave', 'water', 'distort', 'wobble', 'sine'],
+  },
+  pinch: {
+    description: 'Pull pixels inward or push them outward for pinch and bulge distortion.',
+    keywords: ['bulge', 'spherize', 'warp', 'punch', 'lens'],
+  },
+  'polar-coords': {
+    description: 'Convert rectangular coordinates to polar space or unwrap polar imagery back.',
+    keywords: ['wrap', 'unwrap', 'panorama', 'circle', 'distort'],
+  },
+  'gradient-map': {
+    description: 'Map shadows and highlights through custom colors for duotone grading.',
+    keywords: ['duotone', 'color grade', 'tone map', 'gradient', 'tint'],
+  },
+  'photo-filter': {
+    description: 'Apply a color filter with density while optionally preserving luminosity.',
+    keywords: ['warming', 'cooling', 'tint', 'cast', 'gel'],
+  },
+  'color-fill': {
+    description: 'Overlay a solid color at adjustable opacity as a live fill effect.',
+    keywords: ['solid', 'tint', 'overlay', 'fill', 'wash'],
+  },
+  clarity: {
+    description: 'Increase or soften local midtone contrast for texture and presence.',
+    keywords: ['midtone', 'texture', 'local contrast', 'punch', 'detail'],
+  },
+  'split-toning': {
+    description: 'Tint shadows and highlights separately with balance and amount controls.',
+    keywords: ['duotone', 'grade', 'shadows', 'highlights', 'teal orange'],
+  },
+  'chromatic-aberration': {
+    description: 'Offset RGB channels for lens fringe, glitch, and dispersion looks.',
+    keywords: ['rgb shift', 'fringe', 'lens', 'dispersion', 'glitch'],
+  },
+  'film-grain': {
+    description: 'Layer realistic grain with size, intensity, and monochrome controls.',
+    keywords: ['analog', 'texture', 'noise', 'grain', 'film'],
+  },
+  kaleidoscope: {
+    description: 'Mirror the image into repeated radial segments for symmetrical patterns.',
+    keywords: ['mirror', 'symmetry', 'repeat', 'mandala', 'distort'],
+  },
+  'oil-paint': {
+    description: 'Smooth pixels into painterly strokes with a controllable sampling radius.',
+    keywords: ['painterly', 'brush', 'artistic', 'smear', 'paint'],
+  },
+  'tilt-shift': {
+    description: 'Blur outside a focus band for miniature and depth-of-field looks.',
+    keywords: ['miniature', 'dof', 'depth of field', 'focus', 'bokeh'],
+  },
+  scanlines: {
+    description: 'Add CRT-style horizontal lines with RGB shift and intensity controls.',
+    keywords: ['crt', 'retro', 'tv', 'monitor', 'screen'],
+  },
+  'high-pass': {
+    description: 'Isolate high-frequency detail for sharpening and texture workflows.',
+    keywords: ['frequency', 'detail', 'sharpen', 'texture', 'edges'],
+  },
+  comic: {
+    description: 'Flatten color levels and emphasize edges for a comic-book treatment.',
+    keywords: ['cartoon', 'toon', 'ink', 'posterize', 'graphic'],
+  },
+  sketch: {
+    description: 'Turn luminance detail into a pencil-like drawn line treatment.',
+    keywords: ['pencil', 'drawing', 'line art', 'hand drawn'],
+  },
+  dither: {
+    description: 'Reduce tones into patterned steps for retro ordered-dither output.',
+    keywords: ['retro', 'bayer', 'pixel art', 'reduced color', 'pattern'],
+  },
+  'lens-flare': {
+    description: 'Place a colored flare highlight with position, intensity, and size.',
+    keywords: ['sun', 'glare', 'light', 'bloom', 'cinematic'],
+  },
+  'light-leak': {
+    description: 'Wash the frame with an angled analog color leak.',
+    keywords: ['film', 'analog', 'flare', 'warm', 'lomo'],
+  },
+  clouds: {
+    description: 'Generate layered cloud texture between two colors with scale and detail.',
+    keywords: ['render', 'fog', 'noise', 'texture', 'generate'],
+  },
+  glitch: {
+    description: 'Break the image into digital blocks with RGB shift and displacement.',
+    keywords: ['datamosh', 'digital', 'rgb shift', 'blocks', 'distort'],
+  },
+} satisfies Record<OpDefinition['type'], OpSearchMetadata>;
+
+function opSearchMetadata(op: OpDefinition): OpSearchMetadata {
+  return OP_SEARCH_METADATA[op.type];
+}
+
+function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
+  const metadata = opSearchMetadata(op);
+
+  if (op.label.toLowerCase().includes(normalizedQuery)) {
+    return true;
+  }
+
+  if (op.category.toLowerCase().includes(normalizedQuery)) {
+    return true;
+  }
+
+  if (metadata.description.toLowerCase().includes(normalizedQuery)) {
+    return true;
+  }
+
+  if (op.params.some((param) => param.label.toLowerCase().includes(normalizedQuery))) {
+    return true;
+  }
+
+  return metadata.keywords.some((keyword) => keyword.toLowerCase().includes(normalizedQuery));
+}
+
+export function filterOpCategories(categories: readonly OpCategoryGroup[], query: string): OpCategoryGroup[] {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return categories.map((category) => ({ ...category, ops: [...category.ops] }));
+  }
+
+  return categories
+    .map((category) => ({
+      ...category,
+      ops: category.ops.filter((op) => matchesOp(op, normalizedQuery)),
+    }))
+    .filter((category) => category.ops.length > 0);
+}
+
+export function opDescription(op: OpDefinition): string {
+  return opSearchMetadata(op).description;
+}
+
+export function opSearchEmptyState(query: string): OpSearchEmptyState | null {
+  const trimmed = query.trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  return {
+    actionLabel: 'Clear search',
+    body: 'No filters or adjustments match "' + trimmed + '". Clear search to show the full operation catalog.',
+    title: 'No matching operations',
+  };
+}
+
+export function countOps(categories: readonly OpCategoryGroup[]): number {
+  return categories.reduce((count, category) => count + category.ops.length, 0);
+}
+
+export function flattenOps(categories: readonly OpCategoryGroup[]): OpDefinition[] {
+  const ops: OpDefinition[] = [];
+
+  for (const category of categories) {
+    ops.push(...category.ops);
+  }
+
+  return ops;
+}
+
+export function firstOp(categories: readonly OpCategoryGroup[]): OpDefinition | null {
+  for (const category of categories) {
+    const op = category.ops[0];
+    if (op) {
+      return op;
+    }
+  }
+
+  return null;
+}
+
+export function adjacentOp(
+  categories: readonly OpCategoryGroup[],
+  activeType: OpDefinition['type'] | null,
+  direction: -1 | 1,
+): OpDefinition | null {
+  const ops = flattenOps(categories);
+
+  if (ops.length === 0) {
+    return null;
+  }
+
+  const activeIndex = activeType ? ops.findIndex((op) => op.type === activeType) : -1;
+  if (activeIndex === -1) {
+    return direction > 0 ? (ops[0] ?? null) : (ops[ops.length - 1] ?? null);
+  }
+
+  const nextIndex = (activeIndex + direction + ops.length) % ops.length;
+  return ops[nextIndex] ?? null;
+}

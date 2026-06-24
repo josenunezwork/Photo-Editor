@@ -35,6 +35,20 @@ export function hexToRgba(hex: string): RgbaColor {
   return { r, g, b, a };
 }
 
+export function normalizeHexColor(value: string): string | null {
+  const normalized = value.trim().replace(/^#/, '');
+
+  if (/^[\da-f]{3}$/i.test(normalized)) {
+    return '#' + normalized.split('').map((digit) => digit + digit).join('').toLowerCase();
+  }
+
+  if (/^[\da-f]{6}$/i.test(normalized)) {
+    return '#' + normalized.toLowerCase();
+  }
+
+  return null;
+}
+
 export function rgbaToHex(color: RgbaColor): string {
   const toByte = (value: number) => Math.round(clamp01(value) * 255).toString(16).padStart(2, '0');
   return `#${toByte(color.r)}${toByte(color.g)}${toByte(color.b)}`;
@@ -93,4 +107,39 @@ export function rgbToHsv(r: number, g: number, b: number): HsvColor {
   }
 
   return { h, s: max === 0 ? 0 : delta / max, v: max };
+}
+
+export function hsvToRgb(h: number, s: number, v: number): RgbaColor {
+  const hue = ((h % 360) + 360) % 360;
+  const saturation = clamp01(s);
+  const value = clamp01(v);
+  const chroma = value * saturation;
+  const x = chroma * (1 - Math.abs((hue / 60) % 2 - 1));
+  const m = value - chroma;
+
+  let r = 0;
+  let g = 0;
+  let b = 0;
+
+  if (hue < 60) {
+    r = chroma;
+    g = x;
+  } else if (hue < 120) {
+    r = x;
+    g = chroma;
+  } else if (hue < 180) {
+    g = chroma;
+    b = x;
+  } else if (hue < 240) {
+    g = x;
+    b = chroma;
+  } else if (hue < 300) {
+    r = x;
+    b = chroma;
+  } else {
+    r = chroma;
+    b = x;
+  }
+
+  return { r: r + m, g: g + m, b: b + m, a: 1 };
 }
