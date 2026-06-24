@@ -6,6 +6,7 @@ import { ColorPanel } from '@/ui/panels/ColorPanel';
 import { HistoryPanel } from '@/ui/panels/HistoryPanel';
 import { LayersPanel } from '@/ui/panels/LayersPanel';
 import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
+import { ScopesPanel } from '@/ui/panels/ScopesPanel';
 import { Panel } from '@/ui/primitives';
 
 export function PanelDock() {
@@ -42,6 +43,9 @@ export function PanelDock() {
           </Panel>
           <Panel badge={panelDockBadgeMeta('color', badgeInput)} collapsed={collapsedPanels.color} onToggle={() => togglePanel('color')} title="Color">
             <ColorPanel />
+          </Panel>
+          <Panel badge={panelDockBadgeMeta('scopes', badgeInput)} collapsed={collapsedPanels.scopes} onToggle={() => togglePanel('scopes')} title="Scopes">
+            <ScopesPanel />
           </Panel>
         </ScrollArea.Viewport>
         <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none bg-panel p-0.5" orientation="vertical">

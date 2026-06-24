@@ -1863,3 +1863,27 @@ post-I116 surface.
   palette (Home/End swallowed the text caret; `aria-expanded`/`aria-controls` were static). Both fixed and
   runtime-verified. Clean bill of health on engine/FBO lifecycle, serialization round-trip, store/history,
   and tool math.
+
+---
+# Pro tooling phase (PT) — resume-grade signature features
+
+Three genuinely new capabilities beyond the I-phase polish: broadcast scopes, a GPU
+performance profiler/benchmark, and a Liquify warp tool. Each is verified in-browser and
+backed by unit tests for its pure-function core. Implemented directly by Claude.
+
+## PT1 — Pro Scopes panel (waveform / RGB parade / vectorscope)  ✅
+A dockable **Scopes** panel that renders the three instruments colorists and broadcast
+engineers rely on, computed live from the composited image:
+- **Luma waveform** — Rec. 709 luminance per image column (exposure/contrast across the frame).
+- **RGB parade** — three channel waveforms side by side (color casts / white balance).
+- **Vectorscope** — chroma plotted as hue=angle, saturation=radius, with center cross,
+  saturation rings, and the six primary/secondary target boxes; points tinted by their own color.
+The math lives in a pure module `src/lib/scopes.ts` (7 unit tests covering white→top,
+black→bottom, mid→center, the parade channel split, and the red→above-center vectorscope
+placement). A new `Compositor.captureCompositeSample(document, maxEdge)` does a downscaled sRGB
+readback (256-px longest edge, same trick as the histogram) so the per-edit GPU→CPU readback
+stays cheap; it is exposed through the resource bridge as `captureCompositeSample`. The panel
+only runs the readback while it is open (starts collapsed) and coalesces edit bursts into one
+readback per animation frame. Registered across all three panel-id unions, the Window menu, the
+badge metadata, and workspace reset. Verified in-browser on the layered sample: waveform, parade,
+and vectorscope all render correctly with a clean console; 912 tests green.

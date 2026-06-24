@@ -1110,6 +1110,20 @@ export class Compositor {
     return this.readTextureSrgb(composite.texture, document.width, document.height, false);
   }
 
+  /**
+   * Read back a downscaled sRGB sample of the full composite. Used by the live
+   * scopes panel: capping the longest edge keeps the GPU→CPU readback cheap
+   * enough to run on every document revision (the histogram uses the same trick).
+   */
+  captureCompositeSample(document: Document, maxEdge = 256): ReadbackPixels {
+    const composite = this.composite(document);
+    const longestEdge = Math.max(document.width, document.height);
+    const scale = longestEdge > 0 ? Math.min(1, maxEdge / longestEdge) : 1;
+    const width = Math.max(1, Math.round(document.width * scale));
+    const height = Math.max(1, Math.round(document.height * scale));
+    return this.readTextureSrgb(composite.texture, width, height, false);
+  }
+
   sampleCompositePixel(document: Document, x: number, y: number): RgbaColor | null {
     if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
       return null;

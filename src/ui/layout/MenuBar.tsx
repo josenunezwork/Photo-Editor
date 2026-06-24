@@ -56,6 +56,7 @@ const panelLabels: Record<PanelId, string> = {
   properties: 'Properties',
   history: 'History',
   color: 'Color',
+  scopes: 'Scopes',
 };
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
@@ -898,6 +899,7 @@ export function MenuBar() {
         panelItem('properties'),
         panelItem('history'),
         panelItem('color'),
+        panelItem('scopes'),
         { label: '-' },
         { label: 'Reset Workspace', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
       ],

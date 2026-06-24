@@ -967,6 +967,10 @@ export function CanvasView() {
         invalidateEffectCache: (nodeId) => compositor.invalidateEffectCache(nodeId),
         invalidateEffectCaches: (nodeIds) => compositor.invalidateEffectCaches(nodeIds),
         captureHistogram: (layer) => compositor.captureLayerHistogram(layer),
+        captureCompositeSample: (maxEdge) => {
+          const currentDocument = useEditorStore.getState().document;
+          return currentDocument ? compositor.captureCompositeSample(currentDocument, maxEdge) : null;
+        },
       });
     } catch (error) {
       renderHaltedRef.current = true;

@@ -6,7 +6,7 @@ export function panelDockRestoreTooltip(): string {
   return 'Show Layers, Properties, History, and Color panels';
 }
 
-export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color';
+export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes';
 
 export interface PanelDockBadgeInput {
   activeLayerName: string | null;
@@ -74,6 +74,22 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       ariaLabel: undoLabel + ' and ' + redoLabel,
       label: input.historyUndoCount.toString() + '/' + input.historyRedoCount.toString(),
       tooltip: undoLabel + ' and ' + redoLabel,
+    };
+  }
+
+  if (panel === 'scopes') {
+    if (!input.hasDocument) {
+      return {
+        ariaLabel: 'No document open',
+        label: '—',
+        tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+      };
+    }
+
+    return {
+      ariaLabel: 'Live scopes for the composite',
+      label: 'RGB',
+      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
     };
   }
 
