@@ -43,6 +43,7 @@ export interface CanvasActions {
   scaleImage: (request: SizeRequest) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: () => void;
+  adaptiveEqualize: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
   mergeDown: () => void;

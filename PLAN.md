@@ -2036,3 +2036,21 @@ independently verified against the source), all fixed + regression-tested:
 - **Declined (correctly):** one low-confidence verdict that did not hold up under verification.
 Re-verified after fixes: build clean, **975 tests green** (incl. the new seam-grow regressions),
 Content-Aware Scale + Fill still work in-browser.
+
+## PT10 — CLAHE (Contrast Limited Adaptive Histogram Equalization)  ✅
+A third textbook algorithm (Zuiderveld, 1994 — the contrast method used in medical/satellite imaging
+and dehazing), from scratch and client-side. Unlike a single global tone curve, it equalizes
+**per tile**, **clips** each tile histogram to a contrast limit (redistributing the clipped mass so
+noise isn't amplified), and **bilinearly blends** the neighbouring tiles' tone curves at every pixel
+to avoid seams.
+- **Pure core** `src/lib/clahe.ts`: tile histograms → contrast-limited clip+redistribute → CDF
+  mapping → bilinear tile interpolation, applied to the **luma** channel with RGB rescaled by the luma
+  ratio (so contrast lifts without hue/saturation shift). 10 unit tests (clip preserves total + caps
+  peaks, CDF monotonic/identity fallbacks, low-contrast range expansion, gray-preservation, uniform
+  no-blowout + alpha kept, determinism, byte range).
+- **Integration** `adaptiveEqualize()` in `CanvasView.tsx`: reads the active raster layer back, runs
+  CLAHE (8×8 tiles, clip 2.5), writes back as one undoable `Adaptive equalize` command (same
+  copy-backup → upload → copy-final pattern as Cut Pixels). Wired into Image ▸ Adaptive Equalize
+  (CLAHE) + the palette (with a precise disabled reason).
+- **Verified in-browser** on the flattened sample: local contrast visibly lifted, committed as an
+  undoable command, undo restores, console clean. Build clean; **985 tests green**.
