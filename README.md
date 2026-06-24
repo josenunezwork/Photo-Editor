@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-997_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1002_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 |---|---|
 | **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
-| **997** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
+| **1002** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
 
 <sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
 
@@ -84,6 +84,9 @@ the real thing, and the interesting engineering is underneath:
   - **Dehaze** = **Dark Channel Prior** (He, Sun & Tang, CVPR 2009 best paper): estimates the
     atmospheric light and per-pixel transmission from the dark channel and inverts the haze model
     to recover the clear scene.
+  - **Match Color** = **Reinhard colour transfer** (2001): matches per-channel mean/std in the
+    decorrelated **lαβ** space to graft one layer's colour palette onto another without cross-channel
+    casts.
 
 ## Performance
 
@@ -123,6 +126,8 @@ estimated working-set size, so regressions are visible while you edit.
   membrane matching its surroundings — ideal for scratches/wires on gradients. *(Edit ▸ Smooth Fill)*
 - **Dehaze** — Dark Channel Prior haze removal recovers contrast and colour from flat/hazy photos,
   fully on-device. *(Image ▸ Dehaze)*
+- **Match Color** — Reinhard lαβ colour transfer grafts the colour palette of the layer below onto the
+  active layer. *(Image ▸ Match Color to Layer Below)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
@@ -228,14 +233,14 @@ Layer-style presets            10
 
 ## Testing & quality
 
-- **997 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1002 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
   **Liquify displacement** math, the **frame-time statistics**, the **seam-carving** energy/DP/seam
   pipeline, the **PatchMatch** inpainting NNF, the **CLAHE** clip/CDF/tile pipeline, the **Poisson**
-  harmonic solver, and the **Dark Channel Prior** dehaze pipeline. **~82% statement / 90% branch
-  coverage** on that core.
+  harmonic solver, the **Dark Channel Prior** dehaze pipeline, and the **Reinhard lαβ** colour
+  transfer. **~82% statement / 90% branch coverage** on that core.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.

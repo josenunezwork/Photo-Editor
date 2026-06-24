@@ -49,6 +49,7 @@ import { inpaint } from '@/lib/patchMatch';
 import { clahe } from '@/lib/clahe';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { dehaze } from '@/lib/dehaze';
+import { matchColor } from '@/lib/matchColor';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2430,6 +2431,61 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const matchColorToBelow = useCallback(() => {
+    const compositor = compositorRef.current;
+    const { document: currentDocument, resourceBridge } = useEditorStore.getState();
+    const layer = activeRasterLayer(currentDocument);
+
+    if (!compositor || !currentDocument || !resourceBridge || !layer) {
+      showToast('Select an unlocked raster layer to match.', 'error');
+      return;
+    }
+
+    // Nearest raster sibling below the active layer is the colour reference.
+    const activeIndex = currentDocument.layers.findIndex((l) => l.id === layer.id);
+    let reference: Layer | null = null;
+    for (let i = activeIndex - 1; i >= 0; i -= 1) {
+      const cand = currentDocument.layers[i];
+      if (cand.parentId === layer.parentId && cand.type === 'raster') {
+        reference = cand;
+        break;
+      }
+    }
+    if (!reference) {
+      showToast('No raster layer below to match colour from.', 'info');
+      return;
+    }
+
+    const targetPixels = compositor.readLayerPixelsSrgb(layer);
+    const refPixels = compositor.readLayerPixelsSrgb(reference);
+    if (!targetPixels || !refPixels) {
+      showToast('Could not read the layers.', 'error');
+      return;
+    }
+
+    const result = matchColor(
+      { width: targetPixels.width, height: targetPixels.height, data: new Uint8ClampedArray(targetPixels.data.buffer.slice(0)) },
+      // reference is only read, never mutated — a clamped view avoids a copy.
+      { width: refPixels.width, height: refPixels.height, data: new Uint8ClampedArray(refPixels.data.buffer, refPixels.data.byteOffset, refPixels.data.length) },
+    );
+    const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+
+    const backupId = createId('match-backup');
+    const finalId = createId('match-final');
+    resourceBridge.copyLayer(layer.id, backupId);
+    compositor.uploadPixelsToLayer(layer.id, targetPixels.width, targetPixels.height, output);
+    dirtyRef.current = true;
+    resourceBridge.copyLayer(layer.id, finalId);
+    commitCompletedResourceCommand(
+      'Match color',
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+      () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+      [finalId, backupId],
+      layer.size.w * layer.size.h * 8 * 2,
+    );
+    showToast(`Matched colour to ${reference.name}`, 'success');
+  }, [commitCompletedResourceCommand, showToast]);
+
   const pasteImageFromClipboard = useCallback(async () => {
     try {
       const file = await readImageFileFromClipboard();
@@ -2764,6 +2820,7 @@ export function CanvasView() {
       smoothFill,
       adaptiveEqualize,
       dehazeImage,
+      matchColorToBelow,
       cropToSelection,
       flattenImage,
       mergeDown,
@@ -2781,6 +2838,7 @@ export function CanvasView() {
     smoothFill,
     adaptiveEqualize,
     dehazeImage,
+    matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
     createSample,

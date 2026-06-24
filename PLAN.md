@@ -2103,3 +2103,20 @@ haze model `I = J·t + A·(1−t)` recovers the clear scene.
 - **CAF iteration count 5→6 on the downscaled path**: accepted intentionally (equal-or-better quality,
   negligible cost) and noted here.
 Refuted 4 over-reaching/false-positive verdicts.
+
+## PT13 — Match Color (Reinhard lαβ colour transfer)  ✅
+A sixth from-scratch algorithm and a new *capability* class (style/colour transfer rather than
+enhancement): Reinhard, Ashikhmin, Gooch & Shirley, "Color Transfer between Images" (2001). It
+re-grades the active layer so its colour distribution matches a reference layer, by matching the
+per-channel **mean and standard deviation in the decorrelated lαβ space** (RGB→LMS→log→lαβ), where the
+axes can be shifted/scaled independently without cross-channel casts.
+- **Pure core** `src/lib/matchColor.ts`: the lαβ forward/inverse transforms, per-channel statistics,
+  and the scale-and-shift transfer (guarded for a flat source channel). 5 unit tests (self-reference ≈
+  identity round-trip, flat-target→reference-mean shift, low→high variance contrast gain, alpha + byte
+  validity, determinism).
+- **Integration** `matchColorToBelow()` in `CanvasView.tsx`: Image ▸ Match Color to Layer Below finds
+  the nearest raster sibling below the active layer, reads both back, transfers, and writes the active
+  layer back as one undoable `Match color` command; palette-registered with a precise disabled reason.
+- **Verified in-browser** on the layered sample: with "Hero glass card" active over "Screen light
+  blooms", the card recoloured to the bloom layer's colour stats, committed undoably, console clean.
+  Build clean; **1002 tests green** (the suite passes 1,000).
