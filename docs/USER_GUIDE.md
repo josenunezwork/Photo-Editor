@@ -172,6 +172,8 @@ Available transform/image operations include:
   while keeping edges sharp, flattening regions for a clean near-cartoon finish. Undoable.
 - Crosshatch Sketch (Image menu): tonal pen-and-ink crosshatching builds shade from the density of
   overlaid hatch line sets at classic engraving angles. Undoable.
+- Median Filter (Image menu): the classic order-statistic rank filter deletes salt-and-pepper / impulse
+  noise (dust, hot pixels) while preserving edges. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
