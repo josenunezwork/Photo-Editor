@@ -61,6 +61,7 @@ export interface CanvasActions {
   halftoneImage: () => void;
   cannyEdges: () => void;
   generateNormalMap: () => void;
+  tvDenoise: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
