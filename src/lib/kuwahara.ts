@@ -203,12 +203,26 @@ export function anisotropicKuwahara(img: KuwaharaImage, options: KuwaharaOptions
         }
       }
 
-      // Pick the lowest-variance non-empty sector.
+      // Pick the lowest-variance sector that has enough samples for a meaningful
+      // statistic. A 1-sample sector has variance exactly 0 (mean²−mean²), so it
+      // would always win the strict-less test and emit a single neighbour's colour
+      // instead of a regional mean — noise amplification on high-anisotropy edges,
+      // where the gradient-axis compression starves those sectors. Require a minimum
+      // count; if every sector is below it (tiny window / extreme ellipse), fall back
+      // to the most-populated sector (still a real regional mean).
+      const MIN_SECTOR = 4;
       let bestVar = Infinity;
       let bestS = -1;
+      let fallbackS = -1;
+      let fallbackCnt = 0;
       for (let s = 0; s < 8; s += 1) {
         const c = cnt[s];
         if (c === 0) continue;
+        if (c > fallbackCnt) {
+          fallbackCnt = c;
+          fallbackS = s;
+        }
+        if (c < MIN_SECTOR) continue;
         const mean = sumL[s] / c;
         const variance = sumL2[s] / c - mean * mean;
         if (variance < bestVar) {
@@ -216,6 +230,7 @@ export function anisotropicKuwahara(img: KuwaharaImage, options: KuwaharaOptions
           bestS = s;
         }
       }
+      if (bestS < 0) bestS = fallbackS;
 
       const o = p * 4;
       if (bestS < 0) {

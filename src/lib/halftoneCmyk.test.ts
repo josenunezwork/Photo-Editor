@@ -79,6 +79,18 @@ describe('halftoneCmyk', () => {
     expect(out.data[2]).toBe(11);
   });
 
+  it('keeps faint highlights mostly white (soft-edge feather capped by dot size)', () => {
+    // Near-white input → tiny ink. Dots must stay sparse/faint, not stamp a hard
+    // dot in every cell from the antialias feather.
+    const img = makeImage(48, 48, () => [253, 253, 253, 255]);
+    const out = halftoneCmyk(img, { cellSize: 6 });
+    let light = 0;
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      if (out.data[p * 4] > 200) light += 1;
+    }
+    expect(light).toBeGreaterThan(out.width * out.height * 0.9);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(40, 30, (x, y) => [(x * 6) % 256, (y * 7) % 256, ((x + y) * 4) % 256, 255]);
     const a = halftoneCmyk(build());
