@@ -2454,6 +2454,15 @@ smoothers.
   console clean throughout. The denoising/TV-minimisation is rigorously proven by the unit tests. Build
   clean; **1093 tests green**.
 
+### PT33 — Adversarial audit of PT31/PT32  ✅
+3-prober + 2-skeptic audit workflow over normalMap + totalVariation (the delicate Chambolle dual
+projection) + integration → 9 concerns, **0 confirmed / 9 rejected** — clean bill of health. The verifiers
+correctly refuted: "TV adjoint depends on an unenforced px[lastcol]/py[lastrow]=0 invariant" (the invariant
+*is* maintained — those dual components have a zero gradient term every iteration so they decay to/stay 0),
+the normal-map green-channel DirectX-vs-OpenGL convention (a consistent choice, not a bug), strength=2
+Z-saturation (intended relief), and the shared-helper `.buffer` re-wrap (the cores return fresh zero-offset
+full-length `Uint8ClampedArray`s). No fixes required.
+
 ## PT34 — Crosshatch pencil sketch  ✅
 A twenty-third from-scratch op — pen-and-ink / pencil **crosshatching**, where tone is built from the
 DENSITY of overlaid line sets rather than shading: bright areas stay blank, and as a region darkens,
