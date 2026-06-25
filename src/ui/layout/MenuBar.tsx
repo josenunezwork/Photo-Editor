@@ -815,6 +815,7 @@ export function MenuBar() {
       title === 'Superpixel Mosaic' ||
       title === 'Low Poly' ||
       title === 'Ink Sketch (XDoG)' ||
+      title === 'Denoise (Non-Local Means)' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -905,6 +906,7 @@ export function MenuBar() {
         { label: 'Superpixel Mosaic', disabled: !canCutPixels, onSelect: () => actions?.superpixelMosaic() },
         { label: 'Low Poly', disabled: !canCutPixels, onSelect: () => actions?.lowPolyImage() },
         { label: 'Ink Sketch (XDoG)', disabled: !canCutPixels, onSelect: () => actions?.inkSketch() },
+        { label: 'Denoise (Non-Local Means)', disabled: !canCutPixels, onSelect: () => actions?.denoiseImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
