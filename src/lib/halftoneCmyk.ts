@@ -45,8 +45,13 @@ function screenCoverage(x: number, y: number, ink: number, angle: number, cell: 
   const cv = (v / cell - Math.round(v / cell)) * cell;
   const d = Math.sqrt(cu * cu + cv * cv);
   const radius = dmax * Math.sqrt(ink <= 1 ? ink : 1);
-  const cov = radius - d + 0.5; // soft 1px edge
+  let cov = radius - d + 0.5; // soft 1px edge
   if (cov <= 0) return 0;
+  // Cap by the dot's own footprint so the +0.5 antialias feather can't invent a
+  // visible dot for near-zero ink (faint highlights should fade out, not pop a
+  // hard center dot). For full-size dots (radius >= ~0.5) this is a no-op.
+  const cap = radius * 2;
+  if (cov > cap) cov = cap;
   return cov >= 1 ? 1 : cov;
 }
 

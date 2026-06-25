@@ -2397,6 +2397,26 @@ connected, single-pixel-wide contours through its four canonical stages.
   contours on black tracing the layer texture, committed as an undoable `Canny edges` command, **undo
   restored the original gradient**, console clean throughout. Build clean; **1080 tests green**.
 
+### PT30 — Adversarial audit of PT26/PT28/PT29 (+ fixes)  ✅
+4-prober + 2-skeptic audit workflow over kuwahara/halftoneCmyk/canny + integration → 11 concerns, **3
+confirmed / 6 rejected** (the verifiers refuted "per-pixel TypedArray GC pressure", "k===1 divide", border
+benign, integration-complete, etc.). All 3 confirmed fixed + regression-tested:
+- **(HIGH) Canny could blank the whole layer to white + overflow the hysteresis stack.** When the high
+  threshold resolved to 0 (reachable when >= highPercentile of the non-zero post-NMS magnitudes land in
+  histogram bin 0 — a few very strong edges over a sea of faint ones), the `m >= high` strong test matched
+  *every* pixel (all magnitudes >= 0), labelling the entire layer an edge and pushing `n` indices onto a
+  `nonZero+1`-sized stack. Fixed: floor `high` strictly above 0 (`maxMag/bins`) and size the stack to `n`
+  (the true upper bound). Regression test (strong edge + faint noise) asserts binary output, NOT blanked.
+- **(MEDIUM) Anisotropic Kuwahara amplified noise on hard edges.** A 1-sample sector has variance exactly 0,
+  so it always won the lowest-variance selection and emitted a single neighbour's colour instead of a
+  regional mean; at the default anisotropy the gradient-axis compression starves those sectors on strong
+  contours (~56% of edge orientations produce a 1-sample sector). Fixed: a `MIN_SECTOR` (4) sample guard on
+  selection, with a most-populated-sector fallback when every sector is tiny.
+- **(LOW) CMYK halftone faint highlights stamped hard center dots.** The unconditional +0.5 antialias
+  feather gave a near-zero-ink dot ~half coverage. Fixed: cap the soft-edge coverage by the dot's own
+  footprint (`radius*2`) so sub-pixel dots fade out; full-size dots unaffected. Regression test added.
+Full suite **1088 tests green**; build clean.
+
 ## PT31 — Normal Map generator  ✅
 A twenty-first from-scratch op — height-from-luminance normal mapping (the texture-authoring trick in
 Photoshop's *Generate Normal Map* and GIMP's normalmap plugin). The image luminance is treated as a height

@@ -2,6 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import { canny, type CannyImage } from './canny';
 
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function makeImage(
   width: number,
   height: number,
@@ -81,6 +92,29 @@ describe('canny', () => {
     for (let p = 0; p < out.width * out.height; p += 1) {
       expect(out.data[p * 4 + 3]).toBe(img.data[p * 4 + 3]);
     }
+  });
+
+  it('does not blank to white when strong edges dominate faint texture (threshold floor)', () => {
+    // A single very strong edge sets a large maxMag; faint ±1 noise everywhere
+    // fills histogram bin 0 → the high threshold could resolve to 0, which (before
+    // the floor) labelled every pixel an edge and blanked the layer to white.
+    const rnd = mulberry32(123);
+    const W = 96;
+    const H = 64;
+    const img = makeImage(W, H, (x) => {
+      const base = x < 48 ? 18 : 236;
+      const v = base + Math.round((rnd() - 0.5) * 2);
+      return [v, v, v, 255];
+    });
+    const out = canny(img);
+    let white = 0;
+    for (let p = 0; p < W * H; p += 1) {
+      const v = out.data[p * 4];
+      expect(v === 0 || v === 255).toBe(true); // still strictly binary
+      if (v === 255) white += 1;
+    }
+    expect(white).toBeGreaterThan(0); // the strong edge is still detected
+    expect(white).toBeLessThan(W * H * 0.5); // NOT a blanked-to-white layer
   });
 
   it('is deterministic', () => {

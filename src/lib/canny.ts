@@ -193,14 +193,23 @@ export function canny(img: CannyImage, options: CannyOptions = {}): CannyImage {
       break;
     }
   }
-  const high = highBin / scale;
+  let high = highBin / scale;
+  // Floor the high threshold strictly above 0: a 0 threshold would make the
+  // `m >= high` test (line below) match every pixel — including the vast majority
+  // with magnitude 0 — labelling the whole layer an edge (all-white output) and
+  // pushing n indices onto the stack. highBin resolves to 0 whenever >= highP of
+  // the non-zero magnitudes land in histogram bin 0 (a few very strong edges over a
+  // sea of faint ones). maxMag > 0 is guaranteed above, so maxMag/bins > 0.
+  if (high <= 0) high = maxMag / bins;
   const low = high * lowRatio;
 
   // Hysteresis: strong pixels seed, connected weak pixels survive.
   const STRONG = 2;
   const WEAK = 1;
   const label = new Uint8Array(n);
-  const stack = new Int32Array(nonZero + 1);
+  // Sized to n (the absolute upper bound: each pixel is pushed at most once) so the
+  // stack can never overflow regardless of how the thresholds resolve.
+  const stack = new Int32Array(n);
   let sp = 0;
   for (let p = 0; p < n; p += 1) {
     const m = nms[p];
