@@ -150,6 +150,28 @@ Available transform/image operations include:
   region with its average colour, producing an abstract stained-glass look. Undoable.
 - Low Poly (Image menu): renders the active raster layer as faceted low-poly art by Delaunay-
   triangulating scattered feature points and flat-filling each triangle. Undoable.
+- Ink Sketch / XDoG (Image menu): an extended difference-of-Gaussians stylizer that renders the active
+  raster layer as hand-drawn ink/charcoal line art (smooth gradients stay clean, edges become ink). Undoable.
+- Denoise / Non-Local Means (Image menu): patch-similarity denoising (integral-image accelerated) that
+  cleans noise while preserving texture and edges. Undoable.
+- Retinex / MSRCR (Image menu): multi-scale Retinex with colour restoration lifts shadow detail and
+  neutralises colour casts on the active raster layer. Undoable.
+- Edge-Preserving Smooth / Anisotropic (Image menu): Perona–Malik anisotropic diffusion smooths flat
+  regions while keeping edges crisp. Undoable.
+- Stipple (Image menu): weighted Voronoi / Lloyd-relaxed stippling renders the active raster layer as
+  evenly spaced pen-and-ink dots, denser in darker areas. Undoable.
+- Painterly / Anisotropic Kuwahara (Image menu): a structure-following Kuwahara filter gives an organic
+  oil-paint look whose brush regions bend around contours. Undoable.
+- CMYK Halftone (Image menu): four rotated process-colour dot screens composite to an authentic
+  offset-print / comic rosette. Undoable.
+- Canny Edges (Image menu): the textbook edge detector (Gaussian → Sobel → non-maximum suppression →
+  hysteresis) renders crisp, connected, single-pixel contours. Undoable.
+- Normal Map (Image menu): treats luminance as a height field and packs Sobel slopes into a tangent-space
+  normal map for bump/relief lighting. Undoable.
+- Total Variation Denoise (Image menu): the ROF variational denoiser (Chambolle projection) removes noise
+  while keeping edges sharp, flattening regions for a clean near-cartoon finish. Undoable.
+- Crosshatch Sketch (Image menu): tonal pen-and-ink crosshatching builds shade from the density of
+  overlaid hatch line sets at classic engraving angles. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

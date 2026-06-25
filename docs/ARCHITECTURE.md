@@ -145,7 +145,21 @@ Compositor.uploadPixelsToLayer and commit a single undoable resource command.
   `contentAwareFill()` builds a hole mask from the active selection, fills a bounded region, writes
   only the hole pixels back, and commits a same-dimension resource command (like Cut Pixels).
 
-Both pure cores are deterministic and unit-tested (`*.test.ts` next to them).
+A larger family of from-scratch algorithms run as whole-layer pixel ops through the shared
+`runWholeLayerPixelOp` helper (readback → pure function → upload → one undoable resource command),
+each a deterministic, unit-tested module in `src/lib/`: **CLAHE** (`clahe.ts`), **Poisson/harmonic
+fill** (`poisson.ts`), **Dark Channel Prior dehaze** (`dehaze.ts`), **Reinhard lαβ match-color**
+(`matchColor.ts`), **bilateral** (`bilateral.ts`), **pixel sort** (`pixelSort.ts`), **median-cut**
+(`medianCut.ts`), **Floyd–Steinberg dither** (`floydSteinberg.ts`), **SLIC superpixels** (`slic.ts`),
+**Bowyer–Watson Delaunay low-poly** (`lowPoly.ts`), **XDoG ink** (`xdog.ts`), **Non-Local Means**
+(`nlm.ts`, integral-image accelerated), **MSRCR Retinex** (`retinex.ts`, 3×-box fast Gaussian),
+**Perona–Malik anisotropic diffusion** (`anisotropic.ts`, conductance LUT), **weighted Voronoi /
+Lloyd stippling** (`stipple.ts`), **anisotropic Kuwahara** (`kuwahara.ts`, structure tensor),
+**rotated-screen CMYK halftone** (`halftoneCmyk.ts`), **Canny** (`canny.ts`, NMS + hysteresis),
+**Sobel height-to-normal** (`normalMap.ts`), **ROF total-variation denoise** (`totalVariation.ts`,
+Chambolle dual projection), and **tonal crosshatch** (`crosshatch.ts`).
+
+All pure cores are deterministic and unit-tested (`*.test.ts` next to them).
 
 When adding a tool:
 
