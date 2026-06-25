@@ -822,6 +822,7 @@ export function MenuBar() {
       title === 'Painterly (Anisotropic Kuwahara)' ||
       title === 'CMYK Halftone' ||
       title === 'Canny Edges' ||
+      title === 'Normal Map' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -919,6 +920,7 @@ export function MenuBar() {
         { label: 'Painterly (Anisotropic Kuwahara)', disabled: !canCutPixels, onSelect: () => actions?.oilPaintImage() },
         { label: 'CMYK Halftone', disabled: !canCutPixels, onSelect: () => actions?.halftoneImage() },
         { label: 'Canny Edges', disabled: !canCutPixels, onSelect: () => actions?.cannyEdges() },
+        { label: 'Normal Map', disabled: !canCutPixels, onSelect: () => actions?.generateNormalMap() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
