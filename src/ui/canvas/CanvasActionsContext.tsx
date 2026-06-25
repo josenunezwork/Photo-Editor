@@ -58,6 +58,7 @@ export interface CanvasActions {
   anisotropicSmooth: () => void;
   stippleImage: () => void;
   oilPaintImage: () => void;
+  halftoneImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;

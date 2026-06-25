@@ -62,6 +62,7 @@ import { multiScaleRetinex } from '@/lib/retinex';
 import { anisotropicDiffusion } from '@/lib/anisotropic';
 import { stipple } from '@/lib/stipple';
 import { anisotropicKuwahara } from '@/lib/kuwahara';
+import { halftoneCmyk } from '@/lib/halftoneCmyk';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2551,6 +2552,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const halftoneImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => halftoneCmyk(img, { cellSize: 6 }),
+      'CMYK halftone',
+      'CMYK halftone applied',
+      'Select an unlocked raster layer to halftone.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2952,6 +2962,7 @@ export function CanvasView() {
       anisotropicSmooth,
       stippleImage,
       oilPaintImage,
+      halftoneImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2982,6 +2993,7 @@ export function CanvasView() {
     anisotropicSmooth,
     stippleImage,
     oilPaintImage,
+    halftoneImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

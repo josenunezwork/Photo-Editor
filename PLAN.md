@@ -2362,16 +2362,34 @@ Deferred (documented): the Retinex Gaussian *surround* still includes transparen
 skew only near alpha=0 edges; the output stretch is already alpha-correct) — not worth a premultiplied-blur
 rewrite for a LOW cosmetic effect on a non-primary use case. Full suite **1070 tests green**; build clean.
 
+## PT28 — CMYK Halftone (offset-print / comic screening)  ✅
+A nineteenth from-scratch algorithm reproducing process-colour halftone printing: the image is separated
+into Cyan/Magenta/Yellow/blacK inks, each rendered as a grid of dots whose size encodes local ink density,
+with the four screens rotated to the classic offset angles (C 15°, M 75°, Y 0°, K 45°) to avoid moiré, then
+composited subtractively onto white paper. The full four-colour newspaper/comic look — distinct from the
+existing single-channel Halftone node.
+- **Pure core** `src/lib/halftoneCmyk.ts`: RGB→CMYK separation → per-channel rotated-screen coverage
+  (dot radius ∝ √ink so inked *area* is linear in density, 1px soft edge) → subtractive composite. Alpha
+  preserved (transparent pixels keep their original RGB). 5 unit tests (white→white, black→fully inked,
+  mid-gray→black-dots-on-white grayscale halftone, alpha + transparent-passthrough + byte validity,
+  determinism).
+- **Integration** `halftoneImage()` in `CanvasView.tsx` (cellSize 6): Image ▸ CMYK Halftone via the shared
+  `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): rendered an authentic
+  four-colour halftone **rosette** with dot sizes tracking the gradient tones (dense in the dark blue
+  corner, sparse in the bright yellow corner), committed as an undoable `CMYK halftone` command, **undo
+  restored the original gradient**, console clean throughout. Build clean; **1075 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT26 summary)
-**Eighteen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT28 summary)
+**Nineteen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
 **pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), **SLIC superpixels**
 (mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
-**weighted Voronoi / Lloyd CVT** (stipple), and **anisotropic Kuwahara** (painterly). Shared, tested
-integration helpers:
+**weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly), and
+**rotated-screen CMYK halftone** (offset print). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
