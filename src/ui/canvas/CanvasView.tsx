@@ -55,6 +55,7 @@ import { pixelSort } from '@/lib/pixelSort';
 import { medianCut } from '@/lib/medianCut';
 import { floydSteinbergDither } from '@/lib/floydSteinberg';
 import { slicMosaic } from '@/lib/slic';
+import { lowPoly } from '@/lib/lowPoly';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2481,6 +2482,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const lowPolyImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => lowPoly(img, { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
+      'Low poly',
+      'Low poly applied',
+      'Select an unlocked raster layer for low poly.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2875,6 +2885,7 @@ export function CanvasView() {
       quantizeColors,
       ditherImage,
       superpixelMosaic,
+      lowPolyImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2898,6 +2909,7 @@ export function CanvasView() {
     quantizeColors,
     ditherImage,
     superpixelMosaic,
+    lowPolyImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

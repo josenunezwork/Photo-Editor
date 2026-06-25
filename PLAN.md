@@ -2190,13 +2190,23 @@ no-op, gradient → far fewer flat colours, two-colour regions stay on their sid
 determinism). Image ▸ Superpixel Mosaic via the shared `runWholeLayerPixelOp`, undoable. Verified
 in-browser — the gradient facets into superpixel regions; clean console. Build clean; **1029 tests green**.
 
+## PT19 — Low Poly (Delaunay triangulation)  ✅
+The trendy low-poly art look, built on a from-scratch **Bowyer–Watson Delaunay triangulation**. Points
+are scattered over the image (a seeded-jittered grid + border anchors + extra points placed at the
+strongest local gradients), Delaunay-triangulated, and each triangle is flat-filled with the colour at
+its centroid → faceted geometric art. `src/lib/lowPoly.ts` (`delaunay()` + super-triangle setup +
+in-circumcircle predicate + barycentric triangle raster) + 7 unit tests (square→2 triangles, random
+cloud → ~2N valid-index triangles, <3 points → none, uniform no-op, full coverage, alpha/byte validity,
+determinism). Image ▸ Low Poly via the shared `runWholeLayerPixelOp`, undoable. Verified in-browser —
+the gradient + text render as clean faceted triangles; clean console. Build clean; **1036 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT18 summary)
-Eleven famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT19 summary)
+Twelve famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
-**pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), and **SLIC
-superpixels** (mosaic). Shared, tested integration helpers: `fillSelectionRegion`/`runSelectionFill`
-(selection fills) and `runWholeLayerPixelOp` (whole-layer pixel ops). All on branch
-`pt7-pt8-content-aware`.
+**pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), **SLIC superpixels**
+(mosaic), and **Bowyer–Watson Delaunay** (low poly). Shared, tested integration helpers:
+`fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
+pixel ops). All on branch `pt7-pt8-content-aware`.
