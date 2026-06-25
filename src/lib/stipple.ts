@@ -78,7 +78,9 @@ export function stipple(img: StippleImage, options: StippleOptions = {}): Stippl
       const sx = Math.min(width - 1, Math.floor((x / wW) * width));
       const i = (sy * width + sx) * 4;
       const luma = (data[i] * REC709[0] + data[i + 1] * REC709[1] + data[i + 2] * REC709[2]) / 255;
-      const d = 1 - luma; // darker → denser
+      // Transparent regions get no density so they neither inflate the dot count
+      // nor attract relaxation (their RGB under alpha=0 is arbitrary).
+      const d = data[i + 3] === 0 ? 0 : 1 - luma; // darker → denser
       density[y * wW + x] = d;
       totalDensity += d;
     }

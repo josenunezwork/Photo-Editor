@@ -61,6 +61,7 @@ import { nonLocalMeans } from '@/lib/nlm';
 import { multiScaleRetinex } from '@/lib/retinex';
 import { anisotropicDiffusion } from '@/lib/anisotropic';
 import { stipple } from '@/lib/stipple';
+import { anisotropicKuwahara } from '@/lib/kuwahara';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2541,6 +2542,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const oilPaintImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => anisotropicKuwahara(img, { radius: 6, tensorRadius: 2, anisotropy: 2 }),
+      'Anisotropic Kuwahara',
+      'Painterly (anisotropic Kuwahara) applied',
+      'Select an unlocked raster layer to paint.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2941,6 +2951,7 @@ export function CanvasView() {
       retinexImage,
       anisotropicSmooth,
       stippleImage,
+      oilPaintImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2970,6 +2981,7 @@ export function CanvasView() {
     retinexImage,
     anisotropicSmooth,
     stippleImage,
+    oilPaintImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

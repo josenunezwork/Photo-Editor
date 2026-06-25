@@ -87,6 +87,17 @@ the real thing, and the interesting engineering is underneath:
   - **Match Color** = **Reinhard colour transfer** (2001): matches per-channel mean/std in the
     decorrelated **lαβ** space to graft one layer's colour palette onto another without cross-channel
     casts.
+  - **Denoise** = **Non-Local Means** (Buades, Coll & Morel, 2005): weights neighbours by whole-*patch*
+    similarity, accelerated with per-displacement **integral images** so full-resolution NLM is tractable.
+  - **Retinex** = **MSRCR** (Jobson, Rahman & Woodell, 1997 — the NASA Retinex): multi-scale log-domain
+    reflectance recovery lifts shadow detail and neutralises colour casts (big surround via a 3×-box
+    fast-Gaussian approximation).
+  - **Edge-Preserving Smooth** = **Perona–Malik anisotropic diffusion** (1990): a nonlinear PDE whose
+    conductance stops diffusion at edges, so flat regions denoise while boundaries stay crisp.
+  - **Ink Sketch** = **XDoG** (Winnemöller et al., 2012): a sharpened, soft-thresholded difference of
+    Gaussians renders hand-drawn ink/charcoal line art.
+  - **Stipple** = **weighted Voronoi stippling** (Secord, 2002, via Lloyd's centroidal Voronoi
+    tessellation): density-weighted points relaxed to even spacing reproduce pen-and-ink stippling.
 
 ## Performance
 
@@ -140,6 +151,18 @@ estimated working-set size, so regressions are visible while you edit.
   of perceptually-uniform regions. *(Image ▸ Superpixel Mosaic)*
 - **Low Poly** — Bowyer–Watson Delaunay triangulation renders the image as faceted low-poly art.
   *(Image ▸ Low Poly)*
+- **Ink Sketch (XDoG)** — eXtended difference-of-Gaussians renders hand-drawn ink/charcoal line art.
+  *(Image ▸ Ink Sketch)*
+- **Denoise (Non-Local Means)** — patch-similarity denoising (integral-image accelerated) cleans noise
+  while preserving texture and edges. *(Image ▸ Denoise)*
+- **Retinex (MSRCR)** — multi-scale Retinex with colour restoration lifts shadow detail and neutralises
+  colour casts. *(Image ▸ Retinex)*
+- **Edge-Preserving Smooth** — Perona–Malik anisotropic diffusion smooths flat regions while keeping
+  edges crisp. *(Image ▸ Edge-Preserving Smooth)*
+- **Stipple** — weighted Voronoi / Lloyd-relaxed stippling renders the image as pen-and-ink dots.
+  *(Image ▸ Stipple)*
+- **Painterly (Anisotropic Kuwahara)** — structure-tensor-oriented elliptical-sector Kuwahara gives an
+  organic oil-paint look whose brush strokes follow image contours. *(Image ▸ Painterly)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to

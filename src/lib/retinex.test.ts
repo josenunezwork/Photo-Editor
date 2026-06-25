@@ -96,6 +96,21 @@ describe('multiScaleRetinex', () => {
     }
   });
 
+  it('leaves the hidden RGB of fully-transparent pixels untouched', () => {
+    const W = 16;
+    const H = 16;
+    const img = makeImage(W, H, (x, y) => {
+      if (x === 0 && y === 0) return [7, 9, 11, 0]; // transparent, distinctive hidden RGB
+      const v = (Math.floor(x / 4) + Math.floor(y / 4)) % 2 === 0 ? 60 : 180;
+      return [v, v, v, 255];
+    });
+    const out = multiScaleRetinex(img);
+    expect(out.data[0]).toBe(7);
+    expect(out.data[1]).toBe(9);
+    expect(out.data[2]).toBe(11);
+    expect(out.data[3]).toBe(0);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(40, 28, (x, y) => [(x * 6) % 256, (y * 7) % 256, ((x + y) * 4) % 256, 255]);
     const a = multiScaleRetinex(build());

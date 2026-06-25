@@ -118,6 +118,11 @@ export function nonLocalMeans(img: NlmImage, options: NlmOptions = {}): NlmImage
           const p = y * width + x;
           const sx = clampInt(x + dx, 0, width - 1);
           const j = (sy * width + sx) * 4;
+          // Alpha-aware: a fully-transparent neighbour carries arbitrary straight
+          // (non-premultiplied) RGB, so excluding it keeps that hidden colour from
+          // bleeding into visible output. Fully-opaque layers are unaffected (the
+          // guard never fires), so this is byte-identical for the common case.
+          if (data[j + 3] === 0) continue;
           accR[p] += weight * data[j];
           accG[p] += weight * data[j + 1];
           accB[p] += weight * data[j + 2];

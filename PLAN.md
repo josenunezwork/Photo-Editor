@@ -2317,15 +2317,61 @@ within tonal regions — denser where the image is dark — reproducing hand-dra
   relaxation), committed as an undoable `Stipple` command, **undo restored the original gradient**, console
   clean throughout. Build clean; **1061 tests green**.
 
+## PT26 — Painterly (Anisotropic Kuwahara)  ✅
+An eighteenth from-scratch algorithm — Kyprianidis, Kang & Döllner's anisotropic Kuwahara filter (CGF
+2009), generalising Papari et al. (2007) and the classic Kuwahara filter. The basic Kuwahara (the existing
+"Oil Paint" op) splits a square window into 4 axis-aligned quadrants and outputs the lowest-variance
+quadrant's mean. The anisotropic version estimates the local **structure tensor**, derives the dominant
+orientation φ and anisotropy A per pixel, and samples an **ellipse elongated along the edge** (compressed
+across it), split into 8 oriented sectors — outputting the lowest-variance sector's mean. Brush-stroke
+regions then bend around contours for a far more organic painterly look.
+- **Pure core** `src/lib/kuwahara.ts`: luminance structure tensor (Sobel outer products, box-smoothed) →
+  per-pixel eigen-orientation + anisotropy → elliptical 8-sector sampling with the sector index found by
+  octant comparisons (no per-sample `atan2`) → lowest-variance sector mean. Per-channel colour means,
+  clamp-to-edge borders, alpha preserved. 5 unit tests (uniform no-op, **>50% local-variance drop** on a
+  noisy field, **strong edge preserved** while each side smooths, alpha + byte validity, determinism).
+- **Integration** `oilPaintImage()` in `CanvasView.tsx` (radius 6, tensorRadius 2, anisotropy 2): Image ▸
+  Painterly (Anisotropic Kuwahara) via the shared `runWholeLayerPixelOp`, undoable, palette-registered with
+  the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): committed as an undoable
+  `Anisotropic Kuwahara` command (structure-following smoothing — subtle on the smooth gradient, dramatic on
+  textured photos), undo ran clean, console clean throughout. Build clean; **1066 tests green**.
+
+### PT27 — Aggressive corroboration audit of PT20–PT26 (+ alpha-correctness fixes)  ✅
+After PT24's conservative audit returned 0 findings, a second, deliberately **aggressive** corroboration
+workflow was run (6 probers — one per core + integration — each forced to surface its best concern, then
+**two skeptical verifiers per concern** required to agree). It surfaced 18 concerns → **6 confirmed, 10
+correctly rejected** (the verifiers refuted the over-reaches: "NaN kappa blanks the layer", LUT overflow,
+"dead defensive branch", small-σ box-pass drop, etc.). The confirmed theme was **alpha-blindness** (same
+class as the PT13 Match-Color finding), all fixed + regression-tested:
+- **(HIGH→medium) Non-Local Means bled transparent neighbours' hidden RGB into visible pixels.**
+  `readLayerPixelsSrgb` returns straight (non-premultiplied) RGBA, so alpha=0 pixels carry arbitrary RGB;
+  NLM averaged it in, recolouring tiny/thin opaque islands adjacent to transparent regions (numerically
+  reproduced: a lone opaque-red pixel on transparent-blue → blue). Fixed: the accumulation now skips
+  `alpha===0` neighbours, and an alpha-isolated pixel falls through the existing keep-original branch. Opaque
+  layers are **byte-identical** (guard never fires). Regression test added.
+- **(LOW/MED, defensive) Retinex**: clamp the CRF α param to a positive min (keeps `log(α·(I+1))` finite);
+  the final per-channel stretch now leaves fully-transparent pixels' hidden RGB untouched (the range/
+  histogram already excluded them). Regression test added.
+- **(LOW) Stipple**: the density field now forces 0 for transparent pixels so dark hidden RGB under alpha=0
+  no longer inflates the dot count or attracts relaxation. Regression test added.
+- **(defensive) Anisotropic diffusion**: guard `kappa` against NaN/0 (`Math.max(1, NaN)` is NaN).
+- **(consistency) Anisotropic Kuwahara** got the same transparent-sample skip + regression test, so all six
+  new ops are uniformly alpha-aware.
+Deferred (documented): the Retinex Gaussian *surround* still includes transparent RGB (minor illumination
+skew only near alpha=0 edges; the output stretch is already alpha-correct) — not worth a premultiplied-blur
+rewrite for a LOW cosmetic effect on a non-primary use case. Full suite **1070 tests green**; build clean.
+
 ---
-### Algorithm portfolio (PT7–PT25 summary)
-**Seventeen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT26 summary)
+**Eighteen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
 **pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), **SLIC superpixels**
 (mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
-**MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth), and
-**weighted Voronoi / Lloyd CVT** (stipple). Shared, tested integration helpers:
+**MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
+**weighted Voronoi / Lloyd CVT** (stipple), and **anisotropic Kuwahara** (painterly). Shared, tested
+integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.

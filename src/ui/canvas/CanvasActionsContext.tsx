@@ -57,6 +57,7 @@ export interface CanvasActions {
   retinexImage: () => void;
   anisotropicSmooth: () => void;
   stippleImage: () => void;
+  oilPaintImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;

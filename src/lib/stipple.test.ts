@@ -80,6 +80,17 @@ describe('stipple', () => {
     }
   });
 
+  it('does not seed dots in fully-transparent regions (even if dark)', () => {
+    // Fully transparent but with dark hidden RGB — would previously read as max density.
+    const img = makeImage(48, 32, () => [0, 0, 0, 0]);
+    const out = stipple(img, { seed: 2 });
+    let ink = 0;
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      if (out.data[p * 4] < 128) ink += 1;
+    }
+    expect(ink).toBe(0);
+  });
+
   it('is deterministic for a fixed seed', () => {
     const build = () => makeImage(56, 40, (x, y) => [(x * 5) % 256, (y * 7) % 256, ((x + y) * 4) % 256, 255]);
     const a = stipple(build(), { seed: 11 });
