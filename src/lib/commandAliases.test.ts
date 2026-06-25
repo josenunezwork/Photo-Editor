@@ -150,6 +150,7 @@ describe('whole-layer algorithm op aliases', () => {
     'Total Variation Denoise',
     'Crosshatch Sketch',
     'Median Filter',
+    'Pixel Art',
   ];
   const commands: PaletteCommand[] = ops.map((t) => makeCommand(t, 'Image', commandAliasKeywords(t)));
   const titlesFor = (q: string) => rankPaletteCommands(commands, q).map((m) => m.command.title);
@@ -169,6 +170,7 @@ describe('whole-layer algorithm op aliases', () => {
     expect(titlesFor('cartoon')).toContain('Total Variation Denoise');
     expect(titlesFor('engraving')).toContain('Crosshatch Sketch');
     expect(titlesFor('salt pepper')).toContain('Median Filter');
+    expect(titlesFor('retro')).toContain('Pixel Art');
   });
 
   it('surfaces the denoise family for "denoise"', () => {

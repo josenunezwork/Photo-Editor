@@ -826,6 +826,7 @@ export function MenuBar() {
       title === 'Total Variation Denoise' ||
       title === 'Crosshatch Sketch' ||
       title === 'Median Filter' ||
+      title === 'Pixel Art' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -927,6 +928,7 @@ export function MenuBar() {
         { label: 'Total Variation Denoise', disabled: !canCutPixels, onSelect: () => actions?.tvDenoise() },
         { label: 'Crosshatch Sketch', disabled: !canCutPixels, onSelect: () => actions?.crosshatchImage() },
         { label: 'Median Filter', disabled: !canCutPixels, onSelect: () => actions?.medianDenoise() },
+        { label: 'Pixel Art', disabled: !canCutPixels, onSelect: () => actions?.pixelArtImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

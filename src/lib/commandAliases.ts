@@ -163,6 +163,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'total variation denoise': 'denoise noise total variation rof cartoon flatten smooth chambolle',
   'crosshatch sketch': 'crosshatch hatching pencil pen ink sketch engraving lines drawing',
   'median filter': 'median denoise salt pepper impulse noise dust hot pixel rank despeckle',
+  'pixel art': 'pixel art retro 8 bit 8bit lo-fi lofi blocky sprite nintendo arcade mosaic',
 
   // Select
   all: 'select everything whole',
