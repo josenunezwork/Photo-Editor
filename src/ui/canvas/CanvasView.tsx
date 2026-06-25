@@ -58,6 +58,7 @@ import { slicMosaic } from '@/lib/slic';
 import { lowPoly } from '@/lib/lowPoly';
 import { xdog } from '@/lib/xdog';
 import { nonLocalMeans } from '@/lib/nlm';
+import { multiScaleRetinex } from '@/lib/retinex';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2511,6 +2512,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const retinexImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => multiScaleRetinex(img, { scales: [15, 80, 250], alpha: 125, beta: 46, clip: 1 }),
+      'Retinex',
+      'Retinex (MSRCR) applied',
+      'Select an unlocked raster layer for Retinex.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2908,6 +2918,7 @@ export function CanvasView() {
       lowPolyImage,
       inkSketch,
       denoiseImage,
+      retinexImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2934,6 +2945,7 @@ export function CanvasView() {
     lowPolyImage,
     inkSketch,
     denoiseImage,
+    retinexImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

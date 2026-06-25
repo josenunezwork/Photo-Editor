@@ -54,6 +54,7 @@ export interface CanvasActions {
   lowPolyImage: () => void;
   inkSketch: () => void;
   denoiseImage: () => void;
+  retinexImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
