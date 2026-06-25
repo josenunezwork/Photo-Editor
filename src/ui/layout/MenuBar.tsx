@@ -825,6 +825,7 @@ export function MenuBar() {
       title === 'Normal Map' ||
       title === 'Total Variation Denoise' ||
       title === 'Crosshatch Sketch' ||
+      title === 'Median Filter' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -925,6 +926,7 @@ export function MenuBar() {
         { label: 'Normal Map', disabled: !canCutPixels, onSelect: () => actions?.generateNormalMap() },
         { label: 'Total Variation Denoise', disabled: !canCutPixels, onSelect: () => actions?.tvDenoise() },
         { label: 'Crosshatch Sketch', disabled: !canCutPixels, onSelect: () => actions?.crosshatchImage() },
+        { label: 'Median Filter', disabled: !canCutPixels, onSelect: () => actions?.medianDenoise() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

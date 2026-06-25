@@ -67,6 +67,7 @@ import { canny } from '@/lib/canny';
 import { normalMap } from '@/lib/normalMap';
 import { totalVariationDenoise } from '@/lib/totalVariation';
 import { crosshatch } from '@/lib/crosshatch';
+import { medianFilter } from '@/lib/median';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2601,6 +2602,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const medianDenoise = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => medianFilter(img, { radius: 1 }),
+      'Median filter',
+      'Median filter applied',
+      'Select an unlocked raster layer to filter.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -3007,6 +3017,7 @@ export function CanvasView() {
       generateNormalMap,
       tvDenoise,
       crosshatchImage,
+      medianDenoise,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3042,6 +3053,7 @@ export function CanvasView() {
     generateNormalMap,
     tvDenoise,
     crosshatchImage,
+    medianDenoise,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
