@@ -821,6 +821,7 @@ export function MenuBar() {
       title === 'Stipple (Weighted Voronoi)' ||
       title === 'Painterly (Anisotropic Kuwahara)' ||
       title === 'CMYK Halftone' ||
+      title === 'Canny Edges' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -917,6 +918,7 @@ export function MenuBar() {
         { label: 'Stipple (Weighted Voronoi)', disabled: !canCutPixels, onSelect: () => actions?.stippleImage() },
         { label: 'Painterly (Anisotropic Kuwahara)', disabled: !canCutPixels, onSelect: () => actions?.oilPaintImage() },
         { label: 'CMYK Halftone', disabled: !canCutPixels, onSelect: () => actions?.halftoneImage() },
+        { label: 'Canny Edges', disabled: !canCutPixels, onSelect: () => actions?.cannyEdges() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

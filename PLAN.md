@@ -2380,16 +2380,34 @@ existing single-channel Halftone node.
   corner, sparse in the bright yellow corner), committed as an undoable `CMYK halftone` command, **undo
   restored the original gradient**, console clean throughout. Build clean; **1075 tests green**.
 
+## PT29 — Canny edge detector  ✅
+A twentieth from-scratch algorithm — Canny's optimal edge detector (IEEE PAMI 1986), the CV staple. Unlike a
+raw Sobel magnitude (the existing Edge Detect) or a difference of Gaussians (XDoG), Canny yields crisp,
+connected, single-pixel-wide contours through its four canonical stages.
+- **Pure core** `src/lib/canny.ts`: Gaussian smoothing → Sobel magnitude + quantised orientation →
+  **non-maximum suppression** along the gradient direction (thins to 1px) → auto **double-threshold
+  hysteresis** (thresholds from the percentile of non-zero post-NMS magnitudes; strong edges seed an
+  explicit-stack flood that promotes connected weak edges). White edges on black, alpha preserved, guarded
+  for a no-edge (flat) image. 5 unit tests (uniform → no edges, **step edge → a thin connected line confined
+  to the boundary band**, strictly binary 0/255 output, alpha + byte validity, determinism).
+- **Integration** `cannyEdges()` in `CanvasView.tsx` (σ 1.2, high percentile 0.7, low ratio 0.4): Image ▸
+  Canny Edges via the shared `runWholeLayerPixelOp`, undoable, palette-registered with the precise
+  raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): rendered crisp white 1px
+  contours on black tracing the layer texture, committed as an undoable `Canny edges` command, **undo
+  restored the original gradient**, console clean throughout. Build clean; **1080 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT28 summary)
-**Nineteen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT29 summary)
+**Twenty** famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
 **pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), **SLIC superpixels**
 (mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
-**weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly), and
-**rotated-screen CMYK halftone** (offset print). Shared, tested integration helpers:
+**weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
+**rotated-screen CMYK halftone** (offset print), and **Canny** (edge detection). Shared, tested
+integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
