@@ -174,6 +174,8 @@ Available transform/image operations include:
   overlaid hatch line sets at classic engraving angles. Undoable.
 - Median Filter (Image menu): the classic order-statistic rank filter deletes salt-and-pepper / impulse
   noise (dust, hot pixels) while preserving edges. Undoable.
+- Pixel Art (Image menu): box-downscales the active raster layer to a small grid, reduces it to an adaptive
+  palette (median-cut), and nearest-neighbour upscales it for a crisp retro low-resolution look. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

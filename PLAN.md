@@ -2523,9 +2523,26 @@ hypothetical dimension-change corruption, and crosshatch lineWidth-vs-spacing. T
   transparent samples when filling the window (the opaque centre is always included, so the window is never
   empty); fully-opaque layers stay byte-identical. Regression test added. **1108 tests green.**
 
+## PT38 — Pixel Art (downscale + adaptive palette)  ✅
+A twenty-fifth from-scratch op and a crowd-pleaser: the retro low-resolution look. The image is box-averaged
+down to a small cell grid, reduced to a small adaptive palette (**reusing PT16 median-cut**), then scaled
+back up with nearest-neighbour sampling so each cell becomes a crisp hard-edged "pixel". Distinct from
+Pixelize (blocks only, full colour) and Quantize (palette only, full resolution) — pixel art needs BOTH a
+coarse grid and a limited palette.
+- **Pure core** `src/lib/pixelArt.ts`: alpha-aware box-average downsample (RGB over opaque pixels) →
+  `medianCut` palette → nearest-neighbour upscale. Intentionally blockifies alpha for the hard-edged look;
+  a fully-opaque layer stays fully opaque. 5 unit tests (uniform no-op, **≤ palette size**, **hard-edged
+  constant-colour cells**, opaque-stays-opaque + byte validity, determinism).
+- **Integration** `pixelArtImage()` in `CanvasView.tsx` (targetSize 128, 24 colours): Image ▸ Pixel Art via
+  the shared `runWholeLayerPixelOp`, undoable, palette-registered (+ "retro/8-bit/sprite" command synonyms).
+- **Verified in-browser** on the layered sample (Base gradient raster layer): rendered crisp blocky cells
+  with a reduced palette (the gradient stepped into hard-edged colour regions), committed as an undoable
+  `Pixel art` command, **undo restored the original gradient**, console clean throughout. Build clean;
+  **1113 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT35 summary)
-**Twenty-four** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT38 summary)
+**Twenty-five** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2535,6 +2552,6 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
 **rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), **Sobel height-to-normal** (normal map),
 **Rudin–Osher–Fatemi total variation** (TV denoise), **tonal crosshatching** (pencil sketch), and the
-**median rank filter** (impulse denoise). Shared, tested integration helpers:
+**median rank filter** (impulse denoise), and **downscale + median-cut pixel art**. Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.

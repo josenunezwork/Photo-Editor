@@ -68,6 +68,7 @@ import { normalMap } from '@/lib/normalMap';
 import { totalVariationDenoise } from '@/lib/totalVariation';
 import { crosshatch } from '@/lib/crosshatch';
 import { medianFilter } from '@/lib/median';
+import { pixelArt } from '@/lib/pixelArt';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2611,6 +2612,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const pixelArtImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => pixelArt(img, { targetSize: 128, colors: 24 }),
+      'Pixel art',
+      'Pixel art applied',
+      'Select an unlocked raster layer for pixel art.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -3018,6 +3028,7 @@ export function CanvasView() {
       tvDenoise,
       crosshatchImage,
       medianDenoise,
+      pixelArtImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3054,6 +3065,7 @@ export function CanvasView() {
     tvDenoise,
     crosshatchImage,
     medianDenoise,
+    pixelArtImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

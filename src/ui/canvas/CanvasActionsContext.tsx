@@ -64,6 +64,7 @@ export interface CanvasActions {
   tvDenoise: () => void;
   crosshatchImage: () => void;
   medianDenoise: () => void;
+  pixelArtImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
