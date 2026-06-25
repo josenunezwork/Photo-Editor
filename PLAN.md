@@ -2284,13 +2284,48 @@ touched.
   clean throughout. The edge-preserving property is rigorously proven by the unit tests. Build clean;
   **1056 tests green**.
 
+### PT24 — Adversarial audit of PT20–PT23  ✅
+5-agent audit workflow (5 dimensions × adversarial verification) over the four new cores (xdog, nlm,
+retinex, anisotropic) and their CanvasView/Context/MenuBar integration: **algorithm correctness & numerical
+safety, edge/degenerate inputs, alpha & colour-space, memory/performance feasibility, and integration
+completeness**. Result: **0 candidate findings → clean bill of health.** Independently re-verified the
+high-risk spots by hand: NLM's integral-image sums stay exact in Float64 (max ≈3.1e11 ≪ 2⁵³, no overflow,
+box-query indices in range); the anisotropic conductance LUT is bounds-clamped (`(Δ²)|0` ≤ 65025 = maxD2);
+Retinex's `simplestColorBalance` guards `max>min`/`hiVal>loVal` and passes flat channels through; all four
+preserve alpha and guard their log/exp/divide domains. A second, deliberately aggressive corroboration pass
+(forcing each agent to surface its single best concern) was run over PT20–PT25 to stress-test the clean
+result.
+
+## PT25 — Stipple (Weighted Voronoi / Lloyd's CVT)  ✅
+A seventeenth from-scratch algorithm and a striking NPR showpiece — Secord, "Weighted Voronoi Stippling"
+(NPAR 2002), built on Lloyd's algorithm for Centroidal Voronoi Tessellations (1957). Stipple points are
+scattered with a density proportional to image darkness, then relaxed: each point repeatedly moves to the
+**density-weighted centroid** of its Voronoi cell, so after a few iterations the dots are evenly spaced
+within tonal regions — denser where the image is dark — reproducing hand-drawn pen-and-ink stippling.
+- **Pure core** `src/lib/stipple.ts`: density field (darkness) → rejection-sampled seeds → Lloyd relaxation
+  with a **rebuilt spatial grid** (counting-sort buckets) for approximate-nearest queries (exact nearest is
+  unnecessary — Lloyd converges regardless) at a bounded working resolution (like seam-carving/PatchMatch) →
+  dot rendering at full output resolution onto white "paper" (anti-aliased, darkest-wins overlap). Seeded
+  `mulberry32` so it is deterministic. Alpha preserved (transparent pixels stay invisible). 5 unit tests
+  (pure-white → blank, **darker regions get >2× more ink**, dark-on-white bitonal output with paper
+  dominating, alpha + byte validity, seeded determinism).
+- **Integration** `stippleImage()` in `CanvasView.tsx` (workingEdge 360, density 0.05, 6 iterations,
+  dotRadius 1.4): Image ▸ Stipple (Weighted Voronoi) via the shared `runWholeLayerPixelOp`, undoable,
+  palette-registered with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): rendered classic pen-and-ink
+  stippling — white paper with **evenly-spaced dark dots** (the non-clumpy spacing confirms the Lloyd
+  relaxation), committed as an undoable `Stipple` command, **undo restored the original gradient**, console
+  clean throughout. Build clean; **1061 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT19 summary)
-Twelve famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT25 summary)
+**Seventeen** famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
 **pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), **SLIC superpixels**
-(mosaic), and **Bowyer–Watson Delaunay** (low poly). Shared, tested integration helpers:
+(mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
+**MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth), and
+**weighted Voronoi / Lloyd CVT** (stipple). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.

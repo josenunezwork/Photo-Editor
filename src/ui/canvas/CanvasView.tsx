@@ -60,6 +60,7 @@ import { xdog } from '@/lib/xdog';
 import { nonLocalMeans } from '@/lib/nlm';
 import { multiScaleRetinex } from '@/lib/retinex';
 import { anisotropicDiffusion } from '@/lib/anisotropic';
+import { stipple } from '@/lib/stipple';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2531,6 +2532,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const stippleImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => stipple(img, { workingEdge: 360, density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
+      'Stipple',
+      'Stipple (weighted Voronoi) applied',
+      'Select an unlocked raster layer to stipple.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2930,6 +2940,7 @@ export function CanvasView() {
       denoiseImage,
       retinexImage,
       anisotropicSmooth,
+      stippleImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2958,6 +2969,7 @@ export function CanvasView() {
     denoiseImage,
     retinexImage,
     anisotropicSmooth,
+    stippleImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
