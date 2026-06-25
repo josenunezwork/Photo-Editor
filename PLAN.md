@@ -2483,9 +2483,25 @@ whose count encodes luminance.
   single-direction hatch, to blank paper in the bright corner), committed as an undoable `Crosshatch`
   command, **undo restored the original gradient**, console clean throughout. Build clean; **1099 tests green**.
 
+## PT35 — Median Filter (impulse denoise)  ✅
+A twenty-fourth from-scratch op — the classic nonlinear **median filter** (order-statistic / rank filter).
+Because it takes the median of each neighbourhood rather than the average, it deletes isolated outliers —
+salt-and-pepper / impulse noise, dust, hot pixels — that the averaging denoisers (Gaussian, bilateral, NLM,
+TV) smear instead of removing, while still preserving step edges. Fills the remaining gap in the denoise
+toolkit (impulse vs Gaussian noise).
+- **Pure core** `src/lib/median.ts`: per-pixel per-channel median over a (2r+1)² window (clamp-to-edge),
+  via a reused insertion-sort buffer (window is small). Alpha preserved. 5 unit tests (uniform no-op,
+  **salt-and-pepper removed → >90% of pixels return to background**, **step edge preserved exactly**, alpha
+  + byte validity, determinism).
+- **Integration** `medianDenoise()` in `CanvasView.tsx` (radius 1 = 3×3): Image ▸ Median Filter via the
+  shared `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): committed as an undoable
+  `Median filter` command, undo ran clean, console clean throughout. Impulse-removal is rigorously proven by
+  the unit test. Build clean; **1104 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT34 summary)
-**Twenty-three** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT35 summary)
+**Twenty-four** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2494,6 +2510,7 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
 **rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), **Sobel height-to-normal** (normal map),
-**Rudin–Osher–Fatemi total variation** (TV denoise), and **tonal crosshatching** (pencil sketch). Shared, tested integration helpers:
+**Rudin–Osher–Fatemi total variation** (TV denoise), **tonal crosshatching** (pencil sketch), and the
+**median rank filter** (impulse denoise). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.

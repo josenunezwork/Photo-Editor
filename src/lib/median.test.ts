@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+
+import { medianFilter, type MedianImage } from './median';
+
+function makeImage(
+  width: number,
+  height: number,
+  fill: (x: number, y: number) => [number, number, number, number],
+): MedianImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b, a] = fill(x, y);
+      const i = (y * width + x) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = a;
+    }
+  }
+  return { width, height, data };
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe('medianFilter', () => {
+  it('leaves a uniform image unchanged', () => {
+    const img = makeImage(20, 20, () => [100, 150, 60, 255]);
+    const out = medianFilter(img);
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      expect(out.data[p * 4]).toBe(100);
+      expect(out.data[p * 4 + 1]).toBe(150);
+      expect(out.data[p * 4 + 2]).toBe(60);
+    }
+  });
+
+  it('removes salt-and-pepper impulse noise', () => {
+    const rnd = mulberry32(17);
+    const base = 128;
+    const img = makeImage(40, 40, () => {
+      const roll = rnd();
+      let v = base;
+      if (roll < 0.1) v = 0; // pepper
+      else if (roll > 0.9) v = 255; // salt
+      return [v, v, v, 255];
+    });
+    let impulsesBefore = 0;
+    for (let p = 0; p < img.width * img.height; p += 1) {
+      const v = img.data[p * 4];
+      if (v === 0 || v === 255) impulsesBefore += 1;
+    }
+    expect(impulsesBefore).toBeGreaterThan(0);
+    const out = medianFilter(img, { radius: 1 });
+    // Most pixels return to the background; isolated impulses are deleted.
+    let restored = 0;
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      if (Math.abs(out.data[p * 4] - base) <= 2) restored += 1;
+    }
+    expect(restored).toBeGreaterThan(out.width * out.height * 0.9);
+  });
+
+  it('preserves a step edge (no blurring across it)', () => {
+    const img = makeImage(20, 12, (x) => {
+      const v = x < 10 ? 60 : 200;
+      return [v, v, v, 255];
+    });
+    const out = medianFilter(img, { radius: 1 });
+    for (let y = 1; y < 11; y += 1) {
+      // Interiors keep their exact region value (median of a same-region window).
+      expect(out.data[(y * 20 + 4) * 4]).toBe(60);
+      expect(out.data[(y * 20 + 15) * 4]).toBe(200);
+    }
+  });
+
+  it('preserves alpha and produces valid bytes', () => {
+    const img = makeImage(18, 18, (x, y) => [(x * 12) % 256, (y * 12) % 256, 90, x % 2 ? 128 : 255]);
+    const out = medianFilter(img);
+    for (let i = 0; i < out.data.length; i += 1) {
+      expect(out.data[i]).toBeGreaterThanOrEqual(0);
+      expect(out.data[i]).toBeLessThanOrEqual(255);
+    }
+    for (let p = 0; p < out.width * out.height; p += 1) {
+      expect(out.data[p * 4 + 3]).toBe(img.data[p * 4 + 3]);
+    }
+  });
+
+  it('is deterministic', () => {
+    const build = () => makeImage(24, 20, (x, y) => [(x * 7) % 256, (y * 9) % 256, ((x + y) * 5) % 256, 255]);
+    const a = medianFilter(build(), { radius: 2 });
+    const b = medianFilter(build(), { radius: 2 });
+    expect(Array.from(a.data)).toEqual(Array.from(b.data));
+  });
+});
