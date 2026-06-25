@@ -52,6 +52,11 @@ export function medianFilter(img: MedianImage, options: MedianOptions = {}): Med
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      // Leave fully-transparent pixels' RGB untouched (consistent with the sibling
+      // ops kuwahara/nlm/crosshatch/dither — straight-alpha layers carry meaningful
+      // hidden RGB under alpha 0).
+      if (data[o + 3] === 0) continue;
       let k = 0;
       for (let dy = -r; dy <= r; dy += 1) {
         let sy = y + dy;
@@ -63,17 +68,20 @@ export function medianFilter(img: MedianImage, options: MedianOptions = {}): Med
           if (sx < 0) sx = 0;
           else if (sx >= width) sx = width - 1;
           const i = (rowBase + sx) * 4;
+          // Skip transparent neighbours so their hidden RGB can't pollute the median
+          // of opaque pixels near a transparency boundary. The (opaque) centre pixel
+          // is always included, so k >= 1.
+          if (data[i + 3] === 0) continue;
           rBuf[k] = data[i];
           gBuf[k] = data[i + 1];
           bBuf[k] = data[i + 2];
           k += 1;
         }
       }
-      const o = (y * width + x) * 4;
-      out.data[o] = medianOf(rBuf, win);
-      out.data[o + 1] = medianOf(gBuf, win);
-      out.data[o + 2] = medianOf(bBuf, win);
-      // alpha preserved.
+      out.data[o] = medianOf(rBuf, k);
+      out.data[o + 1] = medianOf(gBuf, k);
+      out.data[o + 2] = medianOf(bBuf, k);
+      // alpha preserved. Fully-opaque layers are byte-identical (k === win always).
     }
   }
 

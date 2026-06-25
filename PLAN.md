@@ -2499,6 +2499,30 @@ toolkit (impulse vs Gaussian noise).
   `Median filter` command, undo ran clean, console clean throughout. Impulse-removal is rigorously proven by
   the unit test. Build clean; **1104 tests green**.
 
+## PT37 — Command-palette synonyms for the new ops  ✅
+Curated intent aliases in `src/lib/commandAliases.ts` for all 12 new algorithm ops so the Cmd+K palette
+surfaces them by what users type, not just the exact title: "oil paint"→Painterly, "newspaper"/"comic"→CMYK
+Halftone, "denoise"→the NLM/TV/Median/anisotropic family, "cartoon"→TV, "engraving"→Crosshatch, "salt
+pepper"→Median, "bump"→Normal Map, "charcoal"→Ink Sketch, "pointillism"→Stipple, "perona malik"→
+Edge-Preserving, "retinex"→Retinex. The palette command-builder (`MenuBar.tsx:1074`) already merges
+`commandAliasKeywords(title)`, so these flow in automatically. 3 new alias test blocks (every new op has
+aliases; intent words rank the right op; "denoise" surfaces the whole family). 21 alias tests green.
+
+### PT36 — Capstone adversarial audit (crosshatch + median + holistic integration sweep)  ✅
+5-agent audit (2 core probers + 2 holistic-sweep probers + 2-skeptic verification) over crosshatch/median
+and the wiring of all 13 new whole-layer ops → 11 concerns, **1 confirmed / 10 rejected**. The integration
+sweep found **zero wiring gaps** (every op present across import/callback/actions/deps/interface/menu-item/
+disabled-reason-title — independently re-confirmed by a direct menu↔disabled-reason title-parity diff). The
+verifiers correctly refuted: "crosshatch break makes 3 angle sets dead code" (the `break` only fires *after*
+a pixel is inked, so later sets still ink not-yet-inked pixels — graded density confirmed in-browser), the
+hypothetical dimension-change corruption, and crosshatch lineWidth-vs-spacing. The one confirmed (LOW):
+- **median.ts was alpha-blind** — the lone sibling missing the transparent-pixel guard (kuwahara/nlm/
+  crosshatch/dither all skip `alpha===0`; same class as the `cbdf0ac` Floyd-Steinberg fix). It gathered
+  transparent neighbours' hidden straight-RGB into the median (haloing opaque pixels at transparency edges)
+  and overwrote transparent pixels' RGB. Fixed: skip transparent output pixels (keep original RGB) AND skip
+  transparent samples when filling the window (the opaque centre is always included, so the window is never
+  empty); fully-opaque layers stay byte-identical. Regression test added. **1108 tests green.**
+
 ---
 ### Algorithm portfolio (PT7–PT35 summary)
 **Twenty-four** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

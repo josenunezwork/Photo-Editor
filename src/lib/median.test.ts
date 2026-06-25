@@ -93,6 +93,22 @@ describe('medianFilter', () => {
     }
   });
 
+  it('does not pull colour across a transparency boundary (alpha-aware)', () => {
+    // Opaque red pixel amid transparent-blue (hidden RGB) neighbours.
+    const W = 9;
+    const H = 9;
+    const img = makeImage(W, H, (x, y) => (x === 4 && y === 4 ? [255, 0, 0, 255] : [0, 0, 255, 0]));
+    const out = medianFilter(img, { radius: 1 });
+    const c = (4 * W + 4) * 4;
+    expect(out.data[c]).toBe(255); // red preserved, not bled to blue
+    expect(out.data[c + 1]).toBe(0);
+    expect(out.data[c + 2]).toBe(0);
+    // Transparent pixel keeps its hidden RGB untouched.
+    expect(out.data[0]).toBe(0);
+    expect(out.data[2]).toBe(255);
+    expect(out.data[3]).toBe(0);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(24, 20, (x, y) => [(x * 7) % 256, (y * 9) % 256, ((x + y) * 5) % 256, 255]);
     const a = medianFilter(build(), { radius: 2 });
