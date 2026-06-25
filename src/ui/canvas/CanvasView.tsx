@@ -54,6 +54,7 @@ import { bilateral } from '@/lib/bilateral';
 import { pixelSort } from '@/lib/pixelSort';
 import { medianCut } from '@/lib/medianCut';
 import { floydSteinbergDither } from '@/lib/floydSteinberg';
+import { slicMosaic } from '@/lib/slic';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2471,6 +2472,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const superpixelMosaic = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 }),
+      'Superpixel mosaic',
+      'Superpixel mosaic applied',
+      'Select an unlocked raster layer to abstract.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2864,6 +2874,7 @@ export function CanvasView() {
       pixelSortImage,
       quantizeColors,
       ditherImage,
+      superpixelMosaic,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2886,6 +2897,7 @@ export function CanvasView() {
     pixelSortImage,
     quantizeColors,
     ditherImage,
+    superpixelMosaic,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

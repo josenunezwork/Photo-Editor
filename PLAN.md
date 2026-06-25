@@ -2181,12 +2181,22 @@ diverging from median-cut). Fixed: the dither loop now `continue`s on `alpha ===
 pixels keep their RGB and never inject diffusion error. Added a regression test proving opaque output
 is independent of a transparent pixel's RGB. **1024 tests green.**
 
+## PT18 — SLIC superpixels (Superpixel Mosaic)  ✅
+A famous segmentation algorithm (Achanta et al., IEEE PAMI 2012) — a localised k-means in 5-D
+colour+xy space: grid-seeded cluster centres claim pixels in a 2S×2S window by `D = √(dc² + (ds·m/S)²)`
+(colour vs spatial compactness), iterate to perceptually uniform regions, recolour each pixel with its
+region's average → a clean abstract / stained-glass mosaic. `src/lib/slic.ts` + 5 unit tests (uniform
+no-op, gradient → far fewer flat colours, two-colour regions stay on their side, alpha/byte validity,
+determinism). Image ▸ Superpixel Mosaic via the shared `runWholeLayerPixelOp`, undoable. Verified
+in-browser — the gradient facets into superpixel regions; clean console. Build clean; **1029 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT17 summary)
-Ten famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT18 summary)
+Eleven famous image algorithms implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
-**pixel sort** (glitch), **median-cut** (quantize colors), and **Floyd–Steinberg** (dither). Shared,
-tested integration helpers: `fillSelectionRegion`/`runSelectionFill` (selection fills) and
-`runWholeLayerPixelOp` (whole-layer pixel ops). All on branch `pt7-pt8-content-aware`.
+**pixel sort** (glitch), **median-cut** (quantize colors), **Floyd–Steinberg** (dither), and **SLIC
+superpixels** (mosaic). Shared, tested integration helpers: `fillSelectionRegion`/`runSelectionFill`
+(selection fills) and `runWholeLayerPixelOp` (whole-layer pixel ops). All on branch
+`pt7-pt8-content-aware`.

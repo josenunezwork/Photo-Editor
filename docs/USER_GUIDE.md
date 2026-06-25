@@ -146,6 +146,8 @@ Available transform/image operations include:
   median-cut (the algorithm GIF encoders use), for a posterized/retro look. Undoable.
 - Dither (Floyd–Steinberg) (Image menu): reduces the active raster layer to an adaptive palette with
   error-diffusion dithering, so gradients become a fine stipple rather than hard bands. Undoable.
+- Superpixel Mosaic (Image menu): segments the active raster layer into SLIC superpixels and fills each
+  region with its average colour, producing an abstract stained-glass look. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
