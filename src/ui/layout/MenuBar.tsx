@@ -819,6 +819,7 @@ export function MenuBar() {
       title === 'Retinex (MSRCR)' ||
       title === 'Edge-Preserving Smooth (Anisotropic)' ||
       title === 'Stipple (Weighted Voronoi)' ||
+      title === 'Painterly (Anisotropic Kuwahara)' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -913,6 +914,7 @@ export function MenuBar() {
         { label: 'Retinex (MSRCR)', disabled: !canCutPixels, onSelect: () => actions?.retinexImage() },
         { label: 'Edge-Preserving Smooth (Anisotropic)', disabled: !canCutPixels, onSelect: () => actions?.anisotropicSmooth() },
         { label: 'Stipple (Weighted Voronoi)', disabled: !canCutPixels, onSelect: () => actions?.stippleImage() },
+        { label: 'Painterly (Anisotropic Kuwahara)', disabled: !canCutPixels, onSelect: () => actions?.oilPaintImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

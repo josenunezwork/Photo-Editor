@@ -98,7 +98,8 @@ export function anisotropicDiffusion(img: AnisotropicImage, options: Anisotropic
   if (width < 2 || height < 2) return out;
 
   const iterations = Math.max(1, Math.floor(options.iterations ?? 15));
-  const kappa = Math.max(1, options.kappa ?? 20);
+  let kappa = options.kappa ?? 20;
+  if (!Number.isFinite(kappa) || kappa < 1) kappa = 20; // guard NaN/0 (Math.max(1,NaN) is NaN)
   let lambda = options.lambda ?? 0.2;
   if (!(lambda > 0)) lambda = 0.2;
   if (lambda > 0.25) lambda = 0.25;

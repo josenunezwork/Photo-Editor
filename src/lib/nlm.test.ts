@@ -109,6 +109,19 @@ describe('nonLocalMeans', () => {
     }
   });
 
+  it('does not pull colour from fully-transparent neighbours (alpha-aware)', () => {
+    // Transparent-blue field (hidden RGB) with one opaque red pixel at the centre.
+    const W = 11;
+    const H = 11;
+    const img = makeImage(W, H, (x, y) => (x === 5 && y === 5 ? [255, 0, 0, 255] : [0, 0, 255, 0]));
+    const out = nonLocalMeans(img, { patchRadius: 2, searchRadius: 5, h: 32 });
+    const c = (5 * W + 5) * 4;
+    expect(out.data[c]).toBe(255); // red preserved, not bled to blue
+    expect(out.data[c + 1]).toBe(0);
+    expect(out.data[c + 2]).toBe(0);
+    expect(out.data[c + 3]).toBe(255);
+  });
+
   it('is deterministic', () => {
     const build = () => makeImage(28, 24, (x, y) => [(x * 7) % 256, (y * 9) % 256, ((x + y) * 5) % 256, 255]);
     const a = nonLocalMeans(build(), { searchRadius: 4 });

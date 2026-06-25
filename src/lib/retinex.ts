@@ -191,6 +191,12 @@ function simplestColorBalance(
 
   const span = 255 / (hiVal - loVal);
   for (let p = 0; p < n; p += 1) {
+    if (alphaBytes[p * 4 + 3] === 0) {
+      // Leave hidden RGB of transparent pixels untouched (they were excluded from
+      // the range/histogram stats above, so the stretch isn't defined for them).
+      out[p * 4 + channel] = original[p * 4 + channel];
+      continue;
+    }
     let v = (values[p] - loVal) * span;
     if (v < 0) v = 0;
     else if (v > 255) v = 255;
@@ -209,7 +215,7 @@ export function multiScaleRetinex(img: RetinexImage, options: RetinexOptions = {
 
   const scales = (options.scales ?? [15, 80, 250]).filter((s) => s > 0);
   if (scales.length === 0) return out;
-  const alpha = options.alpha ?? 125;
+  const alpha = Math.max(1e-3, options.alpha ?? 125); // keep log(alpha·(I+1)) finite
   const beta = options.beta ?? 46;
   const clip = Math.max(0, Math.min(20, options.clip ?? 1));
   const n = width * height;
