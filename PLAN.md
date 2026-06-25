@@ -2241,6 +2241,28 @@ across an edge are dissimilar → ~0 weight).
   gradient), undo ran clean, console clean throughout. The denoising power is rigorously proven by the unit
   test. Build clean; **1046 tests green**.
 
+## PT22 — Retinex (Multi-Scale Retinex with Color Restoration, MSRCR)  ✅
+A fifteenth from-scratch algorithm — the NASA Retinex, Jobson, Rahman & Woodell (IEEE TIP 1997). Land's
+Retinex theory models perceived colour as reflectance with the illumination divided out; an SSR estimates
+the illumination as a Gaussian surround and subtracts it in the log domain. MSRCR averages several surround
+scales (fine + coarse) and re-injects the original chromatic proportions via a colour-restoration factor —
+lifting shadow detail and neutralising colour casts (distinct from CLAHE's local-histogram equalize and
+Dehaze's dark-channel inversion).
+- **Pure core** `src/lib/retinex.ts`: per-channel `MSR = (1/N)Σ_n[log I − log(G_σn ⋆ I)]`, CRF
+  `β[log(αI_c) − log ΣI]`, combine, then a per-channel **"simplest colour balance"** (Limare et al., IPOL
+  2011) tail-clip stretch. The big surround (σ≈250) is infeasible as a direct Gaussian, so the surround uses
+  the standard **3×-box-blur fast-Gaussian approximation** (Kovesi/Wells), O(N) per scale regardless of σ.
+  Flat channels fall back to passthrough; histogram stats skip fully-transparent pixels; alpha preserved.
+  5 unit tests (flat image unchanged, **shadow detail lifted >1.8× by dividing out an illumination ramp**,
+  **neutral grayscale stays neutral** — no per-channel tint, alpha + byte validity, determinism).
+- **Integration** `retinexImage()` in `CanvasView.tsx` (scales 15/80/250, α 125, β 46, 1% clip): Image ▸
+  Retinex (MSRCR) via the shared `runWholeLayerPixelOp`, undoable, palette-registered with the precise
+  raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): the op produced a clearly
+  visible MSRCR result — vivid, range-expanded colours with casts neutralised (thumbnail updated),
+  committed as an undoable `Retinex` command, **undo restored the original gradient**, console clean
+  throughout. Build clean; **1051 tests green**.
+
 ---
 ### Algorithm portfolio (PT7–PT19 summary)
 Twelve famous image algorithms implemented from scratch this phase, each pure / deterministic /

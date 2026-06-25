@@ -1,0 +1,258 @@
+/**
+ * Multi-Scale Retinex with Color Restoration (MSRCR).
+ *
+ * Jobson, Rahman & Woodell, "A Multiscale Retinex for Bridging the Gap Between
+ * Color Images and the Human Observation of Scenes" (IEEE TIP 1997) — the NASA
+ * Retinex. Land's Retinex theory models perceived colour as reflectance with the
+ * illumination divided out. A Single-Scale Retinex estimates the illumination as a
+ * Gaussian surround and subtracts it in the log domain:
+ *
+ *     SSR_c = log(I_c) − log(G_σ ⋆ I_c)
+ *
+ * Multi-Scale Retinex averages several surround scales (fine + coarse) to balance
+ * dynamic-range compression against tonal rendition, and the Color Restoration
+ * factor re-injects the original chromatic proportions (MSR alone tends to grey
+ * out colour):
+ *
+ *     MSR_c   = (1/N) Σ_n [ log(I_c) − log(G_{σn} ⋆ I_c) ]
+ *     CRF_c   = β · [ log(α·I_c) − log(Σ_{c'} I_{c'}) ]
+ *     MSRCR_c = MSR_c · CRF_c
+ *
+ * followed by a per-channel "simplest colour balance" (Limare et al., IPOL 2011):
+ * clip a small percentage of each histogram tail and stretch to [0,255]. The big
+ * surround (σ≈250) makes a direct Gaussian infeasible, so the surround is computed
+ * with the standard 3×-box-blur fast-Gaussian approximation (Kovesi / Wells), which
+ * is O(N) per scale regardless of σ. The result lifts shadow detail and neutralises
+ * colour casts. Pure, deterministic, no GPU.
+ */
+
+export interface RetinexImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+export interface RetinexOptions {
+  /** Gaussian surround sigmas (px). Default [15, 80, 250] (fine / medium / coarse). */
+  scales?: number[];
+  /** Colour-restoration gain α. Default 125. */
+  alpha?: number;
+  /** Colour-restoration strength β. Default 46. */
+  beta?: number;
+  /** Histogram tail clip percent for the final stretch (each side). Default 1. */
+  clip?: number;
+}
+
+/** Kovesi's box sizes that approximate a Gaussian of the given sigma with n boxes. */
+function boxesForGauss(sigma: number, n: number): number[] {
+  const wIdeal = Math.sqrt((12 * sigma * sigma) / n + 1);
+  let wl = Math.floor(wIdeal);
+  if (wl % 2 === 0) wl -= 1;
+  const wu = wl + 2;
+  const mIdeal = (12 * sigma * sigma - n * wl * wl - 4 * n * wl - 3 * n) / (-4 * wl - 4);
+  const m = Math.round(mIdeal);
+  const sizes: number[] = [];
+  for (let i = 0; i < n; i += 1) sizes.push(i < m ? wl : wu);
+  return sizes;
+}
+
+/** Horizontal running-sum box blur with clamp-to-edge borders. */
+function boxBlurH(src: Float32Array, dst: Float32Array, w: number, h: number, r: number): void {
+  const norm = 1 / (2 * r + 1);
+  for (let y = 0; y < h; y += 1) {
+    const off = y * w;
+    let sum = 0;
+    for (let t = -r; t <= r; t += 1) {
+      let xx = t;
+      if (xx < 0) xx = 0;
+      else if (xx >= w) xx = w - 1;
+      sum += src[off + xx];
+    }
+    dst[off] = sum * norm;
+    for (let x = 1; x < w; x += 1) {
+      let add = x + r;
+      if (add >= w) add = w - 1;
+      let sub = x - r - 1;
+      if (sub < 0) sub = 0;
+      sum += src[off + add] - src[off + sub];
+      dst[off + x] = sum * norm;
+    }
+  }
+}
+
+/** Vertical running-sum box blur with clamp-to-edge borders. */
+function boxBlurV(src: Float32Array, dst: Float32Array, w: number, h: number, r: number): void {
+  const norm = 1 / (2 * r + 1);
+  for (let x = 0; x < w; x += 1) {
+    let sum = 0;
+    for (let t = -r; t <= r; t += 1) {
+      let yy = t;
+      if (yy < 0) yy = 0;
+      else if (yy >= h) yy = h - 1;
+      sum += src[yy * w + x];
+    }
+    dst[x] = sum * norm;
+    for (let y = 1; y < h; y += 1) {
+      let add = y + r;
+      if (add >= h) add = h - 1;
+      let sub = y - r - 1;
+      if (sub < 0) sub = 0;
+      sum += src[add * w + x] - src[sub * w + x];
+      dst[y * w + x] = sum * norm;
+    }
+  }
+}
+
+/** Fast Gaussian blur via 3 successive box blurs. Returns a new array. */
+function approxGaussianBlur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+  const boxes = boxesForGauss(sigma, 3);
+  let a = Float32Array.from(src);
+  const b = new Float32Array(w * h);
+  for (const size of boxes) {
+    const r = (size - 1) / 2;
+    if (r < 1) continue;
+    boxBlurH(a, b, w, h, r); // a -> b
+    boxBlurV(b, a, w, h, r); // b -> a
+  }
+  return a;
+}
+
+/**
+ * Per-channel "simplest colour balance": clip `clipPct`% of each tail (over the
+ * opaque pixels) and stretch to [0,255]. Degenerate (flat) channels fall back to
+ * the original bytes so a textureless image is left unchanged. Writes into `out`.
+ */
+function simplestColorBalance(
+  values: Float32Array,
+  n: number,
+  alphaBytes: Uint8ClampedArray,
+  original: Uint8ClampedArray,
+  channel: number,
+  out: Uint8ClampedArray,
+  clipPct: number,
+): void {
+  // Range over opaque pixels.
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  let countOpaque = 0;
+  for (let p = 0; p < n; p += 1) {
+    if (alphaBytes[p * 4 + 3] === 0) continue;
+    const v = values[p];
+    if (v < min) min = v;
+    if (v > max) max = v;
+    countOpaque += 1;
+  }
+
+  const writePassthrough = () => {
+    for (let p = 0; p < n; p += 1) out[p * 4 + channel] = original[p * 4 + channel];
+  };
+
+  if (countOpaque === 0 || !(max > min)) {
+    writePassthrough();
+    return;
+  }
+
+  // Histogram-based quantiles.
+  const bins = 4096;
+  const hist = new Int32Array(bins);
+  const scale = (bins - 1) / (max - min);
+  for (let p = 0; p < n; p += 1) {
+    if (alphaBytes[p * 4 + 3] === 0) continue;
+    let bin = Math.floor((values[p] - min) * scale);
+    if (bin < 0) bin = 0;
+    else if (bin >= bins) bin = bins - 1;
+    hist[bin] += 1;
+  }
+
+  const loTarget = (clipPct / 100) * countOpaque;
+  const hiTarget = (1 - clipPct / 100) * countOpaque;
+  let cum = 0;
+  let loBin = 0;
+  let hiBin = bins - 1;
+  let loSet = false;
+  for (let b = 0; b < bins; b += 1) {
+    cum += hist[b];
+    if (!loSet && cum > loTarget) {
+      loBin = b;
+      loSet = true;
+    }
+    if (cum >= hiTarget) {
+      hiBin = b;
+      break;
+    }
+  }
+
+  const loVal = min + loBin / scale;
+  const hiVal = min + hiBin / scale;
+  if (!(hiVal > loVal)) {
+    writePassthrough();
+    return;
+  }
+
+  const span = 255 / (hiVal - loVal);
+  for (let p = 0; p < n; p += 1) {
+    let v = (values[p] - loVal) * span;
+    if (v < 0) v = 0;
+    else if (v > 255) v = 255;
+    out[p * 4 + channel] = Math.round(v);
+  }
+}
+
+/**
+ * Apply MSRCR. Returns a new image; the input is not mutated and alpha is
+ * preserved.
+ */
+export function multiScaleRetinex(img: RetinexImage, options: RetinexOptions = {}): RetinexImage {
+  const { width, height, data } = img;
+  const out: RetinexImage = { width, height, data: new Uint8ClampedArray(data) };
+  if (width < 2 || height < 2) return out;
+
+  const scales = (options.scales ?? [15, 80, 250]).filter((s) => s > 0);
+  if (scales.length === 0) return out;
+  const alpha = options.alpha ?? 125;
+  const beta = options.beta ?? 46;
+  const clip = Math.max(0, Math.min(20, options.clip ?? 1));
+  const n = width * height;
+
+  // Split channels to float.
+  const chan: Float32Array[] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  for (let p = 0; p < n; p += 1) {
+    const i = p * 4;
+    chan[0][p] = data[i];
+    chan[1][p] = data[i + 1];
+    chan[2][p] = data[i + 2];
+  }
+
+  // Multi-scale retinex per channel (log domain), accumulate.
+  const msr: Float32Array[] = [new Float32Array(n), new Float32Array(n), new Float32Array(n)];
+  const invN = 1 / scales.length;
+  for (let c = 0; c < 3; c += 1) {
+    const logI = new Float32Array(n);
+    for (let p = 0; p < n; p += 1) logI[p] = Math.log(chan[c][p] + 1);
+    for (const sigma of scales) {
+      const blur = approxGaussianBlur(chan[c], width, height, sigma);
+      for (let p = 0; p < n; p += 1) {
+        msr[c][p] += (logI[p] - Math.log(blur[p] + 1)) * invN;
+      }
+    }
+  }
+
+  // Colour restoration and combination → MSRCR per channel.
+  const msrcr: Float32Array[] = [msr[0], msr[1], msr[2]];
+  for (let p = 0; p < n; p += 1) {
+    const sumI = chan[0][p] + chan[1][p] + chan[2][p] + 3; // (r+1)+(g+1)+(b+1)
+    const logSum = Math.log(sumI);
+    for (let c = 0; c < 3; c += 1) {
+      const crf = beta * (Math.log(alpha * (chan[c][p] + 1)) - logSum);
+      msrcr[c][p] = msr[c][p] * crf;
+    }
+  }
+
+  // Final per-channel stretch.
+  for (let c = 0; c < 3; c += 1) {
+    simplestColorBalance(msrcr[c], n, data, data, c, out.data, clip);
+  }
+  // alpha already copied from data in the out constructor.
+
+  return out;
+}
