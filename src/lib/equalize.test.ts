@@ -55,6 +55,19 @@ describe('equalize', () => {
     expect(max).toBeGreaterThanOrEqual(253);
   });
 
+  it('equalizes a single-row (1×N) layer instead of no-opping', () => {
+    // Global equalization has no 2-D neighbourhood need, so a 1px-tall strip
+    // (reachable via crop/seam-carve) must still equalize.
+    const img = makeImage(64, 1, (x) => {
+      const v = 100 + Math.round((x / 63) * 50);
+      return [v, v, v, 255];
+    });
+    const out = equalize(img);
+    const [min, max] = channelRange(out, 0);
+    expect(min).toBeLessThanOrEqual(2);
+    expect(max).toBeGreaterThanOrEqual(253);
+  });
+
   it('is monotonic per channel (preserves tonal ordering)', () => {
     const img = makeImage(64, 4, (x) => {
       const v = 40 + Math.round((x / 63) * 160);

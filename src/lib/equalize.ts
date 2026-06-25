@@ -25,8 +25,11 @@ export interface EqualizeImage {
 export function equalize(img: EqualizeImage): EqualizeImage {
   const { width, height, data } = img;
   const out: EqualizeImage = { width, height, data: new Uint8ClampedArray(data) };
-  if (width < 2 || height < 2) return out;
   const n = width * height;
+  // Global per-channel equalization needs no 2-D neighbourhood, so (unlike the
+  // grid/neighbourhood ops) a 1×N or N×1 layer is perfectly valid — only bail on a
+  // genuinely empty image. The denom<=0 branch below handles single-value channels.
+  if (n === 0) return out;
 
   for (let c = 0; c < 3; c += 1) {
     // Histogram over opaque pixels.
