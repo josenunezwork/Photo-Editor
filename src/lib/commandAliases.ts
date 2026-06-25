@@ -150,6 +150,20 @@ const COMMAND_ALIASES: Record<string, string> = {
   'chromatic aberration': 'rgb shift fringe lens dispersion',
   kaleidoscope: 'mirror symmetry repeat',
 
+  // From-scratch whole-layer algorithm ops (Image menu)
+  'ink sketch (xdog)': 'ink charcoal line art drawing outline pen xdog difference of gaussians stylize',
+  'denoise (non-local means)': 'denoise noise reduction clean grain nlm non local means smooth',
+  'retinex (msrcr)': 'retinex msrcr shadow lift dynamic range color constancy enhance haze contrast tone',
+  'edge-preserving smooth (anisotropic)': 'smooth denoise edge preserving anisotropic diffusion perona malik blur',
+  'stipple (weighted voronoi)': 'stipple dots pointillism pen ink voronoi stippling dotwork',
+  'painterly (anisotropic kuwahara)': 'oil paint painterly kuwahara brush strokes artistic painting',
+  'cmyk halftone': 'halftone dots print newspaper comic cmyk rosette process color screen',
+  'canny edges': 'edge detect outline contour canny lines edges',
+  'normal map': 'normal map bump relief height displacement tangent 3d game texture',
+  'total variation denoise': 'denoise noise total variation rof cartoon flatten smooth chambolle',
+  'crosshatch sketch': 'crosshatch hatching pencil pen ink sketch engraving lines drawing',
+  'median filter': 'median denoise salt pepper impulse noise dust hot pixel rank despeckle',
+
   // Select
   all: 'select everything whole',
   none: 'deselect clear drop',

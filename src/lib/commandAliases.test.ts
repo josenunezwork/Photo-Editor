@@ -135,3 +135,47 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('zzzznotacommand')).toHaveLength(0);
   });
 });
+
+describe('whole-layer algorithm op aliases', () => {
+  const ops = [
+    'Ink Sketch (XDoG)',
+    'Denoise (Non-Local Means)',
+    'Retinex (MSRCR)',
+    'Edge-Preserving Smooth (Anisotropic)',
+    'Stipple (Weighted Voronoi)',
+    'Painterly (Anisotropic Kuwahara)',
+    'CMYK Halftone',
+    'Canny Edges',
+    'Normal Map',
+    'Total Variation Denoise',
+    'Crosshatch Sketch',
+    'Median Filter',
+  ];
+  const commands: PaletteCommand[] = ops.map((t) => makeCommand(t, 'Image', commandAliasKeywords(t)));
+  const titlesFor = (q: string) => rankPaletteCommands(commands, q).map((m) => m.command.title);
+
+  it('curates aliases for every new op', () => {
+    for (const t of ops) expect(commandAliasKeywords(t)).toBeDefined();
+  });
+
+  it('surfaces ops by intent words', () => {
+    expect(titlesFor('charcoal')).toContain('Ink Sketch (XDoG)');
+    expect(titlesFor('non local means')).toContain('Denoise (Non-Local Means)');
+    expect(titlesFor('perona malik')).toContain('Edge-Preserving Smooth (Anisotropic)');
+    expect(titlesFor('pointillism')).toContain('Stipple (Weighted Voronoi)');
+    expect(titlesFor('oil paint')).toContain('Painterly (Anisotropic Kuwahara)');
+    expect(titlesFor('newspaper')).toContain('CMYK Halftone');
+    expect(titlesFor('bump')).toContain('Normal Map');
+    expect(titlesFor('cartoon')).toContain('Total Variation Denoise');
+    expect(titlesFor('engraving')).toContain('Crosshatch Sketch');
+    expect(titlesFor('salt pepper')).toContain('Median Filter');
+  });
+
+  it('surfaces the denoise family for "denoise"', () => {
+    const titles = titlesFor('denoise');
+    expect(titles).toContain('Denoise (Non-Local Means)');
+    expect(titles).toContain('Total Variation Denoise');
+    expect(titles).toContain('Median Filter');
+    expect(titles).toContain('Edge-Preserving Smooth (Anisotropic)');
+  });
+});
