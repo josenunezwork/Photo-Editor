@@ -827,6 +827,7 @@ export function MenuBar() {
       title === 'Crosshatch Sketch' ||
       title === 'Median Filter' ||
       title === 'Pixel Art' ||
+      title === 'Equalize' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -929,6 +930,7 @@ export function MenuBar() {
         { label: 'Crosshatch Sketch', disabled: !canCutPixels, onSelect: () => actions?.crosshatchImage() },
         { label: 'Median Filter', disabled: !canCutPixels, onSelect: () => actions?.medianDenoise() },
         { label: 'Pixel Art', disabled: !canCutPixels, onSelect: () => actions?.pixelArtImage() },
+        { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

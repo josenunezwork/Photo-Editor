@@ -176,6 +176,8 @@ Available transform/image operations include:
   noise (dust, hot pixels) while preserving edges. Undoable.
 - Pixel Art (Image menu): box-downscales the active raster layer to a small grid, reduces it to an adaptive
   palette (median-cut), and nearest-neighbour upscales it for a crisp retro low-resolution look. Undoable.
+- Equalize (Image menu): global per-channel histogram equalization remaps tones through the CDF to maximise
+  contrast (the standard GIMP/Photoshop Equalize, distinct from the local CLAHE). Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.

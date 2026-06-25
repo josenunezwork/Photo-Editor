@@ -2540,9 +2540,27 @@ coarse grid and a limited palette.
   `Pixel art` command, **undo restored the original gradient**, console clean throughout. Build clean;
   **1113 tests green**.
 
+## PT39 — Equalize (global histogram equalization)  ✅
+A twenty-sixth from-scratch op and a standard missing command (GIMP Colors ▸ Auto ▸ Equalize, Photoshop
+Image ▸ Adjustments ▸ Equalize). Each channel's cumulative histogram is used as the tone curve, remapping
+values so the output histogram is as flat as possible — maximising global contrast. Distinct from CLAHE
+(per-tile, contrast-limited) and Auto Levels (linear black/white-point stretch): this is a single nonlinear
+per-channel CDF remap.
+- **Pure core** `src/lib/equalize.ts`: per-channel histogram (over opaque pixels) → CDF → LUT
+  `255·(cdf−cdfMin)/(total−cdfMin)`, identity fallback for a flat channel (div-by-zero guard). Monotonic, so
+  tonal ordering is preserved; alpha-aware (transparent pixels excluded from the histogram and left
+  untouched). 5 unit tests (uniform no-op, **low-contrast spreads to the full range**, **monotonic per
+  channel**, alpha + transparent-passthrough + byte validity, determinism).
+- **Integration** `equalizeImage()` in `CanvasView.tsx`: Image ▸ Equalize via the shared
+  `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled reason +
+  "histogram/contrast" synonyms.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): expanded per-channel
+  contrast/saturation (deeper blues, brighter yellows), committed as an undoable `Equalize` command, **undo
+  restored the original gradient**, console clean throughout. Build clean; **1118 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT38 summary)
-**Twenty-five** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT39 summary)
+**Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2552,6 +2570,7 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
 **rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), **Sobel height-to-normal** (normal map),
 **Rudin–Osher–Fatemi total variation** (TV denoise), **tonal crosshatching** (pencil sketch), and the
-**median rank filter** (impulse denoise), and **downscale + median-cut pixel art**. Shared, tested integration helpers:
+**median rank filter** (impulse denoise), **downscale + median-cut pixel art**, and **global histogram
+equalization**. Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
