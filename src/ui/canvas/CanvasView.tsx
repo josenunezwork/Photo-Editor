@@ -66,6 +66,7 @@ import { halftoneCmyk } from '@/lib/halftoneCmyk';
 import { canny } from '@/lib/canny';
 import { normalMap } from '@/lib/normalMap';
 import { totalVariationDenoise } from '@/lib/totalVariation';
+import { crosshatch } from '@/lib/crosshatch';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2591,6 +2592,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const crosshatchImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => crosshatch(img, { spacing: 5, lineWidth: 1.2 }),
+      'Crosshatch',
+      'Crosshatch sketch applied',
+      'Select an unlocked raster layer to sketch.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2996,6 +3006,7 @@ export function CanvasView() {
       cannyEdges,
       generateNormalMap,
       tvDenoise,
+      crosshatchImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3030,6 +3041,7 @@ export function CanvasView() {
     cannyEdges,
     generateNormalMap,
     tvDenoise,
+    crosshatchImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

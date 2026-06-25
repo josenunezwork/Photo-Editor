@@ -171,6 +171,8 @@ estimated working-set size, so regressions are visible while you edit.
   map for real-time bump/relief lighting. *(Image ▸ Normal Map)*
 - **Total Variation Denoise** — the ROF variational denoiser (Chambolle projection) removes noise while
   keeping edges crisp, flattening regions for a clean near-cartoon finish. *(Image ▸ Total Variation Denoise)*
+- **Crosshatch Sketch** — tonal pen-and-ink crosshatching builds shade from the density of overlaid hatch
+  line sets at classic engraving angles. *(Image ▸ Crosshatch Sketch)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to

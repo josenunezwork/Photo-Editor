@@ -62,6 +62,7 @@ export interface CanvasActions {
   cannyEdges: () => void;
   generateNormalMap: () => void;
   tvDenoise: () => void;
+  crosshatchImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;
