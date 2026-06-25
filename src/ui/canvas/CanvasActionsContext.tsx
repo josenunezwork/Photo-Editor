@@ -51,6 +51,7 @@ export interface CanvasActions {
   quantizeColors: () => void;
   ditherImage: () => void;
   superpixelMosaic: () => void;
+  lowPolyImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;

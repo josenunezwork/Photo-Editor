@@ -813,6 +813,7 @@ export function MenuBar() {
       title === 'Quantize Colors' ||
       title === 'Dither (Floyd–Steinberg)' ||
       title === 'Superpixel Mosaic' ||
+      title === 'Low Poly' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -901,6 +902,7 @@ export function MenuBar() {
         { label: 'Quantize Colors', disabled: !canCutPixels, onSelect: () => actions?.quantizeColors() },
         { label: 'Dither (Floyd–Steinberg)', disabled: !canCutPixels, onSelect: () => actions?.ditherImage() },
         { label: 'Superpixel Mosaic', disabled: !canCutPixels, onSelect: () => actions?.superpixelMosaic() },
+        { label: 'Low Poly', disabled: !canCutPixels, onSelect: () => actions?.lowPolyImage() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

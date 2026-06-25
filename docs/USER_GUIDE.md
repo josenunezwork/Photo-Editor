@@ -148,6 +148,8 @@ Available transform/image operations include:
   error-diffusion dithering, so gradients become a fine stipple rather than hard bands. Undoable.
 - Superpixel Mosaic (Image menu): segments the active raster layer into SLIC superpixels and fills each
   region with its average colour, producing an abstract stained-glass look. Undoable.
+- Low Poly (Image menu): renders the active raster layer as faceted low-poly art by Delaunay-
+  triangulating scattered feature points and flat-filling each triangle. Undoable.
 - Flip horizontal/vertical.
 - Rotate 90 degrees clockwise/counter-clockwise where enabled.
 - Flatten image.
