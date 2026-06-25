@@ -2200,6 +2200,26 @@ cloud → ~2N valid-index triangles, <3 points → none, uniform no-op, full cov
 determinism). Image ▸ Low Poly via the shared `runWholeLayerPixelOp`, undoable. Verified in-browser —
 the gradient + text render as clean faceted triangles; clean console. Build clean; **1036 tests green**.
 
+## PT20 — Ink Sketch (XDoG — eXtended Difference-of-Gaussians)  ✅
+A thirteenth from-scratch algorithm and a genuinely better stylizer than the existing single-Sobel
+Sketch/Edge-Detect: Winnemöller, Kyprianidis & Olsen, "XDoG: An eXtended difference-of-Gaussians
+compendium" (Computers & Graphics 2012; building on Winnemöller's 2006 *Real-Time Video Abstraction*).
+The difference of two Gaussians of the luminance approximates the Laplacian — firing on edges/fine
+detail while **ignoring smooth gradients** — and the "extended" form sharpens the response then runs it
+through a soft `tanh` threshold to produce hand-drawn **ink / charcoal line art** rather than a hard
+binary edge map.
+- **Pure core** `src/lib/xdog.ts`: Rec.709 luminance -> separable Gaussian blur (clamp-to-edge, radius
+  ceil(3 sigma)) at sigma and k*sigma -> sharpened DoG `S = (1+p)*G_s - p*G_ks` -> continuous XDoG
+  threshold `T = S>=eps ? 1 : 1+tanh(phi*(S-eps))` -> grayscale ink (R=G=B), alpha preserved. 5 unit
+  tests (uniform -> flat grayscale, **smooth bright ramp stays white** — the DoG signature, a thin dark
+  feature is inked as a line, alpha + byte validity, determinism).
+- **Integration** `inkSketch()` in `CanvasView.tsx`: Image ▸ Ink Sketch (XDoG) via the shared
+  `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample: with the Base gradient raster layer active, the op
+  rendered a clean black-and-white ink drawing (bright paper + soft inked edges, layer thumbnail
+  confirmed), committed as an undoable `Ink sketch` command, **undo restored the original colour
+  gradient**, console clean throughout. Build clean; **1041 tests green**.
+
 ---
 ### Algorithm portfolio (PT7–PT19 summary)
 Twelve famous image algorithms implemented from scratch this phase, each pure / deterministic /

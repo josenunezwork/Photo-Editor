@@ -56,6 +56,7 @@ import { medianCut } from '@/lib/medianCut';
 import { floydSteinbergDither } from '@/lib/floydSteinberg';
 import { slicMosaic } from '@/lib/slic';
 import { lowPoly } from '@/lib/lowPoly';
+import { xdog } from '@/lib/xdog';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2491,6 +2492,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const inkSketch = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => xdog(img, { sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
+      'Ink sketch',
+      'Ink sketch (XDoG) applied',
+      'Select an unlocked raster layer to ink.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2886,6 +2896,7 @@ export function CanvasView() {
       ditherImage,
       superpixelMosaic,
       lowPolyImage,
+      inkSketch,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2910,6 +2921,7 @@ export function CanvasView() {
     ditherImage,
     superpixelMosaic,
     lowPolyImage,
+    inkSketch,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
