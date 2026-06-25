@@ -69,6 +69,7 @@ import { totalVariationDenoise } from '@/lib/totalVariation';
 import { crosshatch } from '@/lib/crosshatch';
 import { medianFilter } from '@/lib/median';
 import { pixelArt } from '@/lib/pixelArt';
+import { equalize } from '@/lib/equalize';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2621,6 +2622,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const equalizeImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => equalize(img),
+      'Equalize',
+      'Histogram equalization applied',
+      'Select an unlocked raster layer to equalize.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -3029,6 +3039,7 @@ export function CanvasView() {
       crosshatchImage,
       medianDenoise,
       pixelArtImage,
+      equalizeImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3066,6 +3077,7 @@ export function CanvasView() {
     crosshatchImage,
     medianDenoise,
     pixelArtImage,
+    equalizeImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

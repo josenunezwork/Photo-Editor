@@ -177,6 +177,8 @@ estimated working-set size, so regressions are visible while you edit.
   preserving edges. *(Image ▸ Median Filter)*
 - **Pixel Art** — box-downscale to a small grid, reduce to an adaptive palette (median-cut), and
   nearest-neighbour upscale for a crisp retro low-resolution look. *(Image ▸ Pixel Art)*
+- **Equalize** — global per-channel histogram equalization remaps tones via the CDF to maximise contrast.
+  *(Image ▸ Equalize)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
