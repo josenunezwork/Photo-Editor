@@ -2454,9 +2454,29 @@ smoothers.
   console clean throughout. The denoising/TV-minimisation is rigorously proven by the unit tests. Build
   clean; **1093 tests green**.
 
+## PT34 — Crosshatch pencil sketch  ✅
+A twenty-third from-scratch op — pen-and-ink / pencil **crosshatching**, where tone is built from the
+DENSITY of overlaid line sets rather than shading: bright areas stay blank, and as a region darkens,
+successive hatch sets are added at the classic engraving angles (one → diagonal, two → crosshatch, then
+horizontal + vertical) until the darkest tones read as a dense mesh. A distinct NPR from the contour
+stylizers (XDoG ink, Canny) and dot stylizers (stipple, halftone) — here the marks are oriented strokes
+whose count encodes luminance.
+- **Pure core** `src/lib/crosshatch.ts`: per-pixel luma vs descending thresholds selects how many hatch
+  sets are active; a pixel inks if it lies within `lineWidth` of a line of any active set (projection
+  modulo `spacing`). Bi-tonal ink-on-paper, alpha preserved (transparent pixels pass through). 6 unit tests
+  (bright → blank, dark → dense, **darker regions get more ink**, strictly bi-tonal output, alpha +
+  transparent-passthrough + byte validity, determinism).
+- **Integration** `crosshatchImage()` in `CanvasView.tsx` (spacing 5, lineWidth 1.2): Image ▸ Crosshatch
+  Sketch via the shared `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked
+  disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): rendered classic pencil
+  crosshatching with **luminance-graded hatch density** (dense overlaid sets in the dark corner, thinning to
+  single-direction hatch, to blank paper in the bright corner), committed as an undoable `Crosshatch`
+  command, **undo restored the original gradient**, console clean throughout. Build clean; **1099 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT32 summary)
-**Twenty-two** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT34 summary)
+**Twenty-three** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2465,6 +2485,6 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
 **rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), **Sobel height-to-normal** (normal map),
-and **Rudin–Osher–Fatemi total variation** (TV denoise). Shared, tested integration helpers:
+**Rudin–Osher–Fatemi total variation** (TV denoise), and **tonal crosshatching** (pencil sketch). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
