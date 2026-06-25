@@ -65,6 +65,7 @@ import { anisotropicKuwahara } from '@/lib/kuwahara';
 import { halftoneCmyk } from '@/lib/halftoneCmyk';
 import { canny } from '@/lib/canny';
 import { normalMap } from '@/lib/normalMap';
+import { totalVariationDenoise } from '@/lib/totalVariation';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2581,6 +2582,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const tvDenoise = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => totalVariationDenoise(img, { lambda: 14, iterations: 40 }),
+      'Total variation denoise',
+      'Total-variation denoise applied',
+      'Select an unlocked raster layer to denoise.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2985,6 +2995,7 @@ export function CanvasView() {
       halftoneImage,
       cannyEdges,
       generateNormalMap,
+      tvDenoise,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3018,6 +3029,7 @@ export function CanvasView() {
     halftoneImage,
     cannyEdges,
     generateNormalMap,
+    tvDenoise,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

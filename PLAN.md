@@ -2434,9 +2434,29 @@ texture for real-time bump/relief lighting.
   undoable `Normal map` command, **undo restored the original gradient**, console clean throughout. Build
   clean; **1086 tests green**.
 
+## PT32 — Total Variation denoise (ROF / Chambolle)  ✅
+A twenty-second from-scratch algorithm — the landmark variational denoiser, Rudin, Osher & Fatemi (Physica D
+1992), solved with Chambolle's dual projection (JMIV 2004). Minimising `λ·TV(u) + ½‖u−f‖²` with an L¹
+gradient prior removes noise while permitting sharp discontinuities, so edges survive and flat regions
+become piecewise-constant — a clean, faintly cartoon look distinct from the Gaussian/NLM/anisotropic
+smoothers.
+- **Pure core** `src/lib/totalVariation.ts`: the Chambolle fixed-point on the dual field
+  `pⁿ⁺¹ = (pⁿ + τ∇(div pⁿ − f/λ)) / (1 + τ|∇(div pⁿ − f/λ)|)`, then `u = f − λ·div p`. Forward-difference
+  gradient with Neumann (no-flux) borders + its exact backward-difference adjoint divergence (the far-edge
+  dual components provably stay 0); `τ = 1/8` for guaranteed convergence; per-channel; alpha preserved.
+  5 unit tests (uniform no-op, **TV minimised >2× AND noise variance halved**, **strong edge preserved**
+  while each side flattens, alpha + byte validity, determinism).
+- **Integration** `tvDenoise()` in `CanvasView.tsx` (λ 14, 40 iterations): Image ▸ Total Variation Denoise
+  via the shared `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled
+  reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): committed as an undoable
+  `Total variation denoise` command (canvas intact, gentle piecewise-flat smoothing), undo ran clean,
+  console clean throughout. The denoising/TV-minimisation is rigorously proven by the unit tests. Build
+  clean; **1093 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT31 summary)
-**Twenty-one** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT32 summary)
+**Twenty-two** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2444,7 +2464,7 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 (mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
-**rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), and **Sobel height-to-normal**
-(normal map). Shared, tested integration helpers:
+**rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), **Sobel height-to-normal** (normal map),
+and **Rudin–Osher–Fatemi total variation** (TV denoise). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.
