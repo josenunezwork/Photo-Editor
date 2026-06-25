@@ -2558,6 +2558,18 @@ per-channel CDF remap.
   contrast/saturation (deeper blues, brighter yellows), committed as an undoable `Equalize` command, **undo
   restored the original gradient**, console clean throughout. Build clean; **1118 tests green**.
 
+### PT40 — Adversarial audit of PT38/PT39 (+ fix)  ✅
+3-prober + 2-skeptic audit over pixelArt/equalize + integration → 5 concerns, **1 confirmed / (1 no-defect
+confirmation) / 3 rejected**. The verifiers cleared pixelArt's `cell<=1` early-return and grid mapping
+(dimensionally + behaviourally correct), and re-confirmed equalize's CDF/cdfMin/denom edge cases are
+div-by-zero-safe. The one confirmed (LOW):
+- **equalize no-op'd on 1×N / N×1 layers.** The shared `width<2 || height<2` guard (required for the
+  grid/neighbourhood ops) is over-broad for *global* histogram equalization, which needs no 2-D
+  neighbourhood — so a 1px line/strip (reachable via crop-to-selection / seam carving) got a no-op Equalize
+  that still pushed an undo step. Fixed: relax equalize's guard to the genuinely-empty case (`n === 0`); the
+  `denom<=0` identity branch already covers single-value channels independently of dimensions. Regression
+  test (a 1×64 strip now equalizes to the full range) added. **1119 tests green.**
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
