@@ -63,6 +63,7 @@ import { anisotropicDiffusion } from '@/lib/anisotropic';
 import { stipple } from '@/lib/stipple';
 import { anisotropicKuwahara } from '@/lib/kuwahara';
 import { halftoneCmyk } from '@/lib/halftoneCmyk';
+import { canny } from '@/lib/canny';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2561,6 +2562,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const cannyEdges = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => canny(img, { sigma: 1.2, highPercentile: 0.7, lowRatio: 0.4 }),
+      'Canny edges',
+      'Canny edge detection applied',
+      'Select an unlocked raster layer for edge detection.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2963,6 +2973,7 @@ export function CanvasView() {
       stippleImage,
       oilPaintImage,
       halftoneImage,
+      cannyEdges,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2994,6 +3005,7 @@ export function CanvasView() {
     stippleImage,
     oilPaintImage,
     halftoneImage,
+    cannyEdges,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,

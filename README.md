@@ -165,6 +165,8 @@ estimated working-set size, so regressions are visible while you edit.
   organic oil-paint look whose brush strokes follow image contours. *(Image ▸ Painterly)*
 - **CMYK Halftone** — four rotated process-colour dot screens composite to an authentic offset-print /
   comic-book rosette. *(Image ▸ CMYK Halftone)*
+- **Canny Edges** — the textbook edge detector (Gaussian → Sobel → non-maximum suppression → hysteresis)
+  renders crisp, connected, single-pixel contours. *(Image ▸ Canny Edges)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
