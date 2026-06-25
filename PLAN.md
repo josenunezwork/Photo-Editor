@@ -2397,9 +2397,26 @@ connected, single-pixel-wide contours through its four canonical stages.
   contours on black tracing the layer texture, committed as an undoable `Canny edges` command, **undo
   restored the original gradient**, console clean throughout. Build clean; **1080 tests green**.
 
+## PT31 — Normal Map generator  ✅
+A twenty-first from-scratch op — height-from-luminance normal mapping (the texture-authoring trick in
+Photoshop's *Generate Normal Map* and GIMP's normalmap plugin). The image luminance is treated as a height
+field, the slope is estimated with Sobel gradients, and the tangent-space normal n = normalize(−s·dx,
+−s·dy, 1) is packed into RGB with the usual [-1,1]→[0,1] encoding — the familiar lavender-blue normal
+texture for real-time bump/relief lighting.
+- **Pure core** `src/lib/normalMap.ts`: Sobel slope on the luminance height field (clamp-to-edge), per-pixel
+  normalize + pack, with a `strength` (bump) control and an `invert` (dark-is-high) flag. Alpha preserved.
+  6 unit tests (flat → neutral (128,128,255), height ramp → consistent X tilt, **nz always ≥ 0** (B≥128, no
+  inward normals), invert flips the tilt, alpha + byte validity, determinism).
+- **Integration** `generateNormalMap()` in `CanvasView.tsx` (strength 2): Image ▸ Normal Map via the shared
+  `runWholeLayerPixelOp`, undoable, palette-registered with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): produced the characteristic
+  lavender-blue normal map (near-neutral on the smooth gradient, tilting on slopes), committed as an
+  undoable `Normal map` command, **undo restored the original gradient**, console clean throughout. Build
+  clean; **1086 tests green**.
+
 ---
-### Algorithm portfolio (PT7–PT29 summary)
-**Twenty** famous image algorithms implemented from scratch this phase, each pure / deterministic /
+### Algorithm portfolio (PT7–PT31 summary)
+**Twenty-one** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
 unit-tested / in-browser-verified / adversarially audited: **seam carving** (content-aware scale),
 **PatchMatch** (content-aware fill), **CLAHE** (adaptive equalize), **Poisson/Laplace** (smooth fill),
 **Dark Channel Prior** (dehaze), **Reinhard lαβ** (match color), **bilateral** (surface blur),
@@ -2407,7 +2424,7 @@ unit-tested / in-browser-verified / adversarially audited: **seam carving** (con
 (mosaic), **Bowyer–Watson Delaunay** (low poly), **XDoG** (ink sketch), **Non-Local Means** (denoise),
 **MSRCR Retinex**, **Perona–Malik anisotropic diffusion** (edge-preserving smooth),
 **weighted Voronoi / Lloyd CVT** (stipple), **anisotropic Kuwahara** (painterly),
-**rotated-screen CMYK halftone** (offset print), and **Canny** (edge detection). Shared, tested
-integration helpers:
+**rotated-screen CMYK halftone** (offset print), **Canny** (edge detection), and **Sobel height-to-normal**
+(normal map). Shared, tested integration helpers:
 `fillSelectionRegion`/`runSelectionFill` (selection fills) and `runWholeLayerPixelOp` (whole-layer
 pixel ops). All on branch `pt7-pt8-content-aware`.

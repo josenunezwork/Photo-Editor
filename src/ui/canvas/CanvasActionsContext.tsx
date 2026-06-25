@@ -60,6 +60,7 @@ export interface CanvasActions {
   oilPaintImage: () => void;
   halftoneImage: () => void;
   cannyEdges: () => void;
+  generateNormalMap: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;

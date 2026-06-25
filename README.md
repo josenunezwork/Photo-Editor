@@ -167,6 +167,8 @@ estimated working-set size, so regressions are visible while you edit.
   comic-book rosette. *(Image ▸ CMYK Halftone)*
 - **Canny Edges** — the textbook edge detector (Gaussian → Sobel → non-maximum suppression → hysteresis)
   renders crisp, connected, single-pixel contours. *(Image ▸ Canny Edges)*
+- **Normal Map** — treats luminance as a height field and packs Sobel slopes into a tangent-space normal
+  map for real-time bump/relief lighting. *(Image ▸ Normal Map)*
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to

@@ -64,6 +64,7 @@ import { stipple } from '@/lib/stipple';
 import { anisotropicKuwahara } from '@/lib/kuwahara';
 import { halftoneCmyk } from '@/lib/halftoneCmyk';
 import { canny } from '@/lib/canny';
+import { normalMap } from '@/lib/normalMap';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2571,6 +2572,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const generateNormalMap = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => normalMap(img, { strength: 2 }),
+      'Normal map',
+      'Normal map generated',
+      'Select an unlocked raster layer for the normal map.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2974,6 +2984,7 @@ export function CanvasView() {
       oilPaintImage,
       halftoneImage,
       cannyEdges,
+      generateNormalMap,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -3006,6 +3017,7 @@ export function CanvasView() {
     oilPaintImage,
     halftoneImage,
     cannyEdges,
+    generateNormalMap,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
