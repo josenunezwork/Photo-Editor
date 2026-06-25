@@ -1,0 +1,147 @@
+/**
+ * Non-Local Means denoising.
+ *
+ * Buades, Coll & Morel, "A non-local algorithm for image denoising" (CVPR 2005).
+ * Unlike a bilateral filter (PT14 Surface Blur), which weights neighbours by the
+ * similarity of a *single* pixel, NLM weights every neighbour q in a search window
+ * by the similarity of the whole *patch* around it to the patch around p:
+ *
+ *     NL[u](p) = (1/Z(p)) Σ_q w(p,q)·u(q),   w(p,q) = exp(−‖N_p − N_q‖² / h²)
+ *
+ * Averaging many self-similar patches cancels noise while preserving texture and
+ * edges (patches across an edge are dissimilar, so they get ~0 weight). The naive
+ * form is O(N · |search| · |patch|); this implementation uses the standard
+ * **integral-image** acceleration (Darbon et al. 2008): for each displacement t in
+ * the search window it builds a summed-area table of the per-pixel squared
+ * difference image, so every patch SSD becomes an O(1) box query — dropping the
+ * patch factor to O(N · |search|). The centre pixel takes the max neighbour weight
+ * (Buades' standard trick) to avoid self-domination. Pure, deterministic, no GPU.
+ */
+
+export interface NlmImage {
+  width: number;
+  height: number;
+  data: Uint8ClampedArray;
+}
+
+export interface NlmOptions {
+  /** Patch radius r (patch is (2r+1)²). Clamped >= 1. Default 2 (5×5). */
+  patchRadius?: number;
+  /** Search-window radius R. Clamped >= 1. Default 5 (11×11). */
+  searchRadius?: number;
+  /** Filter strength h (per-channel difference units): higher = smoother. Default 32. */
+  h?: number;
+}
+
+function clampInt(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/**
+ * Denoise an image with Non-Local Means. Returns a new image; the input is not
+ * mutated and alpha is preserved.
+ */
+export function nonLocalMeans(img: NlmImage, options: NlmOptions = {}): NlmImage {
+  const { width, height, data } = img;
+  const out: NlmImage = { width, height, data: new Uint8ClampedArray(data) };
+  if (width < 2 || height < 2) return out;
+
+  const r = Math.max(1, Math.floor(options.patchRadius ?? 2));
+  const R = Math.max(1, Math.floor(options.searchRadius ?? 5));
+  const h = Math.max(0.0001, options.h ?? 32);
+  const h2 = h * h;
+  const n = width * height;
+
+  // Per-pixel accumulators (RGB weighted sums, total weight, and the max neighbour
+  // weight so the centre pixel can take it).
+  const accR = new Float64Array(n);
+  const accG = new Float64Array(n);
+  const accB = new Float64Array(n);
+  const wsum = new Float64Array(n);
+  const wmax = new Float64Array(n);
+
+  // Reused per-displacement scratch buffers.
+  const diff = new Float64Array(n); // squared difference image S
+  const iw = width + 1;
+  const ih = height + 1;
+  const integral = new Float64Array(iw * ih); // summed-area table of S
+  const patchArea = (2 * r + 1) * (2 * r + 1);
+
+  for (let dy = -R; dy <= R; dy += 1) {
+    for (let dx = -R; dx <= R; dx += 1) {
+      if (dx === 0 && dy === 0) continue;
+
+      // S(p) = Σ_c (u_c(p) − u_c(clamp(p+t)))²  (clamp-to-edge sampling at borders).
+      for (let y = 0; y < height; y += 1) {
+        const sy = clampInt(y + dy, 0, height - 1);
+        for (let x = 0; x < width; x += 1) {
+          const sx = clampInt(x + dx, 0, width - 1);
+          const i = (y * width + x) * 4;
+          const j = (sy * width + sx) * 4;
+          const er = data[i] - data[j];
+          const eg = data[i + 1] - data[j + 1];
+          const eb = data[i + 2] - data[j + 2];
+          diff[y * width + x] = er * er + eg * eg + eb * eb;
+        }
+      }
+
+      // Integral image of S.
+      for (let y = 1; y < ih; y += 1) {
+        let rowSum = 0;
+        const rowBase = y * iw;
+        const prevBase = (y - 1) * iw;
+        const srcBase = (y - 1) * width;
+        for (let x = 1; x < iw; x += 1) {
+          rowSum += diff[srcBase + (x - 1)];
+          integral[rowBase + x] = integral[prevBase + x] + rowSum;
+        }
+      }
+
+      // Per-pixel patch SSD via box query, weight, and accumulate the shifted pixel.
+      for (let y = 0; y < height; y += 1) {
+        const y0 = clampInt(y - r, 0, height);
+        const y1 = clampInt(y + r + 1, 0, height);
+        const sy = clampInt(y + dy, 0, height - 1);
+        for (let x = 0; x < width; x += 1) {
+          const x0 = clampInt(x - r, 0, width);
+          const x1 = clampInt(x + r + 1, 0, width);
+          const area = (x1 - x0) * (y1 - y0);
+          const sum =
+            integral[y1 * iw + x1] -
+            integral[y0 * iw + x1] -
+            integral[y1 * iw + x0] +
+            integral[y0 * iw + x0];
+          // Mean per-channel squared difference over the patch.
+          const ssd = sum / (area * 3);
+          const weight = Math.exp(-ssd / h2);
+
+          const p = y * width + x;
+          const sx = clampInt(x + dx, 0, width - 1);
+          const j = (sy * width + sx) * 4;
+          accR[p] += weight * data[j];
+          accG[p] += weight * data[j + 1];
+          accB[p] += weight * data[j + 2];
+          wsum[p] += weight;
+          if (weight > wmax[p]) wmax[p] = weight;
+        }
+      }
+    }
+  }
+
+  // Centre pixel takes the max neighbour weight; normalize.
+  for (let p = 0; p < n; p += 1) {
+    const i = p * 4;
+    const cw = wmax[p];
+    const wtotal = wsum[p] + cw;
+    if (wtotal <= 0) {
+      // No valid neighbours (degenerate). Keep original RGB.
+      continue;
+    }
+    out.data[i] = Math.round((accR[p] + cw * data[i]) / wtotal);
+    out.data[i + 1] = Math.round((accG[p] + cw * data[i + 1]) / wtotal);
+    out.data[i + 2] = Math.round((accB[p] + cw * data[i + 2]) / wtotal);
+    // alpha preserved.
+  }
+
+  return out;
+}

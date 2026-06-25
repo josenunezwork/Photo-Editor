@@ -53,6 +53,7 @@ export interface CanvasActions {
   superpixelMosaic: () => void;
   lowPolyImage: () => void;
   inkSketch: () => void;
+  denoiseImage: () => void;
   matchColorToBelow: () => void;
   cropToSelection: () => void;
   flattenImage: () => void;

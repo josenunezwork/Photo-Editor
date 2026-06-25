@@ -57,6 +57,7 @@ import { floydSteinbergDither } from '@/lib/floydSteinberg';
 import { slicMosaic } from '@/lib/slic';
 import { lowPoly } from '@/lib/lowPoly';
 import { xdog } from '@/lib/xdog';
+import { nonLocalMeans } from '@/lib/nlm';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2501,6 +2502,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const denoiseImage = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => nonLocalMeans(img, { patchRadius: 2, searchRadius: 5, h: 32 }),
+      'Non-local means denoise',
+      'Denoise applied',
+      'Select an unlocked raster layer to denoise.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2897,6 +2907,7 @@ export function CanvasView() {
       superpixelMosaic,
       lowPolyImage,
       inkSketch,
+      denoiseImage,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2922,6 +2933,7 @@ export function CanvasView() {
     superpixelMosaic,
     lowPolyImage,
     inkSketch,
+    denoiseImage,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
