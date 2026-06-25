@@ -2263,6 +2263,27 @@ Dehaze's dark-channel inversion).
   committed as an undoable `Retinex` command, **undo restored the original gradient**, console clean
   throughout. Build clean; **1051 tests green**.
 
+## PT23 — Edge-Preserving Smooth (Anisotropic diffusion, Perona–Malik)  ✅
+A sixteenth from-scratch algorithm — Perona & Malik's anisotropic diffusion (IEEE PAMI 1990), the
+nonlinear-PDE foundation of edge-aware smoothing and scale-space. Isotropic diffusion is just a Gaussian
+blur (smooths edges too); Perona–Malik makes the diffusion coefficient a function of the local gradient so
+diffusion **stops at edges** — flat regions dissolve noise while high-contrast boundaries are barely
+touched.
+- **Pure core** `src/lib/anisotropic.ts`: explicit Euler step on the 4-neighbourhood
+  `I⁺ = I + λ·Σ_d g(∇_d)·∇_d` with `g(s)=exp(−(s/K)²)`, λ≤¼ for stability, clamp-to-edge (no-flux)
+  borders, per-channel, alpha preserved. The conductance is read from a **precomputed LUT over the squared
+  gradient** so the inner loop does zero transcendental calls (proactively addressing the per-neighbour-exp
+  performance pattern the PT14 audit flagged on the bilateral filter). 5 unit tests (uniform no-op, **>40%
+  noise-variance drop** on a flat region, **strong edge preserved** while each side smooths, alpha + byte
+  validity, determinism).
+- **Integration** `anisotropicSmooth()` in `CanvasView.tsx` (15 iterations, K 20, λ 0.2): Image ▸
+  Edge-Preserving Smooth (Anisotropic) via the shared `runWholeLayerPixelOp`, undoable, palette-registered
+  with the precise raster/locked disabled reason.
+- **Verified in-browser** on the layered sample (Base gradient raster layer): committed as an undoable
+  `Anisotropic diffusion` command (canvas intact, gentle edge-aware smoothing), undo ran clean, console
+  clean throughout. The edge-preserving property is rigorously proven by the unit tests. Build clean;
+  **1056 tests green**.
+
 ---
 ### Algorithm portfolio (PT7–PT19 summary)
 Twelve famous image algorithms implemented from scratch this phase, each pure / deterministic /

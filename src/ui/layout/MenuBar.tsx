@@ -817,6 +817,7 @@ export function MenuBar() {
       title === 'Ink Sketch (XDoG)' ||
       title === 'Denoise (Non-Local Means)' ||
       title === 'Retinex (MSRCR)' ||
+      title === 'Edge-Preserving Smooth (Anisotropic)' ||
       title === 'Match Color to Layer Below'
     ) {
       if (!activeLayer || activeLayer.type !== 'raster') {
@@ -909,6 +910,7 @@ export function MenuBar() {
         { label: 'Ink Sketch (XDoG)', disabled: !canCutPixels, onSelect: () => actions?.inkSketch() },
         { label: 'Denoise (Non-Local Means)', disabled: !canCutPixels, onSelect: () => actions?.denoiseImage() },
         { label: 'Retinex (MSRCR)', disabled: !canCutPixels, onSelect: () => actions?.retinexImage() },
+        { label: 'Edge-Preserving Smooth (Anisotropic)', disabled: !canCutPixels, onSelect: () => actions?.anisotropicSmooth() },
         { label: '-' },
         { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
         { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },

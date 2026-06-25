@@ -59,6 +59,7 @@ import { lowPoly } from '@/lib/lowPoly';
 import { xdog } from '@/lib/xdog';
 import { nonLocalMeans } from '@/lib/nlm';
 import { multiScaleRetinex } from '@/lib/retinex';
+import { anisotropicDiffusion } from '@/lib/anisotropic';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -2521,6 +2522,15 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
+  const anisotropicSmooth = useCallback(() => {
+    runWholeLayerPixelOp(
+      (img) => anisotropicDiffusion(img, { iterations: 15, kappa: 20, lambda: 0.2 }),
+      'Anisotropic diffusion',
+      'Edge-preserving smoothing applied',
+      'Select an unlocked raster layer to smooth.',
+    );
+  }, [runWholeLayerPixelOp]);
+
   const matchColorToBelow = useCallback(() => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
@@ -2919,6 +2929,7 @@ export function CanvasView() {
       inkSketch,
       denoiseImage,
       retinexImage,
+      anisotropicSmooth,
       matchColorToBelow,
       cropToSelection,
       flattenImage,
@@ -2946,6 +2957,7 @@ export function CanvasView() {
     inkSketch,
     denoiseImage,
     retinexImage,
+    anisotropicSmooth,
     matchColorToBelow,
     cutPixelsToClipboard,
     createNewDocument,
