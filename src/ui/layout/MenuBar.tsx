@@ -2642,7 +2642,7 @@ export function MenuBar() {
               ) : (
                 <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
               )}
-              <span className="hidden xl:inline">{experienceToggle.currentLabel}</span>
+              <span className="hidden min-[1120px]:inline">{experienceToggle.currentLabel}</span>
             </button>
           </Tooltip>
           {experienceMode === 'pro' ? (
