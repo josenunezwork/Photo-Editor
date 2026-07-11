@@ -102,7 +102,7 @@ export function StatusBar() {
           <StatusValue className="text-secondary" meta={zoomMeta} />
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Next</span>
+          <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
         <div className="ml-auto flex min-w-0 shrink items-center gap-3 border-l border-border pl-3">

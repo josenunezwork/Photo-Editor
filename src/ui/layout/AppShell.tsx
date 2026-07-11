@@ -2,6 +2,7 @@ import { Minimize2, PanelsLeftRight } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { CanvasView } from '@/ui/canvas/CanvasView';
+import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { AutomationBridge } from '@/ui/automation/AutomationBridge';
 import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
@@ -67,6 +68,10 @@ export function AppShell() {
             >
               {zenMode ? null : <Toolbar />}
               <CanvasView />
+              <div
+                className="pointer-events-none absolute inset-0 z-20"
+                id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
+              />
               {zenMode ? (
                 <ZenModeChrome onExit={() => setZenMode(false)} />
               ) : showPanels ? (

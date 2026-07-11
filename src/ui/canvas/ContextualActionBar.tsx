@@ -1,0 +1,157 @@
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
+
+import { ChevronDown, MoreHorizontal, Sparkles } from 'lucide-react';
+import { clsx } from 'clsx';
+
+import {
+  contextualActionBarDisclosureMeta,
+  contextualActionBarItemMetas,
+  contextualActionBarMoreActionsMeta,
+  contextualActionBarSuggestionCountLabel,
+} from '@/lib/contextualActionBar';
+import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
+import { SHORTCUTS } from '@/lib/keymap';
+import { Tooltip } from '@/ui/primitives';
+
+export const CONTEXTUAL_ACTION_BAR_PORTAL_ID = 'contextual-action-bar-portal';
+
+interface ContextualActionBarProps {
+  collapsed: boolean;
+  commandCount: number;
+  onCollapsedChange: (collapsed: boolean) => void;
+  onMoreActions: () => void;
+  onRun: (suggestion: ContextualCommandSuggestion) => void;
+  panelOffset: number;
+  suggestions: readonly ContextualCommandSuggestion[];
+}
+
+type ContextualActionBarStyle = CSSProperties & {
+  '--contextual-action-right': string;
+};
+
+export function ContextualActionBar({
+  collapsed,
+  commandCount,
+  onCollapsedChange,
+  onMoreActions,
+  onRun,
+  panelOffset,
+  suggestions,
+}: ContextualActionBarProps) {
+  const collapsedDisclosureRef = useRef<HTMLButtonElement>(null);
+  const expandedDisclosureRef = useRef<HTMLButtonElement>(null);
+  const previousCollapsedRef = useRef(collapsed);
+  const actionMetas = contextualActionBarItemMetas(suggestions);
+  const disclosureMeta = contextualActionBarDisclosureMeta(collapsed);
+  const moreActionsMeta = contextualActionBarMoreActionsMeta(commandCount, SHORTCUTS.commandPalette);
+  const placementStyle: ContextualActionBarStyle = {
+    '--contextual-action-right': panelOffset.toString() + 'px',
+  };
+
+  useLayoutEffect(() => {
+    if (previousCollapsedRef.current === collapsed) {
+      return;
+    }
+
+    previousCollapsedRef.current = collapsed;
+    (collapsed ? collapsedDisclosureRef.current : expandedDisclosureRef.current)?.focus();
+  }, [collapsed]);
+
+  if (collapsed) {
+    return (
+      <div
+        className="pointer-events-none fixed bottom-[calc(var(--statusbar-h)+96px)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[var(--contextual-action-right)]"
+        style={placementStyle}
+      >
+        <Tooltip content={disclosureMeta.tooltip} side="top">
+          <button
+            aria-expanded={disclosureMeta.ariaExpanded}
+            aria-label={disclosureMeta.ariaLabel}
+            className="focus-ring pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-accent-muted bg-panel/95 px-3 text-[11px] font-medium text-accent-hover shadow-xl shadow-black/25 backdrop-blur-md transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover"
+            data-contextual-action-bar-collapsed="true"
+            onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
+            ref={collapsedDisclosureRef}
+            type="button"
+          >
+            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            {contextualActionBarSuggestionCountLabel(actionMetas.length)}
+          </button>
+        </Tooltip>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="pointer-events-none fixed bottom-[calc(var(--statusbar-h)+96px)] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-12 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[var(--contextual-action-right)]"
+      style={placementStyle}
+    >
+      <section
+        aria-label="Suggested canvas actions"
+        className="pointer-events-auto flex min-w-0 max-w-[760px] flex-1 items-stretch gap-1 rounded-lg border border-border bg-panel/95 p-1.5 shadow-xl shadow-black/25 backdrop-blur-md"
+        data-contextual-action-bar="true"
+      >
+        <div className="hidden w-[54px] shrink-0 flex-col items-center justify-center rounded-md border border-accent-muted bg-accent-muted/20 text-accent-hover lg:flex">
+          <Sparkles aria-hidden="true" className="h-4 w-4" />
+          <span className="mt-0.5 text-[9px] font-semibold uppercase tracking-wide">Next</span>
+        </div>
+
+        {actionMetas.map((action, index) => (
+          <Tooltip content={action.tooltip} key={'contextual-action-slot-' + index.toString()} side="top">
+            <button
+              aria-label={action.ariaLabel}
+              className={clsx(
+                'focus-ring group min-w-0 rounded-md border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
+                action.emphasis === 'primary'
+                  ? 'flex flex-[1.35] border-accent-muted bg-accent-muted/25 text-primary hover:bg-accent-muted/40'
+                  : 'hidden flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary md:flex',
+              )}
+              data-contextual-action={action.id}
+              onClick={() => onRun(action.suggestion)}
+              type="button"
+            >
+              <span className="flex min-w-0 flex-1 flex-col justify-center">
+                <span className="truncate text-[11px] font-medium">{action.label}</span>
+                {action.emphasis === 'primary' ? (
+                  <span className="mt-0.5 hidden truncate text-[9px] leading-3 text-muted xl:block">
+                    {action.rationale}
+                  </span>
+                ) : null}
+              </span>
+              {action.shortcut ? (
+                <kbd className="numeric ml-2 hidden shrink-0 self-center rounded border border-border bg-panel px-1 py-0.5 text-[9px] leading-none text-muted xl:inline">
+                  {action.shortcut}
+                </kbd>
+              ) : null}
+            </button>
+          </Tooltip>
+        ))}
+
+        <Tooltip content={moreActionsMeta.tooltip} side="top">
+          <button
+            aria-label={moreActionsMeta.ariaLabel}
+            className="focus-ring flex h-auto shrink-0 items-center gap-1 rounded-md border border-border bg-input px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={onMoreActions}
+            type="button"
+          >
+            <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">More</span>
+          </button>
+        </Tooltip>
+
+        <Tooltip content={disclosureMeta.tooltip} side="top">
+          <button
+            aria-expanded={disclosureMeta.ariaExpanded}
+            aria-label={disclosureMeta.ariaLabel}
+            className="focus-ring grid w-7 shrink-0 place-items-center rounded-md border border-transparent text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+            onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
+            ref={expandedDisclosureRef}
+            type="button"
+          >
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
+        </Tooltip>
+      </section>
+    </div>
+  );
+}

@@ -40,6 +40,7 @@ interface CommandPaletteProps {
   experienceMode: ExperienceMode;
   hasDocument: boolean;
   onOpenChange: (open: boolean) => void;
+  onReturnFocus?: () => void;
 }
 
 const LIST_ID = 'command-palette-list';
@@ -79,6 +80,7 @@ export function CommandPalette({
   experienceMode,
   hasDocument,
   onOpenChange,
+  onReturnFocus,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -224,6 +226,14 @@ export function CommandPalette({
         <DialogPrimitive.Content
           aria-label={experienceMode === 'essentials' ? 'Command center' : 'Command palette'}
           className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
+          onCloseAutoFocus={(event) => {
+            if (!onReturnFocus) {
+              return;
+            }
+
+            event.preventDefault();
+            onReturnFocus();
+          }}
           onKeyDown={handleKeyDown}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
