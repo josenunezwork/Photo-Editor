@@ -1,8 +1,10 @@
-import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
+import { PANEL_DOCK_DEFAULT_WIDTH, visiblePanelDockPanelIds, type PanelDockPanelId } from './panelDock';
+import { experienceModeOption, type ExperienceMode } from './experienceMode';
 import { workspaceResetSummary } from './workspaceReset';
 
 export interface WorkspaceSummaryInput {
   collapsedPanels: Record<PanelDockPanelId, boolean>;
+  experienceMode: ExperienceMode;
   panelWidth: number;
   showPanels: boolean;
   showPixelGrid: boolean;
@@ -71,10 +73,13 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
 }
 
 export function workspaceSummaryPayload(input: WorkspaceSummaryInput): WorkspaceSummaryPayload {
+  const visiblePanels = new Set(visiblePanelDockPanelIds(input.experienceMode));
   const expandedPanels = PANEL_ORDER
+    .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => !input.collapsedPanels[panel])
     .map((panel) => PANEL_LABELS[panel]);
   const collapsedPanels = PANEL_ORDER
+    .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => input.collapsedPanels[panel])
     .map((panel) => PANEL_LABELS[panel]);
   const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;
@@ -83,6 +88,7 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
     successMessage: 'Copied workspace summary.',
     text: [
       'Workspace summary',
+      'Experience: ' + experienceModeOption(input.experienceMode).label,
       'Panel dock: ' + visibilityLabel(input.showPanels),
       'Panel width: ' + formatPanelWidth(input.panelWidth),
       'Expanded panels: ' + formatPanelList(expandedPanels),

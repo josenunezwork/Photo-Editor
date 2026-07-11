@@ -23,6 +23,7 @@ function editorStatus(hasDocument: boolean): AutomationEditorStatus {
           width: 640,
         }
       : null,
+    experienceMode: 'essentials',
     hasDocument,
     history: {
       redoCount: 0,

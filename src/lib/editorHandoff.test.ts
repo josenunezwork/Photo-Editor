@@ -31,6 +31,7 @@ function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHa
     viewport: { zoom: 1, panX: 0, panY: 0 },
     workspace: {
       collapsedPanels,
+      experienceMode: 'essentials',
       panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
       showPanels: true,
       showPixelGrid: false,
@@ -99,6 +100,7 @@ describe('editorHandoffPayload', () => {
           ...collapsedPanels,
           navigator: false,
         },
+        experienceMode: 'pro',
         panelWidth: 352,
         showPanels: true,
         showPixelGrid: true,

@@ -1,8 +1,10 @@
 import { normalizeHexColor } from './color';
+import { experienceModeOption, type ExperienceMode } from './experienceMode';
 
 export interface PreferencesSummaryInput {
   backgroundColor: string;
   canResetWorkspace: boolean;
+  experienceMode: ExperienceMode;
   foregroundColor: string;
   showPanels: boolean;
   showPixelGrid: boolean;
@@ -18,12 +20,14 @@ function colorPart(label: string, color: string): string {
 export function preferencesSummary({
   backgroundColor,
   canResetWorkspace,
+  experienceMode,
   foregroundColor,
   showPanels,
   showPixelGrid,
   showRulers,
 }: PreferencesSummaryInput): string {
   return [
+    experienceModeOption(experienceMode).label + ' workspace',
     'Rulers ' + (showRulers ? 'on' : 'off'),
     'Pixel grid ' + (showPixelGrid ? 'on' : 'off'),
     'Panels ' + (showPanels ? 'shown' : 'hidden'),

@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1655_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1678_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -43,6 +43,12 @@ color operations, spatial filters, selections, and color management all follow d
 | **100%** client-side · installable PWA · works offline | Native .gimpshop project round-trip |
 
 <sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full Vitest suite.</sub>
+
+The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
+workspace with every precision and automation surface visible. This is progressive disclosure, not
+a reduced-capability edition: documents, history, file formats, shortcuts, menu commands, the command
+palette, and automation all use the same underlying engine in both workspaces. Switch at any time from
+the top-bar mode control, View menu, or Preferences without changing the open document.
 
 ## Why this is hard
 
@@ -118,6 +124,11 @@ estimated working-set size, so regressions are visible while you edit.
 ## Highlights
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
+- **Essentials / Pro workspaces** — Essentials keeps the core tools, four everyday dock panels, guided
+  start choices, and a contextual next-step status line in view; Pro discloses the complete toolbar,
+  Automation, Scopes, Navigator, full diagnostics, and the top-bar handoff control. Fresh installs start
+  in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
+  workflows do not lose visible controls.
 - **Automation recipes** — repeatable designer loops for social variants, product cleanup, thumbnails,
   watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
   and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live

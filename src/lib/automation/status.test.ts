@@ -14,6 +14,7 @@ describe('automation editor status', () => {
       customRecipeCount: 2,
       dirty: false,
       document: null,
+      experienceMode: 'essentials',
       foregroundColor: '#ffffff',
       history: createHistoryState(),
       savedProjectName: null,
@@ -21,6 +22,7 @@ describe('automation editor status', () => {
     });
 
     expect(status.hasDocument).toBe(false);
+    expect(status.experienceMode).toBe('essentials');
     expect(status.canRunRecipes).toBe(false);
     expect(status.document).toBeNull();
     expect(status.guides).toEqual({ count: 0, snapping: true, visible: true });
@@ -45,6 +47,7 @@ describe('automation editor status', () => {
       customRecipeCount: 1,
       dirty: true,
       document,
+      experienceMode: 'pro',
       foregroundColor: '#eeeeee',
       history,
       savedProjectName: 'agent-proof.gimpshop',
@@ -54,6 +57,7 @@ describe('automation editor status', () => {
     });
 
     expect(status.hasDocument).toBe(true);
+    expect(status.experienceMode).toBe('pro');
     expect(status.canRunRecipes).toBe(true);
     expect(status.document).toMatchObject({ height: 240, name: 'Agent proof', width: 320 });
     expect(status.activeLayer).toMatchObject({ name: 'Background', type: 'raster', visible: true });

@@ -180,9 +180,11 @@ function PanelDockResizeHandle({
 }
 
 function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
+  const experienceMode = useEditorStore((state) => state.experienceMode);
+
   return (
     <div className="absolute right-2 top-3 z-30">
-      <Tooltip content={panelDockRestoreTooltip()} side="left">
+      <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
           className="border-border bg-panel/95 shadow-xl shadow-black/20 backdrop-blur-sm"
           label={panelDockRestoreLabel()}

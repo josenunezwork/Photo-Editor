@@ -67,6 +67,20 @@ Variant queue entries can be compact variable objects or named jobs:
       { "name": "Launch B", "variables": { "headline": "Launch B", "accent": "#ef4444", "suffix": "launch-b" } }
     ]
 
+## Workspace Experience And Automation
+
+Essentials and Pro are presentation modes over the same automation runtime. `getStatus()` and automation run
+status include `experienceMode` so an operator can describe the visible workspace, but the value is not a
+permission, trust, or capability signal. Recipes, function tools, semantic editor-command ids, validation,
+history, and mutation proofs behave the same in both modes.
+
+Essentials hides the large Automation dock panel and the top-bar handoff button while keeping
+`AutomationBridge`, the universal editor-command registry, DOM events, visible menu commands, command-palette
+commands, and `window.gimpshopAutomation` mounted. Operators can switch the visible surface through the top-bar
+mode control, Edit > Preferences, or the deterministic View commands **Use Essentials Workspace** and **Use Pro
+Workspace**. Automation must never treat Pro as additional authority; destructive, external, clipboard, and
+human-present safeguards still come from each command's safety metadata.
+
 ## LLM Use
 
 LLMs should generate JSON that matches AUTOMATION_RECIPE_SCHEMA and call the equivalent of gimpshop.validate_recipe before asking a browser session to run it.
@@ -85,7 +99,9 @@ The editor exposes the same artifacts in three places:
 
 Browser agents should run the OpenAI preflight status before live provider calls. It returns capabilities plus a recommended next action, so mock proof, source-image edit readiness, current-image edit readiness, and live provider readiness stay distinct without exposing secret material.
 
-The Automation panel includes an AI Edit block marked with `data-automation-openai-harness="ready"`. It is a client-side OpenAI Responses API harness: paste an OpenAI API key for the current browser session, choose a model, enter a natural-language edit instruction, optionally choose a PNG/JPEG/WebP source image in the AI Edit block, and click Run AI Edit. The direct picker is exposed through `data-automation-openai-source-file` and `data-automation-openai-source-file-name`; the last run's source-image label is exposed through `data-automation-openai-run-source-image-name`; and the Markdown report includes a `Source image` line so browser agents can prove which file was used. The default model is `gpt-5-mini`; override it only when the target key/account supports another Responses API model. The key is stored only in `sessionStorage` under `gimpshop:openaiAutomationApiKey`; the model name is stored in `localStorage` under `gimpshop:openaiAutomationModel`.
+In Pro, the Automation panel includes an AI Edit block marked with `data-automation-openai-harness="ready"`.
+Switch to Pro when a human needs the panel; browser APIs and Agent Command transports remain active in Essentials.
+It is a client-side OpenAI Responses API harness: paste an OpenAI API key for the current browser session, choose a model, enter a natural-language edit instruction, optionally choose a PNG/JPEG/WebP source image in the AI Edit block, and click Run AI Edit. The direct picker is exposed through `data-automation-openai-source-file` and `data-automation-openai-source-file-name`; the last run's source-image label is exposed through `data-automation-openai-run-source-image-name`; and the Markdown report includes a `Source image` line so browser agents can prove which file was used. The default model is `gpt-5-mini`; override it only when the target key/account supports another Responses API model. The key is stored only in `sessionStorage` under `gimpshop:openaiAutomationApiKey`; the model name is stored in `localStorage` under `gimpshop:openaiAutomationModel`.
 
 The harness lives in `src/lib/automation/openaiHarness.ts`, with browser-specific run helpers in `src/lib/automation/openaiBrowser.ts`. It sends the existing API-safe function tool definitions to OpenAI, strips internal manifest metadata before the request, sets `store: false` on Responses requests, parses `function_call` response items, converts them through `automationToolCallToAgentCommand`, then dispatches the validated Agent Command through the browser event bridge. For simple single-operation edits, the tool set includes `gimpshop_apply_photo_action`; for compound edits, the model can still call recipe tools that include `apply-photo-action`, look presets, text layers, export steps, and operator notes. When a document is open, the browser helper attempts a compositor snapshot first and falls back to a DOM canvas capture before attaching a downsampled PNG as a Responses `input_image` data URL, so the model can use visual context while still producing editable GIMPshop commands. The panel shows a compact run summary in `data-automation-openai-harness-result="ready"`, mirrors the last executed command into the existing Agent Command textarea, exposes verification state through `data-automation-openai-mock-verification` plus `data-automation-openai-live-verification`, and can copy or download a Markdown AI Edit report through `data-automation-openai-report-copy="ready"` and `data-automation-openai-report-download="ready"`. Browser run summaries, smoke JSON, and `automation:openai-edit` CLI reports include `mutationProofs`, with applied step counts, document/export evidence, and validation status for each OpenAI tool call. Successful panel reports also include a `Run Metadata` JSON block with response ids, tool names, rounds, command count, tool-call count, and image-context source so browser agents can parse audit data without scraping prose. The generated Markdown is also exposed at `data-automation-openai-report-text="ready"` so browser-agent smoke tests can verify the handoff content without relying on clipboard readback.
 

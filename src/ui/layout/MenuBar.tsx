@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
-import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
@@ -51,7 +51,15 @@ import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
+import { visiblePanelDockPanelIds } from '@/lib/panelDock';
 import { ACCENT_PRESETS, appearanceSummary, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import {
+  EXPERIENCE_MODE_OPTIONS,
+  experienceModeOption,
+  experienceModeSummary,
+  experienceModeToggleMeta,
+  type ExperienceMode,
+} from '@/lib/experienceMode';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import {
@@ -92,6 +100,7 @@ const panelLabels: Record<PanelId, string> = {
   navigator: 'Navigator',
 };
 const panelIds = Object.keys(panelLabels) as PanelId[];
+const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator']);
 
 function saveTextFile(fileName: string, text: string): void {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
@@ -328,8 +337,10 @@ export function MenuBar() {
   const setAllPanelsCollapsed = useEditorStore((state) => state.setAllPanelsCollapsed);
   const togglePanel = useEditorStore((state) => state.togglePanel);
   const appearance = useEditorStore((state) => state.appearance);
+  const experienceMode = useEditorStore((state) => state.experienceMode);
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
   const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
+  const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -448,8 +459,8 @@ export function MenuBar() {
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ collapsedPanels, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
-    [collapsedPanels, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    () => workspaceResetSummary({ collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+    [collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const pendingResetWorkspace = resetWorkspaceDialogOpen ? currentWorkspaceResetSummary : null;
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
@@ -469,8 +480,9 @@ export function MenuBar() {
     () => (flattenImageDialogOpen ? flattenImageSummary(document) : null),
     [document, flattenImageDialogOpen],
   );
-  const allPanelsCollapsed = Object.values(collapsedPanels).every(Boolean);
-  const allPanelsExpanded = Object.values(collapsedPanels).every((collapsed) => !collapsed);
+  const visiblePanelIds = visiblePanelDockPanelIds(experienceMode);
+  const allPanelsCollapsed = visiblePanelIds.every((panel) => collapsedPanels[panel]);
+  const allPanelsExpanded = visiblePanelIds.every((panel) => !collapsedPanels[panel]);
   const canvasSizeHint = document
     ? canvasResizeSummary({
         anchor: canvasAnchor,
@@ -645,6 +657,7 @@ export function MenuBar() {
 
     if (!workspaceResetSummary({
       collapsedPanels: state.collapsedPanels,
+      experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
       showPerfHud: state.showPerfHud,
@@ -1148,6 +1161,7 @@ export function MenuBar() {
       viewport: state.viewport,
       workspace: {
         collapsedPanels: state.collapsedPanels,
+        experienceMode: state.experienceMode,
         panelWidth: state.panelWidth,
         showPanels: state.showPanels,
         showPixelGrid: state.showPixelGrid,
@@ -1295,6 +1309,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
     const payload = workspaceSummaryPayload({
       collapsedPanels: state.collapsedPanels,
+      experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
       showPixelGrid: state.showPixelGrid,
@@ -1434,13 +1449,65 @@ export function MenuBar() {
     };
   };
 
-  const panelItem = (panel: PanelId): DropdownItem => ({
-    label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
-    onSelect: () => togglePanel(panel),
-  });
+  const changeExperienceMode = (mode: ExperienceMode): void => {
+    if (mode === experienceMode) {
+      return;
+    }
 
-  const panelIsFocused = (panel: PanelId): boolean =>
-    showPanels && !collapsedPanels[panel] && panelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
+    setExperienceMode(mode);
+    const option = experienceModeOption(mode);
+    actions?.showToast(
+      option.label + ' workspace enabled. ' + option.description,
+      'success',
+    );
+  };
+
+  const openProPanel = (panel: PanelId, focus: boolean): void => {
+    const state = useEditorStore.getState();
+
+    if (state.experienceMode === 'essentials') {
+      state.setExperienceMode('pro');
+      actions?.showToast('Pro workspace enabled for the ' + panelLabels[panel] + ' panel.', 'success');
+    }
+
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+
+    if (focus) {
+      state.focusPanel(panel);
+    } else if (state.collapsedPanels[panel]) {
+      state.togglePanel(panel);
+    }
+  };
+
+  const panelItem = (panel: PanelId): DropdownItem => {
+    if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
+      return {
+        commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+        commandId: 'editor.window.toggle-' + panel + '-panel',
+        label: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+        onSelect: () => openProPanel(panel, false),
+      };
+    }
+
+    return {
+      commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+      commandId: 'editor.window.toggle-' + panel + '-panel',
+      label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
+      onSelect: () => togglePanel(panel),
+    };
+  };
+
+  const panelIsFocused = (panel: PanelId): boolean => {
+    if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
+      return false;
+    }
+
+    return showPanels
+      && !collapsedPanels[panel]
+      && visiblePanelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
+  };
 
   const focusDockPanel = (panel: PanelId): void => {
     const state = useEditorStore.getState();
@@ -1452,11 +1519,24 @@ export function MenuBar() {
     state.focusPanel(panel);
   };
 
-  const focusPanelItem = (panel: PanelId): DropdownItem => ({
-    label: 'Focus ' + panelLabels[panel] + ' Panel',
-    disabled: panelIsFocused(panel),
-    onSelect: () => focusDockPanel(panel),
-  });
+  const focusPanelItem = (panel: PanelId): DropdownItem => {
+    if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
+      return {
+        commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        commandId: 'editor.window.focus-' + panel + '-panel',
+        label: 'Focus ' + panelLabels[panel] + ' Panel in Pro Workspace',
+        onSelect: () => openProPanel(panel, true),
+      };
+    }
+
+    return {
+      commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+      commandId: 'editor.window.focus-' + panel + '-panel',
+      label: 'Focus ' + panelLabels[panel] + ' Panel',
+      disabled: panelIsFocused(panel),
+      onSelect: () => focusDockPanel(panel),
+    };
+  };
 
   const paletteDisabledReason = (menuLabel: string, title: string): string => {
     const documentReason = 'Open or create a document first';
@@ -2157,6 +2237,21 @@ export function MenuBar() {
         { label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
         { label: '-' },
         {
+          checked: experienceMode === 'essentials',
+          label: 'Use Essentials Workspace',
+          disabled: experienceMode === 'essentials',
+          disabledReason: 'Essentials workspace is already active',
+          onSelect: () => changeExperienceMode('essentials'),
+        },
+        {
+          checked: experienceMode === 'pro',
+          label: 'Use Pro Workspace',
+          disabled: experienceMode === 'pro',
+          disabledReason: 'Pro workspace is already active',
+          onSelect: () => changeExperienceMode('pro'),
+        },
+        { label: '-' },
+        {
           label: appearance.theme === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
           onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
         },
@@ -2217,6 +2312,7 @@ export function MenuBar() {
       const title = menuCommandTitle(item);
 
       const automation = editorCommandAutomationMeta(menu.label, title, {
+        id: item.commandId,
         requiresInput: item.label.trim().endsWith('...') || visibleDialogCommandTitles.has(title),
       });
 
@@ -2226,7 +2322,10 @@ export function MenuBar() {
         title,
         group: menu.label,
         shortcut: item.shortcut,
-        keywords: commandAliasKeywords(title),
+        keywords: mergeCommandKeywords(
+          title,
+          item.commandAliasTitle ? commandAliasKeywords(item.commandAliasTitle) : undefined,
+        ),
         enabled: !item.disabled,
         ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
         run: onSelect,
@@ -2294,6 +2393,7 @@ export function MenuBar() {
   }, [commandRegistry, paletteCommands]);
 
   const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette);
+  const experienceToggle = experienceModeToggleMeta(experienceMode);
   const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
 
@@ -2409,16 +2509,47 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full items-center">
-          <Tooltip content={handoffLauncher.tooltip} side="bottom">
+          <Tooltip
+            content={(
+              <span className="block max-w-[230px]">
+                <span className="block font-medium">{experienceToggle.label}</span>
+                <span className="mt-1 block leading-4 text-secondary">{experienceToggle.tooltip}</span>
+              </span>
+            )}
+            side="bottom"
+          >
             <button
-              aria-label={handoffLauncher.ariaLabel}
-              className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={copyEditorHandoffPack}
+              aria-label={experienceToggle.ariaLabel}
+              className={clsx(
+                'focus-ring mr-2 flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                experienceMode === 'essentials'
+                  ? 'border-accent-muted bg-accent-muted/25 text-accent-hover'
+                  : 'border-border bg-input text-secondary',
+              )}
+              data-experience-mode={experienceMode}
+              onClick={() => changeExperienceMode(experienceToggle.nextMode)}
               type="button"
             >
-              <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+              {experienceMode === 'essentials' ? (
+                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              ) : (
+                <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden xl:inline">{experienceToggle.currentLabel}</span>
             </button>
           </Tooltip>
+          {experienceMode === 'pro' ? (
+            <Tooltip content={handoffLauncher.tooltip} side="bottom">
+              <button
+                aria-label={handoffLauncher.ariaLabel}
+                className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={copyEditorHandoffPack}
+                type="button"
+              >
+                <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          ) : null}
           <Tooltip content={paletteLauncher.tooltip} side="bottom">
             <button
               aria-label={paletteLauncher.ariaLabel}
@@ -2781,11 +2912,13 @@ export function MenuBar() {
       <PreferencesDialog
         appearance={appearance}
         backgroundColor={backgroundColor}
+        experienceMode={experienceMode}
         foregroundColor={foregroundColor}
         canResetWorkspace={canResetWorkspace}
         onAccentChange={setAppearanceAccent}
         onBackgroundChange={setBackgroundColor}
         onForegroundChange={setForegroundColor}
+        onExperienceModeChange={changeExperienceMode}
         onOpenChange={setPreferencesDialogOpen}
         onThemeChange={setAppearanceTheme}
         onResetColors={resetColors}
@@ -3903,10 +4036,12 @@ function PreferencesDialog({
   appearance,
   backgroundColor,
   canResetWorkspace,
+  experienceMode,
   foregroundColor,
   onAccentChange,
   onBackgroundChange,
   onForegroundChange,
+  onExperienceModeChange,
   onOpenChange,
   onResetColors,
   onResetWorkspace,
@@ -3922,10 +4057,12 @@ function PreferencesDialog({
   appearance: AppearanceState;
   backgroundColor: string;
   canResetWorkspace: boolean;
+  experienceMode: ExperienceMode;
   foregroundColor: string;
   onAccentChange: (accent: string) => void;
   onBackgroundChange: (color: string) => void;
   onForegroundChange: (color: string) => void;
+  onExperienceModeChange: (mode: ExperienceMode) => void;
   onOpenChange: (open: boolean) => void;
   onResetColors: () => void;
   onResetWorkspace: () => void;
@@ -3941,6 +4078,7 @@ function PreferencesDialog({
   const summary = preferencesSummary({
     backgroundColor,
     canResetWorkspace,
+    experienceMode,
     foregroundColor,
     showPanels,
     showPixelGrid,
@@ -3953,6 +4091,44 @@ function PreferencesDialog({
         <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
           <div className="text-muted">Current preferences</div>
           <div className="numeric break-words text-primary">{summary}</div>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[10px] uppercase tracking-normal text-muted">Workspace experience</div>
+            <div className="numeric truncate text-[10px] text-muted">{experienceModeSummary(experienceMode)}</div>
+          </div>
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Workspace experience">
+            {EXPERIENCE_MODE_OPTIONS.map((option) => {
+              const active = experienceMode === option.value;
+              const ModeIcon = option.value === 'essentials' ? Sparkles : SlidersHorizontal;
+
+              return (
+                <button
+                  aria-label={'Use ' + option.label + ' workspace'}
+                  aria-pressed={active}
+                  className={clsx(
+                    'focus-ring min-h-[78px] rounded border p-2.5 text-left transition-[background,border,color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:bg-hover',
+                    active
+                      ? 'border-accent bg-accent-muted/25 text-primary'
+                      : 'border-border bg-input text-secondary',
+                  )}
+                  key={option.value}
+                  onClick={() => onExperienceModeChange(option.value)}
+                  type="button"
+                >
+                  <span className="flex items-center gap-2 text-[12px] font-medium">
+                    <ModeIcon aria-hidden="true" className={clsx('h-4 w-4', active ? 'text-accent-hover' : 'text-muted')} />
+                    {option.label}
+                    {active ? <Check aria-hidden="true" className="ml-auto h-3.5 w-3.5 text-accent-hover" /> : null}
+                  </span>
+                  <span className="mt-1.5 block text-[10px] leading-4 text-muted">{option.description}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10px] leading-4 text-muted">
+            Both workspaces use the same document, history, shortcuts, and file format. Only direct controls change.
+          </p>
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between">

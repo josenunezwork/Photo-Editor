@@ -262,6 +262,8 @@ const COMMAND_ALIASES: Record<string, string> = {
   'hide panels': 'workspace docks ui',
   'show performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'hide performance hud': 'run benchmark fps performance frame timing profiler overlay',
+  'use essentials workspace': 'simple focused beginner normal easy clean minimal workspace mode experience mode',
+  'use pro workspace': 'advanced expert professional full precision automation workspace mode experience mode',
 
   // Window / Help
   'focus layers panel': 'dock layer stack reveal panels',
@@ -270,6 +272,8 @@ const COMMAND_ALIASES: Record<string, string> = {
   'focus color panel': 'dock swatches palette colors solo reveal panels',
   'focus scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis solo reveal panels',
   'focus navigator panel': 'dock overview preview minimap pan zoom coverage solo reveal panels',
+  'toggle scopes panel': 'dock histogram waveform rgb parade vectorscope scopes analysis show hide reveal panels',
+  'toggle navigator panel': 'dock overview preview minimap pan zoom coverage show hide reveal panels',
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',

@@ -1,9 +1,16 @@
-import { DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
+import type { ExperienceMode } from './experienceMode';
+import {
+  DEFAULT_PANEL_DOCK_LAYOUT,
+  PANEL_DOCK_DEFAULT_WIDTH,
+  visiblePanelDockPanelIds,
+  type PanelDockPanelId,
+} from './panelDock';
 
 export type WorkspacePanelId = PanelDockPanelId;
 
 export interface WorkspaceResetState {
   collapsedPanels: Record<WorkspacePanelId, boolean>;
+  experienceMode?: ExperienceMode;
   panelWidth: number;
   showPanels: boolean;
   showPerfHud: boolean;
@@ -62,10 +69,15 @@ function panelCountLabel(count: number): string {
 }
 
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
+  const visiblePanels = new Set(
+    state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_ORDER,
+  );
   const collapsedPanelLabels = PANEL_ORDER
+    .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
     .map((panel) => PANEL_LABELS[panel]);
   const expandedPanelLabels = PANEL_ORDER
+    .filter((panel) => visiblePanels.has(panel))
     .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
     .map((panel) => PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;

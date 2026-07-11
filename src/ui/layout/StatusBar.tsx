@@ -48,6 +48,7 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
 }
 
 export function StatusBar() {
+  const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
@@ -91,8 +92,38 @@ export function StatusBar() {
     hasSelection,
   });
 
+  if (experienceMode === 'essentials') {
+    return (
+      <footer
+        className="numeric flex h-statusbar items-center gap-3 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        data-experience-mode="essentials"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
+          <StatusValue className="text-secondary" meta={zoomMeta} />
+        </div>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Next</span>
+          <StatusValue className="truncate text-secondary" meta={hintMeta} />
+        </div>
+        <div className="ml-auto flex min-w-0 shrink items-center gap-3 border-l border-border pl-3">
+          <span className="max-w-[180px] truncate text-secondary">
+            {document ? document.name + (dirty ? '*' : '') : 'No document'}
+          </span>
+          {document ? <StatusValue className="text-muted" meta={saveStatusMeta} /> : null}
+          <span className="shrink-0">Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
+          {hasSelection ? (
+            <span className="flex max-w-[180px] min-w-0 items-center gap-1">
+              <span>Selection:</span>
+              <StatusValue meta={selectionMeta} />
+            </span>
+          ) : null}
+        </div>
+      </footer>
+    );
+  }
+
   return (
-    <footer className="numeric flex h-statusbar items-center gap-4 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted">
+    <footer className="numeric flex h-statusbar items-center gap-4 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted" data-experience-mode="pro">
       <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
         <StatusValue className="text-secondary" meta={zoomMeta} />
         <StatusValue className="text-muted" meta={colorPipelineMeta} />

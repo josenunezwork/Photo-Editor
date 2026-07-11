@@ -5,6 +5,8 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   DEFAULT_PANEL_DOCK_LAYOUT,
+  ESSENTIAL_PANEL_DOCK_PANEL_IDS,
+  PANEL_DOCK_PANEL_IDS,
   clampPanelDockWidth,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
@@ -13,6 +15,7 @@ import {
   panelDockRestoreTooltip,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
+  visiblePanelDockPanelIds,
   type PanelDockBadgeInput,
 } from './panelDock';
 
@@ -50,6 +53,23 @@ describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
     expect(panelDockRestoreTooltip()).toBe('Show Layers, Properties, History, Color, Scopes, and Navigator panels');
+    expect(panelDockRestoreTooltip('essentials')).toBe('Show Layers, Properties, History, and Color panels');
+  });
+});
+
+describe('mode-visible panel ids', () => {
+  it('keeps Essentials focused on core panels and Pro on the complete dock', () => {
+    expect(visiblePanelDockPanelIds('essentials')).toBe(ESSENTIAL_PANEL_DOCK_PANEL_IDS);
+    expect(visiblePanelDockPanelIds('essentials')).toEqual(['layers', 'properties', 'history', 'color']);
+    expect(visiblePanelDockPanelIds('pro')).toBe(PANEL_DOCK_PANEL_IDS);
+    expect(visiblePanelDockPanelIds('pro')).toEqual([
+      'layers',
+      'properties',
+      'history',
+      'color',
+      'scopes',
+      'navigator',
+    ]);
   });
 });
 

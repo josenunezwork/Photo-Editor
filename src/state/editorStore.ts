@@ -26,6 +26,7 @@ import {
   loadPanelDockWidth,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
+  visiblePanelDockPanelIds,
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -53,6 +54,13 @@ import {
 } from '@/lib/textStylePresets';
 import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
 import { applyAppearance, loadAppearance, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import {
+  applyExperienceMode,
+  loadExperienceMode,
+  saveExperienceMode,
+  toggleExperienceMode as nextExperienceMode,
+  type ExperienceMode,
+} from '@/lib/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
 import type { LiquifyMode } from '@/tools/paint/liquify';
@@ -431,25 +439,38 @@ const DEFAULT_COLLAPSED_PANELS: Record<PanelId, boolean> = {
   ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels,
 };
 
-function allPanelsCollapsedState(collapsed: boolean): Record<PanelId, boolean> {
-  return {
-    layers: collapsed,
-    properties: collapsed,
-    history: collapsed,
-    color: collapsed,
-    scopes: collapsed,
-    navigator: collapsed,
-  };
+function panelsCollapsedState(
+  current: Record<PanelId, boolean>,
+  mode: ExperienceMode,
+  collapsed: boolean,
+): Record<PanelId, boolean> {
+  const next = { ...current };
+
+  for (const panel of visiblePanelDockPanelIds(mode)) {
+    next[panel] = collapsed;
+  }
+
+  return next;
 }
 
-function focusedPanelState(panel: PanelId): Record<PanelId, boolean> {
-  return PANEL_IDS.reduce<Record<PanelId, boolean>>(
-    (collapsedPanels, currentPanel) => ({
-      ...collapsedPanels,
-      [currentPanel]: currentPanel !== panel,
-    }),
-    allPanelsCollapsedState(true),
-  );
+function focusedPanelState(
+  current: Record<PanelId, boolean>,
+  mode: ExperienceMode,
+  panel: PanelId,
+): Record<PanelId, boolean> {
+  const visiblePanels = visiblePanelDockPanelIds(mode);
+
+  if (!visiblePanels.includes(panel)) {
+    return current;
+  }
+
+  const next = { ...current };
+
+  for (const visiblePanel of visiblePanels) {
+    next[visiblePanel] = visiblePanel !== panel;
+  }
+
+  return next;
 }
 
 function persistPanelLayout(collapsedPanels: Record<PanelId, boolean>, showPanels: boolean): void {
@@ -1277,6 +1298,7 @@ function findLayerEffect(document: Document, layerId: string, nodeId: string) {
 interface EditorState {
   activeTool: ToolId;
   appearance: AppearanceState;
+  experienceMode: ExperienceMode;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
@@ -1312,6 +1334,8 @@ interface EditorState {
   setAppearanceTheme: (theme: ThemeMode) => void;
   toggleAppearanceTheme: () => void;
   setAppearanceAccent: (accent: string) => void;
+  setExperienceMode: (mode: ExperienceMode) => void;
+  toggleExperienceMode: () => void;
   setForegroundColor: (color: string) => void;
   setBackgroundColor: (color: string) => void;
   clearRecentColors: () => void;
@@ -1610,6 +1634,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
   return {
     activeTool: 'move',
     appearance: loadAppearance(),
+    experienceMode: loadExperienceMode(),
     foregroundColor: DEFAULT_FOREGROUND_COLOR,
     backgroundColor: DEFAULT_BACKGROUND_COLOR,
     recentColors: [],
@@ -1678,6 +1703,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
       applyAppearance(appearance);
 
       return { appearance };
+    }),
+    setExperienceMode: (mode) => set((state) => {
+      if (state.experienceMode === mode) {
+        return {};
+      }
+
+      saveExperienceMode(mode);
+      applyExperienceMode(mode);
+
+      return { experienceMode: mode };
+    }),
+    toggleExperienceMode: () => set((state) => {
+      const experienceMode = nextExperienceMode(state.experienceMode);
+
+      saveExperienceMode(experienceMode);
+      applyExperienceMode(experienceMode);
+
+      return { experienceMode };
     }),
     setForegroundColor: (color) => set((state) => {
       const normalized = normalizeHexColor(color);
@@ -1765,13 +1808,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
       })),
     setAllPanelsCollapsed: (collapsed) =>
       set((state) => {
-        const collapsedPanels = allPanelsCollapsedState(collapsed);
+        const collapsedPanels = panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed);
         persistPanelLayout(collapsedPanels, state.showPanels);
 
         return { collapsedPanels };
       }),
     focusPanel: (panel) => set((state) => {
-      const collapsedPanels = focusedPanelState(panel);
+      const collapsedPanels = focusedPanelState(state.collapsedPanels, state.experienceMode, panel);
       persistPanelLayout(collapsedPanels, state.showPanels);
 
       return { collapsedPanels };
@@ -1789,6 +1832,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }),
     togglePanel: (panel) =>
       set((state) => {
+        if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) {
+          return {};
+        }
+
         const collapsedPanels = {
           ...state.collapsedPanels,
           [panel]: !state.collapsedPanels[panel],
@@ -1810,11 +1857,18 @@ export const useEditorStore = create<EditorState>((set, get) => {
     togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
     toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
     setZenMode: (zenMode) => set({ zenMode }),
-    resetWorkspace: () => {
+    resetWorkspace: () => set((state) => {
+      const collapsedPanels = { ...state.collapsedPanels };
+
+      for (const panel of visiblePanelDockPanelIds(state.experienceMode)) {
+        collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel];
+      }
+
       persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH);
-      persistPanelDockLayoutPrefs(DEFAULT_PANEL_DOCK_LAYOUT);
-      set({
-        collapsedPanels: { ...DEFAULT_COLLAPSED_PANELS },
+      persistPanelLayout(collapsedPanels, true);
+
+      return {
+        collapsedPanels,
         panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
         showRulers: true,
         showGuides: true,
@@ -1823,8 +1877,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         showPanels: true,
         showPerfHud: false,
         zenMode: false,
-      });
-    },
+      };
+    }),
     setDocument: (document, options) =>
       set((state) => {
         const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);

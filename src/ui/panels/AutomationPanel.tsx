@@ -393,6 +393,7 @@ export function AutomationPanel() {
       customRecipeCount: customRecipes.length,
       dirty: state.dirty,
       document: state.document,
+      experienceMode: state.experienceMode,
       foregroundColor: state.foregroundColor,
       history: state.history,
       savedProjectName: state.savedProjectName,

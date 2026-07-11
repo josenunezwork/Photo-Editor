@@ -15,6 +15,7 @@ const defaultCollapsedPanels: Record<PanelDockPanelId, boolean> = {
 function makeInput(overrides: Partial<WorkspaceSummaryInput> = {}): WorkspaceSummaryInput {
   return {
     collapsedPanels: defaultCollapsedPanels,
+    experienceMode: 'pro',
     panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
     showPanels: true,
     showPixelGrid: false,
@@ -32,6 +33,7 @@ describe('workspaceSummaryPayload', () => {
       successMessage: 'Copied workspace summary.',
       text: [
         'Workspace summary',
+        'Experience: Pro',
         'Panel dock: Shown',
         'Panel width: 288 px',
         'Expanded panels: Layers, Properties, History, Color',
@@ -66,6 +68,7 @@ describe('workspaceSummaryPayload', () => {
 
     expect(payload.text).toBe([
       'Workspace summary',
+      'Experience: Pro',
       'Panel dock: Hidden',
       'Panel width: 352 px (default 288 px)',
       'Expanded panels: Scopes, Navigator',
@@ -86,6 +89,27 @@ describe('workspaceSummaryPayload', () => {
     expect(payload.text).toContain('Reset drift: show guides; enable guide snapping');
     expect(payload.text).toContain('Guides: Off');
     expect(payload.text).toContain('Guide snapping: Off');
+  });
+
+  it('reports only disclosed panel state in Essentials', () => {
+    const payload = workspaceSummaryPayload(makeInput({
+      experienceMode: 'essentials',
+      collapsedPanels: {
+        layers: false,
+        properties: true,
+        history: false,
+        color: false,
+        scopes: false,
+        navigator: false,
+      },
+    }));
+
+    expect(payload.text).toContain('Experience: Essentials');
+    expect(payload.text).toContain('Expanded panels: Layers, History, Color');
+    expect(payload.text).toContain('Collapsed panels: Properties');
+    expect(payload.text).toContain('Reset drift: expand Properties');
+    expect(payload.text).not.toContain('Scopes');
+    expect(payload.text).not.toContain('Navigator');
   });
 
   it('keeps all-expanded and all-collapsed panel lists explicit', () => {

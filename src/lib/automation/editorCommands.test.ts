@@ -66,6 +66,24 @@ describe('editor automation commands', () => {
       requiresInput: true,
       sideEffect: 'reversible-edit',
     });
+    expect(editorCommandAutomationMeta('View', 'Use Essentials Workspace')).toMatchObject({
+      id: 'editor.view.use-essentials-workspace',
+      requiresConfirmation: false,
+      requiresInput: false,
+      sideEffect: 'view',
+    });
+    expect(editorCommandAutomationMeta('View', 'Use Pro Workspace')).toMatchObject({
+      id: 'editor.view.use-pro-workspace',
+      requiresConfirmation: false,
+      requiresInput: false,
+      sideEffect: 'view',
+    });
+    expect(editorCommandAutomationMeta('Window', 'Open Scopes Panel in Pro Workspace', {
+      id: 'editor.window.toggle-scopes-panel',
+    })).toMatchObject({
+      id: 'editor.window.toggle-scopes-panel',
+      sideEffect: 'view',
+    });
     expect(editorCommandAutomationMeta('Edit', 'Undo Move Layer').id).toBe('editor.edit.undo');
     expect(editorCommandAutomationMeta('Edit', 'Redo Paint Stroke').id).toBe('editor.edit.redo');
     expect(editorCommandAutomationMeta('Window', 'Collapse All Panels').id).toBe('editor.window.collapse-all-panels');
