@@ -29,6 +29,7 @@ export const SHORTCUTS = {
   zoomIn: 'Cmd++',
   zoomOut: 'Cmd+-',
   showRulers: 'Cmd+R',
+  showGuides: 'Cmd+;',
   showPixelGrid: "Cmd+'",
   brushSizeDown: '[',
   brushSizeUp: ']',
@@ -158,6 +159,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Zoom in', shortcut: SHORTCUTS.zoomIn },
       { action: 'Zoom out', shortcut: SHORTCUTS.zoomOut },
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
+      { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
@@ -387,6 +389,15 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
 
         if (key === 'r') {
           store.toggleRulers();
+          event.preventDefault();
+          return;
+        }
+
+        if (key === ';') {
+          if (hasDocument) {
+            store.toggleGuides();
+          }
+
           event.preventDefault();
           return;
         }

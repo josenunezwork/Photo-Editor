@@ -11,6 +11,12 @@ import {
 import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
+import {
+  flipGuides,
+  normalizeGuidePosition,
+  rotateGuides90,
+  shiftGuidesForCanvas,
+} from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import {
   DEFAULT_PANEL_DOCK_LAYOUT,
@@ -23,6 +29,7 @@ import {
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { Guide, GuideOrientation } from '@/model/Guide';
 import {
   bumpRevision,
   createBlankDocument,
@@ -1278,6 +1285,8 @@ interface EditorState {
   collapsedPanels: Record<PanelId, boolean>;
   panelWidth: number;
   showRulers: boolean;
+  showGuides: boolean;
+  snapToGuides: boolean;
   showPixelGrid: boolean;
   showPanels: boolean;
   showPerfHud: boolean;
@@ -1320,6 +1329,8 @@ interface EditorState {
   setPanelWidth: (width: number) => void;
   togglePanel: (panel: PanelId) => void;
   toggleRulers: () => void;
+  toggleGuides: () => void;
+  toggleGuideSnapping: () => void;
   togglePixelGrid: () => void;
   togglePanels: () => void;
   togglePerfHud: () => void;
@@ -1351,6 +1362,10 @@ interface EditorState {
   clearRecentFiles: () => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
   resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor) => void;
+  addGuide: (orientation: GuideOrientation, position: number) => string | null;
+  moveGuide: (guideId: string, position: number) => void;
+  deleteGuide: (guideId: string) => void;
+  clearGuides: () => void;
   setViewport: (viewport: Partial<Viewport>) => void;
   zoomTo: (zoom: number) => void;
   zoomAtPoint: (pointX: number, pointY: number, zoom: number) => void;
@@ -1603,6 +1618,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     collapsedPanels: { ...panelDockLayout.collapsedPanels },
     panelWidth: loadPanelDockWidth(),
     showRulers: true,
+    showGuides: true,
+    snapToGuides: true,
     showPixelGrid: false,
     showPanels: panelDockLayout.showPanels,
     showPerfHud: false,
@@ -1781,6 +1798,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return { collapsedPanels };
       }),
     toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })),
+    toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })),
+    toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })),
     togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
     togglePanels: () => set((state) => {
       const showPanels = !state.showPanels;
@@ -1798,6 +1817,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         collapsedPanels: { ...DEFAULT_COLLAPSED_PANELS },
         panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
         showRulers: true,
+        showGuides: true,
+        snapToGuides: true,
         showPixelGrid: false,
         showPanels: true,
         showPerfHud: false,
@@ -1928,12 +1949,82 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...document,
           width: safeWidth,
           height: safeHeight,
+          guides: shiftGuidesForCanvas(document.guides, offset, { width: safeWidth, height: safeHeight }),
           layers,
           selection: document.selection && document.selection.width === safeWidth && document.selection.height === safeHeight
             ? document.selection
             : null,
         });
       });
+    },
+    addGuide: (orientation, position) => {
+      const document = get().document;
+
+      if (!document) {
+        return null;
+      }
+
+      const normalizedPosition = normalizeGuidePosition(orientation, position, document);
+
+      if (normalizedPosition === null) {
+        return null;
+      }
+
+      const existing = document.guides.find((guide) => (
+        guide.orientation === orientation && Math.abs(guide.position - normalizedPosition) < 1e-6
+      ));
+
+      if (existing) {
+        return existing.id;
+      }
+
+      const guide: Guide = {
+        id: createId('guide'),
+        orientation,
+        position: normalizedPosition,
+      };
+      runDocumentCommand('Add ' + orientation + ' guide', (current) => bumpRevision({
+        ...current,
+        guides: [...current.guides, guide],
+      }));
+
+      return guide.id;
+    },
+    moveGuide: (guideId, position) => {
+      runDocumentCommand('Move guide', (document) => {
+        const guide = document.guides.find((candidate) => candidate.id === guideId);
+
+        if (!guide) {
+          return document;
+        }
+
+        const normalizedPosition = normalizeGuidePosition(guide.orientation, position, document);
+
+        if (normalizedPosition === null || Math.abs(guide.position - normalizedPosition) < 1e-6) {
+          return document;
+        }
+
+        return bumpRevision({
+          ...document,
+          guides: document.guides.map((candidate) => (
+            candidate.id === guideId ? { ...candidate, position: normalizedPosition } : candidate
+          )),
+        });
+      });
+    },
+    deleteGuide: (guideId) => {
+      runDocumentCommand('Delete guide', (document) => {
+        const guides = document.guides.filter((guide) => guide.id !== guideId);
+
+        return guides.length === document.guides.length
+          ? document
+          : bumpRevision({ ...document, guides });
+      });
+    },
+    clearGuides: () => {
+      runDocumentCommand('Clear guides', (document) => (
+        document.guides.length === 0 ? document : bumpRevision({ ...document, guides: [] })
+      ));
     },
     setViewport: (viewport) =>
       set((state) => ({
@@ -2953,6 +3044,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         horizontal ? 'Flip Horizontal' : 'Flip Vertical',
         (document) => ({
           ...document,
+          guides: flipGuides(document.guides, axis, { width: document.width, height: document.height }),
           layers: document.layers.map((layer) => ({
             ...layer,
             offset: horizontal
@@ -2980,6 +3072,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...document,
           width: document.height,
           height: document.width,
+          guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
           layers: document.layers.map((layer) => ({
             ...layer,
             size: { w: layer.size.h, h: layer.size.w },

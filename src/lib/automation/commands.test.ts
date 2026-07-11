@@ -60,6 +60,54 @@ describe('automation agent commands', () => {
       command: { command: 'list-task-packs' },
       errors: [],
     });
+    expect(parseAutomationCommand({
+      command: 'list-editor-commands',
+      payload: {
+        group: 'View',
+        includeDisabled: false,
+        limit: 24.4,
+        query: 'guides',
+      },
+    })).toEqual({
+      command: {
+        command: 'list-editor-commands',
+        request: {
+          group: 'View',
+          includeDisabled: false,
+          limit: 24,
+          query: 'guides',
+        },
+      },
+      errors: [],
+    });
+    expect(parseAutomationCommand({
+      command: 'preview-editor-command',
+      payload: { id: 'editor.view.show-guides' },
+    })).toEqual({
+      command: {
+        command: 'preview-editor-command',
+        request: { id: 'editor.view.show-guides' },
+      },
+      errors: [],
+    });
+    expect(parseAutomationCommand({
+      command: 'run-editor-command',
+      payload: {
+        allowUi: true,
+        confirmed: true,
+        id: 'editor.file.export-as',
+      },
+    })).toEqual({
+      command: {
+        command: 'run-editor-command',
+        request: {
+          allowUi: true,
+          confirmed: true,
+          id: 'editor.file.export-as',
+        },
+      },
+      errors: [],
+    });
     expect(parseAutomationCommand({ command: 'get-creative-brief-example' })).toEqual({
       command: { command: 'get-creative-brief-example' },
       errors: [],
@@ -98,6 +146,36 @@ describe('automation agent commands', () => {
         jobs: [{ name: 'A', variables: { headline: 'Launch A' } }],
       },
       errors: [],
+    });
+  });
+
+  it('rejects malformed editor command discovery and execution requests', () => {
+    expect(parseAutomationCommand({
+      command: 'list-editor-commands',
+      payload: { includeDisabled: 'yes', limit: 0 },
+    })).toEqual({
+      command: null,
+      errors: [
+        'list-editor-commands payload.includeDisabled must be a boolean.',
+        'list-editor-commands payload.limit must be between 1 and 500.',
+      ],
+    });
+    expect(parseAutomationCommand({
+      command: 'preview-editor-command',
+      payload: {},
+    })).toEqual({
+      command: null,
+      errors: ['preview-editor-command requires an editor command id string or payload.id.'],
+    });
+    expect(parseAutomationCommand({
+      command: 'run-editor-command',
+      payload: { allowUi: 'yes', confirmed: 1, id: 'editor.view.show-guides' },
+    })).toEqual({
+      command: null,
+      errors: [
+        'run-editor-command payload.allowUi must be a boolean.',
+        'run-editor-command payload.confirmed must be a boolean.',
+      ],
     });
   });
 

@@ -81,6 +81,69 @@
     "validatesWith": "not required; read-only command"
   },
   {
+    "command": "list-editor-commands",
+    "browserMethod": "listEditorCommands(request?)",
+    "description": "Search the live menu, tool, preset, and command-palette surface with current availability and safety metadata.",
+    "input": "{ query?, group?, includeDisabled?, limit? }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "discovering current editor capabilities",
+      "checking disabled reasons before planning an edit"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "none",
+    "toolName": "gimpshop.list_editor_commands",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "preview-editor-command",
+    "browserMethod": "previewEditorCommand(request)",
+    "description": "Read one live editor command, including availability, disabled reason, dialog requirement, side effect, and confirmation requirement, without running it.",
+    "input": "{ id } returned by list-editor-commands",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "dry-run safety checks",
+      "confirming a command still targets the current editor state"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "none",
+    "toolName": "gimpshop.preview_editor_command",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-editor-command",
+    "browserMethod": "runEditorCommand(request)",
+    "description": "Guard and invoke one live editor command by semantic id. Dialog commands require allowUi; destructive and external commands require confirmed.",
+    "input": "{ id, allowUi?, confirmed? } after list and preview",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "running immediate menu/tool/preset commands",
+      "opening a reviewed visible dialog for human completion"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "editor",
+    "toolName": "gimpshop.run_editor_command",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
     "command": "get-openai-edit-status",
     "browserMethod": "getOpenAiEditStatus()",
     "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",

@@ -1,0 +1,165 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  editorCommandAutomationMeta,
+  editorCommandDescriptor,
+  executePreparedEditorCommand,
+  listAutomationEditorCommands,
+  prepareEditorCommandExecution,
+  type EditorCommandSource,
+} from './editorCommands';
+
+function command(overrides: Partial<EditorCommandSource> = {}): EditorCommandSource {
+  return {
+    enabled: true,
+    group: 'Layer',
+    id: 'menu:Layer:1',
+    run: vi.fn(),
+    title: 'Duplicate Layer',
+    ...overrides,
+  };
+}
+
+describe('editor automation commands', () => {
+  it('builds semantic metadata and distinguishes guarded effects', () => {
+    expect(editorCommandAutomationMeta('Layer', 'Duplicate Layer')).toMatchObject({
+      id: 'editor.layer.duplicate-layer',
+      requiresConfirmation: false,
+      requiresInput: false,
+      sideEffect: 'reversible-edit',
+    });
+    expect(editorCommandAutomationMeta('File', 'Export As', { requiresInput: true })).toMatchObject({
+      requiresConfirmation: true,
+      requiresInput: true,
+      sideEffect: 'external',
+    });
+    expect(editorCommandAutomationMeta('Edit', 'Download Automation Recipe Pack')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'external',
+    });
+    expect(editorCommandAutomationMeta('View', 'Copy Navigator View Summary')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'external',
+    });
+    expect(editorCommandAutomationMeta('Window', 'Copy Workspace Summary')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'external',
+    });
+    expect(editorCommandAutomationMeta('Edit', 'Clear Recent Colors')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'destructive',
+    });
+    expect(editorCommandAutomationMeta('Layer', 'Delete Layer')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'destructive',
+    });
+    expect(editorCommandAutomationMeta('Layer', 'Merge Down')).toMatchObject({
+      requiresConfirmation: true,
+      sideEffect: 'destructive',
+    });
+    expect(editorCommandAutomationMeta('View', 'Show Rulers').id).toBe('editor.view.toggle-rulers');
+    expect(editorCommandAutomationMeta('View', 'Hide Rulers').id).toBe('editor.view.toggle-rulers');
+    expect(editorCommandAutomationMeta('View', 'Enable Snap to Guides').id).toBe('editor.view.toggle-snap-to-guides');
+    expect(editorCommandAutomationMeta('View', 'Disable Snap to Guides').id).toBe('editor.view.toggle-snap-to-guides');
+    expect(editorCommandAutomationMeta('View', 'New Guide', { requiresInput: true })).toMatchObject({
+      id: 'editor.view.new-guide',
+      requiresInput: true,
+      sideEffect: 'reversible-edit',
+    });
+    expect(editorCommandAutomationMeta('Edit', 'Undo Move Layer').id).toBe('editor.edit.undo');
+    expect(editorCommandAutomationMeta('Edit', 'Redo Paint Stroke').id).toBe('editor.edit.redo');
+    expect(editorCommandAutomationMeta('Window', 'Collapse All Panels').id).toBe('editor.window.collapse-all-panels');
+    expect(editorCommandAutomationMeta('Window', 'Expand All Panels').id).toBe('editor.window.expand-all-panels');
+  });
+
+  it('lists and filters current state without leaking run closures', () => {
+    const sources = [
+      command(),
+      command({ enabled: false, disabledReason: 'Open a document first', group: 'View', id: 'menu:View:2', title: 'Fit on Screen' }),
+    ];
+    const catalog = listAutomationEditorCommands(sources, { query: 'duplicate layer' });
+
+    expect(catalog.total).toBe(1);
+    expect(catalog.commands[0]).toEqual(editorCommandDescriptor(sources[0]));
+    expect(catalog.commands[0]).not.toHaveProperty('run');
+    expect(listAutomationEditorCommands(sources, { includeDisabled: false }).commands).toHaveLength(1);
+  });
+
+  it('blocks disabled, dialog, and confirmation-gated execution until explicitly allowed', () => {
+    const dialog = command({
+      automation: editorCommandAutomationMeta('File', 'Export As', { requiresInput: true }),
+      group: 'File',
+      title: 'Export As',
+    });
+
+    expect(prepareEditorCommandExecution([dialog], { id: 'editor.file.export-as' }).errors).toHaveLength(2);
+    expect(prepareEditorCommandExecution([dialog], {
+      allowUi: true,
+      confirmed: true,
+      id: 'editor.file.export-as',
+    })).toMatchObject({ command: dialog, errors: [] });
+
+    const unavailable = command({ enabled: false, disabledReason: 'Select a layer first' });
+    expect(prepareEditorCommandExecution([unavailable], { id: editorCommandDescriptor(unavailable).id }).errors).toEqual(['Select a layer first']);
+  });
+
+  it('awaits command completion and rejects explicit no-op receipts', async () => {
+    let finish!: (value: unknown) => void;
+    const deferred = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    const prepared = prepareEditorCommandExecution([
+      command({ automation: editorCommandAutomationMeta('Layer', 'Async'), id: 'async', run: () => deferred, title: 'Async' }),
+    ], { id: 'editor.layer.async' });
+    let settled = false;
+    const execution = executePreparedEditorCommand(prepared).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    finish({ status: 'applied' });
+    await expect(execution).resolves.toEqual({ awaited: true, result: { status: 'applied' } });
+
+    const noOp = prepareEditorCommandExecution([
+      command({ automation: editorCommandAutomationMeta('Layer', 'No Op'), id: 'no-op', run: () => Promise.resolve({ reason: 'Select a raster layer.', status: 'no-op' }), title: 'No Op' }),
+    ], { id: 'editor.layer.no-op' });
+
+    await expect(executePreparedEditorCommand(noOp)).rejects.toThrow('Select a raster layer.');
+
+    const unchanged = prepareEditorCommandExecution([
+      command({
+        automation: editorCommandAutomationMeta('Image', 'Denoise'),
+        group: 'Image',
+        id: 'unchanged',
+        run: () => Promise.resolve({
+          documentRevisionAfter: 8,
+          documentRevisionBefore: 8,
+          sideEffect: 'document',
+          status: 'applied',
+        }),
+        title: 'Denoise',
+      }),
+    ], { id: 'editor.image.denoise' });
+
+    await expect(executePreparedEditorCommand(unchanged)).rejects.toThrow('Denoise did not change the editor.');
+  });
+
+  it('reports synchronous menu commands as invoked rather than awaited', async () => {
+    const prepared = prepareEditorCommandExecution([
+      command({
+        automation: editorCommandAutomationMeta('View', 'Toggle Grid'),
+        group: 'View',
+        id: 'sync',
+        run: () => ({ status: 'applied' }),
+        title: 'Toggle Grid',
+      }),
+    ], { id: 'editor.view.toggle-grid' });
+
+    await expect(executePreparedEditorCommand(prepared)).resolves.toEqual({
+      awaited: false,
+      result: { status: 'applied' },
+    });
+  });
+});

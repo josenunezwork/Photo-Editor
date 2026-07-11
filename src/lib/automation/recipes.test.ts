@@ -55,7 +55,7 @@ describe('automation recipes', () => {
     expect(AUTOMATION_RECIPE_SCHEMA.properties.steps.minItems).toBe(1);
     expect(AUTOMATION_RECIPE_SCHEMA.properties.parameters).toBeDefined();
     expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe('GIMPshop Visible Agent Command');
-    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(16);
+    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(20);
     expect(AUTOMATION_VARIANT_QUEUE_SCHEMA.minItems).toBe(1);
     expect(AUTOMATION_VARIABLES_SCHEMA.additionalProperties.anyOf).toHaveLength(3);
     expect(AUTOMATION_LLM_TOOL_MANIFEST.browserApi.global).toBe('window.gimpshopAutomation');
@@ -80,6 +80,9 @@ describe('automation recipes', () => {
     expect(AUTOMATION_PHOTO_ACTIONS.map((action) => action.id)).toContain('denoise');
     expect(AUTOMATION_LLM_TOOL_MANIFEST.tools.map((tool) => tool.name)).toEqual([
       'gimpshop.get_status',
+      'gimpshop.list_editor_commands',
+      'gimpshop.preview_editor_command',
+      'gimpshop.run_editor_command',
       'gimpshop.get_creative_brief_example',
       'gimpshop.plan_creative_brief',
       'gimpshop.list_task_packs',
@@ -104,10 +107,14 @@ describe('automation recipes', () => {
     expect(automationLlmPrompt()).toContain('list-task-packs');
     expect(automationLlmPrompt()).toContain('run-task-pack-by-id');
     expect(automationLlmPrompt()).toContain('gimpshop.apply_photo_action');
+    expect(automationLlmPrompt()).toContain('list-editor-commands');
+    expect(automationLlmPrompt()).toContain('preview-editor-command');
+    expect(automationLlmPrompt()).toContain('run-editor-command');
     expect(automationAgentPlaybookMarkdown()).toContain('run-openai-edit');
     expect(automationAgentPlaybookMarkdown()).toContain('get-openai-edit-status');
     expect(automationAgentPlaybookMarkdown()).toContain('open-image-data-url');
     expect(automationAgentPlaybookMarkdown()).toContain('gimpshop.apply_photo_action');
+    expect(automationAgentPlaybookMarkdown()).toContain('list-editor-commands');
     expect(automationAgentPlaybookMarkdown()).toContain('do not put API keys in command JSON');
   });
 

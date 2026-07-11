@@ -63,6 +63,16 @@ function layerNames(): string[] {
   return document.layers.map((layer) => layer.name);
 }
 
+function documentGuides() {
+  const document = useEditorStore.getState().document;
+
+  if (!document) {
+    throw new Error('Expected a document');
+  }
+
+  return document.guides;
+}
+
 function rectMask(width: number, height: number, x: number, y: number, w: number, h: number): Float32Array {
   const mask = new Float32Array(width * height);
 
@@ -183,6 +193,124 @@ describe('editorStore.resizeCanvas', () => {
     useEditorStore.getState().resizeCanvas(120, 70, 'center');
 
     expect(activeLayerOffset()).toEqual({ x: 10, y: 10 });
+  });
+
+  it('shifts guides with anchored content and drops guides outside the resized canvas', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addGuide('vertical', 90);
+    useEditorStore.getState().addGuide('horizontal', 10);
+
+    useEditorStore.getState().resizeCanvas(60, 70, 'center');
+
+    expect(documentGuides()).toEqual([
+      expect.objectContaining({ orientation: 'horizontal', position: 20 }),
+    ]);
+  });
+});
+
+describe('editorStore guides', () => {
+  it('adds a clamped guide as an undoable command', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+
+    const guideId = useEditorStore.getState().addGuide('vertical', 140);
+
+    expect(guideId).toEqual(expect.any(String));
+    expect(documentGuides()).toEqual([
+      { id: guideId, orientation: 'vertical', position: 100 },
+    ]);
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Add vertical guide');
+
+    useEditorStore.getState().undo();
+    expect(documentGuides()).toEqual([]);
+
+    useEditorStore.getState().redo();
+    expect(documentGuides()).toEqual([
+      { id: guideId, orientation: 'vertical', position: 100 },
+    ]);
+  });
+
+  it('returns an existing duplicate and rejects invalid or documentless additions without history churn', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const guideId = useEditorStore.getState().addGuide('horizontal', 25);
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().addGuide('horizontal', 25)).toBe(guideId);
+    expect(useEditorStore.getState().addGuide('horizontal', Number.NaN)).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+
+    useEditorStore.getState().setDocument(null);
+    expect(useEditorStore.getState().addGuide('vertical', 10)).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('moves guides with clamping and skips missing or unchanged moves', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const guideId = useEditorStore.getState().addGuide('horizontal', 20);
+
+    if (!guideId) {
+      throw new Error('Expected guide id');
+    }
+
+    const historyBefore = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().moveGuide(guideId, 80);
+
+    expect(documentGuides()[0]?.position).toBe(50);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyBefore + 1);
+
+    useEditorStore.getState().moveGuide(guideId, 50);
+    useEditorStore.getState().moveGuide('missing', 10);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyBefore + 1);
+
+    useEditorStore.getState().undo();
+    expect(documentGuides()[0]?.position).toBe(20);
+    useEditorStore.getState().redo();
+    expect(documentGuides()[0]?.position).toBe(50);
+  });
+
+  it('deletes one guide and clears the remainder without no-op history entries', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const verticalId = useEditorStore.getState().addGuide('vertical', 20);
+    const horizontalId = useEditorStore.getState().addGuide('horizontal', 30);
+
+    if (!verticalId || !horizontalId) {
+      throw new Error('Expected guide ids');
+    }
+
+    useEditorStore.getState().deleteGuide(verticalId);
+    expect(documentGuides().map((guide) => guide.id)).toEqual([horizontalId]);
+
+    const afterDelete = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().deleteGuide('missing');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(afterDelete);
+
+    useEditorStore.getState().clearGuides();
+    expect(documentGuides()).toEqual([]);
+
+    const afterClear = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().clearGuides();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(afterClear);
+
+    useEditorStore.getState().undo();
+    expect(documentGuides().map((guide) => guide.id)).toEqual([horizontalId]);
+  });
+
+  it('transforms guides with document flips and quarter turns', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addGuide('vertical', 20);
+    useEditorStore.getState().addGuide('horizontal', 10);
+
+    useEditorStore.getState().flipDocument('horizontal');
+    expect(documentGuides().map(({ orientation, position }) => ({ orientation, position }))).toEqual([
+      { orientation: 'vertical', position: 80 },
+      { orientation: 'horizontal', position: 10 },
+    ]);
+
+    useEditorStore.getState().rotateDocument(true);
+    expect(documentGuides().map(({ orientation, position }) => ({ orientation, position }))).toEqual([
+      { orientation: 'horizontal', position: 80 },
+      { orientation: 'vertical', position: 40 },
+    ]);
   });
 });
 
@@ -905,6 +1033,8 @@ describe('editorStore.resetWorkspace', () => {
     useEditorStore.getState().togglePanel('history');
     useEditorStore.getState().togglePanel('color');
     useEditorStore.getState().toggleRulers();
+    useEditorStore.getState().toggleGuides();
+    useEditorStore.getState().toggleGuideSnapping();
     useEditorStore.getState().togglePixelGrid();
     useEditorStore.getState().togglePanels();
     useEditorStore.getState().togglePerfHud();
@@ -920,6 +1050,8 @@ describe('editorStore.resetWorkspace', () => {
       navigator: true,
     });
     expect(useEditorStore.getState().showRulers).toBe(true);
+    expect(useEditorStore.getState().showGuides).toBe(true);
+    expect(useEditorStore.getState().snapToGuides).toBe(true);
     expect(useEditorStore.getState().showPixelGrid).toBe(false);
     expect(useEditorStore.getState().showPanels).toBe(true);
     expect(useEditorStore.getState().showPerfHud).toBe(false);

@@ -12,6 +12,11 @@ import {
   AUTOMATION_RESULT_EVENT,
 } from './bridge';
 import { AUTOMATION_CREATIVE_BRIEF_SCHEMA, automationCreativeBriefExample } from './briefs';
+import {
+  AUTOMATION_EDITOR_COMMAND_LIST_SCHEMA,
+  AUTOMATION_EDITOR_COMMAND_PREVIEW_SCHEMA,
+  AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA,
+} from './editorCommands';
 
 export type AutomationLoopKind =
   | 'social-variants'
@@ -1185,6 +1190,41 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
     },
     {
       type: 'object',
+      required: ['command'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'list-editor-commands' },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'list-editor-commands' },
+        payload: AUTOMATION_EDITOR_COMMAND_LIST_SCHEMA,
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'preview-editor-command' },
+        payload: AUTOMATION_EDITOR_COMMAND_PREVIEW_SCHEMA,
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
+        command: { const: 'run-editor-command' },
+        payload: AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA,
+      },
+    },
+    {
+      type: 'object',
       required: ['command', 'payload'],
       additionalProperties: false,
       properties: {
@@ -1759,6 +1799,8 @@ export function automationAgentPlaybookMarkdown(): string {
     '- Validate every generated recipe before running it.',
     '- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.',
     '- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.',
+    '- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.',
+    '- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.',
     '- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.',
     '- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.',
     '- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.',
@@ -1767,7 +1809,7 @@ export function automationAgentPlaybookMarkdown(): string {
     '## Visible fallback command shape',
     '',
     '- Schema: ' + AUTOMATION_AGENT_COMMAND_SCHEMA.title + '.',
-    '- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.',
+    '- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.',
     '- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.',
     '- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.',
     '- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.',
@@ -1795,7 +1837,7 @@ export function automationAgentPlaybookMarkdown(): string {
 }
 
 type AutomationAgentTransport = 'window-api' | 'dom-event' | 'visible-fallback';
-type AutomationAgentSideEffect = 'none' | 'planning' | 'document' | 'recipe-library';
+type AutomationAgentSideEffect = 'none' | 'planning' | 'document' | 'editor' | 'recipe-library';
 
 export interface AutomationAgentCapability {
   browserMethod: (typeof AUTOMATION_BROWSER_API_METHODS)[number];
@@ -1867,6 +1909,48 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     toolName: 'gimpshop.get_status',
     transports: ALL_AGENT_TRANSPORTS,
     validatesWith: 'not required; read-only command',
+  },
+  {
+    command: 'list-editor-commands',
+    browserMethod: 'listEditorCommands(request?)',
+    description: 'Search the live menu, tool, preset, and command-palette surface with current availability and safety metadata.',
+    input: '{ query?, group?, includeDisabled?, limit? }',
+    producesRunReport: false,
+    recommendedFor: ['discovering current editor capabilities', 'checking disabled reasons before planning an edit'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'none',
+    toolName: 'gimpshop.list_editor_commands',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'preview-editor-command',
+    browserMethod: 'previewEditorCommand(request)',
+    description: 'Read one live editor command, including availability, disabled reason, dialog requirement, side effect, and confirmation requirement, without running it.',
+    input: '{ id } returned by list-editor-commands',
+    producesRunReport: false,
+    recommendedFor: ['dry-run safety checks', 'confirming a command still targets the current editor state'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'none',
+    toolName: 'gimpshop.preview_editor_command',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'run-editor-command',
+    browserMethod: 'runEditorCommand(request)',
+    description: 'Guard and invoke one live editor command by semantic id. Dialog commands require allowUi; destructive and external commands require confirmed.',
+    input: '{ id, allowUi?, confirmed? } after list and preview',
+    producesRunReport: false,
+    recommendedFor: ['running immediate menu/tool/preset commands', 'opening a reviewed visible dialog for human completion'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'editor',
+    toolName: 'gimpshop.run_editor_command',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
   {
     command: 'get-openai-edit-status',
@@ -2131,7 +2215,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
 
 export const AUTOMATION_LLM_TOOL_MANIFEST = {
   name: 'gimpshop-web-automation',
-  version: '1.0.0',
+  version: '1.1.0',
   browserApi: {
     global: AUTOMATION_BROWSER_GLOBAL,
     methods: AUTOMATION_BROWSER_API_METHODS,
@@ -2162,6 +2246,21 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
         additionalProperties: false,
         properties: {},
       },
+    },
+    {
+      name: 'gimpshop.list_editor_commands',
+      description: 'Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.',
+      inputSchema: AUTOMATION_EDITOR_COMMAND_LIST_SCHEMA,
+    },
+    {
+      name: 'gimpshop.preview_editor_command',
+      description: 'Dry-run one semantic editor command id and return its current availability and safety metadata without invoking it.',
+      inputSchema: AUTOMATION_EDITOR_COMMAND_PREVIEW_SCHEMA,
+    },
+    {
+      name: 'gimpshop.run_editor_command',
+      description: 'Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, and confirmed only after reviewing destructive or external side effects.',
+      inputSchema: AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA,
     },
     {
       name: 'gimpshop.get_creative_brief_example',
@@ -2325,6 +2424,8 @@ export function automationLlmPrompt(): string {
     'If page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.',
     'Use the same command names for DOM events and the visible Agent Command inbox.',
     'Run get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.',
+    'For a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, and sideEffect.',
+    'Only set run-editor-command.confirmed after user approval for destructive or external work. Only set allowUi when a human can finish the visible dialog.',
     'Run get-openai-edit-status before run-openai-edit so a live OpenAI call only happens after the page reports key presence, model, source-image import support, and image-context snapshot readiness; use run-openai-mock-edit for no-key visible-command proof.',
     'Use the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.',
     'When the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.',

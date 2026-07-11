@@ -35,6 +35,7 @@ import {
   OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY,
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   OPENAI_AUTOMATION_MODEL_STORAGE_KEY,
+  openAiAutomationRunVerificationState,
   openAiAutomationRunSummaryText,
 } from '@/lib/automation/openaiHarness';
 import { openAiAutomationReadiness } from '@/lib/automation/openaiReadiness';
@@ -56,6 +57,12 @@ import {
 } from '@/lib/automation/creativeBriefPlan';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/sourceImage';
 import { automationEditorStatus } from '@/lib/automation/status';
+import {
+  findAutomationEditorCommand,
+  executePreparedEditorCommand,
+  listAutomationEditorCommands,
+  prepareEditorCommandExecution,
+} from '@/lib/automation/editorCommands';
 import {
   AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
   AUTOMATION_BROWSER_API_METHODS,
@@ -86,6 +93,7 @@ import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText'
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { TooltipIconButton } from '@/ui/primitives';
 
 function saveTextFile(fileName: string, text: string, type = 'text/plain;charset=utf-8'): void {
@@ -251,6 +259,7 @@ function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload)
 }
 
 export function AutomationPanel() {
+  const editorCommandRegistry = useEditorCommandRegistry();
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const applyPreset = useEditorStore((state) => state.applyPreset);
@@ -387,6 +396,8 @@ export function AutomationPanel() {
       foregroundColor: state.foregroundColor,
       history: state.history,
       savedProjectName: state.savedProjectName,
+      showGuides: state.showGuides,
+      snapToGuides: state.snapToGuides,
       viewport: state.viewport,
     });
   };
@@ -412,10 +423,12 @@ export function AutomationPanel() {
     setAgentCommandErrors([]);
     setAgentCommandResult(resultText);
 
+    const verification = openAiAutomationRunVerificationState(result);
+
     if (detail.source === 'mock') {
-      setAiMockVerification('verified');
+      setAiMockVerification(verification);
     } else {
-      setAiLiveVerification('verified');
+      setAiLiveVerification(verification);
     }
 
     if (lastExecution) {
@@ -1150,6 +1163,57 @@ export function AutomationPanel() {
       return;
     }
 
+    if (command.command === 'list-editor-commands') {
+      setAgentCommandResult(agentCommandResultText(listAutomationEditorCommands(editorCommandRegistry.getCommands(), command.request)));
+      actions?.showToast('Listed live editor commands for Agent Command', 'success');
+      return;
+    }
+
+    if (command.command === 'preview-editor-command') {
+      const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), command.request.id);
+
+      if (!found) {
+        setAgentCommandErrors(['Editor command "' + command.request.id + '" was not found. List commands before previewing.']);
+        actions?.showToast('Editor command was not found.', 'error');
+        return;
+      }
+
+      setAgentCommandResult(agentCommandResultText({ command: found.descriptor, status: currentAutomationStatus() }));
+      actions?.showToast('Previewed editor command without running it', 'success');
+      return;
+    }
+
+    if (command.command === 'run-editor-command') {
+      const prepared = prepareEditorCommandExecution(editorCommandRegistry.getCommands(), command.request);
+
+      if (!prepared.command || !prepared.descriptor) {
+        setAgentCommandErrors(prepared.errors);
+        actions?.showToast(prepared.errors[0] ?? 'Editor command cannot run.', 'error');
+        return;
+      }
+
+      try {
+        const statusBefore = currentAutomationStatus();
+        const execution = await executePreparedEditorCommand(prepared);
+        const outcome = prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked';
+        setAgentCommandResult(agentCommandResultText({
+          command: prepared.descriptor,
+          outcome,
+          receipt: execution.result,
+          status: currentAutomationStatus(),
+          statusBefore,
+        }));
+        const outcomeLabel = outcome === 'completed' ? 'Completed' : outcome === 'opened-ui' ? 'Opened UI for' : 'Invoked';
+        actions?.showToast(outcomeLabel + ' editor command: ' + prepared.descriptor.title, 'success');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Editor command failed.';
+
+        setAgentCommandErrors([message]);
+        actions?.showToast(message, 'error');
+      }
+      return;
+    }
+
     if (command.command === 'get-openai-edit-status') {
       setAgentCommandResult(agentCommandResultText(currentOpenAiEditStatus()));
       actions?.showToast('Loaded OpenAI AI Edit status for Agent Command', 'success');
@@ -1451,8 +1515,6 @@ export function AutomationPanel() {
       }
 
       if (command.command === 'create-and-run-recipe-json' || command.command === 'create-and-run-recipe-json-variants') {
-        createAutomationDocument(command.document);
-
         const recipeParse = parseAutomationRecipeJson(command.json);
 
         if (!recipeParse.recipe) {
@@ -1460,6 +1522,8 @@ export function AutomationPanel() {
           actions?.showToast('Agent command recipe needs fixes.', 'error');
           return;
         }
+
+        createAutomationDocument(command.document);
 
         if (command.command === 'create-and-run-recipe-json') {
           const result = await runAutomationRecipe(recipeParse.recipe, runtime, command.variables);

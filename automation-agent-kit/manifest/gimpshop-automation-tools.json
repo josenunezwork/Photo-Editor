@@ -82,6 +82,69 @@
       "validatesWith": "not required; read-only command"
     },
     {
+      "command": "list-editor-commands",
+      "browserMethod": "listEditorCommands(request?)",
+      "description": "Search the live menu, tool, preset, and command-palette surface with current availability and safety metadata.",
+      "input": "{ query?, group?, includeDisabled?, limit? }",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "discovering current editor capabilities",
+        "checking disabled reasons before planning an edit"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "toolName": "gimpshop.list_editor_commands",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
+      "command": "preview-editor-command",
+      "browserMethod": "previewEditorCommand(request)",
+      "description": "Read one live editor command, including availability, disabled reason, dialog requirement, side effect, and confirmation requirement, without running it.",
+      "input": "{ id } returned by list-editor-commands",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "dry-run safety checks",
+        "confirming a command still targets the current editor state"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "none",
+      "toolName": "gimpshop.preview_editor_command",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
+      "command": "run-editor-command",
+      "browserMethod": "runEditorCommand(request)",
+      "description": "Guard and invoke one live editor command by semantic id. Dialog commands require allowUi; destructive and external commands require confirmed.",
+      "input": "{ id, allowUi?, confirmed? } after list and preview",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "running immediate menu/tool/preset commands",
+        "opening a reviewed visible dialog for human completion"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "editor",
+      "toolName": "gimpshop.run_editor_command",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
       "command": "get-openai-edit-status",
       "browserMethod": "getOpenAiEditStatus()",
       "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
@@ -479,7 +542,7 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     }
   ],
-  "agentPlaybookMarkdown": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name.",
+  "agentPlaybookMarkdown": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name.",
   "apiToolDefinitions": [
     {
       "type": "function",
@@ -491,6 +554,84 @@
         "properties": {}
       },
       "x_gimpshopToolName": "gimpshop.get_status"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_list_editor_commands",
+      "description": "Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Optional title, group, or keyword search."
+          },
+          "group": {
+            "type": "string",
+            "description": "Optional exact command group such as Layer, View, Tools, or Presets."
+          },
+          "includeDisabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "default": 60
+          }
+        }
+      },
+      "x_gimpshopToolName": "gimpshop.list_editor_commands"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_preview_editor_command",
+      "description": "Dry-run one semantic editor command id and return its current availability and safety metadata without invoking it.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "x_gimpshopToolName": "gimpshop.preview_editor_command"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_run_editor_command",
+      "description": "Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, and confirmed only after reviewing destructive or external side effects.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "allowUi": {
+            "type": "boolean",
+            "default": false,
+            "description": "Allow a command that opens a visible dialog for human completion."
+          },
+          "confirmed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Required for destructive or external side effects."
+          }
+        }
+      },
+      "x_gimpshopToolName": "gimpshop.run_editor_command"
     },
     {
       "type": "function",
@@ -4712,7 +4853,7 @@
       }
     }
   },
-  "generatedAt": "2026-07-08T22:34:42.213Z",
+  "generatedAt": "2026-07-11T19:30:18.363Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -5171,6 +5312,9 @@
   "localToolCalls": {
     "apiSafeToolNames": [
       "gimpshop_get_status",
+      "gimpshop_list_editor_commands",
+      "gimpshop_preview_editor_command",
+      "gimpshop_run_editor_command",
       "gimpshop_get_creative_brief_example",
       "gimpshop_plan_creative_brief",
       "gimpshop_list_task_packs",
@@ -5215,6 +5359,9 @@
     },
     "supportedTools": [
       "gimpshop.get_status",
+      "gimpshop.list_editor_commands",
+      "gimpshop.preview_editor_command",
+      "gimpshop.run_editor_command",
       "gimpshop.get_creative_brief_example",
       "gimpshop.plan_creative_brief",
       "gimpshop.list_task_packs",
@@ -5246,7 +5393,7 @@
       "--brief path/to/creative-brief.json"
     ]
   },
-  "llmPrompt": "You are preparing a GIMPshop Web automation recipe for a designer.\nReturn only JSON that matches the GIMPshop Automation Recipe schema.\nFor repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.\nWhen running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.\nFor multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.\nIf page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.\nUse the same command names for DOM events and the visible Agent Command inbox.\nRun get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.\nRun get-openai-edit-status before run-openai-edit so a live OpenAI call only happens after the page reports key presence, model, source-image import support, and image-context snapshot readiness; use run-openai-mock-edit for no-key visible-command proof.\nUse the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.\nWhen the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.\nFor common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.\nFor a single image-processing request such as denoise, dehaze, equalize, oil paint, retinex, halftone, or content-aware fill, prefer gimpshop.apply_photo_action before hand-authoring a full recipe.\nPrefer editable steps over destructive edits: apply-photo-action, look presets, text layers, style presets, colors, resize, and export steps.\nUse operator-note for actions that require human file choice, logo replacement, masking, or visual judgement.\nBuilt-in recipe ids: social-pack-starter, product-cleanup-white-bg, thumbnail-cover-system, brand-watermark-export, proof-sheet-handoff",
+  "llmPrompt": "You are preparing a GIMPshop Web automation recipe for a designer.\nReturn only JSON that matches the GIMPshop Automation Recipe schema.\nFor repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.\nWhen running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.\nFor multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.\nIf page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.\nUse the same command names for DOM events and the visible Agent Command inbox.\nRun get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.\nFor a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, and sideEffect.\nOnly set run-editor-command.confirmed after user approval for destructive or external work. Only set allowUi when a human can finish the visible dialog.\nRun get-openai-edit-status before run-openai-edit so a live OpenAI call only happens after the page reports key presence, model, source-image import support, and image-context snapshot readiness; use run-openai-mock-edit for no-key visible-command proof.\nUse the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.\nWhen the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.\nFor common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.\nFor a single image-processing request such as denoise, dehaze, equalize, oil paint, retinex, halftone, or content-aware fill, prefer gimpshop.apply_photo_action before hand-authoring a full recipe.\nPrefer editable steps over destructive edits: apply-photo-action, look presets, text layers, style presets, colors, resize, and export steps.\nUse operator-note for actions that require human file choice, logo replacement, masking, or visual judgement.\nBuilt-in recipe ids: social-pack-starter, product-cleanup-white-bg, thumbnail-cover-system, brand-watermark-export, proof-sheet-handoff",
   "designerLoopTaskPacks": [
     {
       "id": "social-launch-variant-pack",
@@ -6296,7 +6443,7 @@
   ],
   "toolManifest": {
     "name": "gimpshop-web-automation",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "browserApi": {
       "global": "window.gimpshopAutomation",
       "methods": [
@@ -6304,6 +6451,9 @@
         "getManifest()",
         "getPrompt()",
         "getStatus()",
+        "listEditorCommands(request?)",
+        "previewEditorCommand(request)",
+        "runEditorCommand(request)",
         "getOpenAiEditStatus()",
         "runOpenAiEdit(payload)",
         "runOpenAiMockEdit(payload)",
@@ -6334,6 +6484,9 @@
           "get-manifest",
           "get-prompt",
           "get-status",
+          "list-editor-commands",
+          "preview-editor-command",
+          "run-editor-command",
           "get-openai-edit-status",
           "run-openai-edit",
           "run-openai-mock-edit",
@@ -6384,6 +6537,117 @@
                     "get-status",
                     "get-openai-edit-status"
                   ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "list-editor-commands"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "list-editor-commands"
+                },
+                "payload": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "query": {
+                      "type": "string",
+                      "description": "Optional title, group, or keyword search."
+                    },
+                    "group": {
+                      "type": "string",
+                      "description": "Optional exact command group such as Layer, View, Tools, or Presets."
+                    },
+                    "includeDisabled": {
+                      "type": "boolean",
+                      "default": true
+                    },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 500,
+                      "default": 60
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "preview-editor-command"
+                },
+                "payload": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "run-editor-command"
+                },
+                "payload": {
+                  "type": "object",
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "allowUi": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Allow a command that opens a visible dialog for human completion."
+                    },
+                    "confirmed": {
+                      "type": "boolean",
+                      "default": false,
+                      "description": "Required for destructive or external side effects."
+                    }
+                  }
                 }
               }
             },
@@ -10187,6 +10451,69 @@
         "validatesWith": "not required; read-only command"
       },
       {
+        "command": "list-editor-commands",
+        "browserMethod": "listEditorCommands(request?)",
+        "description": "Search the live menu, tool, preset, and command-palette surface with current availability and safety metadata.",
+        "input": "{ query?, group?, includeDisabled?, limit? }",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "discovering current editor capabilities",
+          "checking disabled reasons before planning an edit"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "toolName": "gimpshop.list_editor_commands",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
+        "command": "preview-editor-command",
+        "browserMethod": "previewEditorCommand(request)",
+        "description": "Read one live editor command, including availability, disabled reason, dialog requirement, side effect, and confirmation requirement, without running it.",
+        "input": "{ id } returned by list-editor-commands",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "dry-run safety checks",
+          "confirming a command still targets the current editor state"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "none",
+        "toolName": "gimpshop.preview_editor_command",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
+        "command": "run-editor-command",
+        "browserMethod": "runEditorCommand(request)",
+        "description": "Guard and invoke one live editor command by semantic id. Dialog commands require allowUi; destructive and external commands require confirmed.",
+        "input": "{ id, allowUi?, confirmed? } after list and preview",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "running immediate menu/tool/preset commands",
+          "opening a reviewed visible dialog for human completion"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "editor",
+        "toolName": "gimpshop.run_editor_command",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
         "command": "get-openai-edit-status",
         "browserMethod": "getOpenAiEditStatus()",
         "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
@@ -10592,6 +10919,78 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {}
+        }
+      },
+      {
+        "name": "gimpshop.list_editor_commands",
+        "description": "Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Optional title, group, or keyword search."
+            },
+            "group": {
+              "type": "string",
+              "description": "Optional exact command group such as Layer, View, Tools, or Presets."
+            },
+            "includeDisabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 60
+            }
+          }
+        }
+      },
+      {
+        "name": "gimpshop.preview_editor_command",
+        "description": "Dry-run one semantic editor command id and return its current availability and safety metadata without invoking it.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      },
+      {
+        "name": "gimpshop.run_editor_command",
+        "description": "Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, and confirmed only after reviewing destructive or external side effects.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "allowUi": {
+              "type": "boolean",
+              "default": false,
+              "description": "Allow a command that opens a visible dialog for human completion."
+            },
+            "confirmed": {
+              "type": "boolean",
+              "default": false,
+              "description": "Required for destructive or external side effects."
+            }
+          }
         }
       },
       {
@@ -14255,7 +14654,7 @@
     "agentPlaybook": {
       "format": "markdown",
       "title": "GIMPshop Web Automation Agent Playbook",
-      "content": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name."
+      "content": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name."
     }
   },
   "variantQueueSchema": {

@@ -9,6 +9,8 @@ export interface WorkspaceResetState {
   showPerfHud: boolean;
   showPixelGrid: boolean;
   showRulers: boolean;
+  showGuides?: boolean;
+  snapToGuides?: boolean;
 }
 
 export interface WorkspaceResetSummary {
@@ -23,6 +25,8 @@ export interface WorkspaceResetSummary {
   restoresPerfHud: boolean;
   restoresPixelGrid: boolean;
   restoresRulers: boolean;
+  restoresGuides: boolean;
+  restoresGuideSnapping: boolean;
   title: string;
 }
 
@@ -67,6 +71,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const restoresPanelDock = !state.showPanels;
   const restoresPanelWidth = state.panelWidth !== PANEL_DOCK_DEFAULT_WIDTH;
   const restoresRulers = !state.showRulers;
+  const restoresGuides = state.showGuides === false;
+  const restoresGuideSnapping = state.snapToGuides === false;
   const restoresPixelGrid = state.showPixelGrid;
   const restoresPerfHud = state.showPerfHud;
 
@@ -76,6 +82,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     !restoresPanelDock &&
     !restoresPanelWidth &&
     !restoresRulers &&
+    !restoresGuides &&
+    !restoresGuideSnapping &&
     !restoresPixelGrid &&
     !restoresPerfHud
   ) {
@@ -88,6 +96,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     collapsedPanelLabels.length > 0 ? 'expand ' + panelCountLabel(collapsedPanelLabels.length) + ' (' + formatList(collapsedPanelLabels) + ')' : null,
     expandedPanelLabels.length > 0 ? 'collapse ' + panelCountLabel(expandedPanelLabels.length) + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresRulers ? 'show rulers' : null,
+    restoresGuides ? 'show guides' : null,
+    restoresGuideSnapping ? 'enable guide snapping' : null,
     restoresPixelGrid ? 'hide the pixel grid' : null,
     restoresPerfHud ? 'hide the performance HUD' : null,
   ].filter((action): action is string => action !== null);
@@ -107,6 +117,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresPerfHud,
     restoresPixelGrid,
     restoresRulers,
+    restoresGuides,
+    restoresGuideSnapping,
     title: 'Reset Workspace',
   };
 }

@@ -1,6 +1,11 @@
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
+import type {
+  AutomationEditorCommandListRequest,
+  AutomationEditorCommandRequest,
+  AutomationEditorCommandRunRequest,
+} from './editorCommands';
 
 export interface AutomationCreateBlankDocumentPayload {
   dpi?: number;
@@ -49,6 +54,9 @@ export type AutomationPanelCommand =
   | { command: 'get-openai-edit-status' }
   | { command: 'get-prompt' }
   | { command: 'get-status' }
+  | { command: 'list-editor-commands'; request: AutomationEditorCommandListRequest }
+  | { command: 'preview-editor-command'; request: AutomationEditorCommandRequest }
+  | { command: 'run-editor-command'; request: AutomationEditorCommandRunRequest }
   | { command: 'import-recipe-json'; json: string }
   | { command: 'list-recipes' }
   | { command: 'list-task-packs' }
@@ -165,6 +173,87 @@ function taskPackIdFromUnknown(value: unknown, command: string, errors: string[]
   errors.push(command + ' requires a task pack id string or payload.id.');
 
   return null;
+}
+
+function editorCommandIdFromUnknown(value: unknown, command: string, errors: string[]): string | null {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+
+  if (isRecord(value) && typeof value.id === 'string' && value.id.trim().length > 0) {
+    return value.id.trim();
+  }
+
+  errors.push(command + ' requires an editor command id string or payload.id.');
+  return null;
+}
+
+function editorCommandListRequestFromUnknown(value: unknown, errors: string[]): AutomationEditorCommandListRequest {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isRecord(value)) {
+    errors.push('list-editor-commands payload must be an object when provided.');
+    return {};
+  }
+
+  const request: AutomationEditorCommandListRequest = {};
+
+  if (value.query !== undefined) {
+    if (typeof value.query !== 'string') {
+      errors.push('list-editor-commands payload.query must be a string.');
+    } else {
+      request.query = value.query;
+    }
+  }
+  if (value.group !== undefined) {
+    if (typeof value.group !== 'string') {
+      errors.push('list-editor-commands payload.group must be a string.');
+    } else {
+      request.group = value.group;
+    }
+  }
+  if (value.includeDisabled !== undefined) {
+    if (typeof value.includeDisabled !== 'boolean') {
+      errors.push('list-editor-commands payload.includeDisabled must be a boolean.');
+    } else {
+      request.includeDisabled = value.includeDisabled;
+    }
+  }
+  if (value.limit !== undefined) {
+    if (typeof value.limit !== 'number' || !Number.isFinite(value.limit) || value.limit < 1 || value.limit > 500) {
+      errors.push('list-editor-commands payload.limit must be between 1 and 500.');
+    } else {
+      request.limit = Math.round(value.limit);
+    }
+  }
+
+  return request;
+}
+
+function editorCommandRunRequestFromUnknown(value: unknown, errors: string[]): AutomationEditorCommandRunRequest | null {
+  const id = editorCommandIdFromUnknown(value, 'run-editor-command', errors);
+
+  if (!id) {
+    return null;
+  }
+
+  const request: AutomationEditorCommandRunRequest = { id };
+
+  if (isRecord(value)) {
+    if (value.allowUi !== undefined && typeof value.allowUi !== 'boolean') {
+      errors.push('run-editor-command payload.allowUi must be a boolean.');
+    } else if (typeof value.allowUi === 'boolean') {
+      request.allowUi = value.allowUi;
+    }
+    if (value.confirmed !== undefined && typeof value.confirmed !== 'boolean') {
+      errors.push('run-editor-command payload.confirmed must be a boolean.');
+    } else if (typeof value.confirmed === 'boolean') {
+      request.confirmed = value.confirmed;
+    }
+  }
+
+  return errors.length === 0 ? request : null;
 }
 
 function positiveIntegerFromUnknown(value: unknown, path: string, errors: string[]): number | null {
@@ -455,6 +544,21 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     const id = taskPackIdFromUnknown(payload ?? parsed.id, command, errors);
 
     return { command: id && errors.length === 0 ? { command, id } : null, errors };
+  }
+
+  if (command === 'list-editor-commands') {
+    const request = editorCommandListRequestFromUnknown(payload, errors);
+    return { command: errors.length === 0 ? { command, request } : null, errors };
+  }
+
+  if (command === 'preview-editor-command') {
+    const id = editorCommandIdFromUnknown(payload ?? parsed.id, command, errors);
+    return { command: id && errors.length === 0 ? { command, request: { id } } : null, errors };
+  }
+
+  if (command === 'run-editor-command') {
+    const request = editorCommandRunRequestFromUnknown(payload ?? parsed, errors);
+    return { command: request && errors.length === 0 ? { command, request } : null, errors };
   }
 
   if (command === 'create-blank-document') {

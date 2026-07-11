@@ -4384,8 +4384,34 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
 - **Docs**: `docs/USER_GUIDE.md` gained Appearance, Zen mode, and Automatic session recovery sections plus the `F`
   shortcut. Verified throughout: `tsc --noEmit` clean, `vite build` clean, suite green (1531 baseline → **1565**).
 - **Deferred backlog** (from the audit, for future loops): live blend-mode preview on hover; solo a single adjustment
-  node; draggable ruler guides + smart alignment guides; before/after split compare; multi-stop gradient editor;
+  node; before/after split compare; multi-stop gradient editor;
   clipping masks; named history snapshots; system/auto theme; persistent color samplers; Properties reorder drop-indicator.
+
+## PT59 — Persistent ruler guides + universal LLM editor-command harness  ✅
+
+- Added persistent horizontal/vertical ruler guides to the document and native project format, with undoable add,
+  move, delete, and clear commands; malformed legacy/project data is normalized safely.
+- Added crisp zoom/pan-aware overlays, ruler drag creation, Move-tool guide dragging, drag-out deletion, keyboard
+  nudge/delete, exact-position View-menu creation, `Cmd+;` visibility toggle, and six-screen-pixel layer edge/center
+  snapping with Alt bypass.
+- Guide geometry now follows image scale, content-aware scale, crop, anchored canvas resize, flip, and 90-degree
+  rotation. Workspace summaries, reset drift, editor handoff copy, and automation status expose guide state.
+- Added a live universal editor-command registry over the existing menu/command-palette surface. LLMs can list,
+  filter, preview, and guarded-run semantic commands across menus, tools, tool options, and presets through the window
+  API, DOM events, visible Agent Command inbox, or three generated OpenAI function tools. Destructive/external work
+  requires confirmation; dialog commands require an explicit human-present flag.
+- Photo actions and generic editor commands now await deferred work, return structured outcomes, reject explicit
+  no-ops, and include before/after editor status. Create-and-run validates generated recipes before replacing the
+  document, closing two high-impact automation races without adding a backend.
+- Adversarial hardening moved menu/palette identities from positional indexes to stable semantic ids, preserved the
+  live registry through Zen mode, confirmation-gated clipboard and destructive workspace commands, made generic
+  command receipts participate in OpenAI mutation proof, and snaps rotated layers by their displayed bounds.
+- Verification: strict typecheck, **135 files / 1,655 tests**, production build, generated manifest/agent kit,
+  manifest contract validation, a browser audit of **355 unique live commands**, guide-dialog feedback, Zen continuity,
+  safety guards, zero browser console errors/warnings, and diff whitespace checks all pass.
+- Next UX goal candidate: a persisted Normal/Pro disclosure setting over one shared editor engine. Normal should favor
+  essential tools and guidance; Pro should reveal advanced panels, precision controls, and automation without changing
+  document behavior or file compatibility.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

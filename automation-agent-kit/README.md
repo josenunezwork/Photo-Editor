@@ -30,8 +30,8 @@ This folder is a local, offline handoff for LLMs and browser agents working with
 
 - Recipes: 5
 - Designer loop task packs: 4
-- Agent capabilities: 23
-- API tool definitions: 15
+- Agent capabilities: 26
+- API tool definitions: 18
 - Tool-call adapter: npm run automation:tool-call --
 - Browser snippets: 9 helpers
 - Local validation modes: --manifest, --recipe path/to/recipe.json, --command path/to/agent-command.json, --job-sheet path/to/automation-job-sheet.json, --brief path/to/creative-brief.json

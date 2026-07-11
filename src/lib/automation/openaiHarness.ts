@@ -82,10 +82,15 @@ export interface OpenAiAutomationExecutionSummary {
 
 export interface OpenAiAutomationMutationProof {
   applied: boolean;
+  appliedOutcomeCount: number;
   command: string;
+  documentRevisionAfter: number | null;
+  documentRevisionBefore: number | null;
   documentName: string | null;
   exportFiles: string[];
+  mutationVerified: boolean | null;
   ok: boolean | null;
+  outcomeCount: number;
   ranStepCount: number;
   statusHasDocument: boolean | null;
   stepCount: number;
@@ -217,32 +222,134 @@ function nestedResult(value: unknown): unknown {
   return isRecord(value) && isRecord(value.result) ? value.result : value;
 }
 
-function automationRunResultLike(value: unknown): {
+interface AutomationRunResultLike {
+  appliedOutcomeCount: number;
+  documentRevisionAfter: number | null;
+  documentRevisionBefore: number | null;
   documentName: string | null;
   exportFiles: string[];
+  mutationVerified: boolean | null;
+  outcomeCount: number;
   ranStepCount: number;
   stepCount: number;
   stepLabels: string[];
-} | null {
+}
+
+function statusDocumentRevision(value: unknown): number | null {
+  const status = isRecord(value) ? value : null;
+  const documentValue = status && isRecord(status.document) ? status.document : null;
+
+  return documentValue && typeof documentValue.revision === 'number' ? documentValue.revision : null;
+}
+
+function recordsDiffer(before: unknown, after: unknown): boolean {
+  try {
+    return JSON.stringify(before) !== JSON.stringify(after);
+  } catch {
+    return false;
+  }
+}
+
+function editorCommandRunResultLike(candidate: Record<string, unknown>): AutomationRunResultLike | null {
+  const command = isRecord(candidate.command) ? candidate.command : null;
+  const receipt = isRecord(candidate.receipt) ? candidate.receipt : null;
+  const outcome = candidate.outcome;
+
+  if (!command || (outcome !== 'completed' && outcome !== 'invoked' && outcome !== 'opened-ui')) {
+    return null;
+  }
+
+  const title = typeof command.title === 'string' ? command.title : 'Run editor command';
+  const sideEffect = typeof command.sideEffect === 'string' ? command.sideEffect : null;
+  const receiptBefore = receipt && typeof receipt.documentRevisionBefore === 'number'
+    ? receipt.documentRevisionBefore
+    : null;
+  const receiptAfter = receipt && typeof receipt.documentRevisionAfter === 'number'
+    ? receipt.documentRevisionAfter
+    : null;
+  const documentRevisionBefore = receiptBefore ?? statusDocumentRevision(candidate.statusBefore);
+  const documentRevisionAfter = receiptAfter ?? statusDocumentRevision(candidate.status);
+  const explicitNoOp = receipt?.status === 'no-op';
+  const hasRevisionPair = documentRevisionBefore !== null && documentRevisionAfter !== null;
+  const stateChanged = recordsDiffer(candidate.statusBefore, candidate.status);
+  const mutationVerified = explicitNoOp || outcome === 'opened-ui'
+    ? false
+    : receipt?.sideEffect === 'document' && hasRevisionPair
+      ? documentRevisionBefore !== documentRevisionAfter
+      : (sideEffect === 'reversible-edit' || sideEffect === 'destructive' || sideEffect === 'view') && stateChanged
+        ? true
+        : null;
+  const ranStepCount = explicitNoOp || outcome === 'opened-ui' ? 0 : 1;
+  const status = isRecord(candidate.status) ? candidate.status : null;
+  const documentValue = status && isRecord(status.document) ? status.document : null;
+
+  return {
+    appliedOutcomeCount: receipt?.status === 'applied' ? 1 : 0,
+    documentRevisionAfter,
+    documentRevisionBefore,
+    documentName: documentValue && typeof documentValue.name === 'string' ? documentValue.name : null,
+    exportFiles: [],
+    mutationVerified,
+    outcomeCount: 1,
+    ranStepCount,
+    stepCount: 1,
+    stepLabels: [title],
+  };
+}
+
+function automationRunResultLike(value: unknown): AutomationRunResultLike | null {
   const candidate = nestedResult(value);
 
-  if (!isRecord(candidate) || !Array.isArray(candidate.steps)) {
+  if (!isRecord(candidate)) {
+    return null;
+  }
+
+  const editorCommandResult = editorCommandRunResultLike(candidate);
+
+  if (editorCommandResult) {
+    return editorCommandResult;
+  }
+
+  if (!Array.isArray(candidate.steps)) {
     return null;
   }
 
   const stepLabels = candidate.steps.flatMap((step) => (
     isRecord(step) && typeof step.label === 'string' ? [step.label] : []
   ));
+  const outcomes = candidate.steps.flatMap((step) => (
+    isRecord(step) && isRecord(step.outcome) ? [step.outcome] : []
+  ));
+  const appliedOutcomes = outcomes.filter((outcome) => outcome.status === 'applied');
+  const documentOutcomes = outcomes.filter((outcome) => outcome.sideEffect === 'document');
+  const mutationVerified = outcomes.length === 0
+    ? null
+    : appliedOutcomes.length === outcomes.length && documentOutcomes.every((outcome) => (
+      typeof outcome.documentRevisionBefore === 'number'
+      && typeof outcome.documentRevisionAfter === 'number'
+      && outcome.documentRevisionAfter !== outcome.documentRevisionBefore
+    ));
   const ranStepCount = candidate.steps.filter((step) => (
-    isRecord(step) && step.status !== 'noted'
+    isRecord(step)
+    && step.status !== 'noted'
+    && (!isRecord(step.outcome) || step.outcome.status === 'applied')
   )).length;
   const exportFiles = Array.isArray(candidate.exportFiles)
     ? candidate.exportFiles.filter((file): file is string => typeof file === 'string')
     : [];
 
   return {
+    appliedOutcomeCount: appliedOutcomes.length,
+    documentRevisionAfter: typeof appliedOutcomes[appliedOutcomes.length - 1]?.documentRevisionAfter === 'number'
+      ? appliedOutcomes[appliedOutcomes.length - 1].documentRevisionAfter as number
+      : null,
+    documentRevisionBefore: typeof appliedOutcomes[0]?.documentRevisionBefore === 'number'
+      ? appliedOutcomes[0].documentRevisionBefore as number
+      : null,
     documentName: typeof candidate.documentName === 'string' ? candidate.documentName : null,
     exportFiles,
+    mutationVerified,
+    outcomeCount: outcomes.length,
     ranStepCount,
     stepCount: candidate.steps.length,
     stepLabels,
@@ -361,6 +468,8 @@ export function openAiAutomationInstructions(status?: unknown): string {
     'Use the provided OpenAI function tools to inspect and edit the active browser photo-editing document.',
     'For any user request that asks to change the image or canvas, call at least one GIMPshop function tool.',
     'When an editor snapshot image is attached, use it as visual context for choosing a plausible editable recipe or command sequence.',
+    'For capabilities outside the compact recipe tools, call list_editor_commands, preview the chosen semantic command id, and only then call run_editor_command.',
+    'Never set confirmed or allowUi speculatively: confirmed is for a user-approved destructive or external action, and allowUi is only for a visible dialog a human can finish.',
     'Prefer editable, non-destructive automation: apply-photo-action steps for real image edits, look presets, text layers, layer style presets, text style presets, colors, canvas resize, and export steps.',
     'If the user asks for a judgement-heavy operation that is not represented by the tool schema, use an operator-note inside a recipe rather than pretending pixels were edited.',
     'When no document is open, bootstrap with create_blank_document or create_and_apply_recipe instead of asking the user for clarification.',
@@ -756,11 +865,19 @@ export function openAiAutomationMutationProofs(result: OpenAiAutomationRunResult
     const stepCount = runResult?.stepCount ?? stepLabels.length;
 
     return {
-      applied: ok !== false && (proofValidationOk !== false) && ranStepCount > 0,
+      applied: ok !== false
+        && proofValidationOk !== false
+        && runResult?.mutationVerified !== false
+        && ranStepCount > 0,
+      appliedOutcomeCount: runResult?.appliedOutcomeCount ?? 0,
       command: execution.capability?.command ?? commandName(execution.agentCommand),
+      documentRevisionAfter: runResult?.documentRevisionAfter ?? null,
+      documentRevisionBefore: runResult?.documentRevisionBefore ?? null,
       documentName: runResult?.documentName ?? statusDocumentName(execution.result),
       exportFiles: runResult?.exportFiles ?? [],
+      mutationVerified: runResult?.mutationVerified ?? null,
       ok,
+      outcomeCount: runResult?.outcomeCount ?? 0,
       ranStepCount,
       statusHasDocument: statusHasDocument(execution.result),
       stepCount,
@@ -769,6 +886,20 @@ export function openAiAutomationMutationProofs(result: OpenAiAutomationRunResult
       validationOk: proofValidationOk,
     };
   });
+}
+
+export function openAiAutomationRunVerificationState(
+  result: OpenAiAutomationRunResult,
+): 'failed' | 'unverified' | 'verified' {
+  const proofs = openAiAutomationMutationProofs(result).filter((proof) => (
+    proof.stepCount > 0 || proof.outcomeCount > 0 || proof.mutationVerified !== null
+  ));
+
+  if (proofs.length === 0) {
+    return 'unverified';
+  }
+
+  return proofs.every((proof) => proof.applied) ? 'verified' : 'failed';
 }
 
 export function openAiAutomationRunSummaryText(result: OpenAiAutomationRunResult): string {
@@ -807,6 +938,14 @@ export function openAiAutomationRunSummaryText(result: OpenAiAutomationRunResult
 
       if (proof.validationOk !== null) {
         proofParts.push('validation ' + (proof.validationOk ? 'ok' : 'failed'));
+      }
+
+      if (proof.mutationVerified !== null) {
+        proofParts.push('mutation ' + (proof.mutationVerified ? 'verified' : 'not verified'));
+      }
+
+      if (proof.documentRevisionBefore !== null && proof.documentRevisionAfter !== null) {
+        proofParts.push('revision ' + proof.documentRevisionBefore.toString() + ' -> ' + proof.documentRevisionAfter.toString());
       }
 
       if (proof.exportFiles.length > 0) {

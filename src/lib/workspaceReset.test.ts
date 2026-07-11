@@ -10,6 +10,8 @@ const defaultWorkspace: WorkspaceResetState = {
   showPerfHud: false,
   showPixelGrid: false,
   showRulers: true,
+  showGuides: true,
+  snapToGuides: true,
 };
 
 describe('workspaceResetSummary', () => {
@@ -44,6 +46,8 @@ describe('workspaceResetSummary', () => {
       restoresPerfHud: true,
       restoresPixelGrid: true,
       restoresRulers: true,
+      restoresGuides: false,
+      restoresGuideSnapping: false,
       title: 'Reset Workspace',
     });
   });
@@ -82,6 +86,8 @@ describe('workspaceResetSummary', () => {
       restoresPerfHud: false,
       restoresPixelGrid: false,
       restoresRulers: false,
+      restoresGuides: false,
+      restoresGuideSnapping: false,
       title: 'Reset Workspace',
     });
   });
@@ -102,7 +108,21 @@ describe('workspaceResetSummary', () => {
       restoresPerfHud: false,
       restoresPixelGrid: false,
       restoresRulers: false,
+      restoresGuides: false,
+      restoresGuideSnapping: false,
       title: 'Reset Workspace',
+    });
+  });
+
+  it('summarizes hidden guides and disabled guide snapping', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      showGuides: false,
+      snapToGuides: false,
+    })).toMatchObject({
+      body: 'Reset workspace layout? This will show guides and enable guide snapping. The current document, layers, and history stay unchanged.',
+      restoresGuides: true,
+      restoresGuideSnapping: true,
     });
   });
 });

@@ -23,12 +23,16 @@ describe('automation editor status', () => {
     expect(status.hasDocument).toBe(false);
     expect(status.canRunRecipes).toBe(false);
     expect(status.document).toBeNull();
+    expect(status.guides).toEqual({ count: 0, snapping: true, visible: true });
     expect(status.structure.statusText).toBe('No document');
     expect(status.recipes).toEqual({ builtIn: 5, custom: 2, total: 7 });
   });
 
   it('summarizes document, layer, memory, and history state', () => {
-    const document = createBlankDocument(320, 240, 'Agent proof');
+    const document = {
+      ...createBlankDocument(320, 240, 'Agent proof'),
+      guides: [{ id: 'guide-1', orientation: 'vertical' as const, position: 160 }],
+    };
     const history = pushCommand(createHistoryState(), {
       do: () => undefined,
       label: 'Test edit',
@@ -44,6 +48,8 @@ describe('automation editor status', () => {
       foregroundColor: '#eeeeee',
       history,
       savedProjectName: 'agent-proof.gimpshop',
+      showGuides: false,
+      snapToGuides: false,
       viewport: { panX: 12, panY: 24, zoom: 0.5 },
     });
 
@@ -52,6 +58,7 @@ describe('automation editor status', () => {
     expect(status.document).toMatchObject({ height: 240, name: 'Agent proof', width: 320 });
     expect(status.activeLayer).toMatchObject({ name: 'Background', type: 'raster', visible: true });
     expect(status.history.undoCount).toBe(1);
+    expect(status.guides).toEqual({ count: 1, snapping: false, visible: false });
     expect(status.memory.bytes).toBeGreaterThan(0);
     expect(status.saveStatus).toBe('Unsaved changes');
     expect(status.structure.layerCount).toBe(1);

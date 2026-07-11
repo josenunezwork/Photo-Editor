@@ -18,6 +18,10 @@ describe('automation tool-call adapter', () => {
     expect(index.apiSafeToolNames).toContain('gimpshop_plan_creative_brief');
     expect(index.supportedTools).toContain('gimpshop.apply_photo_action');
     expect(index.apiSafeToolNames).toContain('gimpshop_apply_photo_action');
+    expect(index.supportedTools).toContain('gimpshop.list_editor_commands');
+    expect(index.apiSafeToolNames).toContain('gimpshop_list_editor_commands');
+    expect(index.apiSafeToolNames).toContain('gimpshop_preview_editor_command');
+    expect(index.apiSafeToolNames).toContain('gimpshop_run_editor_command');
     expect(index.supportedTools).toContain('gimpshop.create_and_apply_recipe_variant_queue');
     expect(index.usage.emitCommand).toContain('--call ./tool-call.json');
     expect(index.usage.validateGeneratedCommand).toContain('--command ./agent-command.json');
@@ -160,6 +164,52 @@ describe('automation tool-call adapter', () => {
       validation: {
         ok: true,
         command: 'run-recipe-json',
+      },
+    });
+  });
+
+  it('maps editor command discovery, preview, and guarded execution tools', () => {
+    expect(automationToolCallToAgentCommand({
+      name: 'gimpshop_list_editor_commands',
+      arguments: { includeDisabled: false, query: 'guides' },
+    })).toMatchObject({
+      errors: [],
+      result: {
+        agentCommand: {
+          command: 'list-editor-commands',
+          payload: { includeDisabled: false, query: 'guides' },
+        },
+        capability: { sideEffect: 'none' },
+        validation: { command: 'list-editor-commands', ok: true },
+      },
+    });
+
+    expect(automationToolCallToAgentCommand({
+      name: 'gimpshop_preview_editor_command',
+      arguments: { id: 'editor.view.show-guides' },
+    })).toMatchObject({
+      errors: [],
+      result: {
+        agentCommand: {
+          command: 'preview-editor-command',
+          payload: { id: 'editor.view.show-guides' },
+        },
+        validation: { command: 'preview-editor-command', ok: true },
+      },
+    });
+
+    expect(automationToolCallToAgentCommand({
+      name: 'gimpshop_run_editor_command',
+      arguments: { confirmed: true, id: 'editor.file.export-as' },
+    })).toMatchObject({
+      errors: [],
+      result: {
+        agentCommand: {
+          command: 'run-editor-command',
+          payload: { confirmed: true, id: 'editor.file.export-as' },
+        },
+        capability: { sideEffect: 'editor' },
+        validation: { command: 'run-editor-command', ok: true },
       },
     });
   });

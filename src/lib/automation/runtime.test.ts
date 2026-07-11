@@ -11,6 +11,17 @@ import {
   type AutomationRuntime,
 } from './runtime';
 import type { AutomationRecipe } from './recipes';
+import type { CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
+
+function appliedPhotoOutcome(historyLabel: string): CanvasActionOutcome {
+  return {
+    documentRevisionAfter: 2,
+    documentRevisionBefore: 1,
+    historyLabel,
+    sideEffect: 'document',
+    status: 'applied',
+  };
+}
 
 function makeRuntime(calls: string[]): AutomationRuntime {
   return {
@@ -18,10 +29,22 @@ function makeRuntime(calls: string[]): AutomationRuntime {
       exportComposite: async (request) => {
         calls.push('export:' + request.fileName + ':' + request.format + ':' + (request.background ?? 'none'));
       },
-      adaptiveEqualize: () => calls.push('photo:adaptive-equalize'),
-      dehazeImage: () => calls.push('photo:dehaze'),
-      denoiseImage: () => calls.push('photo:denoise'),
-      oilPaintImage: () => calls.push('photo:oil-paint'),
+      adaptiveEqualize: async () => {
+        calls.push('photo:adaptive-equalize');
+        return appliedPhotoOutcome('Adaptive equalize');
+      },
+      dehazeImage: async () => {
+        calls.push('photo:dehaze');
+        return appliedPhotoOutcome('Dehaze');
+      },
+      denoiseImage: async () => {
+        calls.push('photo:denoise');
+        return appliedPhotoOutcome('Non-local means denoise');
+      },
+      oilPaintImage: async () => {
+        calls.push('photo:oil-paint');
+        return appliedPhotoOutcome('Anisotropic Kuwahara');
+      },
       fitToWindow: () => calls.push('fit'),
       openImageFile: async (file) => {
         calls.push('open:' + file.name);
@@ -100,6 +123,108 @@ describe('automation runtime', () => {
       'export:Client launch-proof.jpg:jpeg:white',
       'toast:info:Check logo placement before delivery.',
     ]);
+  });
+
+  it('awaits deferred photo actions before advancing to later steps', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const deferred: { finish?: () => void } = {};
+
+    if (!runtime.actions) {
+      throw new Error('Expected automation actions in the test runtime.');
+    }
+
+    runtime.actions.denoiseImage = () => new Promise<CanvasActionOutcome>((resolve) => {
+      calls.push('photo:denoise:start');
+      deferred.finish = () => {
+        calls.push('photo:denoise:finish');
+        resolve(appliedPhotoOutcome('Non-local means denoise'));
+      };
+    });
+
+    const run = runAutomationRecipe({
+      id: 'await-photo-action',
+      name: 'Await Photo Action',
+      description: 'Prove exports cannot outrun deferred pixel work.',
+      loop: 'product-cleanup',
+      tags: ['sequencing'],
+      steps: [
+        { type: 'apply-photo-action', action: 'denoise' },
+        { type: 'export', export: { fileSuffix: 'after-denoise', format: 'png' } },
+      ],
+    }, runtime);
+
+    await Promise.resolve();
+    expect(calls).toEqual(['photo:denoise:start']);
+
+    if (!deferred.finish) {
+      throw new Error('Deferred photo action did not start.');
+    }
+
+    deferred.finish();
+    await run;
+
+    expect(calls).toEqual([
+      'photo:denoise:start',
+      'photo:denoise:finish',
+      'export:Client launch-after-denoise.png:png:none',
+    ]);
+  });
+
+  it('stops a recipe before export when a photo action reports a no-op', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+
+    if (!runtime.actions) {
+      throw new Error('Expected automation actions in the test runtime.');
+    }
+
+    runtime.actions.denoiseImage = async () => ({
+      documentRevisionAfter: 1,
+      documentRevisionBefore: 1,
+      reason: 'Select an unlocked raster layer to denoise.',
+      sideEffect: 'document',
+      status: 'no-op',
+    });
+
+    await expect(runAutomationRecipe({
+      id: 'reject-no-op',
+      name: 'Reject No-op',
+      description: 'Do not export when the requested edit was unavailable.',
+      loop: 'product-cleanup',
+      tags: ['sequencing'],
+      steps: [
+        { type: 'apply-photo-action', action: 'denoise' },
+        { type: 'export', export: { fileSuffix: 'should-not-exist', format: 'png' } },
+      ],
+    }, runtime)).rejects.toThrow('Select an unlocked raster layer to denoise.');
+
+    expect(calls.some((call) => call.startsWith('export:'))).toBe(false);
+  });
+
+  it('rejects a nominally applied document action when its revision did not change', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+
+    if (!runtime.actions) {
+      throw new Error('Expected automation actions in the test runtime.');
+    }
+
+    runtime.actions.denoiseImage = async () => ({
+      documentRevisionAfter: 7,
+      documentRevisionBefore: 7,
+      sideEffect: 'document',
+      status: 'applied',
+    });
+
+    await expect(runAutomationRecipe({
+      id: 'reject-unchanged-revision',
+      name: 'Reject Unchanged Revision',
+      description: 'Require revision evidence for document mutations.',
+      loop: 'product-cleanup',
+      tags: ['sequencing'],
+      steps: [{ type: 'apply-photo-action', action: 'denoise' }],
+    }, runtime)).rejects.toThrow('Denoise did not change the editor.');
   });
 
   it('runs resolved parameterized recipes and includes variables in reports', async () => {
