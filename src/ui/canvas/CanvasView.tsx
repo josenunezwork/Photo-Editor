@@ -97,6 +97,14 @@ import { crosshatch } from '@/lib/crosshatch';
 import { medianFilter } from '@/lib/median';
 import { pixelArt } from '@/lib/pixelArt';
 import { equalize } from '@/lib/equalize';
+import {
+  createLayerBlendPreview,
+  documentForLayerBlendPreview,
+  INITIAL_LAYER_BLEND_PREVIEW_REVISION,
+  layerBlendPreviewMatches,
+  nextLayerBlendPreviewRevision,
+  type LayerBlendPreview,
+} from '@/lib/layerBlendPreview';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -1108,6 +1116,8 @@ export function CanvasView() {
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
+  const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
+  const layerBlendPreviewRevisionRef = useRef(INITIAL_LAYER_BLEND_PREVIEW_REVISION);
   const renderHaltedRef = useRef(false);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -1184,6 +1194,61 @@ export function CanvasView() {
     latestRef.current = { document, viewport, canvasSize };
     dirtyRef.current = true;
   }, [document, viewport, canvasSize]);
+
+  const previewLayerBlendMode = useCallback((layerId: string, blendMode: BlendMode | null) => {
+    const currentPreview = layerBlendPreviewRef.current;
+
+    if (blendMode === null) {
+      // A Select unmount can run after another layer has already started a
+      // preview. Target-guard the clear so stale cleanup cannot erase it.
+      if (currentPreview?.layerId === layerId) {
+        layerBlendPreviewRef.current = null;
+        dirtyRef.current = true;
+      }
+      return;
+    }
+
+    const currentDocument = useEditorStore.getState().document;
+    if (!currentDocument) {
+      return;
+    }
+
+    if (layerBlendPreviewMatches(currentPreview, currentDocument, layerId, blendMode)) {
+      return;
+    }
+
+    const renderRevision = nextLayerBlendPreviewRevision(layerBlendPreviewRevisionRef.current);
+    const nextPreview = createLayerBlendPreview(currentDocument, layerId, blendMode, renderRevision);
+
+    if (!nextPreview) {
+      if (currentPreview?.layerId === layerId) {
+        layerBlendPreviewRef.current = null;
+        dirtyRef.current = true;
+      }
+      return;
+    }
+
+    layerBlendPreviewRevisionRef.current = renderRevision;
+    layerBlendPreviewRef.current = nextPreview;
+    dirtyRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    const currentPreview = layerBlendPreviewRef.current;
+
+    if (
+      currentPreview
+      && (
+        !document
+        || currentPreview.documentId !== document.id
+        || currentPreview.baseRevision !== document.revision
+        || currentPreview.layerId !== document.activeLayerId
+      )
+    ) {
+      layerBlendPreviewRef.current = null;
+      dirtyRef.current = true;
+    }
+  }, [document?.activeLayerId, document?.id, document?.revision]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -1408,7 +1473,11 @@ export function CanvasView() {
 
         try {
           if (latest.document) {
-            compositor.render(latest.document, latest.viewport, latest.canvasSize);
+            const renderDocument = documentForLayerBlendPreview(
+              latest.document,
+              layerBlendPreviewRef.current,
+            );
+            compositor.render(renderDocument, latest.viewport, latest.canvasSize);
           } else {
             compositor.clear(latest.canvasSize);
           }
@@ -3641,6 +3710,7 @@ export function CanvasView() {
       equalizeImage,
       matchColorToBelow,
       extractImagePalette,
+      previewLayerBlendMode,
       cropToSelection,
       stampVisible,
       flattenImage,
@@ -3695,6 +3765,7 @@ export function CanvasView() {
     openProject,
     pasteImageFromClipboard,
     placeFilePicker,
+    previewLayerBlendMode,
     quickExportPng,
     resizeCanvasAction,
     saveProject,

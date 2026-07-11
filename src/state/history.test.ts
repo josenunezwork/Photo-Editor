@@ -318,6 +318,7 @@ describe('history command icons', () => {
       ['Save Project', 'file'],
       ['Paste / Place Image', 'file'],
       ['Change layer opacity', 'layer'],
+      ['Change blend mode', 'layer'],
       ['Group layer', 'layer'],
       ['Change effect opacity', 'adjustment'],
       ['Reorder layer effect', 'adjustment'],

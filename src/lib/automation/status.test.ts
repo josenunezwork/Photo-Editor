@@ -59,8 +59,18 @@ describe('automation editor status', () => {
     expect(status.hasDocument).toBe(true);
     expect(status.experienceMode).toBe('pro');
     expect(status.canRunRecipes).toBe(true);
-    expect(status.document).toMatchObject({ height: 240, name: 'Agent proof', width: 320 });
-    expect(status.activeLayer).toMatchObject({ name: 'Background', type: 'raster', visible: true });
+    expect(status.document).toMatchObject({
+      height: 240,
+      name: 'Agent proof',
+      revision: document.revision,
+      width: 320,
+    });
+    expect(status.activeLayer).toMatchObject({
+      blendMode: 'normal',
+      name: 'Background',
+      type: 'raster',
+      visible: true,
+    });
     expect(status.history.undoCount).toBe(1);
     expect(status.guides).toEqual({ count: 1, snapping: false, visible: false });
     expect(status.memory.bytes).toBeGreaterThan(0);

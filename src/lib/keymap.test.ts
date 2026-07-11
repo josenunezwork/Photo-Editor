@@ -102,13 +102,16 @@ describe('TOOL_SHORTCUTS', () => {
   });
 });
 
-// isEditableTarget relies on `instanceof HTMLInputElement` etc. Those constructors do not
-// exist in the Node test environment, so we install minimal stand-ins on globalThis. This is
-// not DOM emulation — just plain classes whose prototype chains make `instanceof` meaningful,
-// which is exactly what the function inspects.
+// isEditableTarget relies on browser element constructors plus `closest()` for ARIA widgets.
+// Those constructors do not exist in the Node test environment, so install minimal stand-ins.
 class StubHTMLElement {
   isContentEditable = false;
   tagName = 'DIV';
+  closestResult: StubHTMLElement | null = null;
+
+  closest() {
+    return this.closestResult;
+  }
 }
 class StubHTMLInputElement extends StubHTMLElement {
   tagName = 'INPUT';
@@ -278,6 +281,13 @@ describe('isEditableTarget', () => {
     const el = new StubHTMLElement();
     el.isContentEditable = false;
     expect(isEditableTarget(el as unknown as EventTarget)).toBe(false);
+  });
+
+  it('treats Radix Select combobox, listbox, and option descendants as shortcut boundaries', () => {
+    const el = new StubHTMLElement();
+    el.closestResult = el;
+
+    expect(isEditableTarget(el as unknown as EventTarget)).toBe(true);
   });
 
   it('returns false for null', () => {

@@ -663,11 +663,11 @@ describe('layer panel header control metadata', () => {
   });
 
   it('names the active layer for blend, opacity, and lock controls', () => {
-    expect(layerPanelHeaderControlMeta('blend-mode', { name: 'Retouch' })).toEqual({
+    expect(layerPanelHeaderControlMeta('blend-mode', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Blend mode for layer Retouch',
-      tooltip: 'Set blend mode for Retouch',
+      tooltip: 'Preview blend modes for Retouch (hover or arrow keys · Enter/Space applies · Esc cancels)',
     });
-    expect(layerPanelHeaderControlMeta('opacity', { name: 'Retouch' })).toEqual({
+    expect(layerPanelHeaderControlMeta('opacity', { name: 'Retouch', type: 'raster' })).toEqual({
       ariaLabel: 'Opacity for layer Retouch',
       tooltip: 'Adjust opacity for Retouch',
     });
@@ -678,6 +678,13 @@ describe('layer panel header control metadata', () => {
     expect(layerPanelLockActionMeta({ locked: true, name: 'Retouch' })).toEqual({
       ariaLabel: 'Unlock layer Retouch',
       tooltip: 'Unlock Retouch',
+    });
+  });
+
+  it('explains that adjustment layers use opacity instead of a blend-mode control', () => {
+    expect(layerPanelHeaderControlMeta('blend-mode', { name: 'Cinematic grade', type: 'adjustment' })).toEqual({
+      ariaLabel: 'Blend mode unavailable for adjustment layer Cinematic grade',
+      tooltip: 'Adjustment layers use Normal blending. Use layer or effect opacity to control intensity.',
     });
   });
 });

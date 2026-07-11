@@ -29,6 +29,8 @@ explicit tooltip and accessible name. The same choices appear under View as **Us
 on this device and is not embedded in project files. A browser profile with confidently empty GIMPshop
 storage starts in Essentials; an existing profile without a saved workspace choice starts in Pro so its
 previously visible surface is preserved. Invalid or inaccessible browser storage also falls back to Pro.
+At very narrow widths, the application-menu strip scrolls horizontally while the workspace and command-center
+controls remain fixed and reachable; the canvas/panel grid itself stays contained to the viewport.
 
 ## Starting A Document
 
@@ -138,6 +140,15 @@ Layer controls include:
 - Adjustment layers.
 - Text layers.
 - Layer styles such as shadows, glows, strokes, color overlays, and gradient overlays.
+
+For a raster or group layer, open the blend-mode menu and hover a mode or move with the Up and Down Arrow keys to
+preview the result directly on the canvas. The trigger, checkmark, layer metadata, history, save state, and project
+data continue to show the applied mode while the menu footer says which mode is only being previewed. Click a mode or
+press Enter or Space to apply it as one undoable **Change blend mode** command. Press Escape or dismiss the menu to
+restore the applied result without creating history or marking the document dirty. Adjustment layers use fixed Normal
+blending because their effect and layer opacity controls already mix the adjusted backdrop into the stack. The full
+Default and Legacy list stays bounded to the available viewport; scroll it or use keyboard navigation to reach every
+mode without pushing the editor wider or taller than the window.
 
 Raster layers hold pixels. Group layers organize layers. New groups default to Pass-through compositing, so child
 blend modes interact with the visible layers beneath the group just like a desktop editor's default group mode. Change

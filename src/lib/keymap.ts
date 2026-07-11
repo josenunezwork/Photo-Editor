@@ -267,7 +267,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
     target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
+    (
+      target instanceof HTMLElement
+      && (
+        target.isContentEditable
+        || Boolean(target.closest?.('[role="combobox"], [role="listbox"], [role="option"]'))
+      )
+    )
   );
 }
 

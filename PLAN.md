@@ -4383,8 +4383,8 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   matches on macOS (Option+S composes 'ß'); fixed to `event.code === 'KeyS'`. No other confirmed defects.
 - **Docs**: `docs/USER_GUIDE.md` gained Appearance, Zen mode, and Automatic session recovery sections plus the `F`
   shortcut. Verified throughout: `tsc --noEmit` clean, `vite build` clean, suite green (1531 baseline → **1565**).
-- **Deferred backlog** (from the audit, for future loops): live blend-mode preview on hover; solo a single adjustment
-  node; before/after split compare; multi-stop gradient editor;
+- **Deferred backlog** (from the audit, for future loops): solo a single adjustment node; before/after split compare;
+  multi-stop gradient editor;
   clipping masks; named history snapshots; system/auto theme; persistent color samplers; Properties reorder drop-indicator.
 
 ## PT59 — Persistent ruler guides + universal LLM editor-command harness  ✅
@@ -4511,6 +4511,29 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
 - Verified the existing persisted setting and mode-neutral document contract with focused tests, plus responsive
   browser checks at 1200×760, 820×700, and 360×640 for label disclosure, compact fallback, switching, and control
   reachability without body-level horizontal scrolling.
+
+## PT65 — Render-only blend-mode preview  ✅
+
+- Added immediate on-canvas exploration for raster and group blend modes: mouse hover, Arrow navigation, and typeahead
+  focus a candidate without changing the controlled trigger value or applied checkmark. Enter, Space, or click applies
+  exactly one **Change blend mode** command; Escape or dismissal restores the canonical result.
+- Kept preview metadata local to `CanvasView` and derived a shallow compositor-only document with a unique safe
+  negative revision for every candidate. The canonical Zustand document therefore stays out of preview, history,
+  dirty/recovery state, serialization, export, snapshots, scopes, handoff copy, and automation status.
+- Made the shared Radix Select preview contract opt-in, with trigger instructions, a visible preview/applied footer,
+  polite live-region updates, canonical checkmarks, pointer/keyboard modality handling, touch-safe behavior, and
+  viewport-bounded scrolling that keeps all 53 raster/text modes and the group-only Pass-through option reachable.
+- Closed two adjacent honesty and interaction gaps surfaced by live QA: adjustment layers now expose fixed Normal
+  instead of modes their compositor path ignored, and focused combobox/listbox options block editor-wide shortcuts so
+  Arrow navigation cannot also nudge the active layer.
+- Removed the app shell's narrow-screen min-content overflow. At 360 px the main grid, Focus Dock, blend trigger, mode
+  toggle, and command launcher remain inside the viewport; the full application-menu row becomes a touch-scrollable
+  strip while fixed header actions stay reachable.
+- Verification: focused preview/Select/store/project/keymap/history/status coverage, the full **139-file / 1,746-test**
+  suite, strict typecheck, production build, feature stats, responsive browser checks at 1200×760, 820×700, and
+  360×640, exact canonical/preview canvas screenshot hashes, pointer and keyboard preview, Escape/outside restore,
+  single-command apply, undo/redo, same-mode no-op, group Pass-through, fixed adjustment controls, clean console, and
+  documentation/diff hygiene.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

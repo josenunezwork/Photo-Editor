@@ -150,13 +150,18 @@ describe('parseLayerColorLabel', () => {
 describe('parseProjectBlendMode', () => {
   it('preserves valid blend modes for ordinary layers', () => {
     expect(parseProjectBlendMode('raster', 'multiply')).toBe('multiply');
-    expect(parseProjectBlendMode('adjustment', 'legacy-screen')).toBe('legacy-screen');
+    expect(parseProjectBlendMode('group', 'legacy-screen')).toBe('legacy-screen');
   });
 
   it('preserves pass-through only for groups', () => {
     expect(parseProjectBlendMode('group', 'pass-through')).toBe('pass-through');
     expect(parseProjectBlendMode('raster', 'pass-through')).toBe('normal');
     expect(parseProjectBlendMode('adjustment', 'pass-through')).toBe('normal');
+  });
+
+  it('normalizes adjustment metadata to the mode its compositor path applies', () => {
+    expect(parseProjectBlendMode('adjustment', 'multiply')).toBe('normal');
+    expect(parseProjectBlendMode('adjustment', 'legacy-screen')).toBe('normal');
   });
 
   it('falls back to normal for missing or unknown blend modes', () => {

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getTextStylePreset } from '@/lib/textStylePresets';
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
@@ -1294,6 +1294,84 @@ describe('editorStore layer properties', () => {
     expect(activeLayer().colorLabel).toBe('orange');
     useEditorStore.getState().undo();
     expect(activeLayer().colorLabel).toBe('none');
+  });
+
+  it('commits one blend-mode command and restores it through undo and redo', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = activeLayer().id;
+    const revisionBefore = useEditorStore.getState().document?.revision;
+
+    useEditorStore.getState().setLayerBlendMode(layerId, 'screen');
+
+    expect(activeLayer().blendMode).toBe('screen');
+    expect(useEditorStore.getState().document?.revision).toBe((revisionBefore ?? 0) + 1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Change blend mode');
+    expect(useEditorStore.getState().dirty).toBe(true);
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().blendMode).toBe('normal');
+    useEditorStore.getState().redo();
+    expect(activeLayer().blendMode).toBe('screen');
+  });
+
+  it('does not dirty or revise the document for same-mode and invalid blend requests', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const rasterId = activeLayer().id;
+    const canonicalDocument = useEditorStore.getState().document;
+    const dirtyBefore = useEditorStore.getState().dirty;
+
+    useEditorStore.getState().setLayerBlendMode(rasterId, 'normal');
+    useEditorStore.getState().setLayerBlendMode(rasterId, 'pass-through');
+
+    expect(useEditorStore.getState().document).toBe(canonicalDocument);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(dirtyBefore);
+
+    const adjustment = createAdjustmentLayer({
+      id: 'grade',
+      name: 'Grade',
+      width: 100,
+      height: 50,
+      effects: [],
+    });
+    const adjustmentDocument = createDocument({
+      id: 'adjustment-document',
+      name: 'Adjustment document',
+      width: 100,
+      height: 50,
+      layers: [adjustment],
+      activeLayerId: adjustment.id,
+    });
+    useEditorStore.getState().setDocument(adjustmentDocument);
+    useEditorStore.getState().setLayerBlendMode(adjustment.id, 'multiply');
+
+    expect(useEditorStore.getState().document).toBe(adjustmentDocument);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('allows groups to switch between isolated Normal and Pass-through', () => {
+    const group = createGroupLayer({
+      id: 'group',
+      name: 'Group',
+      width: 100,
+      height: 50,
+      blendMode: 'normal',
+    });
+    useEditorStore.getState().setDocument(createDocument({
+      id: 'group-document',
+      name: 'Group document',
+      width: 100,
+      height: 50,
+      layers: [group],
+      activeLayerId: group.id,
+    }));
+
+    useEditorStore.getState().setLayerBlendMode(group.id, 'pass-through');
+
+    expect(activeLayer().blendMode).toBe('pass-through');
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Change blend mode');
   });
 
   it('sets the active raster layer offset through undoable state', () => {
