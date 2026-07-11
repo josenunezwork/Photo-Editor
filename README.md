@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1036_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1574_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -37,11 +37,12 @@ color operations, spatial filters, selections, and color management all follow d
 
 | | |
 |---|---|
-| **52** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
-| **8** Photoshop-parity layer styles + **10** style presets | **20** one-click look presets + histogram auto-enhance |
-| **1036** unit tests · **82%** core coverage | **100%** client-side · installable PWA · works offline |
+| **54** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
+| **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
+| **24** one-click look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
+| **100%** client-side · installable PWA · works offline | Native .gimpshop project round-trip |
 
-<sub>Counts above are generated from the runtime registries by [`npm run stats`](#feature-stats) — they cannot drift from the code.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full Vitest suite.</sub>
 
 ## Why this is hard
 
@@ -59,7 +60,7 @@ the real thing, and the interesting engineering is underneath:
   layers apply the same graph to everything beneath them.
 - **Bounded, leak-free GPU memory.** Undo/redo snapshots are GPU textures owned by the history
   stack and released *exactly* when a command permanently leaves history, with a memory cap that
-  trims under pressure. An adversarial audit caught an unbounded texture leak here; it is fixed and
+  trims under pressure. The History panel shows retained snapshot usage against that cap. An adversarial audit caught an unbounded texture leak here; it is fixed and
   covered by tests that prove snapshots free on trim/redo-clear but never during ordinary undo/redo.
 - **Selections that actually clip.** A document-wide float selection mask (feather + antialias)
   drives paint, fill, and *filters* — adjustments mix `original → adjusted` by selection coverage.
@@ -102,8 +103,8 @@ the real thing, and the interesting engineering is underneath:
 ## Performance
 
 "Real-time" is measured, not asserted. The editor ships a built-in benchmark (**View ▸ Show
-Performance HUD ▸ Run benchmark**) that forces a full recomposite each iteration and brackets the
-loop with `gl.finish()`, so the wall-clock time reflects real GPU work rather than queue submission.
+Performance HUD ▸ Run benchmark**, or the command palette Benchmark starter search) that forces a full recomposite
+each iteration and brackets the loop with `gl.finish()`, so the wall-clock time reflects real GPU work rather than queue submission.
 
 On the bundled **7-layer 1600×1000** sample — a raster gradient with two effects, an adjustment
 layer, a pass-through group, a masked screen-blend layer, editable text, and five layer styles — the
@@ -117,11 +118,20 @@ estimated working-set size, so regressions are visible while you edit.
 ## Highlights
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
-- **52 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone…),
+- **Automation recipes** — repeatable designer loops for social variants, product cleanup, thumbnails,
+  watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
+  and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live
+  `window.gimpshopAutomation` API, DOM event bridge, preflight status snapshots, one-command agent canvas-and-recipe runs, schema/tool manifest, agent playbook, visible bridge self-test,
+  direct task-pack run commands, creative-brief planning, a live OpenAI AI Edit harness with browser/Agent Command transport, optional visible-canvas image context, and a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
+  `npm run automation:validate` gives LLM/operator loops an offline preflight for generated recipes, commands, job sheets, creative briefs, and the shipped manifest contract.
+  Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key OpenAI AI Edit proof, then use `run-openai-edit` after a session key is present for live provider edits.
+- **54 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
   blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
   glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope…).
 - **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
-  reorder, transforms, color labels, and search/filter.
+  reorder, alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,
+  Type Style presets, live Text/HTML/CSS/SVG handoff preview, menu/palette/context text handoff, and layer-position CSS/HTML handoff, layer-bounds
+  and text-to-selection combine workflows, rasterize workflows, search/filter, and a visible stack composition readout.
 - **8 layer styles** — drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient
   overlay — rendered in the compositor, with 10 one-click presets.
 - **Tools** — brush/pencil/eraser (GIMP dab engine), **Liquify** (GPU forward-warp: push/grow/shrink/
@@ -182,11 +192,16 @@ estimated working-set size, so regressions are visible while you edit.
 - **Pro scopes** — a dockable **Waveform / RGB parade / vectorscope** panel computed live from the
   composite, the same instruments colorists and broadcast engineers use for exposure and color.
 - **Navigator** — a minimap of the composite with a live viewport rectangle; click or drag it to
-  recenter the view, the classic way to move around a zoomed-in document.
+  recenter the view, use Fit / 100% / zoom controls, jump to the active selection or layer from
+  the dock, View menu, command palette, or Layers context menu, and read the exact visible document span and coverage.
 - **Performance HUD** — an opt-in overlay with live frame timing plus a `gl.finish()`-synchronized
-  benchmark that measures true sustained composite throughput (see [Performance](#performance)).
+  benchmark, reachable from View or the command palette Benchmark chip, that measures true sustained composite
+  throughput (see [Performance](#performance)).
 - **Command palette** — `Cmd/Ctrl+K` fuzzy launcher over every menu command, adjustment, filter, and
-  tool, with curated synonyms ("resize"→Image Size, "grayscale"→Desaturate) and shortcut hints.
+  tool, with curated synonyms ("resize"→Image Size, "grayscale"→Desaturate), counted starter searches, clearable
+  recent actions with shortcut/group hints, and shortcut hints in results.
+- **Guided sample tour** — first-run cards plus File / command-palette sample variants open the bundled
+  layered demo directly into editable type, live-stack, or text-handoff workflows.
 - **Import / export** — open/place/paste images, export PNG/JPEG/WebP with scale, background/matte and
   quality controls, copy-to-clipboard, and the native `.gimpshop` project format.
 - **Installable PWA** — add it to your dock/home screen and it runs **fully offline**.
@@ -274,17 +289,17 @@ registries the app ships:
 
 ```bash
 $ npm run stats
-Non-destructive operations     52
+Non-destructive operations     54
 Operation categories           8
 Blend modes                    54 (33 default, 21 legacy)
-One-click look presets         20
+One-click look presets         24
 Layer styles                   8
-Layer-style presets            10
+Layer-style presets            11
 ```
 
 ## Testing & quality
 
-- **1036 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1574 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the

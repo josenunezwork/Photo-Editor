@@ -1,9 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { useEditorStore } from './editorStore';
+import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
+import { getTextStylePreset } from '@/lib/textStylePresets';
+import { createDocument } from '@/model/Document';
+import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
+
+import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
 beforeEach(() => {
-  useEditorStore.setState({ customLayerStylePresets: [], customPresets: [], lastPickedColor: null, recentColors: [], savedColors: [] });
+  useEditorStore.setState({
+    customLayerStylePresets: [],
+    customPresets: [],
+    customTextStylePresets: [],
+    lastPickedColor: null,
+    recentColors: [],
+    resourceBridge: null,
+    savedColors: [],
+  });
 });
 
 function activeLayerOffset(): { x: number; y: number } {
@@ -49,6 +63,111 @@ function layerNames(): string[] {
   return document.layers.map((layer) => layer.name);
 }
 
+function rectMask(width: number, height: number, x: number, y: number, w: number, h: number): Float32Array {
+  const mask = new Float32Array(width * height);
+
+  for (let row = y; row < y + h; row += 1) {
+    for (let column = x; column < x + w; column += 1) {
+      mask[row * width + column] = 1;
+    }
+  }
+
+  return mask;
+}
+
+function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): LayerResourceBridge {
+  return {
+    applyCoverage: () => {},
+    applyDisplacementWarp: () => {},
+    applyImage: () => {},
+    applyMask: () => {},
+    captureCompositeSample: () => null,
+    captureHistogram: () => null,
+    clearLayer: () => {},
+    copyLayer: () => {},
+    copyMask: () => {},
+    createLayer: () => {},
+    createMask: () => {},
+    deleteMask: () => {},
+    disposeBackup: () => {},
+    disposeLayer: () => {},
+    duplicateLayer: () => {},
+    flipLayer: () => {},
+    getPerfStats: () => null,
+    invalidateEffectCache: () => {},
+    invalidateEffectCaches: () => {},
+    replaceLayer: () => {},
+    replaceMask: () => {},
+    resampleDrawable: () => {},
+    restoreLayer: () => {},
+    restoreMask: () => {},
+    rotateLayer: () => {},
+    runBenchmark: () => null,
+    uploadMask: () => {},
+    ...overrides,
+  };
+}
+
+function withCanvasDocumentStub(run: () => void): void {
+  const globalWithDocument = globalThis as unknown as { document?: Document };
+  const previousDocument = globalWithDocument.document;
+
+  const createStubCanvas = () => {
+    const canvas = { width: 1, height: 1 };
+    const context = {
+      clearRect: () => {},
+      fillStyle: '#000000',
+      fillText: () => {},
+      font: '',
+      getImageData: () => {
+        const data = new Uint8ClampedArray(canvas.width * canvas.height * 4);
+        const alphaIndex = Math.min(data.length - 1, 3);
+        data[alphaIndex] = 255;
+        return { data };
+      },
+      measureText: (text: string) => ({ width: text.length * 8 }),
+      textAlign: 'left',
+      textBaseline: 'top',
+    };
+
+    return {
+      getContext: () => context as unknown as CanvasRenderingContext2D,
+      get height() {
+        return canvas.height;
+      },
+      set height(value: number) {
+        canvas.height = value;
+      },
+      get width() {
+        return canvas.width;
+      },
+      set width(value: number) {
+        canvas.width = value;
+      },
+    };
+  };
+
+  globalWithDocument.document = {
+    createElement: (tagName: string) => {
+      if (tagName !== 'canvas') {
+        throw new Error('Unexpected test element: ' + tagName);
+      }
+
+      return createStubCanvas() as unknown as HTMLCanvasElement;
+    },
+  } as unknown as Document;
+
+  try {
+    run();
+  } finally {
+    if (previousDocument) {
+      globalWithDocument.document = previousDocument;
+    } else {
+      delete globalWithDocument.document;
+    }
+  }
+}
+
 describe('editorStore.resizeCanvas', () => {
   it('keeps legacy top-left anchoring when no anchor is provided', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
@@ -64,6 +183,71 @@ describe('editorStore.resizeCanvas', () => {
     useEditorStore.getState().resizeCanvas(120, 70, 'center');
 
     expect(activeLayerOffset()).toEqual({ x: 10, y: 10 });
+  });
+});
+
+describe('editorStore.resetEffectParams', () => {
+  it('restores every parameter and opacity to op defaults as one undoable command', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const node = activeLayer().effects[0];
+
+    if (!node) {
+      throw new Error('Expected an effect node');
+    }
+
+    const defaults = { ...node.params };
+    const firstParam = Object.keys(node.params)[0];
+
+    if (!firstParam) {
+      throw new Error('Expected at least one parameter');
+    }
+
+    useEditorStore.getState().setEffectParam(layerId, node.id, firstParam, 0.9);
+    useEditorStore.getState().setEffectOpacity(layerId, node.id, 0.3);
+
+    const tuned = activeLayer().effects[0];
+    expect(tuned?.params[firstParam]).toBe(0.9);
+    expect(tuned?.opacity).toBe(0.3);
+
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().resetEffectParams(layerId, node.id);
+
+    const reset = activeLayer().effects[0];
+    expect(reset?.params).toEqual(defaults);
+    expect(reset?.opacity).toBe(1);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore + 1);
+
+    useEditorStore.getState().undo();
+    const afterUndo = activeLayer().effects[0];
+    expect(afterUndo?.params[firstParam]).toBe(0.9);
+    expect(afterUndo?.opacity).toBe(0.3);
+  });
+
+  it('is a no-op with no history entry when the node is already at defaults', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const node = activeLayer().effects[0];
+
+    if (!node) {
+      throw new Error('Expected an effect node');
+    }
+
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().resetEffectParams(layerId, node.id);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
   });
 });
 
@@ -715,6 +899,7 @@ describe('editorStore tool options', () => {
 describe('editorStore.resetWorkspace', () => {
   it('restores the default visible workspace chrome', () => {
     useEditorStore.getState().resetWorkspace();
+    useEditorStore.getState().setPanelWidth(360);
     useEditorStore.getState().togglePanel('layers');
     useEditorStore.getState().togglePanel('properties');
     useEditorStore.getState().togglePanel('history');
@@ -722,6 +907,7 @@ describe('editorStore.resetWorkspace', () => {
     useEditorStore.getState().toggleRulers();
     useEditorStore.getState().togglePixelGrid();
     useEditorStore.getState().togglePanels();
+    useEditorStore.getState().togglePerfHud();
 
     useEditorStore.getState().resetWorkspace();
 
@@ -736,6 +922,66 @@ describe('editorStore.resetWorkspace', () => {
     expect(useEditorStore.getState().showRulers).toBe(true);
     expect(useEditorStore.getState().showPixelGrid).toBe(false);
     expect(useEditorStore.getState().showPanels).toBe(true);
+    expect(useEditorStore.getState().showPerfHud).toBe(false);
+    expect(useEditorStore.getState().panelWidth).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+  });
+});
+
+describe('editorStore.setPanelWidth', () => {
+  it('clamps the panel dock width to the supported range', () => {
+    useEditorStore.getState().setPanelWidth(320);
+    expect(useEditorStore.getState().panelWidth).toBe(320);
+
+    useEditorStore.getState().setPanelWidth(100);
+    expect(useEditorStore.getState().panelWidth).toBe(PANEL_DOCK_MIN_WIDTH);
+
+    useEditorStore.getState().setPanelWidth(900);
+    expect(useEditorStore.getState().panelWidth).toBe(PANEL_DOCK_MAX_WIDTH);
+  });
+});
+
+describe('editorStore.setAllPanelsCollapsed', () => {
+  it('collapses and expands every dock panel together', () => {
+    useEditorStore.getState().resetWorkspace();
+
+    useEditorStore.getState().setAllPanelsCollapsed(true);
+
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: true,
+      properties: true,
+      history: true,
+      color: true,
+      scopes: true,
+      navigator: true,
+    });
+
+    useEditorStore.getState().setAllPanelsCollapsed(false);
+
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: false,
+      properties: false,
+      history: false,
+      color: false,
+      scopes: false,
+      navigator: false,
+    });
+  });
+});
+
+describe('editorStore.focusPanel', () => {
+  it('expands the requested panel and collapses the rest', () => {
+    useEditorStore.getState().setAllPanelsCollapsed(false);
+
+    useEditorStore.getState().focusPanel('navigator');
+
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: true,
+      properties: true,
+      history: true,
+      color: true,
+      scopes: true,
+      navigator: false,
+    });
   });
 });
 
@@ -825,6 +1071,611 @@ describe('editorStore layer properties', () => {
     useEditorStore.getState().setLayerOffset(layerId, { x: 24, y: 18 });
 
     expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+  });
+
+  it('ignores non-finite layer offsets without recording history', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().setLayerOffset(layerId, { x: Number.NaN, y: 18 });
+    useEditorStore.getState().setLayerOffset(layerId, { x: 24, y: Number.POSITIVE_INFINITY });
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('aligns the active raster layer to the canvas through undoable state', () => {
+    const layer = createRasterLayer({
+      id: 'align-layer',
+      name: 'Align me',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 8 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Align', width: 100, height: 50, layers: [layer] }));
+
+    useEditorStore.getState().alignLayer(layer.id, 'right');
+
+    expect(activeLayerOffset()).toEqual({ x: 80, y: 8 });
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Align layer right');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 8 });
+  });
+
+  it('aligns the active raster layer to the current selection', () => {
+    const layer = createRasterLayer({
+      id: 'align-selection-layer',
+      name: 'Align selection',
+      width: 2,
+      height: 2,
+      offset: { x: 0, y: 5 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Align selection', width: 10, height: 6, layers: [layer] }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(10, 6, rectMask(10, 6, 4, 1, 4, 4)), 'Seed selection');
+
+    useEditorStore.getState().alignLayer(layer.id, 'horizontal-center', 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 5, y: 5 });
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Align layer to selection horizontal center');
+  });
+
+  it('snaps the active raster layer to canvas and selection anchors through undoable state', () => {
+    const layer = createRasterLayer({
+      id: 'anchor-layer',
+      name: 'Anchor me',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 8 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Anchor', width: 100, height: 50, layers: [layer] }));
+
+    useEditorStore.getState().snapLayerToAnchor(layer.id, 'top-right');
+
+    expect(activeLayerOffset()).toEqual({ x: 80, y: 0 });
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Snap layer to canvas top right');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 8 });
+
+    const selectionLayer = createRasterLayer({
+      id: 'anchor-selection-layer',
+      name: 'Anchor selection',
+      width: 20,
+      height: 10,
+      offset: { x: 0, y: 0 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Anchor selection', width: 100, height: 80, layers: [selectionLayer] }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(100, 80, rectMask(100, 80, 10, 5, 40, 30)), 'Seed selection');
+
+    useEditorStore.getState().snapLayerToAnchor(selectionLayer.id, 'bottom-center', 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 20, y: 25 });
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Snap layer to selection bottom center');
+  });
+
+  it('does not snap locked, group, missing, selectionless, or already anchored layer targets', () => {
+    const locked = createRasterLayer({ id: 'locked-anchor-layer', locked: true, name: 'Locked anchor', width: 20, height: 10 });
+    const clean = createRasterLayer({ id: 'clean-anchor-layer', name: 'Clean anchor', width: 20, height: 10, offset: { x: 0, y: 0 } });
+    const group = createGroupLayer({ id: 'anchor-group', name: 'Group', width: 100, height: 80 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No anchor', width: 100, height: 80, layers: [locked, clean, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().snapLayerToAnchor(locked.id, 'bottom-right');
+    useEditorStore.getState().snapLayerToAnchor(group.id, 'bottom-right');
+    useEditorStore.getState().snapLayerToAnchor('missing', 'bottom-right');
+    useEditorStore.getState().snapLayerToAnchor(clean.id, 'top-left');
+    useEditorStore.getState().snapLayerToAnchor(clean.id, 'center', 'selection');
+
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('centers the active raster layer in the canvas through one undoable command', () => {
+    const layer = createRasterLayer({
+      id: 'center-layer',
+      name: 'Center me',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 8 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Center', width: 100, height: 50, layers: [layer] }));
+
+    useEditorStore.getState().centerLayer(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 40, y: 20 });
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Center layer in canvas');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 8 });
+  });
+
+  it('centers the active raster layer in the current selection', () => {
+    const layer = createRasterLayer({
+      id: 'center-selection-layer',
+      name: 'Center selection',
+      width: 2,
+      height: 2,
+      offset: { x: 0, y: 0 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Center selection', width: 10, height: 6, layers: [layer] }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(10, 6, rectMask(10, 6, 4, 1, 4, 4)), 'Seed selection');
+
+    useEditorStore.getState().centerLayer(layer.id, 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 5, y: 2 });
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Center layer in selection');
+  });
+
+  it('resets the active raster layer transform through one undoable command', () => {
+    const layer = createRasterLayer({
+      id: 'reset-transform-layer',
+      name: 'Reset me',
+      width: 20,
+      height: 10,
+      offset: { x: 12, y: -7 },
+      rotation: Math.PI / 6,
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Reset transform', width: 100, height: 50, layers: [layer], activeLayerId: layer.id }));
+
+    useEditorStore.getState().resetLayerTransform(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().rotation).toBe(0);
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reset layer transform');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 12, y: -7 });
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6);
+  });
+
+  it('does not align locked, group, missing, or selectionless targets', () => {
+    const locked = createRasterLayer({
+      id: 'locked-align-layer',
+      locked: true,
+      name: 'Locked',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 8 },
+    });
+    const group = createGroupLayer({ id: 'align-group', name: 'Group', width: 100, height: 50 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'No align', width: 100, height: 50, layers: [locked, group], activeLayerId: locked.id }));
+
+    useEditorStore.getState().alignLayer(locked.id, 'left');
+    useEditorStore.getState().alignLayer(group.id, 'left');
+    useEditorStore.getState().alignLayer('missing', 'left');
+    useEditorStore.getState().alignLayer(locked.id, 'left', 'selection');
+    useEditorStore.getState().centerLayer(locked.id);
+    useEditorStore.getState().centerLayer(group.id);
+    useEditorStore.getState().centerLayer('missing');
+    useEditorStore.getState().centerLayer(locked.id, 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 8 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('does not reset locked, group, missing, or already reset layer transforms', () => {
+    const locked = createRasterLayer({
+      id: 'locked-reset-layer',
+      locked: true,
+      name: 'Locked reset',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 8 },
+      rotation: Math.PI / 5,
+    });
+    const clean = createRasterLayer({
+      id: 'clean-reset-layer',
+      name: 'Clean reset',
+      width: 20,
+      height: 10,
+      offset: { x: 0, y: 0 },
+      rotation: 0,
+    });
+    const group = createGroupLayer({ id: 'reset-group', name: 'Group', width: 100, height: 50 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No reset', width: 100, height: 50, layers: [locked, clean, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().resetLayerTransform(locked.id);
+    useEditorStore.getState().resetLayerTransform(group.id);
+    useEditorStore.getState().resetLayerTransform('missing');
+    useEditorStore.getState().resetLayerTransform(clean.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 8 });
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 5);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('flips the active raster layer resources through undoable commands', () => {
+    const calls: Array<{ layerId: string; horizontal: boolean; vertical: boolean }> = [];
+    const layer = createRasterLayer({
+      id: 'flip-layer',
+      name: 'Flip me',
+      width: 20,
+      height: 10,
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Flip layer', width: 100, height: 50, layers: [layer], activeLayerId: layer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      flipLayer: (layerId, horizontal, vertical) => calls.push({ layerId, horizontal, vertical }),
+    }));
+
+    useEditorStore.getState().flipLayer(layer.id, 'horizontal');
+
+    expect(calls).toEqual([{ layerId: layer.id, horizontal: true, vertical: false }]);
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Horizontal');
+
+    useEditorStore.getState().undo();
+    useEditorStore.getState().redo();
+
+    expect(calls).toEqual([
+      { layerId: layer.id, horizontal: true, vertical: false },
+      { layerId: layer.id, horizontal: true, vertical: false },
+      { layerId: layer.id, horizontal: true, vertical: false },
+    ]);
+
+    useEditorStore.getState().flipLayer(undefined, 'vertical');
+
+    expect(calls[calls.length - 1]).toEqual({ layerId: layer.id, horizontal: false, vertical: true });
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Vertical');
+  });
+
+  it('does not flip locked, group, missing, or bridge-less layer targets', () => {
+    const calls: Array<{ layerId: string; horizontal: boolean; vertical: boolean }> = [];
+    const locked = createRasterLayer({
+      id: 'locked-flip-layer',
+      locked: true,
+      name: 'Locked flip',
+      width: 20,
+      height: 10,
+    });
+    const group = createGroupLayer({ id: 'flip-group', name: 'Group', width: 100, height: 50 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'No flip', width: 100, height: 50, layers: [locked, group], activeLayerId: locked.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      flipLayer: (layerId, horizontal, vertical) => calls.push({ layerId, horizontal, vertical }),
+    }));
+
+    useEditorStore.getState().flipLayer(locked.id, 'horizontal');
+    useEditorStore.getState().flipLayer(group.id, 'vertical');
+    useEditorStore.getState().flipLayer('missing', 'horizontal');
+    useEditorStore.getState().setResourceBridge(null);
+    useEditorStore.getState().flipLayer(locked.id, 'vertical');
+
+    expect(calls).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('fits the active raster layer to canvas and selection bounds through undoable resource commands', () => {
+    const resamples: Array<{ layerId: string; kind: 'layer' | 'mask'; nextWidth: number; nextHeight: number }> = [];
+    const replacements: Array<{ sourceId: string; targetId: string; kind: 'layer' | 'mask' }> = [];
+    const copies: Array<{ sourceId: string; targetId: string; kind: 'layer' | 'mask' }> = [];
+    const layer = createRasterLayer({
+      id: 'fit-layer',
+      hasMask: true,
+      name: 'Fit me',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 3 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Fit layer', width: 100, height: 80, layers: [layer], activeLayerId: layer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: (sourceId, targetId) => copies.push({ sourceId, targetId, kind: 'layer' }),
+      copyMask: (sourceId, targetId) => copies.push({ sourceId, targetId, kind: 'mask' }),
+      replaceLayer: (sourceId, targetId) => replacements.push({ sourceId, targetId, kind: 'layer' }),
+      replaceMask: (sourceId, targetId) => replacements.push({ sourceId, targetId, kind: 'mask' }),
+      resampleDrawable: (layerId, kind, _sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight }),
+    }));
+
+    useEditorStore.getState().fitLayerToBounds(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 15 });
+    expect(activeLayer().size).toEqual({ w: 100, h: 50 });
+    expect(copies.map((entry) => entry.kind)).toEqual(['layer', 'mask']);
+    expect(replacements.map((entry) => entry.kind)).toEqual(['layer', 'mask']);
+    expect(resamples).toEqual([
+      { layerId: layer.id, kind: 'layer', nextWidth: 100, nextHeight: 50 },
+      { layerId: layer.id, kind: 'mask', nextWidth: 100, nextHeight: 50 },
+    ]);
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Fit layer to canvas');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 3 });
+    expect(activeLayer().size).toEqual({ w: 20, h: 10 });
+
+    useEditorStore.getState().redo();
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 15 });
+    expect(activeLayer().size).toEqual({ w: 100, h: 50 });
+    expect(resamples).toHaveLength(4);
+
+    const selectionLayer = createRasterLayer({ id: 'fit-selection-layer', name: 'Fit selection', width: 20, height: 10, offset: { x: 0, y: 0 } });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Fit selection', width: 100, height: 80, layers: [selectionLayer], activeLayerId: selectionLayer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: (sourceId, targetId) => copies.push({ sourceId, targetId, kind: 'layer' }),
+      replaceLayer: (sourceId, targetId) => replacements.push({ sourceId, targetId, kind: 'layer' }),
+      resampleDrawable: (layerId, kind, _sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight }),
+    }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(100, 80, rectMask(100, 80, 10, 5, 40, 40)), 'Seed selection');
+
+    useEditorStore.getState().fitLayerToBounds(selectionLayer.id, 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 10, y: 15 });
+    expect(activeLayer().size).toEqual({ w: 40, h: 20 });
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Fit layer to selection');
+  });
+
+  it('does not fit locked, group, text, missing, selectionless, bridge-less, or already fitted layer targets', () => {
+    const calls: string[] = [];
+    const locked = createRasterLayer({ id: 'locked-fit-layer', locked: true, name: 'Locked fit', width: 20, height: 10 });
+    const textLayer = { ...createRasterLayer({ id: 'text-fit-layer', name: 'Text fit', width: 20, height: 10 }), text: createTextContent(20, 10) };
+    const clean = createRasterLayer({ id: 'clean-fit-layer', name: 'Clean fit', width: 100, height: 50, offset: { x: 0, y: 15 } });
+    const group = createGroupLayer({ id: 'fit-group', name: 'Group', width: 100, height: 80 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No fit', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().fitLayerToBounds(clean.id);
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => calls.push('copyLayer'),
+      resampleDrawable: () => calls.push('resampleDrawable'),
+    }));
+    useEditorStore.getState().fitLayerToBounds(locked.id);
+    useEditorStore.getState().fitLayerToBounds(textLayer.id);
+    useEditorStore.getState().fitLayerToBounds(group.id);
+    useEditorStore.getState().fitLayerToBounds('missing');
+    useEditorStore.getState().fitLayerToBounds(clean.id);
+    useEditorStore.getState().fitLayerToBounds(clean.id, 'selection');
+
+    expect(calls).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('fills the active raster layer to canvas and selection bounds with centered source crops', () => {
+    const resamples: Array<{
+      layerId: string;
+      kind: 'layer' | 'mask';
+      nextWidth: number;
+      nextHeight: number;
+      sourceRect: { x: number; y: number; w: number; h: number };
+    }> = [];
+    const layer = createRasterLayer({
+      id: 'fill-layer',
+      hasMask: true,
+      name: 'Fill me',
+      width: 20,
+      height: 10,
+      offset: { x: 7, y: 3 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Fill layer', width: 100, height: 80, layers: [layer], activeLayerId: layer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => {},
+      copyMask: () => {},
+      replaceLayer: () => {},
+      replaceMask: () => {},
+      resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight, sourceRect }),
+    }));
+
+    useEditorStore.getState().fillLayerToBounds(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 100, h: 80 });
+    expect(resamples).toHaveLength(2);
+    expect(resamples[0]).toMatchObject({ layerId: layer.id, kind: 'layer', nextWidth: 100, nextHeight: 80 });
+    expect(resamples[0]?.sourceRect.x).toBeCloseTo(3.75);
+    expect(resamples[0]?.sourceRect.y).toBeCloseTo(0);
+    expect(resamples[0]?.sourceRect.w).toBeCloseTo(12.5);
+    expect(resamples[0]?.sourceRect.h).toBeCloseTo(10);
+    expect(resamples[1]?.kind).toBe('mask');
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Fill layer to canvas');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: 7, y: 3 });
+    expect(activeLayer().size).toEqual({ w: 20, h: 10 });
+
+    useEditorStore.getState().redo();
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 100, h: 80 });
+    expect(resamples).toHaveLength(4);
+
+    const selectionLayer = createRasterLayer({ id: 'fill-selection-layer', name: 'Fill selection', width: 20, height: 10, offset: { x: 0, y: 0 } });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Fill selection', width: 100, height: 80, layers: [selectionLayer], activeLayerId: selectionLayer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => {},
+      replaceLayer: () => {},
+      resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight, sourceRect }),
+    }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(100, 80, rectMask(100, 80, 10, 5, 40, 40)), 'Seed selection');
+
+    useEditorStore.getState().fillLayerToBounds(selectionLayer.id, 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 10, y: 5 });
+    expect(activeLayer().size).toEqual({ w: 40, h: 40 });
+    expect(resamples[resamples.length - 1]?.sourceRect).toEqual({ x: 5, y: 0, w: 10, h: 10 });
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Fill layer to selection');
+  });
+
+  it('does not fill locked, group, text, missing, selectionless, bridge-less, or already filled layer targets', () => {
+    const calls: string[] = [];
+    const locked = createRasterLayer({ id: 'locked-fill-layer', locked: true, name: 'Locked fill', width: 20, height: 10 });
+    const textLayer = { ...createRasterLayer({ id: 'text-fill-layer', name: 'Text fill', width: 20, height: 10 }), text: createTextContent(20, 10) };
+    const clean = createRasterLayer({ id: 'clean-fill-layer', name: 'Clean fill', width: 100, height: 80, offset: { x: 0, y: 0 } });
+    const group = createGroupLayer({ id: 'fill-group', name: 'Group', width: 100, height: 80 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No fill', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().fillLayerToBounds(clean.id);
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => calls.push('copyLayer'),
+      resampleDrawable: () => calls.push('resampleDrawable'),
+    }));
+    useEditorStore.getState().fillLayerToBounds(locked.id);
+    useEditorStore.getState().fillLayerToBounds(textLayer.id);
+    useEditorStore.getState().fillLayerToBounds(group.id);
+    useEditorStore.getState().fillLayerToBounds('missing');
+    useEditorStore.getState().fillLayerToBounds(clean.id);
+    useEditorStore.getState().fillLayerToBounds(clean.id, 'selection');
+
+    expect(calls).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('crops the active raster layer to canvas and selection bounds through undoable resource commands', () => {
+    const resamples: Array<{
+      layerId: string;
+      kind: 'layer' | 'mask';
+      nextWidth: number;
+      nextHeight: number;
+      sourceRect: { x: number; y: number; w: number; h: number };
+    }> = [];
+    const layer = createRasterLayer({
+      id: 'crop-layer',
+      hasMask: true,
+      name: 'Crop me',
+      width: 80,
+      height: 60,
+      offset: { x: -10, y: -5 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Crop layer', width: 100, height: 80, layers: [layer], activeLayerId: layer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => {},
+      copyMask: () => {},
+      replaceLayer: () => {},
+      replaceMask: () => {},
+      resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight, sourceRect }),
+    }));
+
+    useEditorStore.getState().cropLayerToBounds(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 70, h: 55 });
+    expect(resamples).toHaveLength(2);
+    expect(resamples[0]).toEqual({
+      layerId: layer.id,
+      kind: 'layer',
+      nextWidth: 70,
+      nextHeight: 55,
+      sourceRect: { x: 10, y: 5, w: 70, h: 55 },
+    });
+    expect(resamples[1]?.kind).toBe('mask');
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Crop layer to canvas');
+
+    useEditorStore.getState().undo();
+    expect(activeLayerOffset()).toEqual({ x: -10, y: -5 });
+    expect(activeLayer().size).toEqual({ w: 80, h: 60 });
+
+    useEditorStore.getState().redo();
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 70, h: 55 });
+    expect(resamples).toHaveLength(4);
+
+    const selectionLayer = createRasterLayer({ id: 'crop-selection-layer', name: 'Crop selection', width: 80, height: 60, offset: { x: 10, y: 10 } });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Crop selection', width: 100, height: 80, layers: [selectionLayer], activeLayerId: selectionLayer.id }));
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => {},
+      replaceLayer: () => {},
+      resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) => resamples.push({ layerId, kind, nextWidth, nextHeight, sourceRect }),
+    }));
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(100, 80, rectMask(100, 80, 30, 20, 20, 30)), 'Seed selection');
+
+    useEditorStore.getState().cropLayerToBounds(selectionLayer.id, 'selection');
+
+    expect(activeLayerOffset()).toEqual({ x: 30, y: 20 });
+    expect(activeLayer().size).toEqual({ w: 20, h: 30 });
+    expect(resamples[resamples.length - 1]?.sourceRect).toEqual({ x: 20, y: 10, w: 20, h: 30 });
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Crop layer to selection');
+  });
+
+  it('does not crop locked, group, text, missing, selectionless, bridge-less, already cropped, or non-overlapping targets', () => {
+    const calls: string[] = [];
+    const locked = createRasterLayer({ id: 'locked-crop-layer', locked: true, name: 'Locked crop', width: 20, height: 10 });
+    const textLayer = { ...createRasterLayer({ id: 'text-crop-layer', name: 'Text crop', width: 20, height: 10 }), text: createTextContent(20, 10) };
+    const clean = createRasterLayer({ id: 'clean-crop-layer', name: 'Clean crop', width: 20, height: 10, offset: { x: 10, y: 10 } });
+    const outside = createRasterLayer({ id: 'outside-crop-layer', name: 'Outside crop', width: 20, height: 10, offset: { x: 150, y: 120 } });
+    const group = createGroupLayer({ id: 'crop-group', name: 'Group', width: 100, height: 80 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No crop', width: 100, height: 80, layers: [locked, textLayer, clean, outside, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().cropLayerToBounds(clean.id);
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => calls.push('copyLayer'),
+      resampleDrawable: () => calls.push('resampleDrawable'),
+    }));
+    useEditorStore.getState().cropLayerToBounds(locked.id);
+    useEditorStore.getState().cropLayerToBounds(textLayer.id);
+    useEditorStore.getState().cropLayerToBounds(group.id);
+    useEditorStore.getState().cropLayerToBounds('missing');
+    useEditorStore.getState().cropLayerToBounds(clean.id);
+    useEditorStore.getState().cropLayerToBounds(outside.id);
+    useEditorStore.getState().cropLayerToBounds(clean.id, 'selection');
+
+    expect(calls).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('rotates the active raster layer by degree deltas through undoable commands', () => {
+    const layer = createRasterLayer({
+      id: 'rotate-delta-layer',
+      name: 'Rotate me',
+      width: 20,
+      height: 10,
+      rotation: Math.PI / 6,
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Rotate delta', width: 100, height: 50, layers: [layer], activeLayerId: layer.id }));
+
+    useEditorStore.getState().rotateLayerByDegrees(layer.id, 90);
+
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6 + Math.PI / 2);
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° CW');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6);
+
+    useEditorStore.getState().rotateLayerByDegrees(undefined, -90);
+
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6 - Math.PI / 2);
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Rotate layer 90° CCW');
+  });
+
+  it('does not rotate locked, group, missing, or invalid degree-delta targets', () => {
+    const locked = createRasterLayer({
+      id: 'locked-rotate-delta-layer',
+      locked: true,
+      name: 'Locked rotate',
+      width: 20,
+      height: 10,
+      rotation: Math.PI / 5,
+    });
+    const group = createGroupLayer({ id: 'rotate-delta-group', name: 'Group', width: 100, height: 50 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No rotate delta', width: 100, height: 50, layers: [locked, group], activeLayerId: locked.id }),
+    );
+
+    useEditorStore.getState().rotateLayerByDegrees(locked.id, 90);
+    useEditorStore.getState().rotateLayerByDegrees(group.id, -90);
+    useEditorStore.getState().rotateLayerByDegrees('missing', 90);
+    useEditorStore.getState().rotateLayerByDegrees(locked.id, 0);
+    useEditorStore.getState().rotateLayerByDegrees(locked.id, Number.NaN);
+
+    expect(activeLayer().rotation).toBeCloseTo(Math.PI / 5);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('sets the active raster layer rotation through undoable state', () => {
@@ -990,6 +1841,41 @@ describe('editorStore.duplicateActiveLayer', () => {
   });
 });
 
+describe('editorStore.setAllGroupsCollapsed', () => {
+  it('collapses and expands every group through undoable history', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const groupA = createGroupLayer({ collapsed: false, id: 'group-a', name: 'Group A', width: 10, height: 10 });
+    const groupB = createGroupLayer({ collapsed: true, id: 'group-b', name: 'Group B', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [base, groupA, groupB] }));
+
+    useEditorStore.getState().setAllGroupsCollapsed(true);
+
+    expect(layerByName('Group A').collapsed).toBe(true);
+    expect(layerByName('Group B').collapsed).toBe(true);
+    const collapseUndoStack = useEditorStore.getState().history.undoStack;
+    expect(collapseUndoStack[collapseUndoStack.length - 1]?.label).toBe('Collapse all groups');
+
+    useEditorStore.getState().undo();
+    expect(layerByName('Group A').collapsed).toBe(false);
+    expect(layerByName('Group B').collapsed).toBe(true);
+
+    useEditorStore.getState().setAllGroupsCollapsed(false);
+    expect(layerByName('Group A').collapsed).toBe(false);
+    expect(layerByName('Group B').collapsed).toBe(false);
+    const expandUndoStack = useEditorStore.getState().history.undoStack;
+    expect(expandUndoStack[expandUndoStack.length - 1]?.label).toBe('Expand all groups');
+  });
+
+  it('does not push history when every group already matches the requested state', () => {
+    const group = createGroupLayer({ collapsed: true, id: 'group', name: 'Group', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Groups', width: 10, height: 10, layers: [group] }));
+
+    useEditorStore.getState().setAllGroupsCollapsed(true);
+
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
 describe('editorStore.moveActiveLayerToBoundary', () => {
   it('moves the active layer to the top of its sibling stack', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
@@ -1036,7 +1922,7 @@ describe('editorStore.addTextLayer', () => {
   it('uses requested text layer name and content', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
 
-    useEditorStore.getState().addTextLayer({ color: '#3B82F6', content: 'Hello studio', fontFamily: 'Georgia, serif', fontSize: 72, lineHeight: 1.6, name: 'Headline' });
+    useEditorStore.getState().addTextLayer({ color: '#3B82F6', content: 'Hello studio', fontFamily: 'Georgia, serif', fontSize: 72, letterSpacing: 1.5, lineHeight: 1.6, name: 'Headline' });
 
     const layer = activeLayer();
     expect(layer.name).toBe('Headline');
@@ -1044,18 +1930,21 @@ describe('editorStore.addTextLayer', () => {
     expect(layer.text?.color).toBe('#3b82f6');
     expect(layer.text?.fontFamily).toBe('Georgia, serif');
     expect(layer.text?.fontSize).toBe(72);
+    expect(layer.text?.letterSpacing).toBe(1.5);
     expect(layer.text?.lineHeight).toBe(1.6);
   });
 
-  it('clamps text layer font size options', () => {
+  it('clamps text layer typography options', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
 
-    useEditorStore.getState().addTextLayer({ content: 'Tiny', fontSize: -20, lineHeight: 0.1 });
+    useEditorStore.getState().addTextLayer({ content: 'Tiny', fontSize: -20, letterSpacing: -99, lineHeight: 0.1 });
     expect(activeLayer().text?.fontSize).toBe(6);
+    expect(activeLayer().text?.letterSpacing).toBe(-20);
     expect(activeLayer().text?.lineHeight).toBe(0.5);
 
-    useEditorStore.getState().addTextLayer({ content: 'Huge', fontSize: 999, lineHeight: 9 });
+    useEditorStore.getState().addTextLayer({ content: 'Huge', fontSize: 999, letterSpacing: 999, lineHeight: 9 });
     expect(activeLayer().text?.fontSize).toBe(400);
+    expect(activeLayer().text?.letterSpacing).toBe(80);
     expect(activeLayer().text?.lineHeight).toBe(3);
   });
 
@@ -1088,21 +1977,23 @@ describe('editorStore.addTextLayer', () => {
 });
 
 describe('editorStore.setTextContent', () => {
-  it('clamps editable text geometry and line spacing', () => {
+  it('clamps editable text geometry, tracking, and line spacing', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     useEditorStore.getState().addTextLayer({ content: 'Editable', fontSize: 48 });
 
     const layerId = activeLayer().id;
-    useEditorStore.getState().setTextContent(layerId, { fontSize: 999, lineHeight: 9, x: -42, y: 99 });
+    useEditorStore.getState().setTextContent(layerId, { fontSize: 999, letterSpacing: 999, lineHeight: 9, x: -42, y: 99 });
 
     expect(activeLayer().text?.fontSize).toBe(400);
+    expect(activeLayer().text?.letterSpacing).toBe(80);
     expect(activeLayer().text?.lineHeight).toBe(3);
     expect(activeLayer().text?.x).toBe(0);
     expect(activeLayer().text?.y).toBe(49);
 
-    useEditorStore.getState().setTextContent(layerId, { fontSize: -20, lineHeight: 0.1, x: 12.6, y: 18.2 });
+    useEditorStore.getState().setTextContent(layerId, { fontSize: -20, letterSpacing: -99, lineHeight: 0.1, x: 12.6, y: 18.2 });
 
     expect(activeLayer().text?.fontSize).toBe(6);
+    expect(activeLayer().text?.letterSpacing).toBe(-20);
     expect(activeLayer().text?.lineHeight).toBe(0.5);
     expect(activeLayer().text?.x).toBe(13);
     expect(activeLayer().text?.y).toBe(18);
@@ -1123,5 +2014,481 @@ describe('editorStore.setTextContent', () => {
     useEditorStore.getState().setTextContent(layerId, { color: 'not-a-color' });
 
     expect(activeLayer().text?.color).toBe('#aabbcc');
+  });
+});
+
+describe('editorStore.rasterizeTextLayer', () => {
+  it('removes text editability while preserving the raster layer and undo history', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Editable pixels', fontSize: 48 });
+
+    const layerId = activeLayer().id;
+    const text = activeLayer().text;
+    useEditorStore.getState().rasterizeTextLayer(layerId);
+
+    expect(activeLayer().id).toBe(layerId);
+    expect(activeLayer().type).toBe('raster');
+    expect(activeLayer().text).toBeUndefined();
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Rasterize text layer');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().text).toEqual(text);
+
+    useEditorStore.getState().redo();
+    expect(activeLayer().text).toBeUndefined();
+  });
+
+  it('does not rasterize locked, missing, or non-text layers', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const backgroundId = activeLayer().id;
+    const beforeBackground = useEditorStore.getState().document;
+
+    useEditorStore.getState().rasterizeTextLayer(backgroundId);
+    expect(useEditorStore.getState().document).toBe(beforeBackground);
+
+    useEditorStore.getState().addTextLayer({ content: 'Locked' });
+    const textId = activeLayer().id;
+    useEditorStore.getState().setLayerLocked(textId, true);
+    const beforeLocked = useEditorStore.getState().document;
+
+    useEditorStore.getState().rasterizeTextLayer(textId);
+    expect(useEditorStore.getState().document).toBe(beforeLocked);
+
+    useEditorStore.getState().rasterizeTextLayer('missing');
+    expect(useEditorStore.getState().document).toBe(beforeLocked);
+  });
+});
+
+describe('editorStore.textLayerToSelection', () => {
+  it('creates an undoable selection from editable text pixels', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(180, 90, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Select', fontSize: 32, position: { x: 12, y: 42 } });
+
+      useEditorStore.getState().textLayerToSelection();
+
+      const selection = useEditorStore.getState().document?.selection;
+      expect(selection?.bounds).not.toBeNull();
+      expect(selection?.data.some((value) => value > 0)).toBe(true);
+      const undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Text to selection');
+
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document?.selection).toBeNull();
+
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document?.selection?.bounds).toEqual(selection?.bounds);
+    });
+  });
+
+  it('ignores missing and non-text layers without changing selection history', () => {
+    useEditorStore.getState().newDocument(80, 40, 'transparent');
+    const before = useEditorStore.getState().document;
+
+    useEditorStore.getState().textLayerToSelection();
+    useEditorStore.getState().textLayerToSelection('missing');
+
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('combines text alpha with the current selection when requested', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 1, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'A', fontSize: 12, position: { x: 0, y: 0 } });
+      const layerId = activeLayer().id;
+
+      useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 1, new Float32Array([0, 1, 0, 0])), 'Seed selection');
+      useEditorStore.getState().textLayerToSelection(layerId, 'add');
+      expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([1, 1, 0, 0]);
+      let undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Add text to selection');
+
+      useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 1, new Float32Array([1, 1, 0, 0])), 'Seed selection');
+      useEditorStore.getState().textLayerToSelection(layerId, 'subtract');
+      expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([0, 1, 0, 0]);
+      undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Subtract text from selection');
+
+      useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 1, new Float32Array([0, 1, 0, 0])), 'Seed selection');
+      useEditorStore.getState().textLayerToSelection(layerId, 'intersect');
+      expect(useEditorStore.getState().document?.selection?.bounds).toBeNull();
+      undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Intersect text with selection');
+    });
+  });
+});
+
+describe('editorStore.layerBoundsToSelection', () => {
+  it('creates an undoable selection from the active layer bounds', () => {
+    const layer = createRasterLayer({
+      id: 'bounds-layer',
+      name: 'Bounds',
+      width: 4,
+      height: 3,
+      offset: { x: 2, y: 1 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Bounds', width: 10, height: 8, layers: [layer] }));
+
+    useEditorStore.getState().layerBoundsToSelection();
+
+    const selection = useEditorStore.getState().document?.selection;
+    expect(selection?.bounds).toEqual({ x: 2, y: 1, w: 4, h: 3 });
+    expect(selection?.data[1 * 10 + 2]).toBe(1);
+    expect(selection?.data[3 * 10 + 5]).toBe(1);
+    expect(selection?.data[0]).toBe(0);
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Layer bounds to selection');
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 2, y: 1, w: 4, h: 3 });
+  });
+
+  it('clips partially off-canvas layer bounds to the document', () => {
+    const layer = createRasterLayer({
+      id: 'clipped-layer',
+      name: 'Clipped',
+      width: 5,
+      height: 4,
+      offset: { x: -2, y: 6 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Clipped', width: 10, height: 8, layers: [layer] }));
+
+    useEditorStore.getState().layerBoundsToSelection();
+
+    expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 6, w: 3, h: 2 });
+  });
+
+  it('combines layer bounds with the current selection when requested', () => {
+    const layer = createRasterLayer({
+      id: 'combine-layer',
+      name: 'Combine',
+      width: 2,
+      height: 1,
+      offset: { x: 2, y: 0 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Combine', width: 6, height: 1, layers: [layer] }));
+
+    useEditorStore.getState().setSelectionDirect(createSelectionFromMask(6, 1, new Float32Array([0, 1, 0, 0, 0, 0])), 'Seed selection');
+    useEditorStore.getState().layerBoundsToSelection(layer.id, 'add');
+
+    expect(Array.from(useEditorStore.getState().document?.selection?.data ?? [])).toEqual([0, 1, 1, 1, 0, 0]);
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Add layer bounds to selection');
+  });
+
+  it('ignores group, missing, and fully off-document layer bounds without changing history', () => {
+    const group = createGroupLayer({ id: 'group-layer', name: 'Group', width: 10, height: 8 });
+    const offDocument = createRasterLayer({
+      id: 'off-document-layer',
+      name: 'Off document',
+      width: 3,
+      height: 3,
+      offset: { x: 20, y: 0 },
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'No op', width: 10, height: 8, layers: [offDocument, group], activeLayerId: group.id }));
+
+    useEditorStore.getState().layerBoundsToSelection();
+    useEditorStore.getState().layerBoundsToSelection('missing');
+    useEditorStore.getState().layerBoundsToSelection(offDocument.id);
+
+    expect(useEditorStore.getState().document?.selection).toBeNull();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+describe('editorStore.centerTextLayer', () => {
+  it('centers editable text bounds and keeps the action undoable', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Center', fontSize: 12, position: { x: 0, y: 0 } });
+
+      const layerId = activeLayer().id;
+      useEditorStore.getState().centerTextLayer(layerId);
+
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(2);
+      let undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Center text in canvas');
+
+      useEditorStore.getState().undo();
+      expect(activeLayer().text?.x).toBe(0);
+      expect(activeLayer().text?.y).toBe(0);
+
+      useEditorStore.getState().redo();
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(2);
+
+      useEditorStore.getState().undo();
+      useEditorStore.getState().centerTextLayer(layerId, 'horizontal');
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(0);
+      undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Center text horizontally');
+    });
+  });
+
+  it('does not center locked, missing, or non-text layers', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      const beforeBackground = useEditorStore.getState().document;
+
+      useEditorStore.getState().centerTextLayer();
+      expect(useEditorStore.getState().document).toBe(beforeBackground);
+
+      useEditorStore.getState().addTextLayer({ content: 'Locked', position: { x: 0, y: 0 } });
+      const layerId = activeLayer().id;
+      useEditorStore.getState().setLayerLocked(layerId, true);
+      const beforeLocked = useEditorStore.getState().document;
+
+      useEditorStore.getState().centerTextLayer(layerId);
+      useEditorStore.getState().centerTextLayer('missing');
+
+      expect(useEditorStore.getState().document).toBe(beforeLocked);
+    });
+  });
+});
+
+describe('editorStore.fitTextLayerToWidth', () => {
+  it('fits editable text to the canvas width and keeps the action undoable', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Fit', fontSize: 12, position: { x: 0, y: 0 } });
+
+      const layerId = activeLayer().id;
+      useEditorStore.getState().fitTextLayerToWidth(layerId);
+
+      expect(activeLayer().text?.fontSize).toBe(48);
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(0);
+      let undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Fit text to canvas width');
+
+      useEditorStore.getState().undo();
+      expect(activeLayer().text?.fontSize).toBe(12);
+      expect(activeLayer().text?.x).toBe(0);
+
+      useEditorStore.getState().redo();
+      expect(activeLayer().text?.fontSize).toBe(48);
+
+      useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 4, new Float32Array([
+        0, 0, 0, 0,
+        0, 1, 1, 0,
+        0, 0, 0, 0,
+        0, 0, 0, 0,
+      ])), 'Seed selection');
+      useEditorStore.getState().fitTextLayerToWidth(layerId, 'selection');
+
+      expect(activeLayer().text?.fontSize).toBe(96);
+      expect(activeLayer().text?.x).toBe(3);
+      undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Fit text to selection width');
+    });
+  });
+
+  it('does not fit locked, missing, non-text, or selectionless targets', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      const beforeBackground = useEditorStore.getState().document;
+
+      useEditorStore.getState().fitTextLayerToWidth();
+      expect(useEditorStore.getState().document).toBe(beforeBackground);
+
+      useEditorStore.getState().addTextLayer({ content: 'Locked', position: { x: 0, y: 0 } });
+      const layerId = activeLayer().id;
+      useEditorStore.getState().fitTextLayerToWidth(layerId, 'selection');
+      expect(activeLayer().text?.fontSize).toBe(24);
+
+      useEditorStore.getState().setLayerLocked(layerId, true);
+      const beforeLocked = useEditorStore.getState().document;
+      useEditorStore.getState().fitTextLayerToWidth(layerId);
+      useEditorStore.getState().fitTextLayerToWidth('missing');
+
+      expect(useEditorStore.getState().document).toBe(beforeLocked);
+    });
+  });
+});
+
+describe('editorStore.fitTextLayerToBounds', () => {
+  it('fits editable text to the canvas bounds and keeps the action undoable', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 2, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Fit', fontSize: 12, position: { x: 0, y: 0 } });
+
+      const layerId = activeLayer().id;
+      useEditorStore.getState().fitTextLayerToBounds(layerId);
+
+      expect(activeLayer().text?.fontSize).toBe(24);
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(1);
+      let undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Fit text to canvas');
+
+      useEditorStore.getState().undo();
+      expect(activeLayer().text?.fontSize).toBe(12);
+      expect(activeLayer().text?.x).toBe(0);
+      expect(activeLayer().text?.y).toBe(0);
+
+      useEditorStore.getState().redo();
+      expect(activeLayer().text?.fontSize).toBe(24);
+
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Fit', fontSize: 12, position: { x: 0, y: 0 } });
+      const selectionLayerId = activeLayer().id;
+      useEditorStore.getState().setSelectionDirect(createSelectionFromMask(4, 4, new Float32Array([
+        0, 0, 0, 0,
+        0, 1, 1, 0,
+        0, 1, 1, 0,
+        0, 0, 0, 0,
+      ])), 'Seed selection');
+      useEditorStore.getState().fitTextLayerToBounds(selectionLayerId, 'selection');
+
+      expect(activeLayer().text?.fontSize).toBe(24);
+      expect(activeLayer().text?.x).toBe(2);
+      expect(activeLayer().text?.y).toBe(2);
+      undoStack = useEditorStore.getState().history.undoStack;
+      expect(undoStack[undoStack.length - 1]?.label).toBe('Fit text to selection');
+    });
+  });
+
+  it('does not fit locked, missing, non-text, or selectionless targets', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(4, 4, 'transparent');
+      const beforeBackground = useEditorStore.getState().document;
+
+      useEditorStore.getState().fitTextLayerToBounds();
+      expect(useEditorStore.getState().document).toBe(beforeBackground);
+
+      useEditorStore.getState().addTextLayer({ content: 'Locked', position: { x: 0, y: 0 } });
+      const layerId = activeLayer().id;
+      useEditorStore.getState().fitTextLayerToBounds(layerId, 'selection');
+      expect(activeLayer().text?.fontSize).toBe(24);
+
+      useEditorStore.getState().setLayerLocked(layerId, true);
+      const beforeLocked = useEditorStore.getState().document;
+      useEditorStore.getState().fitTextLayerToBounds(layerId);
+      useEditorStore.getState().fitTextLayerToBounds('missing');
+
+      expect(useEditorStore.getState().document).toBe(beforeLocked);
+    });
+  });
+});
+
+describe('editorStore.applyTextStylePreset', () => {
+  it('applies a type style without replacing the text or position', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({
+      align: 'right',
+      color: '#123456',
+      content: 'Keep this copy',
+      fontSize: 18,
+      lineHeight: 1.5,
+      position: { x: 12, y: 16 },
+    });
+
+    useEditorStore.getState().applyTextStylePreset('text-poster');
+
+    const preset = getTextStylePreset('text-poster');
+    if (!preset) {
+      throw new Error('Expected text-poster preset');
+    }
+
+    expect(activeLayer().text).toMatchObject({
+      ...preset.patch,
+      content: 'Keep this copy',
+      x: 12,
+      y: 16,
+    });
+  });
+
+  it('is undoable as one text-style command', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ color: '#123456', content: 'Undo me', fontSize: 18 });
+    const before = activeLayer().text;
+
+    useEditorStore.getState().applyTextStylePreset('text-hero');
+    expect(activeLayer().text?.fontSize).toBe(72);
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Apply Hero text style');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().text).toEqual(before);
+
+    useEditorStore.getState().redo();
+    expect(activeLayer().text?.fontSize).toBe(72);
+  });
+
+  it('ignores missing presets and non-text active layers', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const before = useEditorStore.getState().document;
+
+    useEditorStore.getState().applyTextStylePreset('text-hero');
+    useEditorStore.getState().applyTextStylePreset('missing');
+
+    expect(useEditorStore.getState().document).toEqual(before);
+  });
+});
+
+describe('editorStore.customTextStylePresets', () => {
+  it('saves the active text style and applies it to another text layer', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({
+      align: 'center',
+      bold: false,
+      color: '#b9f6ff',
+      content: 'Source',
+      fontFamily: '"JetBrains Mono", ui-monospace, monospace',
+      fontSize: 21,
+      italic: true,
+      letterSpacing: 2,
+      lineHeight: 1.4,
+    });
+
+    useEditorStore.getState().saveCurrentTextStyleAsPreset('Terminal Tag');
+    const preset = useEditorStore.getState().customTextStylePresets[0];
+    expect(preset?.label).toBe('Terminal Tag');
+
+    useEditorStore.getState().addTextLayer({ content: 'Target', fontSize: 72 });
+    if (!preset) {
+      throw new Error('Expected custom text style preset');
+    }
+
+    useEditorStore.getState().applyTextStylePreset(preset.id);
+
+    expect(activeLayer().text).toMatchObject({
+      ...preset.patch,
+      content: 'Target',
+    });
+  });
+
+  it('deduplicates custom text style labels against built-ins and deletes custom presets', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addTextLayer({ content: 'Styled' });
+
+    useEditorStore.getState().saveCurrentTextStyleAsPreset('Hero');
+    useEditorStore.getState().saveCurrentTextStyleAsPreset('Hero');
+
+    const presets = useEditorStore.getState().customTextStylePresets;
+    expect(presets.map((preset) => preset.label)).toEqual(['Hero 2', 'Hero 3']);
+
+    const presetId = presets[0]?.id;
+    if (!presetId) {
+      throw new Error('Expected custom text style preset id');
+    }
+
+    useEditorStore.getState().deleteCustomTextStylePreset(presetId);
+    expect(useEditorStore.getState().customTextStylePresets.map((preset) => preset.label)).toEqual(['Hero 3']);
+  });
+
+  it('does not save a type style without an active text layer', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+
+    useEditorStore.getState().saveCurrentTextStyleAsPreset('Nothing');
+
+    expect(useEditorStore.getState().customTextStylePresets).toEqual([]);
   });
 });

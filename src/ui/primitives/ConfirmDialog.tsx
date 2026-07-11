@@ -26,7 +26,7 @@ export function ConfirmDialog({ body, confirmLabel, onConfirm, onOpenChange, ope
             Cancel
           </button>
           <button
-            className="focus-ring h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
             onClick={() => {
               onConfirm();
               onOpenChange(false);

@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  Copy,
   Eraser,
   FileText,
   Layers,
@@ -12,19 +13,28 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
 import { clsx } from 'clsx';
 
-import { formatBytes } from '@/lib/documentStats';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import {
+  historyMemoryUsageMeta,
+  historySummaryCopyMeta,
+  historySummaryPayload,
+  type HistoryMemoryUsageMeta,
+} from '@/lib/historySummary';
 import { useEditorStore } from '@/state/editorStore';
 import {
   currentHistoryIndex,
   filterHistoryTimelineEntries,
+  HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
   historyEntryPhase,
   historyIconForCommand,
+  historyKindFilterCount,
   historyPanelActionMeta,
   historyPanelEmptyState,
   historyPanelSearchMeta,
@@ -36,6 +46,7 @@ import {
   type HistoryPanelActionMeta,
   type HistoryPanelEmptyState,
 } from '@/state/history';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, SearchInput, Tooltip } from '@/ui/primitives';
 
 export function HistoryPanel() {
@@ -45,27 +56,55 @@ export function HistoryPanel() {
   const jumpToHistory = useEditorStore((state) => state.jumpToHistory);
   const clearHistory = useEditorStore((state) => state.clearHistory);
   const document = useEditorStore((state) => state.document);
+  const actions = useCanvasActions();
   const hasDocument = Boolean(document);
   const entries = document ? historyTimelineEntries(history) : [];
   const hasHistoryCommands = history.undoStack.length > 0 || history.redoStack.length > 0;
   const currentIndex = currentHistoryIndex(history);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
-  const filteredEntries = filterHistoryTimelineEntries(entries, historySearch);
-  const filtering = historySearch.trim().length > 0;
+  const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
+  const filteredEntries = filterHistoryTimelineEntries(entries, historySearch, historyKindFilter);
+  const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
   const stats = historyTimelineStats(history);
+  const memoryMeta = historyMemoryUsageMeta(history);
   const undoMeta = historyPanelActionMeta('undo', history, hasDocument);
   const redoMeta = historyPanelActionMeta('redo', history, hasDocument);
   const clearMeta = historyPanelActionMeta('clear', history, hasDocument);
+  const copyMeta = historySummaryCopyMeta(hasDocument, filtering);
   const historySearchDisabled = !document || entries.length <= 1;
   const historySearchMeta = historyPanelSearchMeta(hasDocument, entries.length);
   const emptyState = !document || filteredEntries.length === 0
     ? historyPanelEmptyState({ filtering, hasDocument, query: historySearch })
     : null;
+  const clearHistoryFilters = () => {
+    setHistorySearch('');
+    setHistoryKindFilter(null);
+  };
+  const copyHistorySummary = async () => {
+    if (!document) {
+      return;
+    }
+
+    try {
+      const summaryOptions = filtering ? {
+        documentName: document.name,
+        scope: {
+          entries: filteredEntries,
+          label: 'Filtered timeline (' + filteredEntries.length.toString() + '/' + entries.length.toString() + ' rows)',
+        },
+      } : { documentName: document.name };
+      const payload = historySummaryPayload(history, summaryOptions);
+      await copyTextToClipboard(payload.text);
+      actions?.showToast(payload.successMessage, 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy history summary.'), 'error');
+    }
+  };
 
   return (
     <div className="space-y-2 p-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-4 gap-2">
         <HistoryActionButton
           disabled={!document || history.undoStack.length === 0}
           icon={RotateCcw}
@@ -84,6 +123,14 @@ export function HistoryPanel() {
           meta={clearMeta}
           onClick={() => setClearDialogOpen(true)}
         />
+        <HistoryActionButton
+          disabled={!document}
+          icon={Copy}
+          meta={copyMeta}
+          onClick={() => {
+            void copyHistorySummary();
+          }}
+        />
       </div>
       <SearchInput
         clearLabel="Clear history search"
@@ -94,25 +141,77 @@ export function HistoryPanel() {
         label={historySearchMeta.ariaLabel}
         onChange={setHistorySearch}
         onClear={() => setHistorySearch('')}
-        placeholder="Search history"
+        placeholder="Search history or kind"
         value={historySearch}
       />
+      {document && hasHistoryCommands ? (
+        <div className="flex flex-wrap items-center gap-1">
+          <div aria-label="History kind filters" className="flex flex-wrap gap-1">
+            {HISTORY_KIND_FILTERS.map((filter) => {
+              const active = historyKindFilter === filter.icon;
+              const Icon = iconComponentForHistoryIcon(filter.icon);
+              const count = historyKindFilterCount(entries, filter.icon);
+              const countLabel = count.toString();
+
+              return (
+                <Tooltip
+                  content={
+                    (active ? 'Clear ' : 'Filter history by ') +
+                    filter.label.toLowerCase() +
+                    ' (' +
+                    countLabel +
+                    ' ' +
+                    (count === 1 ? 'state' : 'states') +
+                    ')'
+                  }
+                  key={filter.query}
+                  side="bottom"
+                >
+                  <button
+                    aria-pressed={active}
+                    className={clsx(
+                      'focus-ring inline-flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] transition-colors duration-150 ease-pro',
+                      active
+                        ? 'border-accent-muted bg-accent-muted text-primary'
+                        : 'border-border bg-input text-muted hover:bg-hover hover:text-primary',
+                    )}
+                    onClick={() => setHistoryKindFilter(active ? null : filter.icon)}
+                    type="button"
+                  >
+                    <Icon aria-hidden="true" className="h-3 w-3" />
+                    {filter.label}
+                    <span className="numeric text-[9px] opacity-80">{countLabel}</span>
+                  </button>
+                </Tooltip>
+              );
+            })}
+          </div>
+          {filtering ? (
+            <Tooltip content="Clear history filters" side="bottom">
+              <button
+                aria-label="Clear history filters"
+                className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={clearHistoryFilters}
+                type="button"
+              >
+                <X aria-hidden="true" className="h-3 w-3" />
+                Clear
+              </button>
+            </Tooltip>
+          ) : null}
+        </div>
+      ) : null}
       {document ? (
         <div aria-label="History statistics" className="grid grid-cols-3 gap-2">
           <HistoryStat label="Undo" value={stats.undoCount.toString()} />
           <HistoryStat label="Redo" value={stats.redoCount.toString()} />
-          <Tooltip content={'Retained history snapshots. Limit: ' + formatBytes(stats.maxMemoryBytes)} side="left">
-            <div className="flex h-7 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px]">
-              <span className="text-muted">Memory</span>
-              <span className="numeric min-w-0 truncate text-primary">{formatBytes(stats.retainedMemoryBytes)}</span>
-            </div>
-          </Tooltip>
+          <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}
-      <div className="overflow-hidden rounded border border-border bg-input">
+      <div className="max-h-[300px] overflow-y-auto rounded border border-border bg-input">
         {emptyState ? (
           <HistoryEmptyState
-            onClearSearch={() => setHistorySearch('')}
+            onClearSearch={clearHistoryFilters}
             state={emptyState}
           />
         ) : (
@@ -219,11 +318,49 @@ function HistoryActionButton({
 
 function HistoryStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex h-7 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px]">
+    <div className="flex h-9 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px]">
       <span className="text-muted">{label}</span>
       <span className="numeric text-primary">{value}</span>
     </div>
   );
+}
+
+function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
+  return (
+    <Tooltip content={meta.tooltip} side="left">
+      <div
+        aria-label={meta.ariaLabel}
+        className="focus-ring flex h-9 flex-col justify-center gap-1 rounded border border-border bg-input px-2 text-[11px]"
+        tabIndex={0}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="text-muted">Memory</span>
+          <span className="numeric min-w-0 truncate text-primary">{meta.retainedLabel}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
+            <div
+              className={clsx('h-full rounded-full', historyMemoryBarClass(meta.percent))}
+              style={{ width: meta.percent.toString() + '%' }}
+            />
+          </div>
+          <span className="numeric w-7 text-right text-[9px] text-muted">{meta.percentLabel}</span>
+        </div>
+      </div>
+    </Tooltip>
+  );
+}
+
+function historyMemoryBarClass(percent: number): string {
+  if (percent >= 90) {
+    return 'bg-danger';
+  }
+
+  if (percent >= 70) {
+    return 'bg-accent-hover';
+  }
+
+  return 'bg-accent';
 }
 
 interface HistoryRowProps {

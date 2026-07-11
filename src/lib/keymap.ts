@@ -6,10 +6,12 @@ import { nextZoomPercent } from '@/lib/viewportZoom';
 
 export const SHORTCUTS = {
   commandPalette: 'Cmd+K',
+  keyboardShortcuts: '?',
   newDocument: 'Cmd+N',
   open: 'Cmd+O',
   save: 'Cmd+S',
   export: 'Shift+Cmd+E',
+  copyEditorHandoffPack: 'Shift+Cmd+H',
   cut: 'Cmd+X',
   copy: 'Cmd+C',
   undo: 'Cmd+Z',
@@ -34,6 +36,7 @@ export const SHORTCUTS = {
   brushHardnessUp: 'Shift+]',
   swapColors: 'X',
   defaultColors: 'D',
+  zenMode: 'F',
 } as const;
 
 export const TOOL_SHORTCUTS: Record<ToolId, string> = {
@@ -102,7 +105,11 @@ const ARIA_KEY_MODIFIERS: Record<string, string> = {
 export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     title: 'General',
-    rows: [{ action: 'Command palette', shortcut: SHORTCUTS.commandPalette }],
+    rows: [
+      { action: 'Command palette', shortcut: SHORTCUTS.commandPalette },
+      { action: 'Keyboard shortcuts', shortcut: SHORTCUTS.keyboardShortcuts },
+      { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
+    ],
   },
   {
     title: 'File',
@@ -118,6 +125,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
       { action: 'Copy composite', shortcut: SHORTCUTS.copy },
+      { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
       { action: 'Paste or place image', shortcut: 'Cmd+V' },
       { action: 'Undo', shortcut: SHORTCUTS.undo },
       { action: 'Redo', shortcut: SHORTCUTS.redo },
@@ -139,6 +147,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Duplicate layer', shortcut: SHORTCUTS.duplicateLayer },
       { action: 'Group layer', shortcut: SHORTCUTS.groupLayer },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+      { action: 'Set layer opacity', shortcut: '1–9, 0' },
     ],
   },
   {
@@ -150,6 +159,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Zoom out', shortcut: SHORTCUTS.zoomOut },
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+      { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },
   {
@@ -242,10 +252,12 @@ function shortcutRowMatches(row: ShortcutHelpRow, normalizedQuery: string): bool
 
 interface KeymapDialogs {
   toggleCommandPalette: () => void;
+  toggleShortcuts: () => void;
   openNewDocument: () => void;
   openNewLayer: () => void;
   openExport: () => void;
   openMergeDown: () => void;
+  copyEditorHandoffPack: () => void;
 }
 
 export function isEditableTarget(target: EventTarget | null): boolean {
@@ -268,6 +280,21 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
       }
 
       if (isEditableTarget(event.target) || event.repeat && event.code === 'Space') {
+        return;
+      }
+
+      // "?" (Shift+/) or F1 opens the searchable keyboard-shortcuts cheat-sheet.
+      if ((event.key === '?' || event.key === 'F1') && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        dialogs.toggleShortcuts();
+        event.preventDefault();
+        return;
+      }
+
+      // Escape leaves zen (distraction-free) mode; when zen is off it falls
+      // through so the canvas tools keep their own Escape handling.
+      if (event.key === 'Escape' && useEditorStore.getState().zenMode) {
+        useEditorStore.getState().setZenMode(false);
+        event.preventDefault();
         return;
       }
 
@@ -324,6 +351,12 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
             void actions?.copyCompositeToClipboard();
           }
 
+          event.preventDefault();
+          return;
+        }
+
+        if (key === 'h' && event.shiftKey) {
+          dialogs.copyEditorHandoffPack();
           event.preventDefault();
           return;
         }
@@ -434,6 +467,19 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
         return;
       }
 
+      // Bare digit keys set the active layer's opacity (1–9 → 10–90%, 0 → 100%),
+      // matching the Photoshop/GIMP shortcut.
+      if (/^[0-9]$/.test(event.key)) {
+        const activeLayer = store.document?.layers.find((layer) => layer.id === store.document?.activeLayerId);
+
+        if (activeLayer) {
+          store.setLayerOpacity(activeLayer.id, event.key === '0' ? 1 : Number(event.key) / 10);
+          event.preventDefault();
+        }
+
+        return;
+      }
+
       if (event.key === '[' || event.key === ']') {
         const direction = event.key === ']' ? 1 : -1;
         const options = store.toolOptions;
@@ -456,6 +502,13 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
 
       if (key === 'd') {
         store.resetColors();
+        event.preventDefault();
+        return;
+      }
+
+      // F toggles zen (distraction-free) mode — a full-bleed canvas with chrome hidden.
+      if (key === 'f') {
+        store.toggleZenMode();
         event.preventDefault();
         return;
       }

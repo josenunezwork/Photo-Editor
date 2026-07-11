@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { ToolOptionsState } from '@/state/editorStore';
 import {
@@ -51,6 +51,14 @@ describe('statusBarZoomMeta', () => {
     });
   });
 
+  it('can include visible coverage context in zoom status metadata', () => {
+    expect(statusBarZoomMeta(2, '6.3% visible')).toEqual({
+      ariaLabel: 'Viewport zoom 200%, 6.3% visible',
+      label: '200%',
+      tooltip: 'Viewport zoom 200% - 6.3% visible',
+    });
+  });
+
   it('falls back to 100 percent for invalid zoom values', () => {
     expect(statusBarZoomMeta(Number.POSITIVE_INFINITY)).toEqual({
       ariaLabel: 'Viewport zoom 100%',
@@ -95,6 +103,35 @@ describe('statusBarLayerMeta', () => {
       ariaLabel: 'Active layer: Retouch · Raster layer · 72% · Multiply · Blue, hidden, locked',
       label: 'Retouch · Raster layer · 72% · Multiply · Blue',
       tooltip: 'Active layer Retouch - Raster layer - 72% · Multiply · Blue - hidden - locked',
+    });
+  });
+
+  it('adds detailed group compositing guidance to active-layer status metadata', () => {
+    const layer = createGroupLayer({
+      height: 100,
+      name: 'Group 2',
+      opacity: 0.5,
+      width: 100,
+    });
+
+    expect(statusBarLayerMeta(layer)).toEqual({
+      ariaLabel: 'Active layer: Group 2 · Group layer · Group · 50% · Isolated, visible, unlocked, Pass-through group is isolated by opacity below 100%. Reset that modifier to let child blend modes see the backdrop.',
+      label: 'Group 2 · Group layer · Group · 50% · Isolated',
+      tooltip: 'Active layer Group 2 - Group layer - Group · 50% · Isolated - visible - unlocked - Pass-through group is isolated by opacity below 100%. Reset that modifier to let child blend modes see the backdrop.',
+    });
+  });
+
+  it('includes supplied group child counts in active-layer status metadata', () => {
+    const layer = createGroupLayer({
+      height: 100,
+      name: 'Design stack',
+      width: 100,
+    });
+
+    expect(statusBarLayerMeta(layer, 4)).toEqual({
+      ariaLabel: 'Active layer: Design stack · Group layer · Group · 4 children, visible, unlocked, Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
+      label: 'Design stack · Group layer · Group · 4 children',
+      tooltip: 'Active layer Design stack - Group layer - Group · 4 children - visible - unlocked - Contains 4 direct children. Pass-through group: child blend modes see the layers below the group.',
     });
   });
 });
@@ -157,9 +194,22 @@ describe('statusBarSelectionMeta', () => {
 
   it('summarizes bounds, origin, and feather radius', () => {
     expect(statusBarSelectionMeta(selection())).toEqual({
-      ariaLabel: 'Selection bounds: 80 x 40 px · feather 4 px at x 12, y 8',
-      label: '80 x 40 px · feather 4 px',
-      tooltip: 'Selection bounds x 12, y 8 - 80 x 40 px · feather 4 px',
+      ariaLabel: 'Selection bounds: 80 x 40 px, footprint 32% of canvas, feather 4 px at x 12, y 8',
+      label: '80 x 40 px · 32% canvas · feather 4 px',
+      tooltip: 'Selection bounds x 12, y 8 - 80 x 40 px - footprint 32% of canvas - feather 4 px',
+    });
+  });
+
+  it('uses a sub-0.1 percent footprint label for tiny selections', () => {
+    expect(statusBarSelectionMeta(selection({
+      bounds: { h: 1, w: 1, x: 0, y: 0 },
+      feather: 0,
+      height: 200,
+      width: 200,
+    }))).toEqual({
+      ariaLabel: 'Selection bounds: 1 x 1 px, footprint <0.1% of canvas at x 0, y 0',
+      label: '1 x 1 px · <0.1% canvas',
+      tooltip: 'Selection bounds x 0, y 0 - 1 x 1 px - footprint <0.1% of canvas',
     });
   });
 });
@@ -172,6 +222,26 @@ describe('statusBarPickerMeta', () => {
       swatchHex: null,
       tooltip: 'Next pick: foreground swatch - visible merged composite - 3 by 3 average',
     });
+  });
+
+  it('shows the configured picker target color before the next sample', () => {
+    expect(statusBarPickerMeta(null, pickerOptions, {
+      backgroundColor: '#17171a',
+      foregroundColor: '#f2f2f4',
+    })).toEqual({
+      ariaLabel: 'Next pick samples into the foreground swatch #F2F2F4 from the visible merged composite using a 3 by 3 average',
+      label: 'FG · Merged · 3x3',
+      swatchHex: '#F2F2F4',
+      tooltip: 'Next pick: foreground swatch #F2F2F4 - visible merged composite - 3 by 3 average',
+    });
+
+    expect(statusBarPickerMeta(null, {
+      ...pickerOptions,
+      pickerTarget: 'background',
+    }, {
+      backgroundColor: '#17171a',
+      foregroundColor: '#f2f2f4',
+    }).swatchHex).toBe('#17171A');
   });
 
   it('summarizes the last picked color, target, source, sample size, and position', () => {

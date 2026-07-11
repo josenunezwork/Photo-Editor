@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_SAVED_COLORS,
   generatedPaletteCopyMeta,
+  generatedPaletteCssTokensMeta,
   generatedPaletteSaveMeta,
   normalizeSavedColors,
   savedPaletteActionMeta,
@@ -11,14 +12,16 @@ import {
   savedColorsWith,
   savedColorsWithMany,
   savedColorsWithout,
+  savedPaletteCssTokensMeta,
+  savedPaletteCssTokensText,
   sortSavedColorsByHue,
 } from './savedColors';
 
 describe('saved colors', () => {
   it('builds actionable empty-palette copy around the active color', () => {
     expect(savedPaletteEmptyState('#ABC')).toEqual({
-      body: 'Save your active color or paste a copied palette to build a reusable set of up to 24 colors.',
-      pasteLabel: 'Paste palette',
+      body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to 24 colors.',
+      pasteLabel: 'Paste HEX/CSS palette',
       previewColor: '#aabbcc',
       saveLabel: 'Save #AABBCC',
       title: 'No saved colors yet',
@@ -31,8 +34,8 @@ describe('saved colors', () => {
 
   it('builds saved-palette clipboard action copy from the color count', () => {
     expect(savedPaletteActionMeta('paste', 0, '#abc', false)).toEqual({
-      label: 'Paste palette from clipboard',
-      tooltip: 'Paste copied HEX colors into saved colors; keeps newest 24',
+      label: 'Paste HEX/CSS palette from clipboard',
+      tooltip: 'Paste copied HEX colors or CSS color tokens into saved colors; keeps newest 24',
     });
     expect(savedPaletteActionMeta('copy', 3, '#abc', false)).toEqual({
       label: 'Copy 3 saved colors',
@@ -131,10 +134,47 @@ describe('saved colors', () => {
     });
   });
 
+  it('builds generated-palette CSS token action copy', () => {
+    expect(generatedPaletteCssTokensMeta('harmony', 5)).toEqual({
+      label: 'Copy 5 colors from harmony as CSS tokens',
+      tooltip: 'Copy all 5 colors from harmony as numbered CSS variables',
+    });
+    expect(generatedPaletteCssTokensMeta('tones', 1)).toEqual({
+      label: 'Copy 1 color from tints and shades as CSS tokens',
+      tooltip: 'Copy all 1 color from tints and shades as numbered CSS variables',
+    });
+    expect(generatedPaletteCssTokensMeta('tones', 0)).toEqual({
+      label: 'No tints and shades colors for CSS tokens',
+      tooltip: 'No tints and shades colors for CSS tokens',
+    });
+  });
+
+  it('builds saved-palette CSS token action copy', () => {
+    expect(savedPaletteCssTokensMeta(3)).toEqual({
+      label: 'Copy 3 saved colors as CSS tokens',
+      tooltip: 'Copy 3 saved colors as numbered CSS variables',
+    });
+    expect(savedPaletteCssTokensMeta(0)).toEqual({
+      label: 'No saved colors for CSS tokens',
+      tooltip: 'No saved colors for CSS tokens',
+    });
+  });
+
   it('normalizes, dedupes, and caps saved colors', () => {
     const colors = ['#ABC', '#aabbcc', '123456', 'not-a-color'];
 
     expect(normalizeSavedColors(colors)).toEqual(['#aabbcc', '#123456']);
+  });
+
+  it('formats saved colors as numbered CSS palette tokens', () => {
+    expect(savedPaletteCssTokensText(['#ABC', '#123456', 'not-a-color', '#abc'])).toBe(
+      [
+        ':root {',
+        '  --gimpshop-palette-01: #AABBCC;',
+        '  --gimpshop-palette-02: #123456;',
+        '}',
+      ].join('\n'),
+    );
   });
 
   it('adds colors newest-first and moves existing colors to the front', () => {

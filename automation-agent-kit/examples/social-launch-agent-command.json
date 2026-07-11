@@ -1,0 +1,114 @@
+{
+  "command": "create-and-run-recipe-json-variants",
+  "payload": {
+    "document": {
+      "width": 1080,
+      "height": 1080,
+      "name": "Agent social launch variants",
+      "dpi": 72
+    },
+    "json": {
+      "id": "agent-social-launch-variants",
+      "name": "Agent Social Launch Variants",
+      "description": "Generate editable square launch proofs with campaign-specific headlines and accents.",
+      "loop": "social-variants",
+      "tags": [
+        "agent",
+        "social",
+        "launch",
+        "variants"
+      ],
+      "parameters": [
+        {
+          "id": "headline",
+          "label": "Headline",
+          "required": true,
+          "defaultValue": "Launching Friday"
+        },
+        {
+          "id": "accent",
+          "label": "Accent color",
+          "required": true,
+          "defaultValue": "#3b82f6"
+        },
+        {
+          "id": "suffix",
+          "label": "Export suffix",
+          "defaultValue": "launch-square"
+        }
+      ],
+      "steps": [
+        {
+          "type": "apply-look-preset",
+          "presetId": "teal-orange"
+        },
+        {
+          "type": "apply-photo-action",
+          "action": "dehaze"
+        },
+        {
+          "type": "set-foreground-color",
+          "color": "{{accent}}"
+        },
+        {
+          "type": "add-text-layer",
+          "text": {
+            "name": "{{headline}} title",
+            "content": "{{headline}}",
+            "position": {
+              "x": 88,
+              "y": 132
+            },
+            "fontSize": 70,
+            "color": "{{accent}}",
+            "bold": true,
+            "align": "left"
+          }
+        },
+        {
+          "type": "apply-layer-style-preset",
+          "presetId": "sticker"
+        },
+        {
+          "type": "export",
+          "export": {
+            "fileSuffix": "{{suffix}}",
+            "format": "jpeg",
+            "quality": 0.9,
+            "background": "white"
+          }
+        },
+        {
+          "type": "operator-note",
+          "note": "Check final crop and brand contrast for {{headline}} before publishing."
+        }
+      ]
+    },
+    "jobs": [
+      {
+        "name": "Launch blue",
+        "variables": {
+          "headline": "Launching Friday",
+          "accent": "#3b82f6",
+          "suffix": "launch-blue"
+        }
+      },
+      {
+        "name": "Launch red",
+        "variables": {
+          "headline": "Early Access",
+          "accent": "#ef4444",
+          "suffix": "launch-red"
+        }
+      },
+      {
+        "name": "Launch green",
+        "variables": {
+          "headline": "Try It Today",
+          "accent": "#22c55e",
+          "suffix": "launch-green"
+        }
+      }
+    ]
+  }
+}

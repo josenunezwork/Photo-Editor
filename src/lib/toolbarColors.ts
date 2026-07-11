@@ -119,7 +119,28 @@ export function colorHexCopyLabel(target: ToolbarColorTarget, color: string): st
 }
 
 export function colorHexPasteLabel(target: ToolbarColorTarget): string {
-  return 'Paste HEX color to ' + TARGET_LABELS[target].toLowerCase();
+  return 'Paste HEX/CSS color to ' + TARGET_LABELS[target].toLowerCase();
+}
+
+function colorTokenName(target: ToolbarColorTarget): string {
+  return target === 'foreground' ? '--gimpshop-foreground' : '--gimpshop-background';
+}
+
+export function colorCssTokenCopyLabel(target: ToolbarColorTarget, color: string): string {
+  const targetLabel = TARGET_LABELS[target].toLowerCase();
+  const hex = formatHexForDisplay(color);
+
+  return 'Copy ' + targetLabel + ' CSS token' + (hex ? ' ' + colorTokenName(target) + ': ' + hex : '');
+}
+
+export function colorCssTokenText(target: ToolbarColorTarget, color: string): string | null {
+  const hex = formatHexForDisplay(color);
+
+  if (!hex) {
+    return null;
+  }
+
+  return colorTokenName(target) + ': ' + hex + ';';
 }
 
 export function toolbarSwapColorsTooltip(foregroundColor: string, backgroundColor: string, shortcut: string): string {

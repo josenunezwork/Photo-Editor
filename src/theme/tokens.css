@@ -5,14 +5,14 @@
   --bg-panel-raised: #2e2e34;
   --bg-input: #161618;
   --bg-hover: #34343c;
-  --bg-active: #3a3a44;
+  --bg-active: #43434e;
   --border: #3a3a42;
   --border-strong: #0e0e10;
   --text-primary: #ececf0;
   --text-secondary: #a6a6b0;
-  --text-muted: #6f6f7a;
+  --text-muted: #90909b;
   --accent: #3b82f6;
-  --accent-hover: #5a98ff;
+  --accent-hover: #7aa8ff;
   --accent-muted: #2a4d80;
   --danger: #ef4444;
   --radius: 6px;
@@ -21,5 +21,29 @@
   --topbar-h: 40px;
   --optionsbar-h: 40px;
   --statusbar-h: 26px;
+  /* Checkerboard transparency tint — light-on-dark on the dark theme. */
+  --checker-tint: rgba(255, 255, 255, 0.045);
 }
 
+/*
+ * Light theme. The whole app reads semantic tokens, so a soft neutral-gray
+ * surface palette + darkened text is all it takes. The accent trio is set
+ * inline by lib/appearance.ts (theme-aware tints), so it is intentionally
+ * omitted here. Canvas backdrop stays a mid gray so image edges and
+ * transparency read clearly against it.
+ */
+:root[data-theme='light'] {
+  --bg-canvas: #aeb2b9;
+  --bg-app: #e6e7ea;
+  --bg-panel: #f2f3f5;
+  --bg-panel-raised: #f9fafb;
+  --bg-input: #ffffff;
+  --bg-hover: #e4e6ea;
+  --bg-active: #d5d8de;
+  --border: #d2d5db;
+  --border-strong: #b0b4bc;
+  --text-primary: #1b1c20;
+  --text-secondary: #52555d;
+  --text-muted: #83868e;
+  --checker-tint: rgba(0, 0, 0, 0.06);
+}

@@ -86,7 +86,7 @@ export function Select({
       {tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{trigger}</Tooltip> : trigger}
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
-          className="z-50 min-w-[8rem] overflow-hidden rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           position="popper"
           sideOffset={4}
         >

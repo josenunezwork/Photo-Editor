@@ -1,0 +1,40 @@
+{
+  "agentCommandJsons": [
+    "{\n  \"command\": \"run-recipe-json\",\n  \"payload\": {\n    \"id\": \"openai-photo-action-denoise\",\n    \"name\": \"OpenAI Denoise\",\n    \"description\": \"Apply the Denoise photo action from an OpenAI tool call.\",\n    \"loop\": \"product-cleanup\",\n    \"tags\": [\n      \"openai\",\n      \"photo-action\",\n      \"denoise\"\n    ],\n    \"steps\": [\n      {\n        \"type\": \"apply-photo-action\",\n        \"action\": \"denoise\"\n      }\n    ]\n  }\n}"
+  ],
+  "appliedMutationCount": 1,
+  "errors": [],
+  "expectedAction": "denoise",
+  "imageEditCommandCount": 1,
+  "imageContextIncluded": false,
+  "imageContextLabel": "",
+  "instruction": "Use the GIMPshop function tools to edit the active image. Prefer gimpshop_apply_photo_action with action denoise, then return a short confirmation after the tool output.",
+  "mode": "mock",
+  "model": "gpt-5-mini",
+  "mutationProofs": [
+    {
+      "applied": true,
+      "command": "run-recipe-json",
+      "documentName": "OpenAI harness smoke",
+      "exportFiles": [],
+      "ok": true,
+      "ranStepCount": 1,
+      "statusHasDocument": true,
+      "stepCount": 1,
+      "stepLabels": [
+        "Apply photo action: Denoise"
+      ],
+      "tool": "gimpshop_apply_photo_action",
+      "validationOk": true
+    }
+  ],
+  "ok": true,
+  "resultText": "{\n  \"imageContextIncluded\": false,\n  \"model\": \"gpt-5-mini\",\n  \"mutationProofs\": [\n    {\n      \"applied\": true,\n      \"command\": \"run-recipe-json\",\n      \"documentName\": \"OpenAI harness smoke\",\n      \"exportFiles\": [],\n      \"ok\": true,\n      \"ranStepCount\": 1,\n      \"statusHasDocument\": true,\n      \"stepCount\": 1,\n      \"stepLabels\": [\n        \"Apply photo action: Denoise\"\n      ],\n      \"tool\": \"gimpshop_apply_photo_action\",\n      \"validationOk\": true\n    }\n  ],\n  \"outputText\": \"Applied denoise through the GIMPshop automation harness.\",\n  \"responseIds\": [\n    \"resp_mock_openai_smoke_1\",\n    \"resp_mock_openai_smoke_2\"\n  ],\n  \"rounds\": 2,\n  \"toolCallCount\": 1,\n  \"tools\": [\n    {\n      \"command\": \"run-recipe-json\",\n      \"result\": {\n        \"agentCommand\": {\n          \"command\": \"run-recipe-json\",\n          \"payload\": {\n            \"id\": \"openai-photo-action-denoise\",\n            \"name\": \"OpenAI Denoise\",\n            \"description\": \"Apply the Denoise photo action from an OpenAI tool call.\",\n            \"loop\": \"product-cleanup\",\n            \"tags\": [\n              \"openai\",\n              \"photo-action\",\n              \"denoise\"\n            ],\n            \"steps\": [\n              {\n                \"type\": \"apply-photo-action\",\n                \"action\": \"denoise\"\n              }\n            ]\n          }\n        },\n        \"ok\": true,\n        \"status\": {\n          \"activeLayer\": {\n            \"name\": \"OpenAI harness smoke layer\",\n            \"type\": \"raster\"\n          },\n          \"canRunRecipes\": true,\n          \"document\": {\n            \"height\": 128,\n            \"name\": \"OpenAI harness smoke\",\n            \"width\": 128\n          },\n          \"hasDocument\": true,\n          \"recommendedAction\": \"denoise\"\n        },\n        \"validation\": {\n          \"errors\": [],\n          \"ok\": true,\n          \"recipeId\": \"openai-photo-action-denoise\",\n          \"recipeName\": \"OpenAI Denoise\",\n          \"stepCount\": 1,\n          \"summary\": \"Agent command is valid. Embedded recipe is valid.\",\n          \"command\": \"run-recipe-json\"\n        }\n      },\n      \"tool\": \"gimpshop_apply_photo_action\"\n    }\n  ]\n}",
+  "responseIds": [
+    "resp_mock_openai_smoke_1",
+    "resp_mock_openai_smoke_2"
+  ],
+  "rounds": 2,
+  "sourceImageName": "",
+  "toolCallCount": 1
+}

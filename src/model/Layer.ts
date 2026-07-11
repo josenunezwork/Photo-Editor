@@ -9,6 +9,7 @@ export interface TextContent {
   align: 'left' | 'center' | 'right';
   bold: boolean;
   italic: boolean;
+  letterSpacing: number;
   lineHeight: number;
   x: number;
   y: number;
@@ -56,6 +57,7 @@ export function createTextContent(width: number, height: number): TextContent {
     align: 'left',
     bold: true,
     italic: false,
+    letterSpacing: 0,
     lineHeight: 1.25,
     x: Math.round(width * 0.08),
     y: Math.round(height * 0.38),
@@ -180,7 +182,7 @@ export function createGroupLayer({
   width,
   height,
   opacity = 1,
-  blendMode = 'normal',
+  blendMode = 'pass-through',
   locked = false,
   visible = true,
   parentId = null,

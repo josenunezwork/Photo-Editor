@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Maximize2, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, Italic, Maximize2, Plus, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
@@ -9,7 +9,9 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import type { TextContent } from '@/model/Layer';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
 import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
+import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
+import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/textStylePresets';
 import { toolTooltipMeta } from '@/lib/toolHints';
 import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip, viewportZoomInputMeta } from '@/lib/viewportZoom';
 import {
@@ -33,6 +35,9 @@ import {
   marqueeShapeToggleItems,
   paintToolFixedBehavior,
   paintToolGuideText,
+  pickerIntentMeta,
+  pickerLayerSampleWarningMeta,
+  pickerLastPickMeta,
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
   pickerToolGuideText,
@@ -50,6 +55,7 @@ import {
   wandToolGuideText,
 } from '@/lib/toolStatus';
 import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 const criteria = [
@@ -74,12 +80,21 @@ const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 
 export function ToolOptionsBar() {
+  const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const options = useEditorStore((state) => state.toolOptions);
   const viewport = useEditorStore((state) => state.viewport);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
+  const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
+  const foregroundColor = useEditorStore((state) => state.foregroundColor);
+  const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
+  const savedColors = useEditorStore((state) => state.savedColors);
+  const addSavedColor = useEditorStore((state) => state.addSavedColor);
+  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
+  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
@@ -88,6 +103,9 @@ export function ToolOptionsBar() {
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
+    ? activeLayer.locked ? 'locked' : 'available'
+    : 'missing';
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone';
@@ -126,6 +144,56 @@ export function ToolOptionsBar() {
 
     zoomTo(percent / 100);
   };
+  const copyLastPickedColor = async () => {
+    if (!lastPickedColor) {
+      return;
+    }
+
+    try {
+      const copied = await copyHexColorToClipboard(lastPickedColor.hex);
+      actions?.showToast('Copied ' + copied, 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy color.'), 'error');
+    }
+  };
+  const saveLastPickedColor = () => {
+    const meta = pickerLastPickMeta(lastPickedColor);
+
+    if (!meta) {
+      return;
+    }
+
+    const alreadySaved = savedColors.includes(meta.color.toLowerCase());
+    addSavedColor(meta.color);
+    actions?.showToast(alreadySaved ? 'Moved ' + meta.color + ' to top of palette' : 'Saved ' + meta.color + ' to palette', 'success');
+  };
+  const sendLastPickedColorToOppositeSwatch = () => {
+    const meta = pickerLastPickMeta(lastPickedColor);
+
+    if (!meta) {
+      return;
+    }
+
+    if (meta.oppositeTarget === 'foreground') {
+      setForegroundColor(meta.color);
+    } else {
+      setBackgroundColor(meta.color);
+    }
+
+    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
+  };
+  const applyTextToolStylePreset = (presetId: string) => {
+    const preset = TEXT_STYLE_PRESETS.find((entry) => entry.id === presetId) ?? customTextStylePresets.find((entry) => entry.id === presetId);
+
+    if (!preset) {
+      return;
+    }
+
+    updateToolOptions(textStylePatchToToolOptions(preset.patch));
+    setForegroundColor(preset.patch.color);
+  };
+  const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
+  const activeTextToolStyleId = textToolStylePresets.find((preset) => textStylePatchMatchesToolOptions(preset.patch, options, foregroundColor))?.id ?? 'manual';
 
   return (
     <section className="flex h-optionsbar min-w-0 items-center gap-3 overflow-x-auto border-b border-strong bg-panel-raised px-3">
@@ -503,14 +571,19 @@ export function ToolOptionsBar() {
           fontSize={options.textFontSize}
           guideText={textToolGuideText(options)}
           italic={options.textItalic}
+          letterSpacing={options.textLetterSpacing}
           lineHeight={options.textLineHeight}
           onAlignChange={(textAlign) => updateToolOptions({ textAlign })}
+          onApplyStylePreset={applyTextToolStylePreset}
           onBoldChange={(textBold) => updateToolOptions({ textBold })}
           onContentChange={(textContent) => updateToolOptions({ textContent })}
           onFontFamilyChange={(textFontFamily) => updateToolOptions({ textFontFamily })}
           onFontSizeChange={(textFontSize) => updateToolOptions({ textFontSize })}
           onItalicChange={(textItalic) => updateToolOptions({ textItalic })}
+          onLetterSpacingChange={(textLetterSpacing) => updateToolOptions({ textLetterSpacing })}
           onLineHeightChange={(textLineHeight) => updateToolOptions({ textLineHeight })}
+          selectedStylePresetId={activeTextToolStyleId}
+          stylePresets={textToolStylePresets}
         />
       ) : null}
 
@@ -526,6 +599,15 @@ export function ToolOptionsBar() {
 
       {activeTool === 'picker' ? (
         <>
+          <PickerIntentPill
+            meta={pickerIntentMeta(options, foregroundColor, backgroundColor)}
+          />
+          <PickerLastPickPill
+            meta={pickerLastPickMeta(lastPickedColor)}
+            onCopy={copyLastPickedColor}
+            onSave={saveLastPickedColor}
+            onSendOpposite={sendLastPickedColorToOppositeSwatch}
+          />
           <ToggleGroup
             items={pickerTargetToggleItems()}
             label="Color picker target"
@@ -537,6 +619,10 @@ export function ToolOptionsBar() {
             label="Color picker sample source"
             onValueChange={(source) => updateToolOptions({ pickerSampleMerged: source === 'merged' })}
             value={options.pickerSampleMerged ? 'merged' : 'layer'}
+          />
+          <PickerLayerSampleWarningPill
+            meta={pickerLayerSampleWarningMeta(options, pickerLayerSampleAvailability)}
+            onUseMerged={() => updateToolOptions({ pickerSampleMerged: true })}
           />
           <ToggleGroup
             items={pickerSampleSizeToggleItems()}
@@ -580,14 +666,19 @@ function TextToolControls({
   fontSize,
   guideText,
   italic,
+  letterSpacing,
   lineHeight,
   onAlignChange,
+  onApplyStylePreset,
   onBoldChange,
   onContentChange,
   onFontFamilyChange,
   onFontSizeChange,
   onItalicChange,
+  onLetterSpacingChange,
   onLineHeightChange,
+  selectedStylePresetId,
+  stylePresets,
 }: {
   align: TextContent['align'];
   bold: boolean;
@@ -596,20 +687,48 @@ function TextToolControls({
   fontSize: number;
   guideText: string;
   italic: boolean;
+  letterSpacing: number;
   lineHeight: number;
   onAlignChange: (align: TextContent['align']) => void;
+  onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
   onContentChange: (content: string) => void;
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
   onItalicChange: (italic: boolean) => void;
+  onLetterSpacingChange: (letterSpacing: number) => void;
   onLineHeightChange: (lineHeight: number) => void;
+  selectedStylePresetId: string;
+  stylePresets: TextStylePreset[];
 }) {
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
+  const builtInStyleOptions = stylePresets
+    .filter((preset) => TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
+    .map((preset) => ({ value: preset.id, label: preset.label }));
+  const customStyleOptions = stylePresets
+    .filter((preset) => !TEXT_STYLE_PRESETS.some((builtIn) => builtIn.id === preset.id))
+    .map((preset) => ({ value: preset.id, label: preset.label }));
+  const styleGroups = [
+    { label: 'Current', options: [{ value: 'manual', label: 'Type style' }] },
+    { label: 'Built-in', options: builtInStyleOptions },
+    ...(customStyleOptions.length > 0 ? [{ label: 'Custom', options: customStyleOptions }] : []),
+  ];
 
   return (
     <div className="flex items-center gap-2">
+      <div className="w-[122px]">
+        <Select
+          groups={styleGroups}
+          label="Type style preset"
+          onChange={(presetId) => {
+            if (presetId !== 'manual') {
+              onApplyStylePreset(presetId);
+            }
+          }}
+          value={selectedStylePresetId}
+        />
+      </div>
       <label className="flex w-[220px] items-center gap-2 text-[11px] text-secondary">
         <span className="text-muted">Text</span>
         <input
@@ -644,6 +763,14 @@ function TextToolControls({
         onValue={onLineHeightChange}
         step={0.05}
         value={lineHeight}
+      />
+      <CompactNumber
+        {...compactToolNumberMeta('text-letter-spacing')}
+        max={80}
+        min={-20}
+        onValue={onLetterSpacingChange}
+        step={0.5}
+        value={letterSpacing}
       />
       <div className="flex overflow-hidden rounded border border-border bg-input">
         <TextStyleButton
@@ -959,6 +1086,125 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
         {behavior.label}
       </div>
     </Tooltip>
+  );
+}
+
+function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
+  return (
+    <Tooltip content={meta.tooltip} side="bottom">
+      <div
+        aria-label={meta.ariaLabel}
+        className="flex h-7 items-center overflow-hidden rounded border border-border bg-input text-[11px] text-secondary"
+      >
+        <PickerIntentSegment item={meta.primary} />
+        <div className="h-full w-px bg-border" />
+        <PickerIntentSegment item={meta.alternate} />
+      </div>
+    </Tooltip>
+  );
+}
+
+function PickerIntentSegment({ item }: { item: ReturnType<typeof pickerIntentMeta>['primary'] }) {
+  return (
+    <span className="flex items-center gap-1 px-2">
+      <span className="text-muted">{item.gesture}</span>
+      <span aria-hidden="true" className="h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: item.color }} />
+      <span className="font-medium text-primary">{item.label}</span>
+    </span>
+  );
+}
+
+function PickerLastPickPill({
+  meta,
+  onCopy,
+  onSave,
+  onSendOpposite,
+}: {
+  meta: ReturnType<typeof pickerLastPickMeta>;
+  onCopy: () => void;
+  onSave: () => void;
+  onSendOpposite: () => void;
+}) {
+  if (!meta) {
+    return null;
+  }
+
+  return (
+    <div className="flex h-7 max-w-[372px] items-center gap-1">
+      <Tooltip content={meta.tooltip} side="bottom">
+        <div
+          aria-label={meta.ariaLabel}
+          className="flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded border border-border bg-input px-2 text-[11px] text-secondary"
+        >
+          <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
+          <span className="shrink-0 font-medium text-primary">{meta.label}</span>
+          <span className="min-w-0 truncate text-muted">{meta.detail}</span>
+        </div>
+      </Tooltip>
+      <TooltipIconButton
+        className="border-border bg-input hover:bg-hover"
+        label={meta.copyAriaLabel}
+        onClick={onCopy}
+        side="bottom"
+        size="sm"
+        tooltip={meta.copyTooltip}
+      >
+        <Copy aria-hidden="true" size={14} />
+      </TooltipIconButton>
+      <TooltipIconButton
+        className="border-border bg-input hover:bg-hover"
+        label={meta.oppositeAriaLabel}
+        onClick={onSendOpposite}
+        side="bottom"
+        size="sm"
+        tooltip={meta.oppositeTooltip}
+      >
+        <ArrowRightLeft aria-hidden="true" size={14} />
+      </TooltipIconButton>
+      <TooltipIconButton
+        className="border-border bg-input hover:bg-hover"
+        label={meta.saveAriaLabel}
+        onClick={onSave}
+        side="bottom"
+        size="sm"
+        tooltip={meta.saveTooltip}
+      >
+        <Plus aria-hidden="true" size={14} />
+      </TooltipIconButton>
+    </div>
+  );
+}
+
+function PickerLayerSampleWarningPill({
+  meta,
+  onUseMerged,
+}: {
+  meta: ReturnType<typeof pickerLayerSampleWarningMeta>;
+  onUseMerged: () => void;
+}) {
+  if (!meta) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-label={meta.ariaLabel}
+      className="flex h-7 max-w-[248px] items-center overflow-hidden rounded border border-border bg-input text-[11px]"
+    >
+      <Tooltip content={meta.tooltip} side="bottom">
+        <span className="min-w-0 truncate px-2 text-secondary">{meta.label}</span>
+      </Tooltip>
+      <Tooltip content={meta.actionTooltip} side="bottom">
+        <button
+          aria-label={meta.actionAriaLabel}
+          className="focus-ring h-full shrink-0 border-l border-border px-2 font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover active:bg-active"
+          onClick={onUseMerged}
+          type="button"
+        >
+          {meta.actionLabel}
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 

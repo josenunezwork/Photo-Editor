@@ -38,6 +38,55 @@ export default {
       transitionTimingFunction: {
         pro: 'cubic-bezier(0.2, 0, 0, 1)',
       },
+      keyframes: {
+        'fade-in': {
+          from: { opacity: '0' },
+          to: { opacity: '1' },
+        },
+        'fade-out': {
+          from: { opacity: '1' },
+          to: { opacity: '0' },
+        },
+        'dialog-in': {
+          from: { opacity: '0', transform: 'translate(-50%, -50%) scale(0.96)' },
+          to: { opacity: '1', transform: 'translate(-50%, -50%) scale(1)' },
+        },
+        'dialog-out': {
+          from: { opacity: '1', transform: 'translate(-50%, -50%) scale(1)' },
+          to: { opacity: '0', transform: 'translate(-50%, -50%) scale(0.98)' },
+        },
+        'palette-in': {
+          from: { opacity: '0', transform: 'translateX(-50%) scale(0.97)' },
+          to: { opacity: '1', transform: 'translateX(-50%) scale(1)' },
+        },
+        'palette-out': {
+          from: { opacity: '1', transform: 'translateX(-50%) scale(1)' },
+          to: { opacity: '0', transform: 'translateX(-50%) scale(0.985)' },
+        },
+        'pop-in': {
+          from: { opacity: '0', transform: 'scale(0.96)' },
+          to: { opacity: '1', transform: 'scale(1)' },
+        },
+        'pop-out': {
+          from: { opacity: '1', transform: 'scale(1)' },
+          to: { opacity: '0', transform: 'scale(0.96)' },
+        },
+        'slide-up-fade': {
+          from: { opacity: '0', transform: 'translateY(6px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+      },
+      animation: {
+        'fade-in': 'fade-in 140ms cubic-bezier(0.2, 0, 0, 1)',
+        'fade-out': 'fade-out 110ms cubic-bezier(0.2, 0, 0, 1)',
+        'dialog-in': 'dialog-in 150ms cubic-bezier(0.2, 0, 0, 1)',
+        'dialog-out': 'dialog-out 110ms cubic-bezier(0.2, 0, 0, 1)',
+        'palette-in': 'palette-in 150ms cubic-bezier(0.2, 0, 0, 1)',
+        'palette-out': 'palette-out 110ms cubic-bezier(0.2, 0, 0, 1)',
+        'pop-in': 'pop-in 130ms cubic-bezier(0.2, 0, 0, 1)',
+        'pop-out': 'pop-out 100ms cubic-bezier(0.2, 0, 0, 1)',
+        'slide-up-fade': 'slide-up-fade 220ms cubic-bezier(0.2, 0, 0, 1) both',
+      },
     },
   },
   plugins: [],

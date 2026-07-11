@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 
-import { Blend, Check, ClipboardPaste, FilePlus2, FolderOpen, Grid3X3, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Blend, Check, ClipboardPaste, Code2, Copy, FilePlus2, FolderOpen, Grid3X3, Layers3, Maximize2, Ruler, Scan, Sparkles, Type, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -16,6 +16,15 @@ import {
   type Selection,
 } from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
+import { canvasBackdropRgb } from '@/lib/appearance';
+import {
+  clearRecoverySession,
+  loadRecoverySession,
+  recoveryAgeLabel,
+  recoverySummary,
+  saveRecoverySession,
+  type StoredSession,
+} from '@/lib/sessionRecovery';
 import {
   canvasHudToggleLabel,
   canvasHudToggleTooltip,
@@ -23,9 +32,18 @@ import {
   canvasHudZoomActionTooltip,
   canvasHudZoomInputMeta,
 } from '@/lib/canvasHud';
+import { navigatorFitRectViewport } from '@/lib/navigator';
 import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { DOCUMENT_SIZE_PRESETS } from '@/lib/documentPresets';
-import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta } from '@/lib/emptyCanvas';
+import {
+  emptyCanvasActionMeta,
+  emptyCanvasDropOverlayMeta,
+  emptyCanvasPresetMeta,
+  emptyCanvasSampleTourItems,
+  type EmptyCanvasSampleTourId,
+  type EmptyCanvasSampleTourItem,
+} from '@/lib/emptyCanvas';
 import type { RecentFileEntry } from '@/lib/recent';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -33,7 +51,8 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
 import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle, type RectResizeHandle } from '@/lib/rect';
 import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary } from '@/lib/selectionHud';
+import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selectionHud';
+import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isEditableTarget, SHORTCUTS } from '@/lib/keymap';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
@@ -79,7 +98,7 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
-import { useCanvasActionsRegistry, type ExportRequest, type NewDocumentRequest, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { PerfHud } from './PerfHud';
 
 interface LocalPoint {
@@ -231,6 +250,23 @@ function normalizeExportFileName(name: string, format: ExportRequest['format']):
   return sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
 }
 
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.addEventListener('error', () => reject(new Error('The browser could not read the snapshot image.')));
+    reader.addEventListener('load', () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+        return;
+      }
+
+      reject(new Error('The browser returned an invalid snapshot image.'));
+    });
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function readImageFileFromClipboard(): Promise<File | null> {
   if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
     throw new Error('Reading images from the clipboard is not supported in this browser.');
@@ -292,6 +328,12 @@ function formatRecentTime(timestamp: number): string {
     timeStyle: 'short',
   }).format(new Date(timestamp));
 }
+
+const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
+  'editable-type': Type,
+  'live-stack': Layers3,
+  handoff: Code2,
+};
 
 function normalizedRect(a: LocalPoint, b: LocalPoint, shiftKey: boolean, altKey: boolean, aspectRatio: number | null = null): RectShape {
   return constrainedRectFromPoints(a, b, { aspectRatio, fromCenter: altKey, square: shiftKey });
@@ -985,6 +1027,7 @@ export function CanvasView() {
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
+  const themeMode = useEditorStore((state) => state.appearance.theme);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -1031,7 +1074,10 @@ export function CanvasView() {
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
+  const [recoverySession, setRecoverySession] = useState<StoredSession | null>(null);
+  const recoveryCheckedRef = useRef(false);
   const currentZoomPercent = formatZoomPercent(viewport.zoom);
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
@@ -1129,6 +1175,7 @@ export function CanvasView() {
 
     try {
       const compositor = new Compositor(canvas);
+      compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
       renderHaltedRef.current = false;
       compositorRef.current = compositor;
       setEngineError(null);
@@ -1230,6 +1277,17 @@ export function CanvasView() {
       window.removeEventListener('resize', resize);
     };
   }, [setCanvasSize]);
+
+  // Keep the GPU viewport backdrop in sync with the active theme, and force a
+  // redraw so the change shows immediately (even with no document open).
+  useEffect(() => {
+    const compositor = compositorRef.current;
+
+    if (compositor) {
+      compositor.setBackdrop(canvasBackdropRgb(themeMode));
+      dirtyRef.current = true;
+    }
+  }, [themeMode]);
 
   useEffect(() => {
     let frame = 0;
@@ -1917,7 +1975,7 @@ export function CanvasView() {
   );
 
   const openImage = useCallback(
-    async (file: File, mode: FilePickerMode = 'open') => {
+    async (file: File, mode: FilePickerMode = 'open', options: OpenImageFileOptions = {}) => {
       const compositor = compositorRef.current;
 
       if (!compositor || !isSupportedImageFile(file)) {
@@ -1925,7 +1983,7 @@ export function CanvasView() {
       }
 
       if (mode === 'open') {
-        const confirmed = await confirmDiscardIfNeeded();
+        const confirmed = options.confirmDiscard === false ? true : await confirmDiscardIfNeeded();
 
         if (!confirmed) {
           return;
@@ -1952,7 +2010,7 @@ export function CanvasView() {
       const currentDocument = useEditorStore.getState().document;
 
       if (!currentDocument) {
-        await openImage(file, 'open');
+        await openImage(file, 'open', options);
         return;
       }
 
@@ -2150,13 +2208,13 @@ export function CanvasView() {
     const compositor = compositorRef.current;
 
     if (!compositor) {
-      return;
+      return false;
     }
 
     const confirmed = await confirmDiscardIfNeeded();
 
     if (!confirmed) {
-      return;
+      return false;
     }
 
     compositor.resources.disposeAll();
@@ -2165,7 +2223,22 @@ export function CanvasView() {
     });
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
     showToast('Opened layered sample project', 'success');
+    return true;
   }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
+
+  const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
+    const opened = await createSample();
+
+    if (!opened) {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+    state.focusPanel(item.targetPanel);
+  }, [createSample]);
 
   const openFilePicker = useCallback(async () => {
     filePickerModeRef.current = 'open';
@@ -2198,11 +2271,98 @@ export function CanvasView() {
       downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
       markDocumentSaved(fileName);
       rememberRecentFile(fileName, 'project');
+      // The work is now on disk; drop the crash-recovery copy (autosave resumes on the next edit).
+      void clearRecoverySession();
       showToast(`Saved ${fileName}`, 'success');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed.', 'error');
     }
   }, [markDocumentSaved, rememberRecentFile, showToast]);
+
+  // Crash-recovery autosave: serialize the dirty document to IndexedDB, debounced
+  // on edit activity. Re-armed by each document revision so it fires ~2.5s after
+  // the user pauses, not on every stroke.
+  const autosaveRecovery = useCallback(async () => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument || compositor.isContextLost()) {
+      return;
+    }
+
+    try {
+      const archive = await createGimpshopArchive({
+        document: currentDocument,
+        viewport: useEditorStore.getState().viewport,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+      });
+      await saveRecoverySession(archive, {
+        name: currentDocument.name,
+        width: currentDocument.width,
+        height: currentDocument.height,
+        layerCount: currentDocument.layers.length,
+        savedAt: Date.now(),
+      });
+    } catch {
+      /* recovery autosave is best-effort; never interrupt editing */
+    }
+  }, []);
+
+  const restoreSession = useCallback(
+    async (session: StoredSession) => {
+      setRecoverySession(null);
+      const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
+      const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
+
+      try {
+        await openProject(file);
+        showToast('Restored your previous session', 'success');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Could not restore the session.', 'error');
+      } finally {
+        void clearRecoverySession();
+      }
+    },
+    [openProject, showToast],
+  );
+
+  const discardRecoverySession = useCallback(() => {
+    setRecoverySession(null);
+    void clearRecoverySession();
+  }, []);
+
+  // Re-arm the debounced autosave on every document revision while dirty.
+  useEffect(() => {
+    if (!document || !dirty) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void autosaveRecovery();
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [document, dirty, autosaveRecovery]);
+
+  // On first load with no open document, offer to restore the last autosaved session.
+  useEffect(() => {
+    if (recoveryCheckedRef.current) {
+      return;
+    }
+
+    recoveryCheckedRef.current = true;
+
+    if (useEditorStore.getState().document) {
+      return;
+    }
+
+    void loadRecoverySession().then((session) => {
+      if (session && !useEditorStore.getState().document) {
+        setRecoverySession(session);
+      }
+    });
+  }, []);
 
   const exportComposite = useCallback(
     async ({ fileName: requestedFileName, format, quality, scale, background }: ExportRequest) => {
@@ -2232,6 +2392,36 @@ export function CanvasView() {
     [rememberRecentFile, showToast],
   );
 
+  const snapshotComposite = useCallback(
+    async ({ background, maxEdge }: CompositeSnapshotRequest = {}): Promise<CompositeSnapshot | null> => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!compositor || !currentDocument) {
+        return null;
+      }
+
+      try {
+        checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Snapshot image');
+        const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+        const largestEdge = Math.max(currentDocument.width, currentDocument.height);
+        const safeMaxEdge = Math.max(64, Math.floor(maxEdge ?? 768));
+        const scale = Math.min(1, safeMaxEdge / largestEdge);
+        const width = Math.max(1, Math.round(currentDocument.width * scale));
+        const height = Math.max(1, Math.round(currentDocument.height * scale));
+        const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
+        const flattenAlpha = background === 'white' || background === 'black';
+        const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha });
+        const dataUrl = await blobToDataUrl(blob);
+
+        return { blob, dataUrl, height, width };
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
+
   const quickExportPng = useCallback(async () => {
     await exportComposite({ format: 'png', quality: 1 });
   }, [exportComposite]);
@@ -2254,6 +2444,46 @@ export function CanvasView() {
       showToast(error instanceof Error ? error.message : 'Copy to clipboard failed.', 'error');
     }
   }, [showToast]);
+
+  const copySelectionStatusFromHud = useCallback(async () => {
+    const selection = document?.selection;
+
+    if (!selection?.bounds) {
+      showToast('Make a selection before copying selection status', 'error');
+      return;
+    }
+
+    try {
+      await copyTextToClipboard(selectionStatusCopyText(selection));
+      showToast('Copied selection status', 'success');
+    } catch (error) {
+      showToast(clipboardErrorMessage(error, 'Could not copy selection status.'), 'error');
+    }
+  }, [document?.selection, showToast]);
+
+  const fitSelectionFromHud = useCallback(() => {
+    const bounds = document?.selection?.bounds;
+
+    if (!document || !bounds) {
+      showToast('Make a selection before fitting the view to it.', 'error');
+      return;
+    }
+
+    const nextViewport = navigatorFitRectViewport(
+      bounds,
+      document.width,
+      document.height,
+      canvasSize.width,
+      canvasSize.height,
+    );
+
+    if (!nextViewport) {
+      showToast('Selection cannot be fit in the current viewport.', 'error');
+      return;
+    }
+
+    setViewport(nextViewport);
+  }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async () => {
     const compositor = compositorRef.current;
@@ -2313,6 +2543,44 @@ export function CanvasView() {
     }
   }, [commitCompletedResourceCommand, showToast]);
 
+  // Heavy CPU ops (seam-carve, inpaint, dehaze, CLAHE, …) block the main thread,
+  // so a spinner shown right before them would never paint. deferHeavyWork sets the
+  // busy label, yields two frames so the overlay actually renders, then runs the op.
+  // A timeout fallback guarantees the op still runs if rAF is paused (backgrounded
+  // tab), where the invisible spinner does not matter.
+  const deferHeavyWorkRef = useRef<{ frame: number | null; timer: number | null }>({ frame: null, timer: null });
+  const deferHeavyWork = useCallback((label: string, work: () => void) => {
+    setBusyLabel(label);
+    let ran = false;
+    const run = () => {
+      if (ran) {
+        return;
+      }
+      ran = true;
+      if (deferHeavyWorkRef.current.timer !== null) {
+        window.clearTimeout(deferHeavyWorkRef.current.timer);
+      }
+      deferHeavyWorkRef.current.frame = null;
+      deferHeavyWorkRef.current.timer = null;
+      try {
+        work();
+      } finally {
+        setBusyLabel(null);
+      }
+    };
+    deferHeavyWorkRef.current.frame = requestAnimationFrame(() => requestAnimationFrame(run));
+    deferHeavyWorkRef.current.timer = window.setTimeout(run, 250);
+  }, []);
+
+  useEffect(() => () => {
+    if (deferHeavyWorkRef.current.frame !== null) {
+      window.cancelAnimationFrame(deferHeavyWorkRef.current.frame);
+    }
+    if (deferHeavyWorkRef.current.timer !== null) {
+      window.clearTimeout(deferHeavyWorkRef.current.timer);
+    }
+  }, []);
+
   const runSelectionFill = useCallback(
     (
       config: RegionFillConfig,
@@ -2339,28 +2607,30 @@ export function CanvasView() {
         return;
       }
 
-      const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
-      if ('skip' in result) {
-        showToast(result.skip.message, result.skip.tone);
-        return;
-      }
+      deferHeavyWork(label, () => {
+        const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
+        if ('skip' in result) {
+          showToast(result.skip.message, result.skip.tone);
+          return;
+        }
 
-      const backupId = createId('fill-backup');
-      const finalId = createId('fill-final');
-      resourceBridge.copyLayer(layer.id, backupId);
-      compositor.uploadPixelsToLayer(layer.id, layer.size.w, layer.size.h, result.output);
-      dirtyRef.current = true;
-      resourceBridge.copyLayer(layer.id, finalId);
-      commitCompletedResourceCommand(
-        label,
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-        [finalId, backupId],
-        layer.size.w * layer.size.h * 8 * 2,
-      );
-      showToast(messages.success, 'success');
+        const backupId = createId('fill-backup');
+        const finalId = createId('fill-final');
+        resourceBridge.copyLayer(layer.id, backupId);
+        compositor.uploadPixelsToLayer(layer.id, layer.size.w, layer.size.h, result.output);
+        dirtyRef.current = true;
+        resourceBridge.copyLayer(layer.id, finalId);
+        commitCompletedResourceCommand(
+          label,
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+          [finalId, backupId],
+          layer.size.w * layer.size.h * 8 * 2,
+        );
+        showToast(messages.success, 'success');
+      });
     },
-    [commitCompletedResourceCommand, showToast],
+    [commitCompletedResourceCommand, deferHeavyWork, showToast],
   );
 
   const contentAwareFill = useCallback(() => {
@@ -2408,29 +2678,31 @@ export function CanvasView() {
         return;
       }
 
-      const result = process({
-        width: sourcePixels.width,
-        height: sourcePixels.height,
-        data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
-      });
-      const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
+      deferHeavyWork(label, () => {
+        const result = process({
+          width: sourcePixels.width,
+          height: sourcePixels.height,
+          data: new Uint8ClampedArray(sourcePixels.data.buffer.slice(0)),
+        });
+        const output = new Uint8Array(result.data.buffer, result.data.byteOffset, result.data.byteLength);
 
-      const backupId = createId('op-backup');
-      const finalId = createId('op-final');
-      resourceBridge.copyLayer(layer.id, backupId);
-      compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output);
-      dirtyRef.current = true;
-      resourceBridge.copyLayer(layer.id, finalId);
-      commitCompletedResourceCommand(
-        label,
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
-        () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
-        [finalId, backupId],
-        layer.size.w * layer.size.h * 8 * 2,
-      );
-      showToast(successMsg, 'success');
+        const backupId = createId('op-backup');
+        const finalId = createId('op-final');
+        resourceBridge.copyLayer(layer.id, backupId);
+        compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, output);
+        dirtyRef.current = true;
+        resourceBridge.copyLayer(layer.id, finalId);
+        commitCompletedResourceCommand(
+          label,
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
+          () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
+          [finalId, backupId],
+          layer.size.w * layer.size.h * 8 * 2,
+        );
+        showToast(successMsg, 'success');
+      });
     },
-    [commitCompletedResourceCommand, showToast],
+    [commitCompletedResourceCommand, deferHeavyWork, showToast],
   );
 
   const adaptiveEqualize = useCallback(() => {
@@ -2832,53 +3104,89 @@ export function CanvasView() {
         return;
       }
 
+      deferHeavyWork('Content-aware scale', () => {
+        compositor.invalidate();
+        const composite = compositor.readCompositePixelsSrgb(currentDocument);
+        const source: CarveImage = {
+          width: composite.width,
+          height: composite.height,
+          data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
+        };
+
+        // Carve at a bounded working resolution for interactive speed, then
+        // resample to the caller's exact requested dimensions (a 1:1 resample is a
+        // crisp copy, so small images stay pixel-exact).
+        const CARVE_CAP = 1000;
+        const longEdge = Math.max(source.width, source.height);
+        const workingScale = longEdge > CARVE_CAP ? CARVE_CAP / longEdge : 1;
+        const working =
+          workingScale < 1
+            ? resampleBilinear(source, Math.round(source.width * workingScale), Math.round(source.height * workingScale))
+            : source;
+
+        const carved = seamCarve(
+          working,
+          Math.max(1, Math.round(safeWidth * workingScale)),
+          Math.max(1, Math.round(safeHeight * workingScale)),
+        );
+        const finalImage =
+          carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
+
+        const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+        const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
+        compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
+        const after = {
+          ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
+          width: safeWidth,
+          height: safeHeight,
+        };
+
+        commitCompletedDocumentResourceCommand(
+          'Content-aware scale',
+          currentDocument,
+          after,
+          () => compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
+          () => compositor.invalidate(),
+        );
+        showToast(`Content-aware scaled to ${safeWidth} x ${safeHeight}px`, 'success');
+      });
+    },
+    [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast],
+  );
+
+  const extractImagePalette = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      showToast('Open an image to extract a palette.', 'error');
+      return;
+    }
+
+    deferHeavyWork('Extract palette', () => {
       compositor.invalidate();
       const composite = compositor.readCompositePixelsSrgb(currentDocument);
-      const source: CarveImage = {
-        width: composite.width,
-        height: composite.height,
-        data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
-      };
-
-      // Carve at a bounded working resolution for interactive speed, then
-      // resample to the caller's exact requested dimensions (a 1:1 resample is a
-      // crisp copy, so small images stay pixel-exact).
-      const CARVE_CAP = 1000;
-      const longEdge = Math.max(source.width, source.height);
-      const workingScale = longEdge > CARVE_CAP ? CARVE_CAP / longEdge : 1;
-      const working =
-        workingScale < 1
-          ? resampleBilinear(source, Math.round(source.width * workingScale), Math.round(source.height * workingScale))
-          : source;
-
-      const carved = seamCarve(
-        working,
-        Math.max(1, Math.round(safeWidth * workingScale)),
-        Math.max(1, Math.round(safeHeight * workingScale)),
+      const { palette } = medianCut(
+        {
+          width: composite.width,
+          height: composite.height,
+          data: new Uint8ClampedArray(composite.data.buffer.slice(0)),
+        },
+        { colors: 8 },
       );
-      const finalImage =
-        carved.width === safeWidth && carved.height === safeHeight ? carved : resampleBilinear(carved, safeWidth, safeHeight);
 
-      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
-      const pixels = new Uint8Array(finalImage.data.buffer, finalImage.data.byteOffset, finalImage.data.byteLength);
-      compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels);
-      const after = {
-        ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
-        width: safeWidth,
-        height: safeHeight,
-      };
+      if (palette.length === 0) {
+        showToast('This image has no opaque pixels to sample.', 'info');
+        return;
+      }
 
-      commitCompletedDocumentResourceCommand(
-        'Content-aware scale',
-        currentDocument,
-        after,
-        () => compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
-        () => compositor.invalidate(),
+      const hexes = palette.map(
+        ([r, g, b]) => '#' + [r, g, b].map((value) => Math.round(value).toString(16).padStart(2, '0')).join(''),
       );
-      showToast(`Content-aware scaled to ${safeWidth} x ${safeHeight}px`, 'success');
-    },
-    [commitCompletedDocumentResourceCommand, showToast],
-  );
+      useEditorStore.getState().addSavedColors(hexes);
+      showToast('Extracted ' + hexes.length.toString() + ' colors to swatches', 'success');
+    });
+  }, [deferHeavyWork, showToast]);
 
   const cropToSelection = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
@@ -2919,6 +3227,44 @@ export function CanvasView() {
       () => compositor.invalidate(),
     );
     showToast('Image flattened', 'success');
+  }, [commitCompletedDocumentResourceCommand, showToast]);
+
+  const stampVisible = useCallback(() => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    const summary = stampVisibleSummary(currentDocument);
+
+    if (!summary) {
+      showToast('Show at least one layer before stamping visible.', 'error');
+      return;
+    }
+
+    compositor.invalidate();
+    const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+    const layer = createRasterLayer({
+      name: summary.layerName,
+      width: currentDocument.width,
+      height: currentDocument.height,
+    });
+    compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+
+    const afterLayers = [...currentDocument.layers];
+    afterLayers.splice(summary.insertIndex, 0, layer);
+    const after = replaceLayers(currentDocument, afterLayers, layer.id);
+
+    commitCompletedDocumentResourceCommand(
+      'Stamp visible',
+      currentDocument,
+      after,
+      () => compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+      () => compositor.invalidate(),
+    );
+    showToast('Stamped visible composite', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
 
   const mergeDown = useCallback(() => {
@@ -3009,6 +3355,7 @@ export function CanvasView() {
       createSample,
       saveProject,
       exportComposite,
+      snapshotComposite,
       quickExportPng,
       copyCompositeToClipboard,
       cutPixelsToClipboard,
@@ -3041,7 +3388,9 @@ export function CanvasView() {
       pixelArtImage,
       equalizeImage,
       matchColorToBelow,
+      extractImagePalette,
       cropToSelection,
+      stampVisible,
       flattenImage,
       mergeDown,
       showToast,
@@ -3079,6 +3428,7 @@ export function CanvasView() {
     pixelArtImage,
     equalizeImage,
     matchColorToBelow,
+    extractImagePalette,
     cutPixelsToClipboard,
     createNewDocument,
     createSample,
@@ -3086,6 +3436,7 @@ export function CanvasView() {
     exportComposite,
     fitToWindow,
     flattenImage,
+    stampVisible,
     mergeDown,
     openFilePicker,
     openImage,
@@ -3098,6 +3449,7 @@ export function CanvasView() {
     scaleImage,
     setCanvasActions,
     showToast,
+    snapshotComposite,
   ]);
 
   useEffect(() => {
@@ -4144,6 +4496,7 @@ export function CanvasView() {
         fontFamily: toolOptions.textFontFamily,
         fontSize: toolOptions.textFontSize,
         italic: toolOptions.textItalic,
+        letterSpacing: toolOptions.textLetterSpacing,
         lineHeight: toolOptions.textLineHeight,
         position: docPoint,
       });
@@ -4311,8 +4664,16 @@ export function CanvasView() {
     const move = moveRef.current;
 
     if (move && move.pointerId === event.pointerId && document) {
-      const dx = docPoint.x - move.start.x;
-      const dy = docPoint.y - move.start.y;
+      let dx = docPoint.x - move.start.x;
+      let dy = docPoint.y - move.start.y;
+      // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
+      if (event.shiftKey) {
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          dy = 0;
+        } else {
+          dx = 0;
+        }
+      }
       previewDocument(updateLayerOffset(move.before, move.layerId, { x: move.offset.x + dx, y: move.offset.y + dy }));
       event.preventDefault();
       return;
@@ -4639,6 +5000,7 @@ export function CanvasView() {
   const emptyOpenMeta = emptyCanvasActionMeta('open');
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
   const emptySampleMeta = emptyCanvasActionMeta('sample');
+  const sampleTourItems = emptyCanvasSampleTourItems();
   const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument);
   const zoomOutMeta = {
     label: canvasHudZoomActionLabel('zoom-out', hasDocument),
@@ -4712,7 +5074,10 @@ export function CanvasView() {
 
   return (
     <section
+      aria-label="Canvas workspace"
       className={`relative min-h-0 overflow-hidden bg-canvas ${cursorClass}`}
+      id="canvas-workspace"
+      tabIndex={-1}
       onDragEnter={(event) => {
         event.preventDefault();
         setDragActive(true);
@@ -4813,24 +5178,27 @@ export function CanvasView() {
       />
       {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
       {!document ? (
-        <div className="relative z-20 flex h-full items-center justify-center p-8">
-          <div className="w-[500px] rounded border border-border bg-panel/95 shadow-2xl shadow-black/35">
-            <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-3">
+        <div className="relative z-20 flex h-full items-center justify-start p-4 sm:justify-center sm:p-8">
+          <div
+            className="max-h-full w-full max-w-[500px] animate-slide-up-fade overflow-y-auto rounded border border-border bg-panel/95 shadow-2xl shadow-black/35"
+            style={{ maxWidth: 'min(500px, calc(100vw - var(--toolbar-w) - 44px))' }}
+          >
+            <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-2.5">
               <div>
                 <h1 className="text-[15px] font-semibold text-primary">Open an image to start</h1>
                 <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a .gimpshop project.</p>
               </div>
               <Maximize2 aria-hidden="true" className="h-4 w-4 text-muted" />
             </div>
-            <div className="grid grid-cols-2 gap-3 p-4">
+            <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
               <Tooltip content={emptyNewMeta.tooltip} side="top">
                 <button
                   aria-label={emptyNewMeta.ariaLabel}
-                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
                   onClick={() => void createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
                   type="button"
                 >
-                  <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
                   <span className="block text-[13px] font-medium text-primary">{emptyNewMeta.label}</span>
                   <span className="numeric mt-1 block text-[11px] text-muted">{emptyNewMeta.subtitle}</span>
                 </button>
@@ -4838,11 +5206,11 @@ export function CanvasView() {
               <Tooltip content={emptyOpenMeta.tooltip} side="top">
                 <button
                   aria-label={emptyOpenMeta.ariaLabel}
-                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
                   onClick={openFilePicker}
                   type="button"
                 >
-                  <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
                   <span className="block text-[13px] font-medium text-primary">{emptyOpenMeta.label}</span>
                   <span className="mt-1 block text-[11px] text-muted">{emptyOpenMeta.subtitle}</span>
                 </button>
@@ -4850,11 +5218,11 @@ export function CanvasView() {
               <Tooltip content={emptyPasteMeta.tooltip} side="top">
                 <button
                   aria-label={emptyPasteMeta.ariaLabel}
-                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
                   onClick={() => void pasteImageFromClipboard()}
                   type="button"
                 >
-                  <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
                   <span className="block text-[13px] font-medium text-primary">{emptyPasteMeta.label}</span>
                   <span className="mt-1 block text-[11px] text-muted">{emptyPasteMeta.subtitle}</span>
                 </button>
@@ -4862,22 +5230,59 @@ export function CanvasView() {
               <Tooltip content={emptySampleMeta.tooltip} side="top">
                 <button
                   aria-label={emptySampleMeta.ariaLabel}
-                  className="focus-ring rounded border border-border bg-input px-3 py-3 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
                   onClick={() => void createSample()}
                   type="button"
                 >
-                  <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent" />
+                  <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
                   <span className="block text-[13px] font-medium text-primary">{emptySampleMeta.label}</span>
                   <span className="mt-1 block text-[11px] text-muted">{emptySampleMeta.subtitle}</span>
                 </button>
               </Tooltip>
             </div>
-            <div className="border-t border-border px-4 py-3">
+            <div className="border-t border-border px-4 py-2.5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Sample tour</div>
+                <div className="text-[10px] text-muted">Opens editable</div>
+              </div>
+              <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
+                {sampleTourItems.map((item) => (
+                  <div key={item.id} role="listitem">
+                    <Tooltip content={item.tooltip} side="top">
+                      <button
+                        aria-label={item.actionLabel}
+                        className="focus-ring h-full min-h-[76px] w-full rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+                        onClick={() => void openSampleTour(item)}
+                        type="button"
+                      >
+                        <span className="mb-1.5 flex items-center justify-between gap-2">
+                          {(() => {
+                            const SampleTourIcon = sampleTourIcons[item.id];
+
+                            return (
+                              <span className="grid h-5 w-5 shrink-0 place-items-center rounded border border-border bg-panel-raised text-accent">
+                                <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
+                              </span>
+                            );
+                          })()}
+                          <span className="truncate text-[10px] text-muted">
+                            {item.targetPanel === 'layers' ? 'Layers' : 'Properties'}
+                          </span>
+                        </span>
+                        <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
+                        <span className="mt-1 line-clamp-2 block text-[10px] leading-3 text-muted">{item.body}</span>
+                      </button>
+                    </Tooltip>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="border-t border-border px-4 py-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
                 <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {DOCUMENT_SIZE_PRESETS.map((preset) => {
                   const presetMeta = emptyCanvasPresetMeta(preset);
 
@@ -4925,8 +5330,15 @@ export function CanvasView() {
                 </div>
               </div>
             ) : null}
-            <div className="border-t border-border bg-canvas/70 px-4 py-3 text-center text-[12px] text-secondary">
-              Drop an image or .gimpshop project anywhere on the canvas
+            <div className="flex flex-col items-center gap-1.5 border-t border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary">
+              <span>Drop an image or .gimpshop project anywhere on the canvas</span>
+              <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
+                <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
+                <span>command palette</span>
+                <span aria-hidden="true">·</span>
+                <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">?</kbd>
+                <span>keyboard shortcuts</span>
+              </span>
             </div>
           </div>
         </div>
@@ -4940,24 +5352,74 @@ export function CanvasView() {
           {dropOverlayMeta.label}
         </div>
       ) : null}
-      {toasts.length > 0 ? (
-        <div
-          aria-live="polite"
-          role="status"
-          className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2"
+      {recoverySession && !document ? (
+        <Dialog
+          onOpenChange={(next) => {
+            if (!next) {
+              discardRecoverySession();
+            }
+          }}
+          open
+          title="Restore previous session?"
         >
-          {toasts.map((toast) => (
-            <div
-              className={toast.tone === 'error'
-                ? 'rounded border border-danger bg-danger/20 px-3 py-2 text-center text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
-                : toast.tone === 'success'
+          <div className="space-y-4">
+            <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
+              A document from your last session was recovered automatically.
+              <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySession)}</div>
+              <div className="mt-0.5 text-[11px] text-muted">Autosaved {recoveryAgeLabel(recoverySession.savedAt, Date.now())}</div>
+            </div>
+            <div className={DIALOG_FOOTER_CLASS}>
+              <button
+                className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={discardRecoverySession}
+                type="button"
+              >
+                Discard
+              </button>
+              <button
+                className="focus-ring h-8 rounded border border-accent bg-accent px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+                onClick={() => void restoreSession(recoverySession)}
+                type="button"
+              >
+                Restore
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      ) : null}
+      {busyLabel ? (
+        <div aria-live="polite" className="pointer-events-none absolute inset-0 z-40 grid place-items-center" role="status">
+          <div className="flex items-center gap-2.5 rounded-lg border border-border bg-panel/95 px-4 py-2.5 text-[12px] font-medium text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
+            <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />
+            {busyLabel + '…'}
+          </div>
+        </div>
+      ) : null}
+      {toasts.length > 0 ? (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2">
+          {/* Errors are announced assertively so failures aren't missed mid-task. */}
+          <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
+            {toasts.filter((toast) => toast.tone === 'error').map((toast) => (
+              <div
+                className="rounded border border-danger bg-danger/20 px-3 py-2 text-center text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm"
+                key={toast.id}
+              >
+                {toast.message}
+              </div>
+            ))}
+          </div>
+          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
+            {toasts.filter((toast) => toast.tone !== 'error').map((toast) => (
+              <div
+                className={toast.tone === 'success'
                   ? 'rounded border border-accent-muted bg-accent-muted/60 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
                   : 'rounded border border-border bg-panel/95 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
-              key={toast.id}
-            >
-              {toast.message}
-            </div>
-          ))}
+                key={toast.id}
+              >
+                {toast.message}
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       {engineError ? (
@@ -4977,8 +5439,18 @@ export function CanvasView() {
         <div className="absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20">
           <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
             <span className="text-muted">Selection</span>
-            <span className="numeric truncate text-secondary">{selectionHudSummary(selectionBounds, document.selection?.feather ?? 0)}</span>
+            <span className="numeric truncate text-secondary">
+              {selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, {
+                height: document.height,
+                width: document.width,
+              })}
+            </span>
           </div>
+          <Tooltip content={selectionHudActionTooltip('fit')} side="top">
+            <IconButton label={selectionHudActionLabel('fit')} onClick={fitSelectionFromHud} size="sm">
+              <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
           <Tooltip content={selectionHudActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
             <IconButton label={selectionHudActionLabel('deselect')} onClick={selectNone} size="sm">
               <X aria-hidden="true" className="h-3.5 w-3.5" />
@@ -4987,6 +5459,11 @@ export function CanvasView() {
           <Tooltip content={selectionHudActionTooltip('invert', SHORTCUTS.selectInvert)} side="top">
             <IconButton label={selectionHudActionLabel('invert')} onClick={invertSelection} size="sm">
               <Blend aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip content={selectionHudActionTooltip('copy')} side="top">
+            <IconButton label={selectionHudActionLabel('copy')} onClick={() => void copySelectionStatusFromHud()} size="sm">
+              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
             </IconButton>
           </Tooltip>
         </div>

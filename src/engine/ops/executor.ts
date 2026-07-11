@@ -1044,6 +1044,51 @@ void main() {
   outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
 }`;
 
+const tritoneFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uMidtone;
+uniform vec3 uHighlight;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  // Branchless piecewise map: shadows -> midtones over [0, 0.5], midtones -> highlights over [0.5, 1].
+  float hi = step(0.5, luma);
+  vec3 lowMap = mix(uShadow, uMidtone, clamp(luma * 2.0, 0.0, 1.0));
+  vec3 highMap = mix(uMidtone, uHighlight, clamp((luma - 0.5) * 2.0, 0.0, 1.0));
+  vec3 mapped = mix(lowMap, highMap, hi);
+  vec3 o = mix(p, mapped, uAmount);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+const sepiaFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  // Classic sepia tone matrix (operates on perceptual sRGB values).
+  vec3 sepia = vec3(
+    dot(p, vec3(0.393, 0.769, 0.189)),
+    dot(p, vec3(0.349, 0.686, 0.168)),
+    dot(p, vec3(0.272, 0.534, 0.131))
+  );
+  vec3 o = mix(p, clamp(sepia, 0.0, 1.0), uAmount);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
 const photoFilterFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1724,6 +1769,10 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
       case 'gradient-map':
         return this.applyGradientMap(node, source, width, height);
+      case 'tritone':
+        return this.applyTritone(node, source, width, height);
+      case 'sepia':
+        return this.applySepia(node, source, width, height);
       case 'photo-filter':
         return this.applyPhotoFilter(node, source, width, height);
       case 'color-fill':
@@ -1760,8 +1809,16 @@ export class OpExecutor {
         return this.applyClouds(node, source, width, height);
       case 'glitch':
         return this.applyGlitch(node, source, width, height);
-      default:
+      default: {
+        // Exhaustiveness guard: adding a new AdjustmentOpType without a case above makes
+        // this assignment fail to compile — turning what used to be a silent identity
+        // no-op (a half-wired op that "applies" but renders nothing) into a build error.
+        // The copyToTemp fallback remains as a runtime safety net for forward-compat data.
+        const unhandled: never = node.type;
+        void unhandled;
+
         return this.copyToTemp(source, width, height);
+      }
     }
   }
 
@@ -2264,6 +2321,33 @@ export class OpExecutor {
     program.setUniform('uShadow', colorParam(node, 'shadow', '#1b1b3a'));
     program.setUniform('uHighlight', colorParam(node, 'highlight', '#f3d9a4'));
     program.setUniform('uMix', numberParam(node, 'mix', 1));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyTritone(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('tritone', tritoneFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uShadow', colorParam(node, 'shadow', '#241a33'));
+    program.setUniform('uMidtone', colorParam(node, 'midtone', '#9c5f86'));
+    program.setUniform('uHighlight', colorParam(node, 'highlight', '#f4dbaa'));
+    program.setUniform('uAmount', numberParam(node, 'amount', 1));
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySepia(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('sepia', sepiaFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uAmount', numberParam(node, 'amount', 1));
     this.quad.drawFullscreen(program);
     return target;
   }

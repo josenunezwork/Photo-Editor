@@ -61,6 +61,22 @@ export interface PaletteFooterMeta {
   runHint: string;
 }
 
+export interface PaletteQueryInsight {
+  groupBreakdown: Array<{ count: number; group: string }>;
+  matchSource: string;
+  primaryGroup: string;
+  primaryTitle: string;
+  resultSummary: string;
+}
+
+export interface PaletteGroupFilterItem {
+  active: boolean;
+  ariaLabel: string;
+  count: number;
+  group: string | null;
+  label: string;
+}
+
 export interface PaletteLauncherMeta {
   ariaLabel: string;
   compactLabel: string;
@@ -79,10 +95,39 @@ export interface PaletteClearQueryMeta {
   tooltip: string;
 }
 
+export interface PaletteSuggestedQuery {
+  ariaLabel: string;
+  label: string;
+  query: string;
+}
+
+export interface PaletteSuggestedQueryItem extends PaletteSuggestedQuery {
+  resultCount: number;
+  resultLabel: string;
+}
+
+export interface PaletteRecentCommandItem {
+  ariaLabel: string;
+  caption: string;
+  command: PaletteCommand;
+  disabledReason: string | null;
+}
+
 const WORD_BOUNDARY_CHARS = new Set([' ', '-', '_', '/', '.', '(', '+', '&', ':']);
 const RECENCY_BONUS_MAX = 3;
 const RECENCY_BONUS_MIN = 0.4;
 const RECENCY_BONUS_STEP = 0.2;
+
+const SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
+  { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
+  { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
+  { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
+  { ariaLabel: 'Search command palette for panel and workspace commands', label: 'Panels', query: 'panel' },
+  { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
+  { ariaLabel: 'Search command palette for color commands', label: 'Color', query: 'color' },
+  { ariaLabel: 'Search command palette for effects and presets', label: 'Effects', query: 'effect preset' },
+  { ariaLabel: 'Search command palette for benchmark and performance commands', label: 'Benchmark', query: 'benchmark' },
+];
 
 function pluralize(count: number, singular: string, plural = singular + 's'): string {
   return count.toString() + ' ' + (count === 1 ? singular : plural);
@@ -250,28 +295,51 @@ interface KeywordMatch {
 
 function bestKeywordMatch(query: string, keywords?: string): KeywordMatch | null {
   const trimmedKeywords = keywords?.trim();
+  const trimmedQuery = query.trim();
 
-  if (!trimmedKeywords) {
+  if (!trimmedKeywords || !trimmedQuery) {
     return null;
   }
 
-  const fullMatch = fuzzyMatch(query, trimmedKeywords);
+  const normalizedKeywords = trimmedKeywords.toLowerCase();
+  const normalizedQuery = trimmedQuery.toLowerCase();
 
-  if (!fullMatch) {
-    return null;
-  }
+  if (normalizedKeywords.includes(normalizedQuery)) {
+    const phraseMatch = fuzzyMatch(trimmedQuery, trimmedKeywords);
 
-  let bestToken: KeywordMatch | null = null;
-
-  for (const token of trimmedKeywords.split(/\s+/)) {
-    const tokenMatch = fuzzyMatch(query, token);
-
-    if (tokenMatch && (!bestToken || tokenMatch.score > bestToken.match.score)) {
-      bestToken = { label: token, match: tokenMatch };
+    if (phraseMatch) {
+      return { label: trimmedQuery, match: phraseMatch };
     }
   }
 
-  return bestToken ?? { label: query.trim(), match: fullMatch };
+  const keywordTokens = trimmedKeywords.split(/\s+/);
+  const queryTokens = trimmedQuery.split(/\s+/);
+  const matchedLabels: string[] = [];
+  let totalScore = 0;
+
+  for (const queryToken of queryTokens) {
+    let bestToken: KeywordMatch | null = null;
+
+    for (const keywordToken of keywordTokens) {
+      const tokenMatch = fuzzyMatch(queryToken, keywordToken);
+
+      if (tokenMatch && (!bestToken || tokenMatch.score > bestToken.match.score)) {
+        bestToken = { label: keywordToken, match: tokenMatch };
+      }
+    }
+
+    if (!bestToken) {
+      return null;
+    }
+
+    matchedLabels.push(bestToken.label);
+    totalScore += bestToken.match.score;
+  }
+
+  return {
+    label: matchedLabels.join(' '),
+    match: { score: totalScore, ranges: [] },
+  };
 }
 
 function strongestCandidate(candidates: readonly MatchCandidate[]): MatchCandidate | null {
@@ -505,6 +573,100 @@ export function commandPaletteFooterMeta(
   };
 }
 
+function matchSourceLabel(match: PaletteCommandMatch): string {
+  if (match.matchHint?.kind === 'keyword') {
+    return 'Alias: ' + match.matchHint.label;
+  }
+
+  if (match.ranges.length > 0) {
+    return 'Title match';
+  }
+
+  return match.command.group + ' match';
+}
+
+function commandGroupBreakdown(matches: readonly PaletteCommandMatch[]): Array<{ count: number; group: string }> {
+  const counts = new Map<string, { count: number; firstIndex: number }>();
+
+  matches.forEach((match, index) => {
+    const current = counts.get(match.command.group);
+
+    if (current) {
+      current.count += 1;
+    } else {
+      counts.set(match.command.group, { count: 1, firstIndex: index });
+    }
+  });
+
+  return Array.from(counts, ([group, meta]) => ({ count: meta.count, firstIndex: meta.firstIndex, group }))
+    .sort((a, b) => {
+      if (a.count !== b.count) {
+        return b.count - a.count;
+      }
+
+      return a.firstIndex - b.firstIndex;
+    })
+    .slice(0, 3)
+    .map(({ count, group }) => ({ count, group }));
+}
+
+export function commandPaletteGroupFilterItems(
+  matches: readonly PaletteCommandMatch[],
+  activeGroup: string | null,
+): PaletteGroupFilterItem[] {
+  if (matches.length === 0) {
+    return [];
+  }
+
+  const groups = commandGroupBreakdown(matches);
+  const activeGroupValue = groups.some((item) => item.group === activeGroup) ? activeGroup : null;
+
+  return [
+    {
+      active: activeGroupValue === null,
+      ariaLabel: 'Filter command palette to all ' + pluralize(matches.length, 'result'),
+      count: matches.length,
+      group: null,
+      label: 'All',
+    },
+    ...groups.map((item) => ({
+      active: item.group === activeGroupValue,
+      ariaLabel: 'Filter command palette to ' + pluralize(item.count, 'result') + ' in ' + item.group,
+      count: item.count,
+      group: item.group,
+      label: item.group,
+    })),
+  ];
+}
+
+export function commandPaletteQueryInsight(
+  matches: readonly PaletteCommandMatch[],
+  query: string,
+): PaletteQueryInsight | null {
+  if (query.trim().length === 0 || matches.length === 0) {
+    return null;
+  }
+
+  const primary = matches.find((match) => match.command.enabled) ?? matches[0];
+
+  if (!primary) {
+    return null;
+  }
+
+  const runnableCount = matches.filter((match) => match.command.enabled).length;
+  const unavailableCount = matches.length - runnableCount;
+  const resultSummary = pluralize(runnableCount, 'runnable result')
+    + (unavailableCount > 0 ? ' - ' + pluralize(unavailableCount, 'unavailable result') : '');
+
+  return {
+    groupBreakdown: commandGroupBreakdown(matches),
+    matchSource: matchSourceLabel(primary),
+    primaryGroup: primary.command.group,
+    primaryTitle: primary.command.title,
+    resultSummary,
+  };
+}
+
 export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): string {
   const parts = [match.command.title, match.command.group];
 
@@ -562,4 +724,85 @@ export function commandPaletteClearQueryMeta(query: string): PaletteClearQueryMe
     ariaLabel: 'Clear command palette search "' + trimmed + '"',
     tooltip: 'Clear search "' + trimmed + '"',
   };
+}
+
+export function commandPaletteSuggestedQueries(commandCount: number): PaletteSuggestedQuery[] {
+  if (commandCount <= 0) {
+    return [];
+  }
+
+  return SUGGESTED_QUERIES.map((item) => ({ ...item }));
+}
+
+export function commandPaletteSuggestedQueryItems(commands: readonly PaletteCommand[]): PaletteSuggestedQueryItem[] {
+  if (commands.length === 0) {
+    return [];
+  }
+
+  return SUGGESTED_QUERIES
+    .map((item) => {
+      const resultCount = rankPaletteCommands(commands, item.query, commands.length).length;
+      const resultLabel = pluralize(resultCount, 'command');
+
+      return {
+        ...item,
+        ariaLabel: item.ariaLabel + ', ' + resultLabel,
+        resultCount,
+        resultLabel,
+      };
+    })
+    .filter((item) => item.resultCount > 0);
+}
+
+export function commandPaletteRecentCommandItems(
+  commands: readonly PaletteCommand[],
+  recentCommandIds: readonly string[],
+  limit = 4,
+): PaletteRecentCommandItem[] {
+  if (limit <= 0 || commands.length === 0 || recentCommandIds.length === 0) {
+    return [];
+  }
+
+  const commandsById = new Map(commands.map((command) => [command.id, command]));
+  const items: PaletteRecentCommandItem[] = [];
+  const seen = new Set<string>();
+
+  for (const rawId of recentCommandIds) {
+    const id = rawId.trim();
+
+    if (id.length === 0 || seen.has(id)) {
+      continue;
+    }
+
+    seen.add(id);
+    const command = commandsById.get(id);
+
+    if (!command) {
+      continue;
+    }
+
+    const disabledReason = normalizedDisabledReason(command);
+    const ariaParts = ['Recent command ' + command.title, command.group];
+
+    if (command.shortcut) {
+      ariaParts.push('shortcut ' + command.shortcut);
+    }
+
+    if (!command.enabled) {
+      ariaParts.push(disabledReason ? 'unavailable: ' + disabledReason : 'unavailable');
+    }
+
+    items.push({
+      ariaLabel: ariaParts.join(', '),
+      caption: command.shortcut ?? command.group,
+      command,
+      disabledReason,
+    });
+
+    if (items.length >= limit) {
+      break;
+    }
+  }
+
+  return items;
 }

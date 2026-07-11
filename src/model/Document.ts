@@ -45,10 +45,11 @@ export function createDocument({
   };
 }
 
-export function createBlankDocument(width: number, height: number, name = 'Untitled'): Document {
+export function createBlankDocument(width: number, height: number, name = 'Untitled', dpi = 72): Document {
   const layer = createRasterLayer({ name: 'Background', width, height });
 
   return createDocument({
+    dpi,
     name,
     width,
     height,
@@ -179,6 +180,7 @@ const LAYER_COLOR_SEARCH_TEXT: Record<LayerColorLabel, string> = {
   purple: 'purple label',
   gray: 'gray grey label',
 };
+const GROUP_SEARCH_EPSILON = 1e-6;
 
 function normalizeSearchText(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -209,18 +211,61 @@ function layerEffectSearchText(layer: Layer): string {
   const styleTerms = layer.styles.flatMap((style) => [
     style.type,
     style.type.replace(/-/g, ' '),
-    style.enabled ? 'layer style enabled layer effect enabled' : 'layer style disabled layer effect disabled fx off',
+    style.enabled ? 'layer style enabled layer effect enabled' : 'layer style disabled layer effect disabled styles off fx off',
   ]);
 
   if (layer.effects.length > 0) {
+    const enabledEffectCount = layer.effects.filter((effect) => effect.enabled).length;
     effectTerms.push('fx effects live filters adjustments');
+
+    if (enabledEffectCount === 0) {
+      effectTerms.push('effects off');
+    } else {
+      effectTerms.push(enabledEffectCount.toString() + ' fx');
+      effectTerms.push(enabledEffectCount.toString() + ' effect');
+      effectTerms.push(enabledEffectCount.toString() + ' effects');
+    }
   }
 
   if (layer.styles.length > 0) {
+    const enabledStyleCount = layer.styles.filter((style) => style.enabled).length;
     styleTerms.push('fx layer effects styles');
+
+    if (enabledStyleCount === 0) {
+      styleTerms.push('styles off');
+    } else {
+      styleTerms.push(enabledStyleCount.toString() + ' style');
+      styleTerms.push(enabledStyleCount.toString() + ' styles');
+      styleTerms.push(enabledStyleCount.toString() + ' layer style');
+      styleTerms.push(enabledStyleCount.toString() + ' layer styles');
+    }
   }
 
   return [...effectTerms, ...styleTerms].join(' ');
+}
+
+function groupCompositingSearchText(layer: Layer): string {
+  if (layer.type !== 'group') {
+    return '';
+  }
+
+  if (layer.blendMode !== 'pass-through') {
+    return 'isolated isolated group isolated stack group compositing';
+  }
+
+  const isolated = (
+    layer.opacity < 1 - GROUP_SEARCH_EPSILON ||
+    (layer.hasMask && layer.maskEnabled) ||
+    layer.effects.some((effect) => effect.enabled) ||
+    layer.styles.some((style) => style.enabled) ||
+    Math.abs(layer.rotation) > GROUP_SEARCH_EPSILON ||
+    layer.offset.x !== 0 ||
+    layer.offset.y !== 0
+  );
+
+  return isolated
+    ? 'pass through passthrough isolated group compositing'
+    : 'pass through passthrough backdrop group compositing default';
 }
 
 function layerTextContentSearchText(layer: Layer): string {
@@ -237,7 +282,18 @@ function layerTextContentSearchText(layer: Layer): string {
   ].join(' ');
 }
 
-function layerSearchText(layer: Layer): string {
+function groupChildCountSearchText(document: Document, layer: Layer): string {
+  if (layer.type !== 'group') {
+    return '';
+  }
+
+  const count = getLayerChildren(document, layer.id).length;
+  const childLabel = count === 1 ? 'child' : 'children';
+
+  return [String(count), childLabel, count + ' ' + childLabel, 'group children child count'].join(' ');
+}
+
+function layerSearchText(document: Document, layer: Layer): string {
   return normalizeSearchText([
     layer.name,
     layerTypeSearchText(layer),
@@ -250,6 +306,8 @@ function layerSearchText(layer: Layer): string {
       ? 'mask layer mask ' + (layer.maskEnabled ? 'mask enabled' : 'mask disabled mask off') + ' ' + (layer.maskLinked ? 'mask linked' : 'mask unlinked')
       : 'unmasked bare',
     layer.collapsed ? 'collapsed closed' : 'expanded open',
+    groupCompositingSearchText(layer),
+    groupChildCountSearchText(document, layer),
     layerEffectSearchText(layer),
     layerTextContentSearchText(layer),
   ].join(' '));
@@ -266,8 +324,8 @@ function layerSearchTextMatches(searchText: string, query: string): boolean {
   return queryTokens.every((queryToken) => searchTokens.some((searchToken) => searchToken.startsWith(queryToken)));
 }
 
-function layerMatchesFilter(layer: Layer, query: string, colorLabel: LayerColorFilter): boolean {
-  const queryMatches = layerSearchTextMatches(layerSearchText(layer), query);
+function layerMatchesFilter(document: Document, layer: Layer, query: string, colorLabel: LayerColorFilter): boolean {
+  const queryMatches = layerSearchTextMatches(layerSearchText(document, layer), query);
   const colorMatches = colorLabel === 'all' || layer.colorLabel === colorLabel;
   return queryMatches && colorMatches;
 }
@@ -302,7 +360,7 @@ export function filterLayerTreeTopDown(document: Document, filter: string | Laye
     const children = childrenByParent.get(parentId) ?? [];
 
     for (const layer of children) {
-      const selfMatches = layerMatchesFilter(layer, normalizedQuery, colorLabel);
+      const selfMatches = layerMatchesFilter(document, layer, normalizedQuery, colorLabel);
 
       if (selfMatches) {
         matchingLayerIds.add(layer.id);

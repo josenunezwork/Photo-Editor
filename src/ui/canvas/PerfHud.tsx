@@ -1,10 +1,21 @@
 import { useEffect, useState } from 'react';
 
-import { X } from 'lucide-react';
+import { Copy, X } from 'lucide-react';
 
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { estimateDocumentMemoryBytes, formatBytes } from '@/lib/documentStats';
-import { formatBenchmark, formatFps, formatMs, type BenchmarkResult, type PerfStats } from '@/lib/perfStats';
+import {
+  formatBenchmark,
+  formatBenchmarkDetail,
+  formatBenchmarkSummaryText,
+  formatFps,
+  formatMs,
+  type BenchmarkResult,
+  type PerfStats,
+} from '@/lib/perfStats';
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { TooltipIconButton } from '@/ui/primitives';
 
 function StatRow({ label, value }: { label: string; value: string }) {
   return (
@@ -21,6 +32,7 @@ function StatRow({ label, value }: { label: string; value: string }) {
  * a gl.finish()-synchronized loop for a true sustained-throughput measurement.
  */
 export function PerfHud() {
+  const actions = useCanvasActions();
   const show = useEditorStore((state) => state.showPerfHud);
   const bridge = useEditorStore((state) => state.resourceBridge);
   const document = useEditorStore((state) => state.document);
@@ -60,6 +72,18 @@ export function PerfHud() {
     }, 16);
   };
 
+  const copyBenchmarkSummary = () => {
+    if (!benchmark) {
+      return;
+    }
+
+    void copyTextToClipboard(formatBenchmarkSummaryText(benchmark))
+      .then(() => actions?.showToast('Copied performance benchmark summary.', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy performance benchmark summary.'), 'error');
+      });
+  };
+
   return (
     <div className="pointer-events-auto absolute left-2 top-2 z-30 w-52 select-none rounded border border-border bg-panel/90 p-2 text-[11px] shadow-lg shadow-black/30 backdrop-blur">
       <div className="mb-1.5 flex items-center justify-between">
@@ -91,7 +115,24 @@ export function PerfHud() {
       >
         {running ? 'Running…' : 'Run benchmark (60×)'}
       </button>
-      {benchmark ? <p className="numeric mt-1.5 leading-snug text-muted">{formatBenchmark(benchmark)}</p> : null}
+      {benchmark ? (
+        <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+          <div className="numeric min-w-0 leading-snug text-muted">
+            <p>{formatBenchmark(benchmark)}</p>
+            <p className="text-[10px]">{formatBenchmarkDetail(benchmark)}</p>
+          </div>
+          <TooltipIconButton
+            className="mt-0.5 h-6 w-6"
+            label="Copy performance benchmark summary"
+            onClick={copyBenchmarkSummary}
+            side="bottom"
+            size="sm"
+            tooltip="Copy performance benchmark summary"
+          >
+            <Copy aria-hidden="true" className="h-3 w-3" />
+          </TooltipIconButton>
+        </div>
+      ) : null}
     </div>
   );
 }

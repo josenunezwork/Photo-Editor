@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
 import {
+  activeLayerStatusCopyText,
   duplicateLayerSetupSummary,
+  layerColorFilterOptionMeta,
   layerColorLabelName,
+  layerFilterCountMeta,
+  layerGroupCompositingContextActionMeta,
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelFooterActionMeta,
+  layerPanelClearFiltersMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
   layerRowMetaText,
+  layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
   newGroupSetupSummary,
@@ -31,6 +37,60 @@ function effect(id: string, enabled = true): AdjustmentNode {
 describe('layerColorLabelName', () => {
   it('returns the display label for color labels', () => {
     expect(layerColorLabelName('purple')).toBe('Purple');
+  });
+});
+
+describe('layerColorFilterOptionMeta', () => {
+  it('describes the all-labels filter with a layer count', () => {
+    expect(layerColorFilterOptionMeta('all', 7, true)).toEqual({
+      ariaLabel: 'Showing all layer labels, 7 layers',
+      tooltip: 'Showing all layer labels, 7 layers',
+    });
+    expect(layerColorFilterOptionMeta('all', 1, false)).toEqual({
+      ariaLabel: 'Show all layer labels, 1 layer',
+      tooltip: 'Show all layer labels, 1 layer',
+    });
+  });
+
+  it('describes unlabeled-layer filters with safe counts', () => {
+    expect(layerColorFilterOptionMeta('none', -2, false)).toEqual({
+      ariaLabel: 'Filter unlabeled layers, 0 layers',
+      tooltip: 'Filter unlabeled layers, 0 layers',
+    });
+  });
+
+  it('describes named color filters and active states', () => {
+    expect(layerColorFilterOptionMeta('purple', 1, false)).toEqual({
+      ariaLabel: 'Filter purple labeled layers, 1 layer',
+      tooltip: 'Filter purple labeled layers, 1 layer',
+    });
+    expect(layerColorFilterOptionMeta('blue', 2.8, true)).toEqual({
+      ariaLabel: 'Showing blue labeled layers, 2 layers',
+      tooltip: 'Showing blue labeled layers, 2 layers',
+    });
+  });
+});
+
+describe('layerFilterCountMeta', () => {
+  it('summarizes matching layers against total layers', () => {
+    expect(layerFilterCountMeta(2, 2, 7)).toEqual({
+      label: '2/7',
+      tooltip: 'Showing 2 layers matching out of 7 layers total.',
+    });
+  });
+
+  it('calls out ancestor and descendant context when more rows are shown than directly match', () => {
+    expect(layerFilterCountMeta(1, 5, 7)).toEqual({
+      label: '1/7',
+      tooltip: 'Showing 5 layers with context for 1 layer matching out of 7 layers total.',
+    });
+  });
+
+  it('clamps invalid display counts to a coherent range', () => {
+    expect(layerFilterCountMeta(Number.NaN, -1, Number.POSITIVE_INFINITY)).toEqual({
+      label: '0/0',
+      tooltip: 'Showing 0 layers matching out of 0 layers total.',
+    });
   });
 });
 
@@ -92,7 +152,30 @@ describe('layerPanelSearchMeta', () => {
   it('describes the enabled layer search field', () => {
     expect(layerPanelSearchMeta(true)).toEqual({
       ariaLabel: 'Search layers',
-      tooltip: 'Search the layer stack by name',
+      tooltip: 'Search the layer stack by name, masks, effects, styles, labels, or state',
+    });
+  });
+});
+
+describe('layerPanelClearFiltersMeta', () => {
+  it('explains why filter clearing is unavailable before a document exists', () => {
+    expect(layerPanelClearFiltersMeta(false, true)).toEqual({
+      ariaLabel: 'Open or create a document to clear layer filters',
+      tooltip: 'Open or create a document to clear layer filters',
+    });
+  });
+
+  it('describes the inactive clear-filters state', () => {
+    expect(layerPanelClearFiltersMeta(true, false)).toEqual({
+      ariaLabel: 'No active layer filters to clear',
+      tooltip: 'No active layer filters to clear',
+    });
+  });
+
+  it('describes the active clear-filters action', () => {
+    expect(layerPanelClearFiltersMeta(true, true)).toEqual({
+      ariaLabel: 'Clear layer search and label filters',
+      tooltip: 'Clear layer search and label filters',
     });
   });
 });
@@ -123,13 +206,13 @@ describe('newLayerSetupSummary', () => {
 describe('newGroupSetupSummary', () => {
   it('summarizes the group layer that will be created', () => {
     expect(newGroupSetupSummary('Retouch group', 1600, 1000)).toBe(
-      'Retouch group · Group layer · Empty stack container · 1600 x 1000 px',
+      'Retouch group · Group layer · Empty stack container · Pass-through default · 1600 x 1000 px',
     );
   });
 
   it('shows a required-name state for blank group names', () => {
     expect(newGroupSetupSummary('   ', null, null)).toBe(
-      'Name required · Group layer · Empty stack container · Document size',
+      'Name required · Group layer · Empty stack container · Pass-through default · Document size',
     );
   });
 });
@@ -160,7 +243,7 @@ describe('duplicateLayerSetupSummary', () => {
     });
 
     expect(duplicateLayerSetupSummary(group, '   ')).toBe(
-      'Name required · Duplicate layer · From Effects · Group · 50% · Pass-through',
+      'Name required · Duplicate layer · From Effects · Group · 50% · Isolated',
     );
   });
 });
@@ -211,8 +294,8 @@ describe('layerRowMetaText', () => {
 
   it('keeps ordinary groups compact but shows non-default group compositing', () => {
     const plainGroup = createGroupLayer({ height: 10, name: 'Group', width: 10 });
-    const passThroughGroup = createGroupLayer({
-      blendMode: 'pass-through',
+    const normalGroup = createGroupLayer({
+      blendMode: 'normal',
       height: 10,
       name: 'Effects',
       opacity: 0.5,
@@ -220,7 +303,55 @@ describe('layerRowMetaText', () => {
     });
 
     expect(layerRowMetaText(plainGroup)).toBe('Group');
-    expect(layerRowMetaText(passThroughGroup)).toBe('Group · 50% · Pass-through');
+    expect(layerRowMetaText(normalGroup)).toBe('Group · 50% · Normal');
+  });
+
+  it('can include direct child counts for group rows', () => {
+    const plainGroup = createGroupLayer({ height: 10, name: 'Group', width: 10 });
+    const normalGroup = createGroupLayer({
+      blendMode: 'normal',
+      height: 10,
+      name: 'Effects',
+      opacity: 0.5,
+      width: 10,
+    });
+
+    expect(layerRowMetaText(plainGroup, 0)).toBe('Group · 0 children');
+    expect(layerRowMetaText(plainGroup, 1)).toBe('Group · 1 child');
+    expect(layerRowMetaText(normalGroup, 2)).toBe('Group · 2 children · 50% · Normal');
+  });
+
+  it('calls out pass-through groups that are isolated by aggregate modifiers', () => {
+    const opacityGroup = createGroupLayer({
+      height: 10,
+      name: 'Opacity group',
+      opacity: 0.5,
+      width: 10,
+    });
+    const maskedGroup = createGroupLayer({
+      hasMask: true,
+      height: 10,
+      name: 'Masked group',
+      width: 10,
+    });
+    const maskOffGroup = createGroupLayer({
+      hasMask: true,
+      height: 10,
+      maskEnabled: false,
+      name: 'Mask off group',
+      width: 10,
+    });
+    const transformedGroup = createGroupLayer({
+      height: 10,
+      name: 'Moved group',
+      width: 10,
+    });
+    transformedGroup.offset = { x: 12, y: 0 };
+
+    expect(layerRowMetaText(opacityGroup)).toBe('Group · 50% · Isolated');
+    expect(layerRowMetaText(maskedGroup)).toBe('Group · Isolated · Mask');
+    expect(layerRowMetaText(maskOffGroup)).toBe('Group · Mask off');
+    expect(layerRowMetaText(transformedGroup)).toBe('Group · Isolated');
   });
 
   it('summarizes enabled and disabled effect stacks', () => {
@@ -240,6 +371,136 @@ describe('layerRowMetaText', () => {
 
     expect(layerRowMetaText(activeFxLayer)).toBe('100% · Normal · 2 fx');
     expect(layerRowMetaText(disabledFxLayer)).toBe('100% · Normal · fx off');
+  });
+
+  it('summarizes enabled and disabled layer style stacks', () => {
+    const styledLayer = createRasterLayer({
+      height: 10,
+      name: 'Styled',
+      width: 10,
+    });
+    styledLayer.styles = [createLayerStyle('drop-shadow'), createLayerStyle('outer-glow')];
+
+    const disabledStyleLayer = createRasterLayer({
+      height: 10,
+      name: 'Paused styles',
+      width: 10,
+    });
+    disabledStyleLayer.styles = [createLayerStyle('stroke')];
+    disabledStyleLayer.styles[0].enabled = false;
+
+    const styledGroup = createGroupLayer({
+      height: 10,
+      name: 'Styled group',
+      width: 10,
+    });
+    styledGroup.styles = [createLayerStyle('drop-shadow')];
+
+    expect(layerRowMetaText(styledLayer)).toBe('100% · Normal · 2 styles');
+    expect(layerRowMetaText(disabledStyleLayer)).toBe('100% · Normal · styles off');
+    expect(layerRowMetaText(styledGroup)).toBe('Group · Isolated · 1 style');
+  });
+});
+
+describe('activeLayerStatusCopyText', () => {
+  it('returns a compact no-layer handoff string', () => {
+    expect(activeLayerStatusCopyText(null)).toBe('No active layer');
+  });
+
+  it('formats active layer state, geometry, blending, and stack details', () => {
+    const layer = createRasterLayer({
+      blendMode: 'screen',
+      colorLabel: 'purple',
+      hasMask: true,
+      height: 600,
+      locked: true,
+      name: 'Headline',
+      offset: { x: 12.4, y: 55.6 },
+      opacity: 0.42,
+      rotation: 7.2,
+      visible: false,
+      width: 800,
+    });
+    layer.text = createTextContent(800, 600);
+    layer.effects = [effect('fx-1')];
+    layer.styles = [createLayerStyle('stroke')];
+
+    expect(activeLayerStatusCopyText(layer)).toBe(
+      [
+        'Layer: Headline',
+        'Type: Text layer',
+        'State: Hidden, Locked',
+        'Size: 800 x 600 px',
+        'Position: x 12, y 56',
+        'Rotation: 7 deg',
+        'Opacity: 42%',
+        'Blend: Screen',
+        'Details: 42% · Screen · Mask · 1 fx · 1 style · Purple',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('layerRowMetaTooltip', () => {
+  it('explains plain pass-through and isolated group modes', () => {
+    expect(layerRowMetaTooltip(createGroupLayer({ height: 10, name: 'Plain group', width: 10 }))).toBe(
+      'Pass-through group: child blend modes see the layers below the group.',
+    );
+    expect(layerRowMetaTooltip(createGroupLayer({
+      blendMode: 'normal',
+      height: 10,
+      name: 'Normal group',
+      width: 10,
+    }))).toBe(
+      'Group uses Normal mode, so children render as an isolated stack before compositing.',
+    );
+  });
+
+  it('names the aggregate modifiers isolating pass-through groups', () => {
+    const group = createGroupLayer({
+      hasMask: true,
+      height: 10,
+      name: 'Modified group',
+      opacity: 0.5,
+      width: 10,
+    });
+    group.effects = [effect('fx-1')];
+
+    expect(layerRowMetaTooltip(group)).toBe(
+      'Pass-through group is isolated by opacity below 100%, an enabled mask, and enabled effects. Reset those modifiers to let child blend modes see the backdrop.',
+    );
+  });
+
+  it('includes supplied direct-child counts for group rows', () => {
+    expect(layerRowMetaTooltip(createGroupLayer({ height: 10, name: 'Plain group', width: 10 }), 1)).toBe(
+      'Contains 1 direct child. Pass-through group: child blend modes see the layers below the group.',
+    );
+    expect(layerRowMetaTooltip(createGroupLayer({
+      blendMode: 'normal',
+      height: 10,
+      name: 'Normal group',
+      width: 10,
+    }), 2.8)).toBe(
+      'Contains 2 direct children. Group uses Normal mode, so children render as an isolated stack before compositing.',
+    );
+  });
+
+  it('does not treat disabled masks as pass-through isolation', () => {
+    expect(layerRowMetaTooltip(createGroupLayer({
+      hasMask: true,
+      height: 10,
+      maskEnabled: false,
+      name: 'Mask off group',
+      width: 10,
+    }))).toBe(
+      'Pass-through group: child blend modes see the layers below the group.',
+    );
+  });
+
+  it('summarizes non-group layer rows with their layer type', () => {
+    expect(layerRowMetaTooltip(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toBe(
+      'Raster layer: 100% · Normal.',
+    );
   });
 });
 
@@ -286,11 +547,46 @@ describe('layer row action metadata', () => {
   });
 });
 
+describe('layerGroupCompositingContextActionMeta', () => {
+  it('enables context-menu group compositing switches when the mode would change', () => {
+    expect(layerGroupCompositingContextActionMeta('normal', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
+      disabled: false,
+      label: 'Set group Normal',
+    });
+    expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({
+      blendMode: 'normal',
+      height: 10,
+      name: 'Group',
+      width: 10,
+    }))).toEqual({
+      disabled: false,
+      label: 'Set group Pass-through',
+    });
+  });
+
+  it('explains already-current and non-group disabled states', () => {
+    expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
+      disabled: true,
+      disabledReason: 'Group already uses Pass-through',
+      label: 'Set group Pass-through',
+    });
+    expect(layerGroupCompositingContextActionMeta('normal', createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toEqual({
+      disabled: true,
+      disabledReason: 'Select a group layer first',
+      label: 'Set group Normal',
+    });
+  });
+});
+
 describe('layer panel footer action metadata', () => {
   it('describes document creation actions and no-document recovery', () => {
     expect(layerPanelFooterActionMeta('add-layer', { activeLayer: null, hasDocument: true })).toEqual({
       ariaLabel: 'Add raster layer',
       tooltip: 'Add a new raster layer to the document',
+    });
+    expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: true })).toEqual({
+      ariaLabel: 'Add pass-through layer group',
+      tooltip: 'Add a new pass-through group to organize layers',
     });
     expect(layerPanelFooterActionMeta('add-group', { activeLayer: null, hasDocument: false })).toEqual({
       ariaLabel: 'Create or open a document to add a group',

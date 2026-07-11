@@ -1,8 +1,46 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { AlignCenter, AlignLeft, AlignRight, Bold, Copy, Eye, EyeOff, FileImage, GripVertical, Italic, Layers, Plus, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  AlignCenter,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
+  AlignLeft,
+  AlignRight,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bold,
+  Code2,
+  Copy,
+  Crop,
+  Eye,
+  EyeOff,
+  FileCode2,
+  FileImage,
+  FileText,
+  FlipHorizontal,
+  FlipVertical,
+  GripVertical,
+  Italic,
+  Layers,
+  Maximize2,
+  Plus,
+  RotateCcw,
+  RotateCw,
+  Scissors,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 import {
   CHANNEL_LABELS,
@@ -26,34 +64,102 @@ import type {
   LevelsChannel,
   LevelsMap,
 } from '@/model/AdjustmentNode';
-import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
-import { OP_PRESETS } from '@/engine/ops/presets';
-import { effectOpacityPercent, effectRowMetaText, emptyEffectQuickStartOptions } from '@/lib/effectMeta';
+import { LAYER_STYLE_PRESETS, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
+import { OP_PRESETS, opPresetButtonMeta } from '@/engine/ops/presets';
+import {
+  effectOpacityPercent,
+  effectPresetSaveMeta,
+  effectPresetSearchEmptyState,
+  effectRowMetaText,
+  effectStackToggleMeta,
+  emptyEffectQuickStartOptions,
+  filterEffectPresets,
+} from '@/lib/effectMeta';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import {
   LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
+  filterLayerStylePresets,
   filterLayerStyleOptions,
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
+  layerStylePresetSaveMeta,
+  layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
+  layerStyleStackToggleMeta,
 } from '@/lib/layerStyleMeta';
+import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layerCss';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
-import { propertiesPanelEmptyState, type PropertiesPanelEmptyAction } from '@/lib/propertiesPanelState';
+import {
+  layerPositionDisabledReason,
+  layerRotationDegrees,
+  layerRotationRadians,
+  pixelLayerFitDisabledReason,
+  propertiesPanelEmptyState,
+  type PropertiesPanelEmptyAction,
+} from '@/lib/propertiesPanelState';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
+import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
+import {
+  TEXT_STYLE_PRESETS,
+  countTextStylePresets,
+  filterTextStylePresets,
+  textStylePresetButtonMeta,
+  textStylePresetSearchEmptyState,
+} from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import type { Layer, LayerStyleType } from '@/model/Layer';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dialog, IconButton, NumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
 const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
+const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
+  { value: 'text', label: 'Text' },
+  { value: 'css', label: 'CSS' },
+  { value: 'html', label: 'HTML' },
+  { value: 'html-css', label: 'HTML+CSS' },
+  { value: 'svg', label: 'SVG' },
+];
+const LAYER_HANDOFF_FORMAT_OPTIONS: Array<{ value: LayerClipboardFormat; label: string }> = [
+  { value: 'css', label: 'CSS' },
+  { value: 'html', label: 'HTML' },
+  { value: 'html-css', label: 'HTML+CSS' },
+];
+const LAYER_ANCHOR_OPTIONS: Array<{ anchor: LayerAnchor; label: string }> = [
+  { anchor: 'top-left', label: 'Top left' },
+  { anchor: 'top-center', label: 'Top center' },
+  { anchor: 'top-right', label: 'Top right' },
+  { anchor: 'center-left', label: 'Center left' },
+  { anchor: 'center', label: 'Center' },
+  { anchor: 'center-right', label: 'Center right' },
+  { anchor: 'bottom-left', label: 'Bottom left' },
+  { anchor: 'bottom-center', label: 'Bottom center' },
+  { anchor: 'bottom-right', label: 'Bottom right' },
+];
+
+function LayerAnchorGlyph({ anchor }: { anchor: LayerAnchor }) {
+  return (
+    <span aria-hidden="true" className="grid h-3.5 w-3.5 grid-cols-3 gap-px">
+      {LAYER_ANCHOR_OPTIONS.map((option) => (
+        <span
+          className={clsx(
+            'h-1 w-1 rounded-full border border-border bg-input',
+            option.anchor === anchor && 'border-accent bg-accent',
+          )}
+          key={option.anchor}
+        />
+      ))}
+    </span>
+  );
+}
 
 function PropertiesEmptyActionIcon({ kind }: { kind: PropertiesPanelEmptyAction['kind'] }) {
   if (kind === 'open-file') {
@@ -91,6 +197,7 @@ export function PropertiesPanel() {
   const deleteEffect = useEditorStore((state) => state.deleteEffect);
   const reorderEffect = useEditorStore((state) => state.reorderEffect);
   const setEffectParam = useEditorStore((state) => state.setEffectParam);
+  const resetEffectParams = useEditorStore((state) => state.resetEffectParams);
   const setEffectOpacity = useEditorStore((state) => state.setEffectOpacity);
   const previewEffectOpacity = useEditorStore((state) => state.previewEffectOpacity);
   const beginEffectParamChange = useEditorStore((state) => state.beginEffectParamChange);
@@ -100,9 +207,11 @@ export function PropertiesPanel() {
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
+  const hasSelection = Boolean(document?.selection?.bounds);
   const categories = useMemo(opDefinitionsByCategory, []);
   const [addPopoverOpen, setAddPopoverOpen] = useState(false);
   const [opSearch, setOpSearch] = useState('');
+  const [lookPresetSearch, setLookPresetSearch] = useState('');
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
   const opSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeOpButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -117,6 +226,11 @@ export function PropertiesPanel() {
   const activeVisibleOp = visibleOps.find((op) => op.type === activeOpType) ?? firstVisibleOp;
   const opSearchActive = opSearch.trim().length > 0;
   const opEmptyState = filteredCategories.length === 0 ? opSearchEmptyState(opSearch) : null;
+  const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
+  const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
+  const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
+  const totalLookPresetCount = OP_PRESETS.length + customPresets.length;
+  const lookPresetEmptyState = visibleLookPresetCount === 0 ? effectPresetSearchEmptyState(lookPresetSearch) : null;
   const emptyState = !activeLayer ? propertiesPanelEmptyState(Boolean(document)) : null;
 
   useEffect(() => {
@@ -262,15 +376,9 @@ export function PropertiesPanel() {
         : 'Raster layer';
   const effectCount = activeLayer.effects.length;
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
-  const allEffectsEnabled = effectCount > 0 && enabledEffectCount === effectCount;
-  const noEffectsEnabled = effectCount > 0 && enabledEffectCount === 0;
-  const nextEffectStackEnabled = !allEffectsEnabled;
-  const effectStackToggleLabel = allEffectsEnabled
-    ? 'Bypass effect stack'
-    : noEffectsEnabled
-      ? 'Enable effect stack'
-      : 'Enable disabled nodes';
-  const EffectStackIcon = allEffectsEnabled ? EyeOff : Eye;
+  const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
+  const saveLookMeta = effectPresetSaveMeta(effectCount);
+  const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
 
   return (
     <div className="flex min-h-[520px] flex-col gap-3 p-3">
@@ -281,17 +389,17 @@ export function PropertiesPanel() {
             <div className="text-[10px] uppercase tracking-normal text-muted">{layerKindLabel}</div>
           </div>
           <div className="flex items-center gap-1">
-            <Tooltip content={effectStackToggleLabel} side="bottom">
-              <IconButton
-                active={effectCount > 0 && !allEffectsEnabled}
-                disabled={effectCount === 0}
-                label={effectStackToggleLabel}
-                onClick={() => setEffectStackEnabled(activeLayer.id, nextEffectStackEnabled)}
-                size="sm"
-              >
-                <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
-              </IconButton>
-            </Tooltip>
+            <TooltipIconButton
+              active={effectStackToggle.active}
+              disabled={effectCount === 0}
+              label={effectStackToggle.ariaLabel}
+              onClick={() => setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled)}
+              side="bottom"
+              size="sm"
+              tooltip={effectStackToggle.tooltip}
+            >
+              <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
             <Popover.Root
               open={addPopoverOpen}
               onOpenChange={(open) => {
@@ -431,53 +539,95 @@ export function PropertiesPanel() {
             </Popover.Root>
           </div>
         </div>
-        <div className="flex items-start gap-2 border-b border-border bg-panel px-3 py-1.5">
-          <span className="shrink-0 pt-1 text-[10px] uppercase tracking-normal text-muted">Presets</span>
-          <div className="flex flex-1 flex-wrap gap-1">
-            {OP_PRESETS.map((preset) => (
-              <button
-                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                disabled={!canAddToLayer}
-                key={preset.id}
-                onClick={() => applyPreset(preset.id)}
-                type="button"
-              >
-                {preset.label}
-              </button>
-            ))}
-            {customPresets.map((preset) => (
-              <span
-                className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
-                key={preset.id}
-              >
+        <div className="border-b border-border bg-panel px-3 py-1.5">
+          <div className="flex items-center gap-2">
+            <span className="shrink-0 text-[10px] uppercase tracking-normal text-muted">Presets</span>
+            <SearchInput
+              className="h-7 min-w-0 flex-1"
+              clearLabel="Clear look preset search"
+              countLabel={visibleLookPresetCount.toString() + '/' + totalLookPresetCount.toString()}
+              countTooltip={
+                visibleLookPresetCount.toString() +
+                ' of ' +
+                totalLookPresetCount.toString() +
+                ' look ' +
+                (totalLookPresetCount === 1 ? 'preset' : 'presets') +
+                ' visible'
+              }
+              label="Search look presets"
+              onChange={setLookPresetSearch}
+              onClear={() => setLookPresetSearch('')}
+              placeholder="Search looks..."
+              value={lookPresetSearch}
+            />
+          </div>
+          <div className="mt-1.5 flex flex-1 flex-wrap gap-1">
+            {lookPresetEmptyState ? (
+              <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded border border-dashed border-border bg-input px-2 text-[11px] text-muted">
+                <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{lookPresetEmptyState.body}</span>
                 <button
-                  className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                  disabled={!canAddToLayer}
-                  onClick={() => applyPreset(preset.id)}
+                  className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  onClick={() => setLookPresetSearch('')}
                   type="button"
+                >
+                  {lookPresetEmptyState.actionLabel}
+                </button>
+              </div>
+            ) : null}
+            {filteredBuiltInLookPresets.map((preset) => {
+              const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
+
+              return (
+                <TooltipButton
+                  className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={!canAddToLayer}
+                  key={preset.id}
+                  label={presetMeta.ariaLabel}
+                  onClick={() => applyPreset(preset.id)}
+                  tooltip={presetMeta.tooltip}
                 >
                   {preset.label}
-                </button>
-                <button
-                  aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                  onClick={() => setDeletePresetId(preset.id)}
-                  type="button"
+                </TooltipButton>
+              );
+            })}
+            {filteredCustomLookPresets.map((preset) => {
+              const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
+
+              return (
+                <span
+                  className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
+                  key={preset.id}
                 >
-                  ×
-                </button>
-              </span>
-            ))}
-            <Tooltip content="Save this layer's effect stack as a reusable preset" side="bottom">
-              <button
-                className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-                disabled={activeLayer.effects.length === 0}
-                onClick={openSaveLookDialog}
-                type="button"
-              >
-                + Save look
-              </button>
-            </Tooltip>
+                  <TooltipButton
+                    className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={!canAddToLayer}
+                    label={presetMeta.ariaLabel}
+                    onClick={() => applyPreset(preset.id)}
+                    tooltip={presetMeta.tooltip}
+                  >
+                    {preset.label}
+                  </TooltipButton>
+                  <button
+                    aria-label={'Delete ' + preset.label}
+                    className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                    onClick={() => setDeletePresetId(preset.id)}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+            <TooltipButton
+              className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary"
+              disabled={saveLookMeta.disabled}
+              label={saveLookMeta.ariaLabel}
+              onClick={openSaveLookDialog}
+              tooltip={saveLookMeta.tooltip}
+            >
+              + Save look
+            </TooltipButton>
           </div>
         </div>
         {activeLayer.effects.length === 0 ? (
@@ -541,6 +691,8 @@ export function PropertiesPanel() {
         )}
       </div>
 
+      <LayerPositionSection hasSelection={hasSelection} layer={activeLayer} />
+
       {activeLayer.text ? <TextEditorSection layer={activeLayer} /> : null}
 
       <HistogramStrip histogram={histogram} />
@@ -554,6 +706,7 @@ export function PropertiesPanel() {
           node={selectedNode}
           previewEffectOpacity={previewEffectOpacity}
           previewEffectParam={previewEffectParam}
+          resetEffectParams={resetEffectParams}
           setEffectOpacity={setEffectOpacity}
           setEffectParam={setEffectParam}
         />
@@ -714,8 +867,533 @@ function SaveLayerStylePresetDialog({
   );
 }
 
+function SaveTextStylePresetDialog({
+  name,
+  onNameChange,
+  onOpenChange,
+  onSubmit,
+  open,
+}: {
+  name: string;
+  onNameChange: (name: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  open: boolean;
+}) {
+  const canSave = name.trim().length > 0;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Save Type Style">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (canSave) {
+            onSubmit();
+          }
+        }}
+      >
+        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
+          <span className="text-[11px] text-muted">Name</span>
+          <input
+            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
+        </label>
+        <div className={DIALOG_FOOTER_CLASS}>
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!canSave}
+            type="submit"
+          >
+            Save
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function LayerPositionSection({ hasSelection, layer }: { hasSelection: boolean; layer: Layer }) {
+  const actions = useCanvasActions();
+  const alignLayer = useEditorStore((state) => state.alignLayer);
+  const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
+  const centerLayer = useEditorStore((state) => state.centerLayer);
+  const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
+  const flipLayer = useEditorStore((state) => state.flipLayer);
+  const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
+  const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
+  const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
+  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
+  const setLayerOffset = useEditorStore((state) => state.setLayerOffset);
+  const setLayerRotation = useEditorStore((state) => state.setLayerRotation);
+  const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
+  const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
+  const canvasDisabledReason = layerPositionDisabledReason(layer, 'canvas', hasSelection);
+  const selectionDisabledReason = layerPositionDisabledReason(layer, 'selection', hasSelection);
+  const fitCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection);
+  const fitSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection);
+  const fillCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'fill');
+  const fillSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'fill');
+  const cropCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop');
+  const cropSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'crop');
+  const canvasDisabled = Boolean(canvasDisabledReason);
+  const offsetLabel = Math.round(layer.offset.x).toString() + ', ' + Math.round(layer.offset.y).toString();
+  const sizeLabel = Math.round(layer.size.w).toString() + 'x' + Math.round(layer.size.h).toString();
+  const cssClassName = layerCssClassName(layer.name);
+  const handoffPayload = layerClipboardPayload(handoffFormat, layer);
+  const handoffFormatLabel = LAYER_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'CSS';
+  const copyLayerHandoff = async () => {
+    try {
+      await copyTextToClipboard(handoffPayload.text);
+      actions?.showToast(handoffPayload.successMessage, 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, handoffPayload.errorMessage), 'error');
+    }
+  };
+  const updateOffset = (axis: 'x' | 'y', value: number) => {
+    if (!Number.isFinite(value)) {
+      return;
+    }
+
+    setLayerOffset(layer.id, { ...layer.offset, [axis]: value });
+  };
+  const updateRotation = (degrees: number) => {
+    if (!Number.isFinite(degrees)) {
+      return;
+    }
+
+    setLayerRotation(layer.id, layerRotationRadians(degrees));
+  };
+  const nudgeLayer = (dx: number, dy: number) => {
+    setLayerOffset(layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy });
+  };
+  const centerButton = (target: LayerAlignTarget, label: string, disabledReason: string | null) => (
+    <TooltipButton
+      className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+      disabled={Boolean(disabledReason)}
+      label={label}
+      onClick={() => centerLayer(layer.id, target)}
+      tooltip={disabledReason ?? label}
+    >
+      <AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />
+      {target === 'selection' ? 'Selection' : 'Canvas'}
+    </TooltipButton>
+  );
+  const alignButton = (
+    kind: LayerAlignKind,
+    target: LayerAlignTarget,
+    label: string,
+    icon: ReactNode,
+    disabledReason: string | null,
+  ) => (
+    <TextActionButton
+      disabled={Boolean(disabledReason)}
+      icon={icon}
+      label={label}
+      onClick={() => alignLayer(layer.id, kind, target)}
+      tooltip={disabledReason ?? label}
+    />
+  );
+  const anchorPad = (target: LayerAlignTarget, disabledReason: string | null) => (
+    <div className="min-w-0 rounded border border-border bg-panel p-1.5">
+      <div className="mb-1 truncate text-[10px] uppercase tracking-normal text-muted">
+        {target === 'selection' ? 'Selection Anchor' : 'Canvas Anchor'}
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {LAYER_ANCHOR_OPTIONS.map((option) => {
+          const label = 'Snap layer to ' + (target === 'selection' ? 'selection ' : 'canvas ') + option.label.toLowerCase();
+
+          return (
+            <TextActionButton
+              disabled={Boolean(disabledReason)}
+              icon={<LayerAnchorGlyph anchor={option.anchor} />}
+              key={target + '-' + option.anchor}
+              label={label}
+              onClick={() => snapLayerToAnchor(layer.id, option.anchor, target)}
+              tooltip={disabledReason ?? label}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-2 rounded border border-border bg-input p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-normal text-muted">Layer Position</span>
+        <div className="flex min-w-0 items-center gap-1">
+          <span className="numeric truncate text-[10px] text-muted">
+            {offsetLabel} / {sizeLabel}
+          </span>
+          <Tooltip content={'Copy .' + cssClassName + ' ' + handoffFormatLabel + ' handoff'} side="bottom">
+            <button
+              aria-label={'Copy layer position ' + handoffFormatLabel + ' handoff'}
+              className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => void copyLayerHandoff()}
+              type="button"
+            >
+              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+      <div className="border-t border-border pt-2">
+        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-normal text-muted">Handoff</div>
+            <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">.{cssClassName}</div>
+          </div>
+          <Select
+            label="Layer handoff format"
+            onChange={(value) => setHandoffFormat(value as LayerClipboardFormat)}
+            options={LAYER_HANDOFF_FORMAT_OPTIONS}
+            value={handoffFormat}
+          />
+        </div>
+        <pre
+          aria-label="Layer position handoff preview"
+          className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+        >
+          {handoffPayload.text}
+        </pre>
+        <button
+          className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => void copyLayerHandoff()}
+          type="button"
+        >
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          Copy {handoffFormatLabel}
+        </button>
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <NumberInput
+          disabled={canvasDisabled}
+          disabledTooltip={canvasDisabledReason}
+          label="X"
+          max={99999}
+          min={-99999}
+          onChange={(event) => updateOffset('x', event.currentTarget.valueAsNumber)}
+          step={1}
+          value={Math.round(layer.offset.x)}
+        />
+        <NumberInput
+          disabled={canvasDisabled}
+          disabledTooltip={canvasDisabledReason}
+          label="Y"
+          max={99999}
+          min={-99999}
+          onChange={(event) => updateOffset('y', event.currentTarget.valueAsNumber)}
+          step={1}
+          value={Math.round(layer.offset.y)}
+        />
+        <NumberInput
+          aria-label="Layer rotation degrees"
+          disabled={canvasDisabled}
+          disabledTooltip={canvasDisabledReason}
+          label="Deg"
+          onChange={(event) => updateRotation(event.currentTarget.valueAsNumber)}
+          step={0.1}
+          tooltip="Rotate layer in degrees"
+          value={layerRotationDegrees(layer.rotation)}
+        />
+      </div>
+      <div className="grid grid-cols-[auto_1fr] items-center gap-2">
+        <ToggleGroup
+          items={[
+            { label: '1', value: '1', tooltip: 'Nudge by 1 px' },
+            { label: '10', value: '10', tooltip: 'Nudge by 10 px' },
+          ]}
+          label="Layer nudge step"
+          onValueChange={(value) => setNudgeStep(value === '10' ? 10 : 1)}
+          value={nudgeStep.toString()}
+        />
+        <div className="grid grid-cols-4 gap-1">
+          <TextActionButton
+            disabled={canvasDisabled}
+            icon={<ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />}
+            label={'Nudge layer left ' + nudgeStep.toString() + ' px'}
+            onClick={() => nudgeLayer(-nudgeStep, 0)}
+            tooltip={canvasDisabledReason ?? 'Nudge layer left ' + nudgeStep.toString() + ' px'}
+          />
+          <TextActionButton
+            disabled={canvasDisabled}
+            icon={<ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />}
+            label={'Nudge layer up ' + nudgeStep.toString() + ' px'}
+            onClick={() => nudgeLayer(0, -nudgeStep)}
+            tooltip={canvasDisabledReason ?? 'Nudge layer up ' + nudgeStep.toString() + ' px'}
+          />
+          <TextActionButton
+            disabled={canvasDisabled}
+            icon={<ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />}
+            label={'Nudge layer down ' + nudgeStep.toString() + ' px'}
+            onClick={() => nudgeLayer(0, nudgeStep)}
+            tooltip={canvasDisabledReason ?? 'Nudge layer down ' + nudgeStep.toString() + ' px'}
+          />
+          <TextActionButton
+            disabled={canvasDisabled}
+            icon={<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            label={'Nudge layer right ' + nudgeStep.toString() + ' px'}
+            onClick={() => nudgeLayer(nudgeStep, 0)}
+            tooltip={canvasDisabledReason ?? 'Nudge layer right ' + nudgeStep.toString() + ' px'}
+          />
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={canvasDisabled}
+          label="Rotate layer left 90 degrees"
+          onClick={() => rotateLayerByDegrees(layer.id, -90)}
+          tooltip={canvasDisabledReason ?? 'Rotate layer left 90 degrees'}
+        >
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+          -90
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={canvasDisabled}
+          label="Reset layer transform"
+          onClick={() => resetLayerTransform(layer.id)}
+          tooltip={canvasDisabledReason ?? 'Reset layer position and rotation'}
+        >
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+          Reset
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={canvasDisabled}
+          label="Rotate layer right 90 degrees"
+          onClick={() => rotateLayerByDegrees(layer.id, 90)}
+          tooltip={canvasDisabledReason ?? 'Rotate layer right 90 degrees'}
+        >
+          <RotateCw aria-hidden="true" className="h-3.5 w-3.5" />
+          +90
+        </TooltipButton>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={canvasDisabled}
+          label="Flip layer horizontal"
+          onClick={() => flipLayer(layer.id, 'horizontal')}
+          tooltip={canvasDisabledReason ?? 'Flip layer horizontal'}
+        >
+          <FlipHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+          Flip H
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={canvasDisabled}
+          label="Flip layer vertical"
+          onClick={() => flipLayer(layer.id, 'vertical')}
+          tooltip={canvasDisabledReason ?? 'Flip layer vertical'}
+        >
+          <FlipVertical aria-hidden="true" className="h-3.5 w-3.5" />
+          Flip V
+        </TooltipButton>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(fitCanvasDisabledReason)}
+          label="Fit layer to canvas"
+          onClick={() => fitLayerToBounds(layer.id)}
+          tooltip={fitCanvasDisabledReason ?? 'Fit pixel layer inside the canvas'}
+        >
+          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+          Fit Canvas
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(fitSelectionDisabledReason)}
+          label="Fit layer to selection"
+          onClick={() => fitLayerToBounds(layer.id, 'selection')}
+          tooltip={fitSelectionDisabledReason ?? 'Fit pixel layer inside the selection'}
+        >
+          <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+          Fit Selection
+        </TooltipButton>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(fillCanvasDisabledReason)}
+          label="Fill layer to canvas"
+          onClick={() => fillLayerToBounds(layer.id)}
+          tooltip={fillCanvasDisabledReason ?? 'Fill canvas by cropping this pixel layer'}
+        >
+          <Crop aria-hidden="true" className="h-3.5 w-3.5" />
+          Fill Canvas
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(fillSelectionDisabledReason)}
+          label="Fill layer to selection"
+          onClick={() => fillLayerToBounds(layer.id, 'selection')}
+          tooltip={fillSelectionDisabledReason ?? 'Fill selection by cropping this pixel layer'}
+        >
+          <Crop aria-hidden="true" className="h-3.5 w-3.5" />
+          Fill Selection
+        </TooltipButton>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(cropCanvasDisabledReason)}
+          label="Crop layer to canvas"
+          onClick={() => cropLayerToBounds(layer.id)}
+          tooltip={cropCanvasDisabledReason ?? 'Trim this pixel layer to the canvas bounds'}
+        >
+          <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
+          Crop Canvas
+        </TooltipButton>
+        <TooltipButton
+          className="focus-ring inline-flex h-7 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          disabled={Boolean(cropSelectionDisabledReason)}
+          label="Crop layer to selection"
+          onClick={() => cropLayerToBounds(layer.id, 'selection')}
+          tooltip={cropSelectionDisabledReason ?? 'Trim this pixel layer to the selection bounds'}
+        >
+          <Scissors aria-hidden="true" className="h-3.5 w-3.5" />
+          Crop Selection
+        </TooltipButton>
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        {centerButton('canvas', 'Center layer in canvas', canvasDisabledReason)}
+        {centerButton('selection', 'Center layer in selection', selectionDisabledReason)}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {anchorPad('canvas', canvasDisabledReason)}
+        {anchorPad('selection', selectionDisabledReason)}
+      </div>
+      <div className="grid grid-cols-6 gap-1">
+        {alignButton(
+          'left',
+          'canvas',
+          'Align layer left',
+          <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+        {alignButton(
+          'horizontal-center',
+          'canvas',
+          'Align layer horizontal center',
+          <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+        {alignButton(
+          'right',
+          'canvas',
+          'Align layer right',
+          <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+        {alignButton(
+          'top',
+          'canvas',
+          'Align layer top',
+          <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+        {alignButton(
+          'vertical-center',
+          'canvas',
+          'Align layer vertical center',
+          <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+        {alignButton(
+          'bottom',
+          'canvas',
+          'Align layer bottom',
+          <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
+          canvasDisabledReason,
+        )}
+      </div>
+      <div className="grid grid-cols-6 gap-1">
+        {alignButton(
+          'left',
+          'selection',
+          'Align layer to selection left',
+          <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+        {alignButton(
+          'horizontal-center',
+          'selection',
+          'Align layer to selection horizontal center',
+          <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+        {alignButton(
+          'right',
+          'selection',
+          'Align layer to selection right',
+          <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+        {alignButton(
+          'top',
+          'selection',
+          'Align layer to selection top',
+          <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+        {alignButton(
+          'vertical-center',
+          'selection',
+          'Align layer to selection vertical center',
+          <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+        {alignButton(
+          'bottom',
+          'selection',
+          'Align layer to selection bottom',
+          <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />,
+          selectionDisabledReason,
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TextEditorSection({ layer }: { layer: Layer }) {
+  const actions = useCanvasActions();
+  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
+  const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
+  const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
+  const deleteCustomTextStylePreset = useEditorStore((state) => state.deleteCustomTextStylePreset);
+  const fitTextLayerToBounds = useEditorStore((state) => state.fitTextLayerToBounds);
+  const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
+  const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
+  const saveCurrentTextStyleAsPreset = useEditorStore((state) => state.saveCurrentTextStyleAsPreset);
   const setTextContent = useEditorStore((state) => state.setTextContent);
+  const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
+  const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
+  const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
+  const [saveTextStyleName, setSaveTextStyleName] = useState('Type Style');
+  const [textStyleSearch, setTextStyleSearch] = useState('');
+  const filteredBuiltInTextStylePresets = useMemo(() => filterTextStylePresets(TEXT_STYLE_PRESETS, textStyleSearch), [textStyleSearch]);
+  const filteredCustomTextStylePresets = useMemo(
+    () => filterTextStylePresets(customTextStylePresets, textStyleSearch),
+    [customTextStylePresets, textStyleSearch],
+  );
+  const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
+  const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
+  const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
   const text = layer.text;
 
   if (!text) {
@@ -727,14 +1405,94 @@ function TextEditorSection({ layer }: { layer: Layer }) {
   const maxTextY = Math.max(0, layer.size.h - 1);
   const boldMeta = textStyleToggleMeta('bold', text.bold);
   const italicMeta = textStyleToggleMeta('italic', text.italic);
+  const locked = layer.locked;
+  const textStylePresetPendingDelete = customTextStylePresets.find((preset) => preset.id === deleteTextStylePresetId) ?? null;
+  const handoffPayload = textLayerClipboardPayload(handoffFormat, text, layer.name, layer.size.w, layer.size.h);
+  const handoffDetail = textLayerHandoffDetail(handoffFormat, layer.name);
+  const openSaveTextStyleDialog = () => {
+    setSaveTextStyleName(layer.name.trim() ? layer.name.trim() + ' Type' : 'Type Style');
+    setSaveTextStyleDialogOpen(true);
+  };
+  const submitSaveTextStylePreset = () => {
+    saveCurrentTextStyleAsPreset(saveTextStyleName);
+    setSaveTextStyleDialogOpen(false);
+  };
+  const confirmDeleteTextStylePreset = () => {
+    if (deleteTextStylePresetId) {
+      deleteCustomTextStylePreset(deleteTextStylePresetId);
+      setDeleteTextStylePresetId(null);
+    }
+  };
+  const copyTextFormat = async (format: TextLayerClipboardFormat) => {
+    const payload = textLayerClipboardPayload(format, text, layer.name, layer.size.w, layer.size.h);
+    try {
+      await copyTextToClipboard(payload.text);
+      actions?.showToast(payload.successMessage, 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
+    }
+  };
 
   return (
-    <div className="space-y-2 rounded border border-border bg-input p-3">
+    <>
+      <div className="space-y-2 rounded border border-border bg-input p-3">
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
-        <span className="numeric text-[10px] text-muted">
-          {Math.round(text.x)}, {Math.round(text.y)}
-        </span>
+        <div className="flex items-center gap-1">
+          <Tooltip content="Copy this text layer's content" side="bottom">
+            <button
+              aria-label="Copy text layer content"
+              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => void copyTextFormat('text')}
+              type="button"
+            >
+              <FileText aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Copy this text layer's SVG" side="bottom">
+	            <button
+	              aria-label="Copy text layer SVG"
+	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+	              onClick={() => void copyTextFormat('svg')}
+	              type="button"
+	            >
+              <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Copy this text layer's HTML and CSS" side="bottom">
+	            <button
+	              aria-label="Copy text layer HTML and CSS"
+	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+	              onClick={() => void copyTextFormat('html-css')}
+	              type="button"
+	            >
+              <FileCode2 aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Copy this text layer's HTML" side="bottom">
+	            <button
+	              aria-label="Copy text layer HTML"
+	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+	              onClick={() => void copyTextFormat('html')}
+	              type="button"
+	            >
+              <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Copy this text layer's CSS" side="bottom">
+	            <button
+	              aria-label="Copy text layer CSS"
+	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+	              onClick={() => void copyTextFormat('css')}
+	              type="button"
+	            >
+              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+          <span className="numeric text-[10px] text-muted">
+            {Math.round(text.x)}, {Math.round(text.y)}
+          </span>
+        </div>
       </div>
       <textarea
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
@@ -742,7 +1500,71 @@ function TextEditorSection({ layer }: { layer: Layer }) {
         spellCheck={false}
         value={text.content}
       />
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-5 gap-1">
+        <TextActionButton
+          disabled={locked}
+          icon={<AlignCenter aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Center text in canvas"
+          onClick={() => centerTextLayer(layer.id)}
+          tooltip={locked ? 'Unlock the text layer to center it' : 'Center rendered text in the canvas'}
+        />
+        <TextActionButton
+          disabled={locked}
+          icon={<Sparkles aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Fit text to canvas"
+          onClick={() => fitTextLayerToBounds(layer.id)}
+          tooltip={locked ? 'Unlock the text layer to fit it' : 'Fit rendered text inside the canvas'}
+        />
+        <TextActionButton
+          disabled={locked}
+          icon={<SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Fit text to canvas width"
+          onClick={() => fitTextLayerToWidth(layer.id)}
+          tooltip={locked ? 'Unlock the text layer to fit it' : 'Scale rendered text to the canvas width'}
+        />
+        <TextActionButton
+          icon={<Search aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Text to selection"
+          onClick={() => textLayerToSelection(layer.id)}
+          tooltip="Convert rendered text alpha into a live selection"
+        />
+        <TextActionButton
+          disabled={locked}
+          icon={<Layers aria-hidden="true" className="h-3.5 w-3.5" />}
+          label="Rasterize text layer"
+          onClick={() => rasterizeTextLayer(layer.id)}
+          tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
+	        />
+	      </div>
+	      <div className="border-t border-border pt-2">
+	        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+	          <div className="min-w-0">
+	            <div className="text-[10px] uppercase tracking-normal text-muted">Handoff</div>
+            <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">{handoffDetail}</div>
+	          </div>
+	          <Select
+	            label="Text handoff format"
+	            onChange={(value) => setHandoffFormat(value as TextLayerClipboardFormat)}
+	            options={TEXT_HANDOFF_FORMAT_OPTIONS}
+	            value={handoffFormat}
+	          />
+	        </div>
+	        <pre
+	          aria-label="Text handoff preview"
+	          className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+	        >
+	          {handoffPayload.text}
+	        </pre>
+	        <button
+	          className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+	          onClick={() => void copyTextFormat(handoffFormat)}
+	          type="button"
+	        >
+	          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+	          Copy {TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet'}
+	        </button>
+	      </div>
+	      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
         <Select label="Font" onChange={(value) => update({ fontFamily: value })} options={TEXT_FONT_OPTIONS} value={text.fontFamily} />
       </div>
@@ -782,6 +1604,16 @@ function TextEditorSection({ layer }: { layer: Layer }) {
           value={Math.round(text.lineHeight * 100) / 100}
         />
       </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Track"
+          max={80}
+          min={-20}
+          onChange={(event) => update({ letterSpacing: event.currentTarget.valueAsNumber })}
+          step={0.5}
+          value={Math.round(text.letterSpacing * 10) / 10}
+        />
+      </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
         <ToggleGroup
@@ -817,7 +1649,218 @@ function TextEditorSection({ layer }: { layer: Layer }) {
           tooltip={italicMeta.tooltip}
         />
       </div>
-    </div>
+      <div className="border-t border-border pt-2">
+        <div className="mb-1.5 flex items-center gap-2">
+          <span className="text-[10px] uppercase tracking-normal text-muted">Type Styles</span>
+          <SearchInput
+            className="h-7 min-w-0 flex-1"
+            clearLabel="Clear Type Style search"
+            countLabel={visibleTextStylePresetCount.toString() + '/' + totalTextStylePresetCount.toString()}
+            countTooltip={
+              visibleTextStylePresetCount.toString() +
+              ' of ' +
+              totalTextStylePresetCount.toString() +
+              ' Type ' +
+              (totalTextStylePresetCount === 1 ? 'Style' : 'Styles') +
+              ' visible'
+            }
+            label="Search Type Styles"
+            onChange={setTextStyleSearch}
+            onClear={() => setTextStyleSearch('')}
+            placeholder="Search Type Styles..."
+            value={textStyleSearch}
+          />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {textStylePresetEmptyState ? (
+            <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded border border-dashed border-border bg-panel px-2 text-[11px] text-muted">
+              <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{textStylePresetEmptyState.body}</span>
+              <button
+                className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={() => setTextStyleSearch('')}
+                type="button"
+              >
+                {textStylePresetEmptyState.actionLabel}
+              </button>
+            </div>
+          ) : null}
+          {filteredBuiltInTextStylePresets.map((preset) => {
+            const presetMeta = textStylePresetButtonMeta(preset);
+
+            return (
+              <TooltipButton
+                className="focus-ring h-6 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                key={preset.id}
+                label={presetMeta.ariaLabel}
+                onClick={() => applyTextStylePreset(preset.id)}
+                tooltip={presetMeta.tooltip}
+              >
+                {preset.label}
+              </TooltipButton>
+            );
+          })}
+          {filteredCustomTextStylePresets.map((preset) => {
+            const presetMeta = textStylePresetButtonMeta(preset);
+
+            return (
+            <span
+              className="inline-flex h-6 items-center rounded border border-accent-muted bg-panel text-[11px] text-secondary"
+              key={preset.id}
+            >
+              <TooltipButton
+                className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
+                label={presetMeta.ariaLabel}
+                onClick={() => applyTextStylePreset(preset.id)}
+                tooltip={presetMeta.tooltip}
+              >
+                {preset.label}
+              </TooltipButton>
+              <button
+                aria-label={'Delete ' + preset.label}
+                className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                onClick={() => setDeleteTextStylePresetId(preset.id)}
+                type="button"
+              >
+                ×
+              </button>
+            </span>
+            );
+          })}
+          <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
+            <button
+              className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary"
+              onClick={openSaveTextStyleDialog}
+              type="button"
+            >
+              + Save Type
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+      </div>
+      <SaveTextStylePresetDialog
+        name={saveTextStyleName}
+        onNameChange={setSaveTextStyleName}
+        onOpenChange={setSaveTextStyleDialogOpen}
+        onSubmit={submitSaveTextStylePreset}
+        open={saveTextStyleDialogOpen}
+      />
+      <ConfirmDialog
+        body={
+          textStylePresetPendingDelete
+            ? 'Delete the custom type style "' + textStylePresetPendingDelete.label + '"? This removes it from local storage.'
+            : 'Delete this custom type style? This removes it from local storage.'
+        }
+        confirmLabel="Delete Preset"
+        onConfirm={confirmDeleteTextStylePreset}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTextStylePresetId(null);
+          }
+        }}
+        open={deleteTextStylePresetId !== null}
+        title="Delete Type Style"
+      />
+    </>
+  );
+}
+
+function TextActionButton({
+  disabled,
+  icon,
+  label,
+  onClick,
+  tooltip,
+}: {
+  disabled?: boolean;
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  const className = clsx(
+    'focus-ring grid h-7 place-items-center rounded border border-border bg-panel text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+    disabled && 'cursor-not-allowed opacity-40 hover:bg-panel hover:text-secondary',
+  );
+
+  if (disabled) {
+    return (
+      <Tooltip content={tooltip} side="bottom">
+        <span
+          aria-disabled="true"
+          aria-label={label}
+          className={className}
+          role="button"
+          tabIndex={0}
+        >
+          {icon}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-label={label}
+        className={className}
+        onClick={onClick}
+        type="button"
+      >
+        {icon}
+      </button>
+    </Tooltip>
+  );
+}
+
+function TooltipButton({
+  children,
+  className,
+  disabled = false,
+  label,
+  onClick,
+  tooltip,
+}: {
+  children: ReactNode;
+  className: string;
+  disabled?: boolean;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  const controlClassName = clsx(
+    className,
+    disabled && 'cursor-not-allowed opacity-40 hover:border-border hover:text-muted',
+  );
+
+  if (disabled) {
+    return (
+      <Tooltip content={tooltip} side="bottom">
+        <span
+          aria-disabled="true"
+          aria-label={label}
+          className={controlClassName}
+          role="button"
+          tabIndex={0}
+        >
+          {children}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip content={tooltip} side="bottom">
+      <button
+        aria-label={label}
+        className={controlClassName}
+        onClick={onClick}
+        type="button"
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }
 
@@ -952,27 +1995,31 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const [deleteStylePresetId, setDeleteStylePresetId] = useState<string | null>(null);
   const [styleAddPopoverOpen, setStyleAddPopoverOpen] = useState(false);
   const [styleSearch, setStyleSearch] = useState('');
+  const [stylePresetSearch, setStylePresetSearch] = useState('');
   const [activeStyleType, setActiveStyleType] = useState<LayerStyleType | null>(null);
   const styleSearchInputRef = useRef<HTMLInputElement | null>(null);
   const activeStyleButtonRef = useRef<HTMLButtonElement | null>(null);
   const styles = layer.styles ?? [];
   const styleCount = styles.length;
+  const saveStyleMeta = layerStylePresetSaveMeta(styleCount);
   const enabledStyleCount = styles.filter((style) => style.enabled).length;
-  const allStylesEnabled = styleCount > 0 && enabledStyleCount === styleCount;
-  const noStylesEnabled = styleCount > 0 && enabledStyleCount === 0;
-  const nextLayerStylesEnabled = !allStylesEnabled;
-  const layerStylesToggleLabel = allStylesEnabled
-    ? 'Bypass layer effects'
-    : noStylesEnabled
-      ? 'Enable layer effects'
-      : 'Enable disabled layer effects';
-  const LayerStylesToggleIcon = allStylesEnabled ? EyeOff : Eye;
+  const layerStylesToggle = layerStyleStackToggleMeta(layer.name, styleCount, enabledStyleCount);
+  const LayerStylesToggleIcon = layerStylesToggle.nextEnabled ? Eye : EyeOff;
   const styleOptions = useMemo(layerStyleAddOptions, []);
   const filteredStyleOptions = useMemo(() => filterLayerStyleOptions(styleOptions, styleSearch), [styleOptions, styleSearch]);
   const firstVisibleStyle = firstLayerStyleOption(filteredStyleOptions);
   const activeVisibleStyle = filteredStyleOptions.find((option) => option.type === activeStyleType) ?? firstVisibleStyle;
   const styleSearchActive = styleSearch.trim().length > 0;
   const styleEmptyState = filteredStyleOptions.length === 0 ? layerStyleSearchEmptyState(styleSearch) : null;
+  const filteredBuiltInLayerStylePresets = useMemo(() => filterLayerStylePresets(LAYER_STYLE_PRESETS, stylePresetSearch), [stylePresetSearch]);
+  const filteredCustomLayerStylePresets = useMemo(
+    () => filterLayerStylePresets(customLayerStylePresets, stylePresetSearch),
+    [customLayerStylePresets, stylePresetSearch],
+  );
+  const visibleLayerStylePresetCount = filteredBuiltInLayerStylePresets.length + filteredCustomLayerStylePresets.length;
+  const totalLayerStylePresetCount = LAYER_STYLE_PRESETS.length + customLayerStylePresets.length;
+  const layerStylePresetEmptyState =
+    visibleLayerStylePresetCount === 0 ? layerStylePresetSearchEmptyState(stylePresetSearch) : null;
   const stylePresetPendingDelete = customLayerStylePresets.find((preset) => preset.id === deleteStylePresetId) ?? null;
   useEffect(() => {
     if (!styleAddPopoverOpen) {
@@ -1049,18 +2096,18 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">Layer Effects</span>
         <div className="flex items-center gap-1">
-          <Tooltip content={layerStylesToggleLabel} side="bottom">
-            <IconButton
-              active={styleCount > 0 && !allStylesEnabled}
-              className="h-6 w-6"
-              disabled={styleCount === 0}
-              label={layerStylesToggleLabel}
-              onClick={() => setLayerStylesEnabled(layer.id, nextLayerStylesEnabled)}
-              size="sm"
-            >
-              <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
-            </IconButton>
-          </Tooltip>
+          <TooltipIconButton
+            active={layerStylesToggle.active}
+            className="h-6 w-6"
+            disabled={styleCount === 0}
+            label={layerStylesToggle.ariaLabel}
+            onClick={() => setLayerStylesEnabled(layer.id, layerStylesToggle.nextEnabled)}
+            side="bottom"
+            size="sm"
+            tooltip={layerStylesToggle.tooltip}
+          >
+            <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
+          </TooltipIconButton>
           <Popover.Root
             open={styleAddPopoverOpen}
             onOpenChange={(open) => {
@@ -1176,49 +2223,90 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
         </div>
       </div>
 
+      <SearchInput
+        className="h-7"
+        clearLabel="Clear layer effects preset search"
+        countLabel={visibleLayerStylePresetCount.toString() + '/' + totalLayerStylePresetCount.toString()}
+        countTooltip={
+          visibleLayerStylePresetCount.toString() +
+          ' of ' +
+          totalLayerStylePresetCount.toString() +
+          ' layer effects ' +
+          (totalLayerStylePresetCount === 1 ? 'preset' : 'presets') +
+          ' visible'
+        }
+        label="Search layer effects presets"
+        onChange={setStylePresetSearch}
+        onClear={() => setStylePresetSearch('')}
+        placeholder="Search FX presets..."
+        value={stylePresetSearch}
+      />
+
       <div className="flex flex-wrap gap-1">
-        {LAYER_STYLE_PRESETS.map((preset) => (
-          <button
-            className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            key={preset.id}
-            onClick={() => applyLayerStylePreset(preset.id)}
-            type="button"
-          >
-            {preset.label}
-          </button>
-        ))}
-        {customLayerStylePresets.map((preset) => (
-          <span
-            className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
-            key={preset.id}
-          >
+        {layerStylePresetEmptyState ? (
+          <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded border border-dashed border-border bg-input px-2 text-[11px] text-muted">
+            <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{layerStylePresetEmptyState.body}</span>
             <button
-              className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
-              onClick={() => applyLayerStylePreset(preset.id)}
+              className="focus-ring h-5 rounded px-1.5 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => setStylePresetSearch('')}
               type="button"
+            >
+              {layerStylePresetEmptyState.actionLabel}
+            </button>
+          </div>
+        ) : null}
+        {filteredBuiltInLayerStylePresets.map((preset) => {
+          const presetMeta = layerStylePresetButtonMeta(preset);
+
+          return (
+            <TooltipButton
+              className="focus-ring h-6 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              key={preset.id}
+              label={presetMeta.ariaLabel}
+              onClick={() => applyLayerStylePreset(preset.id)}
+              tooltip={presetMeta.tooltip}
             >
               {preset.label}
-            </button>
-            <button
-              aria-label={'Delete ' + preset.label}
-              className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
-              onClick={() => setDeleteStylePresetId(preset.id)}
-              type="button"
+            </TooltipButton>
+          );
+        })}
+        {filteredCustomLayerStylePresets.map((preset) => {
+          const presetMeta = layerStylePresetButtonMeta(preset);
+
+          return (
+            <span
+              className="inline-flex h-6 items-center rounded border border-accent-muted bg-input text-[11px] text-secondary"
+              key={preset.id}
             >
-              ×
-            </button>
-          </span>
-        ))}
-        <Tooltip content="Save this layer's effects as a reusable preset" side="bottom">
-          <button
-            className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={styleCount === 0}
-            onClick={openSaveStyleDialog}
-            type="button"
-          >
-            + Save FX
-          </button>
-        </Tooltip>
+              <TooltipButton
+                className="focus-ring h-full rounded-l pl-2 pr-1 text-accent transition-colors duration-150 ease-pro hover:text-primary"
+                label={presetMeta.ariaLabel}
+                onClick={() => applyLayerStylePreset(preset.id)}
+                tooltip={presetMeta.tooltip}
+              >
+                {preset.label}
+              </TooltipButton>
+              <button
+                aria-label={'Delete ' + preset.label}
+                className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                onClick={() => setDeleteStylePresetId(preset.id)}
+                type="button"
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+        <TooltipButton
+          className="focus-ring h-6 rounded border border-dashed border-border px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:border-accent hover:text-primary"
+          disabled={saveStyleMeta.disabled}
+          label={saveStyleMeta.ariaLabel}
+          onClick={openSaveStyleDialog}
+          tooltip={saveStyleMeta.tooltip}
+        >
+          + Save FX
+        </TooltipButton>
       </div>
 
       {styles.length === 0 ? (
@@ -1486,6 +2574,7 @@ interface NodeEditorProps {
   node: AdjustmentNode;
   previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
+  resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
 }
@@ -1498,6 +2587,7 @@ function NodeEditor({
   node,
   previewEffectOpacity,
   previewEffectParam,
+  resetEffectParams,
   setEffectOpacity,
   setEffectParam,
 }: NodeEditorProps) {
@@ -1510,9 +2600,20 @@ function NodeEditor({
 
   return (
     <div className="min-h-0 rounded border border-border bg-input">
-      <div className="border-b border-border bg-panel-raised px-3 py-2">
-        <div className="text-[12px] font-medium text-primary">{definition.label}</div>
-        <div className="text-[10px] uppercase tracking-normal text-muted">{definition.category}</div>
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-panel-raised px-3 py-2">
+        <div className="min-w-0">
+          <div className="truncate text-[12px] font-medium text-primary">{definition.label}</div>
+          <div className="text-[10px] uppercase tracking-normal text-muted">{definition.category}</div>
+        </div>
+        <TooltipIconButton
+          label={'Reset ' + definition.label + ' to defaults'}
+          onClick={() => resetEffectParams(layerId, node.id)}
+          side="left"
+          size="sm"
+          tooltip="Reset to defaults"
+        >
+          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
       </div>
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-center justify-between text-[11px] text-muted">
@@ -1659,7 +2760,20 @@ function ScalarSliderControl({ begin, commit, spec, value, onPreview, onSet }: S
     <div className="space-y-1">
       <div className="flex items-center justify-between text-[11px] text-muted">
         <span>{spec.label}</span>
-        <span className="numeric text-secondary">{formatNumber(value)}{spec.suffix ?? ''}</span>
+        <ScrubValue
+          begin={begin}
+          className="-mr-1"
+          commit={commit}
+          defaultValue={typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined}
+          format={formatNumber}
+          label={spec.label}
+          max={spec.max}
+          min={spec.min}
+          preview={onPreview}
+          step={spec.step}
+          suffix={spec.suffix ?? ''}
+          value={value}
+        />
       </div>
       <div className="grid grid-cols-[1fr_68px] items-center gap-2" onPointerDown={begin}>
         <Slider label={spec.label} max={spec.max} min={spec.min} onChange={onPreview} onCommit={commit} step={spec.step} value={value} />
@@ -1704,11 +2818,26 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
           }
         };
 
+        const entryDefault = Array.isArray(spec.defaultValue) && typeof spec.defaultValue[index] === 'number'
+          ? (spec.defaultValue[index] as number)
+          : undefined;
+
         return (
           <div className="space-y-1" key={label}>
             <div className="flex justify-between text-[10px] text-muted">
               <span>{label}</span>
-              <span className="numeric text-secondary">{formatNumber(entry)}</span>
+              <ScrubValue
+                begin={begin}
+                commit={commit}
+                defaultValue={entryDefault}
+                format={formatNumber}
+                label={label}
+                max={spec.max}
+                min={spec.min}
+                preview={(next) => update(next, true)}
+                step={spec.step}
+                value={entry}
+              />
             </div>
             <div className="grid grid-cols-[1fr_62px] items-center gap-2" onPointerDown={begin}>
               <Slider label={spec.label + ' ' + label} max={spec.max} min={spec.min} onChange={(next) => update(next, true)} onCommit={commit} step={spec.step} value={entry} />
@@ -1928,27 +3057,82 @@ function DualSlider({ label, max, min, onChange, onCommit, step, values }: DualS
   );
 }
 
+const HISTOGRAM_CHANNEL_ITEMS = [
+  { value: 'value', label: 'RGB' },
+  { value: 'red', label: 'R' },
+  { value: 'green', label: 'G' },
+  { value: 'blue', label: 'B' },
+];
+
+const HISTOGRAM_SOLO_COLORS: Record<string, { fill: string; stroke: string }> = {
+  red: { fill: 'rgba(239,68,68,0.24)', stroke: 'rgba(248,113,113,0.95)' },
+  green: { fill: 'rgba(34,197,94,0.22)', stroke: 'rgba(74,222,128,0.95)' },
+  blue: { fill: 'rgba(59,130,246,0.26)', stroke: 'rgba(96,165,250,0.98)' },
+};
+
 function HistogramStrip({ histogram }: { histogram: HistogramData | null }) {
+  const [channel, setChannel] = useState<CurveChannel | LevelsChannel>('value');
+  const [logScale, setLogScale] = useState(false);
+
   return (
     <div className="rounded border border-border bg-input p-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <ToggleGroup
+          items={HISTOGRAM_CHANNEL_ITEMS}
+          label="Histogram channel"
+          onValueChange={(value) => setChannel(value as CurveChannel | LevelsChannel)}
+          value={channel}
+        />
+        <ToggleGroup
+          items={[
+            { value: 'lin', label: 'Lin', tooltip: 'Linear scale' },
+            { value: 'log', label: 'Log', tooltip: 'Log scale — reveals detail hidden under tall spikes' },
+          ]}
+          label="Histogram scale"
+          onValueChange={(value) => setLogScale(value === 'log')}
+          value={logScale ? 'log' : 'lin'}
+        />
+      </div>
       <div className="mb-1 flex justify-between text-[11px] text-muted">
         <span>Histogram</span>
         <span className="numeric">{histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'No sample'}</span>
       </div>
-      <HistogramGraph channel="value" histogram={histogram} />
+      <HistogramGraph channel={channel} histogram={histogram} logScale={logScale} solo={channel !== 'value'} />
     </div>
   );
 }
 
-function HistogramGraph({ channel, histogram }: { channel: CurveChannel | LevelsChannel; histogram: HistogramData | null }) {
+function HistogramGraph({
+  channel,
+  histogram,
+  logScale = false,
+  solo = false,
+}: {
+  channel: CurveChannel | LevelsChannel;
+  histogram: HistogramData | null;
+  logScale?: boolean;
+  solo?: boolean;
+}) {
   return (
     <svg className="h-14 w-full rounded border border-border bg-input" preserveAspectRatio="none" viewBox="0 0 256 56">
-      <HistogramSvg channel={channel} histogram={histogram} height={56} />
+      <HistogramSvg channel={channel} height={56} histogram={histogram} logScale={logScale} solo={solo} />
     </svg>
   );
 }
 
-function HistogramSvg({ channel, height, histogram }: { channel: CurveChannel | LevelsChannel; height: number; histogram: HistogramData | null }) {
+function HistogramSvg({
+  channel,
+  height,
+  histogram,
+  logScale = false,
+  solo = false,
+}: {
+  channel: CurveChannel | LevelsChannel;
+  height: number;
+  histogram: HistogramData | null;
+  logScale?: boolean;
+  solo?: boolean;
+}) {
   if (!histogram || histogram.max <= 0) {
     return (
       <>
@@ -1958,14 +3142,28 @@ function HistogramSvg({ channel, height, histogram }: { channel: CurveChannel | 
     );
   }
 
+  // Solo mode isolates one channel in its own colour; otherwise show the RGB
+  // overlay with the selected channel's line on top (the curve/levels editors).
+  if (solo && channel !== 'value') {
+    const values = channelHistogram(histogram, channel);
+    const color = HISTOGRAM_SOLO_COLORS[channel] ?? { fill: 'rgba(236,236,240,0.16)', stroke: 'rgba(236,236,240,0.85)' };
+
+    return (
+      <>
+        <path d={histogramArea(values, histogram.max, height, logScale)} fill={color.fill} />
+        <path d={histogramLine(values, histogram.max, height, logScale)} fill="none" stroke={color.stroke} strokeWidth="1.4" />
+      </>
+    );
+  }
+
   const main = channelHistogram(histogram, channel);
 
   return (
     <>
-      <path d={histogramArea(histogram.red, histogram.max, height)} fill="rgba(239,68,68,0.18)" />
-      <path d={histogramArea(histogram.green, histogram.max, height)} fill="rgba(34,197,94,0.14)" />
-      <path d={histogramArea(histogram.blue, histogram.max, height)} fill="rgba(59,130,246,0.18)" />
-      <path d={histogramLine(main, histogram.max, height)} fill="none" stroke="rgba(236,236,240,0.72)" strokeWidth="1.4" />
+      <path d={histogramArea(histogram.red, histogram.max, height, logScale)} fill="rgba(239,68,68,0.18)" />
+      <path d={histogramArea(histogram.green, histogram.max, height, logScale)} fill="rgba(34,197,94,0.14)" />
+      <path d={histogramArea(histogram.blue, histogram.max, height, logScale)} fill="rgba(59,130,246,0.18)" />
+      <path d={histogramLine(main, histogram.max, height, logScale)} fill="none" stroke="rgba(236,236,240,0.72)" strokeWidth="1.4" />
     </>
   );
 }
@@ -1977,12 +3175,20 @@ function channelHistogram(histogram: HistogramData, channel: CurveChannel | Leve
   return histogram.luminance;
 }
 
-function histogramArea(values: Uint32Array, max: number, height: number): string {
+function histogramNorm(value: number, max: number, log: boolean): number {
+  if (max <= 0) {
+    return 0;
+  }
+
+  return log ? Math.log1p(value) / Math.log1p(max) : value / max;
+}
+
+function histogramArea(values: Uint32Array, max: number, height: number, log = false): string {
   const parts = ['M0 ' + height.toString()];
 
   for (let index = 0; index < values.length; index += 1) {
     const x = (index / (values.length - 1)) * 256;
-    const y = height - ((values[index] ?? 0) / max) * height;
+    const y = height - histogramNorm(values[index] ?? 0, max, log) * height;
     parts.push('L' + x.toFixed(2) + ' ' + y.toFixed(2));
   }
 
@@ -1990,12 +3196,12 @@ function histogramArea(values: Uint32Array, max: number, height: number): string
   return parts.join(' ');
 }
 
-function histogramLine(values: Uint32Array, max: number, height: number): string {
+function histogramLine(values: Uint32Array, max: number, height: number, log = false): string {
   const parts: string[] = [];
 
   for (let index = 0; index < values.length; index += 1) {
     const x = (index / (values.length - 1)) * 256;
-    const y = height - ((values[index] ?? 0) / max) * height;
+    const y = height - histogramNorm(values[index] ?? 0, max, log) * height;
     parts.push((index === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2));
   }
 

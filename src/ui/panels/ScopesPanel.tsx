@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useEditorStore } from '@/state/editorStore';
-import { buildLumaWaveform, buildRgbParade, buildVectorscope, type ScopeImage } from '@/lib/scopes';
-import { ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
+import { Copy } from 'lucide-react';
 
-type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  buildLumaWaveform,
+  buildRgbParade,
+  buildVectorscope,
+  scopeSampleMeta,
+  type ScopeImage,
+  type ScopeMode,
+  type ScopeSampleMeta,
+} from '@/lib/scopes';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ToggleGroup, Tooltip, TooltipIconButton, type ToggleGroupItem } from '@/ui/primitives';
 
 // Native scope resolutions. The composite is sampled at SAMPLE_MAX_EDGE and the
 // scope is drawn at these sizes, then CSS-scaled to the panel width.
@@ -38,10 +48,12 @@ function buildScope(mode: ScopeMode, sample: { width: number; height: number; da
 }
 
 export function ScopesPanel() {
+  const actions = useCanvasActions();
   const bridge = useEditorStore((state) => state.resourceBridge);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const [mode, setMode] = useState<ScopeMode>('waveform');
+  const [sampleMeta, setSampleMeta] = useState<ScopeSampleMeta | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -54,6 +66,7 @@ export function ScopesPanel() {
     const context = canvas.getContext('2d');
 
     if (!context || !bridge || !hasDocument) {
+      setSampleMeta(null);
       return undefined;
     }
 
@@ -67,10 +80,12 @@ export function ScopesPanel() {
       const sample = bridge.captureCompositeSample(SAMPLE_MAX_EDGE);
 
       if (!sample || sample.width === 0 || sample.height === 0) {
+        setSampleMeta(null);
         return;
       }
 
       const image = buildScope(mode, sample);
+      setSampleMeta(scopeSampleMeta(mode, sample.width, sample.height, image.width, image.height));
 
       if (canvas.width !== image.width || canvas.height !== image.height) {
         canvas.width = image.width;
@@ -88,6 +103,18 @@ export function ScopesPanel() {
     };
   }, [bridge, revision, mode, hasDocument]);
 
+  const copyScopeSampleSummary = () => {
+    if (!sampleMeta) {
+      return;
+    }
+
+    void copyTextToClipboard(sampleMeta.summaryText)
+      .then(() => actions?.showToast('Copied scope sample summary.', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy scope sample summary.'), 'error');
+      });
+  };
+
   return (
     <div className="flex flex-col gap-2 p-2">
       <ToggleGroup items={MODE_ITEMS} label="Scope type" onValueChange={(value) => setMode(value as ScopeMode)} value={mode} />
@@ -100,6 +127,30 @@ export function ScopesPanel() {
           </div>
         )}
       </div>
+      {sampleMeta ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+          <Tooltip content={sampleMeta.tooltip} side="bottom">
+            <div
+              aria-label={sampleMeta.ariaLabel}
+              className="focus-ring flex h-7 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary"
+              tabIndex={0}
+            >
+              <span className="numeric truncate">{sampleMeta.label}</span>
+              <span className="numeric shrink-0 text-muted">{sampleMeta.detailLabel}</span>
+            </div>
+          </Tooltip>
+          <TooltipIconButton
+            className="h-7 w-7"
+            label="Copy scope sample summary"
+            onClick={copyScopeSampleSummary}
+            side="bottom"
+            size="sm"
+            tooltip="Copy scope sample summary"
+          >
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      ) : null}
       {hasDocument ? <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p> : null}
     </div>
   );

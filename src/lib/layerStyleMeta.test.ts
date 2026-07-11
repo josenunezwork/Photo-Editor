@@ -1,21 +1,64 @@
 import { describe, expect, it } from 'vitest';
 
 import { createLayerStyle } from '@/model/Layer';
+import { getLayerStylePreset, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
 import {
   LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
   filterLayerStyleOptions,
+  filterLayerStylePresets,
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
   layerStyleOpacityPercent,
+  layerStylePresetSaveMeta,
+  layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
+  layerStyleStackToggleMeta,
+  type LayerStylePresetSearchPreset,
 } from './layerStyleMeta';
 
 describe('LAYER_STYLE_LABELS', () => {
   it('exposes human labels for layer style types', () => {
     expect(LAYER_STYLE_LABELS['bevel-emboss']).toBe('Bevel & Emboss');
+  });
+});
+
+describe('layerStylePresetButtonMeta', () => {
+  it('describes single-style presets', () => {
+    const preset = getLayerStylePreset('soft-shadow');
+    if (!preset) {
+      throw new Error('Expected Soft Shadow preset');
+    }
+
+    expect(layerStylePresetButtonMeta(preset)).toEqual({
+      ariaLabel: 'Apply Soft Shadow layer effects preset, 1 editable layer effect',
+      tooltip: 'Apply Soft Shadow - appends 1 editable layer effect to the active layer',
+    });
+  });
+
+  it('describes multi-style presets', () => {
+    const preset = getLayerStylePreset('frosted-glass');
+    if (!preset) {
+      throw new Error('Expected Frosted Glass preset');
+    }
+
+    expect(layerStylePresetButtonMeta(preset)).toEqual({
+      ariaLabel: 'Apply Frosted Glass layer effects preset, 3 editable layer effects',
+      tooltip: 'Apply Frosted Glass - appends 3 editable layer effects to the active layer',
+    });
+  });
+
+  it('includes the Gold Foil metallic title preset', () => {
+    const preset = getLayerStylePreset('gold-foil');
+    expect(preset?.label).toBe('Gold Foil');
+    expect(preset?.styles.map((style) => style.type)).toEqual([
+      'gradient-overlay',
+      'bevel-emboss',
+      'inner-shadow',
+      'drop-shadow',
+    ]);
   });
 });
 
@@ -140,5 +183,105 @@ describe('layerStyleMetaText', () => {
     style.params.size = 18;
 
     expect(layerStyleMetaText(style)).toBe('60% · 18 px size · Disabled');
+  });
+});
+
+describe('layerStylePresetSaveMeta', () => {
+  it('explains why empty layer-effect stacks cannot be saved', () => {
+    expect(layerStylePresetSaveMeta(0)).toEqual({
+      ariaLabel: 'Add a layer effect before saving an FX preset',
+      disabled: true,
+      tooltip: 'Add a layer effect before saving a reusable FX preset',
+    });
+  });
+
+  it('describes saving a populated layer-effect stack', () => {
+    expect(layerStylePresetSaveMeta(2)).toEqual({
+      ariaLabel: 'Save 2 layer effects as an FX preset',
+      disabled: false,
+      tooltip: 'Save 2 layer effects from this layer as a reusable FX preset',
+    });
+  });
+});
+
+describe('filterLayerStylePresets', () => {
+  const presets: LayerStylePresetSearchPreset[] = [
+    {
+      label: 'Soft Shadow',
+      styles: [{ type: 'drop-shadow' }],
+    },
+    {
+      label: 'Gold Foil',
+      styles: [{ type: 'gradient-overlay' }, { type: 'bevel-emboss' }, { type: 'inner-shadow' }, { type: 'drop-shadow' }],
+    },
+    {
+      label: 'Neon Glow',
+      styles: [{ type: 'outer-glow' }, { type: 'stroke' }],
+    },
+  ];
+
+  it('returns a defensive list for blank searches', () => {
+    const filtered = filterLayerStylePresets(presets, '   ');
+
+    expect(filtered).toEqual(presets);
+    expect(filtered).not.toBe(presets);
+  });
+
+  it('matches preset labels and editable effect counts', () => {
+    expect(filterLayerStylePresets(presets, 'gold').map((preset) => preset.label)).toEqual(['Gold Foil']);
+    expect(filterLayerStylePresets(presets, '4 effects').map((preset) => preset.label)).toEqual(['Gold Foil']);
+  });
+
+  it('matches nested layer-style labels and ids', () => {
+    expect(filterLayerStylePresets(presets, 'bevel').map((preset) => preset.label)).toEqual(['Gold Foil']);
+    expect(filterLayerStylePresets(presets, 'shadow').map((preset) => preset.label)).toEqual(['Soft Shadow', 'Gold Foil']);
+    expect(filterLayerStylePresets(presets, 'outer-glow').map((preset) => preset.label)).toEqual(['Neon Glow']);
+  });
+
+  it('builds an actionable empty state for active searches', () => {
+    expect(layerStylePresetSearchEmptyState('   ')).toBeNull();
+    expect(layerStylePresetSearchEmptyState('  pearl  ')).toEqual({
+      actionLabel: 'Clear search',
+      body: 'No layer effects presets match "pearl". Clear search to show every FX preset.',
+      title: 'No matching FX presets',
+    });
+  });
+});
+
+describe('layerStyleStackToggleMeta', () => {
+  it('explains the disabled no-layer-effects state', () => {
+    expect(layerStyleStackToggleMeta('Card', 0, 0)).toEqual({
+      active: false,
+      ariaLabel: 'No layer effects to bypass on Card',
+      nextEnabled: true,
+      tooltip: 'No layer effects to bypass on Card',
+    });
+  });
+
+  it('describes bypassing all enabled layer effects', () => {
+    expect(layerStyleStackToggleMeta('Card', 3, 3)).toEqual({
+      active: false,
+      ariaLabel: 'Bypass 3 layer effects on Card',
+      nextEnabled: false,
+      tooltip: 'Bypass all 3 layer effects on Card',
+    });
+  });
+
+  it('describes enabling a fully bypassed layer-effect stack', () => {
+    expect(layerStyleStackToggleMeta('Card', 1, 0)).toEqual({
+      active: true,
+      ariaLabel: 'Enable 1 layer effect on Card',
+      nextEnabled: true,
+      tooltip: 'Enable all 1 layer effect on Card',
+    });
+  });
+
+  it('describes enabling only disabled layer effects in a mixed stack', () => {
+    expect(layerStyleStackToggleMeta('Card', 5, 2)).toEqual({
+      active: true,
+      ariaLabel: 'Enable 3 layer effects on Card',
+      nextEnabled: true,
+      tooltip: 'Enable 3 layer effects on Card',
+    });
   });
 });

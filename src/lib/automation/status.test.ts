@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+
+import { createHistoryState, pushCommand } from '@/state/history';
+import { createBlankDocument } from '@/model/Document';
+
+import { automationEditorStatus } from './status';
+
+describe('automation editor status', () => {
+  it('summarizes no-document readiness for agents', () => {
+    const status = automationEditorStatus({
+      activeTool: 'move',
+      backgroundColor: '#000000',
+      builtInRecipeCount: 5,
+      customRecipeCount: 2,
+      dirty: false,
+      document: null,
+      foregroundColor: '#ffffff',
+      history: createHistoryState(),
+      savedProjectName: null,
+      viewport: { panX: 0, panY: 0, zoom: 1 },
+    });
+
+    expect(status.hasDocument).toBe(false);
+    expect(status.canRunRecipes).toBe(false);
+    expect(status.document).toBeNull();
+    expect(status.structure.statusText).toBe('No document');
+    expect(status.recipes).toEqual({ builtIn: 5, custom: 2, total: 7 });
+  });
+
+  it('summarizes document, layer, memory, and history state', () => {
+    const document = createBlankDocument(320, 240, 'Agent proof');
+    const history = pushCommand(createHistoryState(), {
+      do: () => undefined,
+      label: 'Test edit',
+      undo: () => undefined,
+    });
+    const status = automationEditorStatus({
+      activeTool: 'brush',
+      backgroundColor: '#111111',
+      builtInRecipeCount: 5,
+      customRecipeCount: 1,
+      dirty: true,
+      document,
+      foregroundColor: '#eeeeee',
+      history,
+      savedProjectName: 'agent-proof.gimpshop',
+      viewport: { panX: 12, panY: 24, zoom: 0.5 },
+    });
+
+    expect(status.hasDocument).toBe(true);
+    expect(status.canRunRecipes).toBe(true);
+    expect(status.document).toMatchObject({ height: 240, name: 'Agent proof', width: 320 });
+    expect(status.activeLayer).toMatchObject({ name: 'Background', type: 'raster', visible: true });
+    expect(status.history.undoCount).toBe(1);
+    expect(status.memory.bytes).toBeGreaterThan(0);
+    expect(status.saveStatus).toBe('Unsaved changes');
+    expect(status.structure.layerCount).toBe(1);
+    expect(status.viewport.zoom).toBe(0.5);
+  });
+});

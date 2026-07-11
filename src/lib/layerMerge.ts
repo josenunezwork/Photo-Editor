@@ -17,6 +17,12 @@ export interface LayerMergeDownSummary {
   visibleSourceCount: number;
 }
 
+export interface LayerMergeDownActionMeta {
+  disabled: boolean;
+  disabledReason?: string;
+  label: string;
+}
+
 function countLabel(count: number, singular: string, plural = singular + 's'): string {
   return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
@@ -46,6 +52,59 @@ function lowerLayerForMerge(document: Document, activeLayer: Layer, activeIndex:
     .slice(0, activeIndex)
     .reverse()
     .find((layer) => layer.parentId === activeLayer.parentId) ?? null;
+}
+
+export function layerMergeDownActionMeta(document: Document | null, layer: Layer | null): LayerMergeDownActionMeta {
+  const label = 'Merge Down';
+
+  if (!document || !layer) {
+    return {
+      disabled: true,
+      disabledReason: 'Open a document and select a layer first',
+      label,
+    };
+  }
+
+  const activeIndex = document.layers.findIndex((candidate) => candidate.id === layer.id);
+
+  if (activeIndex < 0) {
+    return {
+      disabled: true,
+      disabledReason: 'Layer is not in the current document',
+      label,
+    };
+  }
+
+  if (layer.type === 'group') {
+    return {
+      disabled: true,
+      disabledReason: 'Group layers cannot merge down directly',
+      label,
+    };
+  }
+
+  const lowerLayer = lowerLayerForMerge(document, layer, activeIndex);
+
+  if (!lowerLayer) {
+    return {
+      disabled: true,
+      disabledReason: 'No same-level layer below',
+      label,
+    };
+  }
+
+  if (lowerLayer.type === 'group') {
+    return {
+      disabled: true,
+      disabledReason: 'Layer below is a group',
+      label,
+    };
+  }
+
+  return {
+    disabled: false,
+    label,
+  };
 }
 
 export function layerMergeDownSummary(document: Document | null, layerId: string | null): LayerMergeDownSummary | null {

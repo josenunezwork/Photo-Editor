@@ -1,0 +1,28 @@
+{
+  "commandCount": 1,
+  "commands": [
+    {
+      "actionIds": [
+        "denoise"
+      ],
+      "command": "run-recipe-json",
+      "stepTypes": [
+        "apply-photo-action"
+      ],
+      "tool": "gimpshop_apply_photo_action"
+    }
+  ],
+  "errors": [],
+  "expectedAction": "denoise",
+  "imageEditCommandCount": 1,
+  "imageContextIncluded": false,
+  "imageContextLabel": "",
+  "mode": "mock",
+  "ok": true,
+  "responseIds": [
+    "resp_mock_openai_smoke_1",
+    "resp_mock_openai_smoke_2"
+  ],
+  "rounds": 2,
+  "toolCallCount": 1
+}

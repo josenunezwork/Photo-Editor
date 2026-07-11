@@ -128,7 +128,7 @@ describe('createGroupLayer', () => {
     expect(group.visible).toBe(true);
     expect(group.locked).toBe(false);
     expect(group.opacity).toBe(1);
-    expect(group.blendMode).toBe('normal');
+    expect(group.blendMode).toBe('pass-through');
     expect(group.rotation).toBe(0);
     expect(group.size).toEqual({ w: 300, h: 200 });
     expect(group.hasMask).toBe(false);
@@ -357,6 +357,7 @@ describe('createTextContent', () => {
     expect(text.align).toBe('left');
     expect(text.bold).toBe(true);
     expect(text.italic).toBe(false);
+    expect(text.letterSpacing).toBe(0);
     expect(text.lineHeight).toBe(1.25);
   });
 

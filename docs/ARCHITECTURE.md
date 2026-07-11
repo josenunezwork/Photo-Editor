@@ -79,7 +79,7 @@ Beyond rendering, the compositor also exposes:
 
 src/engine/ops/registry.ts declares all operation metadata: operation type, label, category, parameter specs, and defaults. The UI and menus consume the registry rather than hardcoding filter lists.
 
-There are 52 operations across eight categories (registry.ts is the authoritative inventory):
+There are 54 operations across eight categories (registry.ts is the authoritative inventory):
 
 - Tone (11): brightness-contrast, levels, curves, exposure, threshold, invert, linear invert, desaturate, posterize, solarize, clarity.
 - Color (10): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning.

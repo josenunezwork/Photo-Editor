@@ -490,6 +490,25 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'tritone',
+    label: 'Tritone',
+    category: 'Color',
+    params: [
+      { name: 'shadow', label: 'Shadows', kind: 'color', defaultValue: '#241a33' },
+      { name: 'midtone', label: 'Midtones', kind: 'color', defaultValue: '#9c5f86' },
+      { name: 'highlight', label: 'Highlights', kind: 'color', defaultValue: '#f4dbaa' },
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+    ],
+  },
+  {
+    type: 'sepia',
+    label: 'Sepia',
+    category: 'Color',
+    params: [
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
+    ],
+  },
+  {
     type: 'photo-filter',
     label: 'Photo Filter',
     category: 'Color',
@@ -708,6 +727,17 @@ export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: Op
   }));
 }
 
+// Procedural ops whose shader reads a `seed` uniform but that do NOT expose it as an editable
+// param (so it can't be detected from the param specs). Kept as an explicit set alongside the
+// param-driven detection below so newly-added ops that *declare* a seed param randomize
+// automatically, while these three keep their existing per-instance randomization.
+const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch']);
+
+/** Whether a fresh instance of this op should spawn with a random seed for per-instance variety. */
+export function opUsesSeed(definition: OpDefinition): boolean {
+  return SEED_INJECTED_OPS.has(definition.type) || definition.params.some((spec) => spec.name === 'seed');
+}
+
 export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
   const definition = getOpDefinition(type);
   const params: Record<string, AdjustmentParamValue> = {};
@@ -716,7 +746,7 @@ export function createAdjustmentNode(type: AdjustmentOpType): AdjustmentNode {
     params[spec.name] = cloneParamValue(spec.defaultValue);
   }
 
-  if (type === 'noise-rgb' || type === 'noise-hsv' || type === 'film-grain' || type === 'clouds' || type === 'glitch') {
+  if (opUsesSeed(definition)) {
     params.seed = Math.floor(Math.random() * 10000);
   }
 

@@ -6,6 +6,7 @@ export { IconButton } from './IconButton';
 export { TooltipIconButton } from './TooltipIconButton';
 export { NumberInput } from './NumberInput';
 export { Panel, PanelHeader } from './Panel';
+export { ScrubValue } from './ScrubValue';
 export { SearchInput } from './SearchInput';
 export { Select } from './Select';
 export type { SelectOption, SelectOptionGroup } from './Select';

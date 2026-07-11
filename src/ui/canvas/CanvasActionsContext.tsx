@@ -18,10 +18,26 @@ export interface ExportRequest {
   background?: 'transparent' | 'white' | 'black';
 }
 
+export interface CompositeSnapshotRequest {
+  background?: 'transparent' | 'white' | 'black';
+  maxEdge?: number;
+}
+
+export interface CompositeSnapshot {
+  blob: Blob;
+  dataUrl: string;
+  height: number;
+  width: number;
+}
+
 export interface SizeRequest {
   width: number;
   height: number;
   anchor?: CanvasAnchor;
+}
+
+export interface OpenImageFileOptions {
+  confirmDiscard?: boolean;
 }
 
 export type ToastTone = 'info' | 'success' | 'error';
@@ -29,12 +45,13 @@ export type ToastTone = 'info' | 'success' | 'error';
 export interface CanvasActions {
   openFilePicker: () => Promise<void>;
   placeFilePicker: () => void;
-  openImageFile: (file: File, mode?: 'open' | 'place') => Promise<void>;
+  openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
   openProjectFile: (file: File) => Promise<void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
-  createSample: () => Promise<void>;
+  createSample: () => Promise<boolean>;
   saveProject: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
+  snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   quickExportPng: () => Promise<void>;
   copyCompositeToClipboard: () => Promise<void>;
   cutPixelsToClipboard: () => Promise<void>;
@@ -67,7 +84,9 @@ export interface CanvasActions {
   pixelArtImage: () => void;
   equalizeImage: () => void;
   matchColorToBelow: () => void;
+  extractImagePalette: () => void;
   cropToSelection: () => void;
+  stampVisible: () => void;
   flattenImage: () => void;
   mergeDown: () => void;
   showToast: (message: string, tone?: ToastTone) => void;

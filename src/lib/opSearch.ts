@@ -153,6 +153,14 @@ const OP_SEARCH_METADATA = {
     description: 'Map shadows and highlights through custom colors for duotone grading.',
     keywords: ['duotone', 'color grade', 'tone map', 'gradient', 'tint'],
   },
+  tritone: {
+    description: 'Map shadows, midtones, and highlights through three ink colors for a tritone print look.',
+    keywords: ['tritone', 'duotone', 'quadtone', 'ink', 'print', 'tone map', 'color grade', 'risograph'],
+  },
+  sepia: {
+    description: 'Apply a classic warm sepia monochrome tone with adjustable strength.',
+    keywords: ['sepia', 'vintage', 'antique', 'brown', 'old photo', 'monochrome', 'toner'],
+  },
   'photo-filter': {
     description: 'Apply a color filter with density while optionally preserving luminosity.',
     keywords: ['warming', 'cooling', 'tint', 'cast', 'gel'],

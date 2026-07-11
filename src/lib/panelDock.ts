@@ -2,26 +2,143 @@ export function panelDockRestoreLabel(): string {
   return 'Show panels';
 }
 
-export function panelDockRestoreTooltip(): string {
-  return 'Show Layers, Properties, History, and Color panels';
-}
+export const PANEL_DOCK_DEFAULT_WIDTH = 288;
+export const PANEL_DOCK_MIN_WIDTH = 240;
+export const PANEL_DOCK_MAX_WIDTH = 420;
+export const PANEL_DOCK_KEYBOARD_STEP = 16;
+export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
+
+const PANEL_DOCK_WIDTH_KEY = 'gimpshop:panelDockWidth';
+const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
+
+const PANEL_DOCK_PANEL_IDS: PanelDockPanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator'];
+
+export interface PanelDockLayoutPrefs {
+  collapsedPanels: Record<PanelDockPanelId, boolean>;
+  showPanels: boolean;
+}
+
+export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
+  collapsedPanels: {
+    layers: false,
+    properties: false,
+    history: false,
+    color: false,
+    scopes: true,
+    navigator: true,
+  },
+  showPanels: true,
+};
+
+export function clampPanelDockWidth(width: number): number {
+  if (!Number.isFinite(width)) {
+    return PANEL_DOCK_DEFAULT_WIDTH;
+  }
+
+  return Math.min(PANEL_DOCK_MAX_WIDTH, Math.max(PANEL_DOCK_MIN_WIDTH, Math.round(width)));
+}
+
+export function loadPanelDockWidth(): number {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_DOCK_WIDTH_KEY) : null;
+
+    if (!raw) {
+      return PANEL_DOCK_DEFAULT_WIDTH;
+    }
+
+    return clampPanelDockWidth(Number(raw));
+  } catch {
+    return PANEL_DOCK_DEFAULT_WIDTH;
+  }
+}
+
+export function persistPanelDockWidth(width: number): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PANEL_DOCK_WIDTH_KEY, clampPanelDockWidth(width).toString());
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+function parsePanelDockLayoutPrefs(value: unknown): PanelDockLayoutPrefs {
+  if (!value || typeof value !== 'object') {
+    return DEFAULT_PANEL_DOCK_LAYOUT;
+  }
+
+  const candidate = value as {
+    collapsedPanels?: Partial<Record<PanelDockPanelId, unknown>>;
+    showPanels?: unknown;
+  };
+  const collapsedPanels = PANEL_DOCK_PANEL_IDS.reduce<Record<PanelDockPanelId, boolean>>(
+    (panels, panel) => ({
+      ...panels,
+      [panel]: typeof candidate.collapsedPanels?.[panel] === 'boolean'
+        ? candidate.collapsedPanels[panel]
+        : DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel],
+    }),
+    { ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels },
+  );
+
+  return {
+    collapsedPanels,
+    showPanels: typeof candidate.showPanels === 'boolean'
+      ? candidate.showPanels
+      : DEFAULT_PANEL_DOCK_LAYOUT.showPanels,
+  };
+}
+
+export function loadPanelDockLayoutPrefs(): PanelDockLayoutPrefs {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PANEL_DOCK_LAYOUT_KEY) : null;
+
+    if (!raw) {
+      return DEFAULT_PANEL_DOCK_LAYOUT;
+    }
+
+    return parsePanelDockLayoutPrefs(JSON.parse(raw));
+  } catch {
+    return DEFAULT_PANEL_DOCK_LAYOUT;
+  }
+}
+
+export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PANEL_DOCK_LAYOUT_KEY, JSON.stringify(parsePanelDockLayoutPrefs(prefs)));
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+export function panelDockRestoreTooltip(): string {
+  return 'Show Layers, Properties, History, Color, Scopes, and Navigator panels';
+}
 
 export interface PanelDockBadgeInput {
   activeLayerName: string | null;
   effectCount: number;
   hasDocument: boolean;
+  historyMemoryPercentLabel?: string | null;
   historyRedoCount: number;
   historyUndoCount: number;
+  hiddenLayerCount: number;
   layerCount: number;
+  navigatorCoverageLabel?: string | null;
   recentColorCount: number;
   savedColorCount: number;
+  styleCount: number;
+  visibleLayerCount: number;
 }
 
 export interface PanelDockBadgeMeta {
   ariaLabel: string;
   label: string;
+  tone: 'active' | 'muted' | 'neutral';
   tooltip: string;
 }
 
@@ -35,16 +152,21 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       return {
         ariaLabel: 'No document open',
         label: '0',
+        tone: 'muted',
         tooltip: 'No document open',
       };
     }
 
     const label = countLabel(input.layerCount, 'layer');
+    const visibleLabel = countLabel(input.visibleLayerCount, 'visible layer');
+    const hiddenLabel = countLabel(input.hiddenLayerCount, 'hidden layer');
+    const detail = label + ' in the document; ' + visibleLabel + ', ' + hiddenLabel;
 
     return {
-      ariaLabel: label + ' in the document',
+      ariaLabel: detail,
       label: input.layerCount.toString(),
-      tooltip: label + ' in the document',
+      tone: input.layerCount > 0 ? 'active' : 'muted',
+      tooltip: detail,
     };
   }
 
@@ -53,27 +175,35 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       return {
         ariaLabel: 'No active layer',
         label: '0 fx',
+        tone: 'muted',
         tooltip: 'No active layer selected',
       };
     }
 
     const label = countLabel(input.effectCount, 'live effect');
+    const styleLabel = countLabel(input.styleCount, 'layer style');
+    const total = input.effectCount + input.styleCount;
+    const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
-      ariaLabel: label + ' on ' + input.activeLayerName,
-      label: input.effectCount.toString() + ' fx',
-      tooltip: label + ' on ' + input.activeLayerName,
+      ariaLabel: detail + ' on ' + input.activeLayerName,
+      label: total.toString() + ' fx',
+      tone: total > 0 ? 'active' : 'muted',
+      tooltip: detail + ' on ' + input.activeLayerName,
     };
   }
 
   if (panel === 'history') {
     const undoLabel = countLabel(input.historyUndoCount, 'undo state');
     const redoLabel = countLabel(input.historyRedoCount, 'redo state');
+    const memoryPercentLabel = input.historyMemoryPercentLabel?.trim();
+    const memoryText = memoryPercentLabel ? '; history memory ' + memoryPercentLabel : '';
 
     return {
-      ariaLabel: undoLabel + ' and ' + redoLabel,
+      ariaLabel: undoLabel + ' and ' + redoLabel + (memoryPercentLabel ? ', history memory ' + memoryPercentLabel : ''),
       label: input.historyUndoCount.toString() + '/' + input.historyRedoCount.toString(),
-      tooltip: undoLabel + ' and ' + redoLabel,
+      tone: input.historyUndoCount + input.historyRedoCount > 0 ? 'active' : 'muted',
+      tooltip: undoLabel + ' and ' + redoLabel + memoryText,
     };
   }
 
@@ -82,14 +212,16 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       return {
         ariaLabel: 'No document open',
         label: '—',
-        tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+        tone: 'muted',
+        tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
       };
     }
 
     return {
-      ariaLabel: 'Live scopes for the composite',
-      label: 'RGB',
-      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+      ariaLabel: '3 live scopes for the composite',
+      label: '3',
+      tone: 'neutral',
+      tooltip: '3 live scopes: waveform, RGB parade, and vectorscope',
     };
   }
 
@@ -98,14 +230,23 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
       return {
         ariaLabel: 'No document open',
         label: '—',
+        tone: 'muted',
         tooltip: 'Minimap of the composite; click or drag to recenter the view',
       };
     }
 
+    const coverageLabel = input.navigatorCoverageLabel?.trim();
+    const hasCoverage = Boolean(coverageLabel && coverageLabel !== 'No coverage');
+
     return {
-      ariaLabel: 'Navigate the document from a minimap',
-      label: 'Map',
-      tooltip: 'Minimap of the composite; click or drag to recenter the view',
+      ariaLabel: hasCoverage
+        ? 'Navigate the document from a minimap, visible coverage ' + coverageLabel
+        : 'Navigate the document from a minimap',
+      label: hasCoverage ? coverageLabel as string : 'Map',
+      tone: 'neutral',
+      tooltip: hasCoverage
+        ? 'Minimap of the composite; visible coverage ' + coverageLabel + '; click or drag to recenter the view'
+        : 'Minimap of the composite; click or drag to recenter the view',
     };
   }
 
@@ -114,7 +255,8 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
 
   return {
     ariaLabel: savedLabel + ' and ' + recentLabel,
-    label: input.savedColorCount.toString(),
+    label: input.savedColorCount.toString() + '/' + input.recentColorCount.toString(),
+    tone: input.savedColorCount + input.recentColorCount > 0 ? 'active' : 'muted',
     tooltip: savedLabel + ' and ' + recentLabel,
   };
 }

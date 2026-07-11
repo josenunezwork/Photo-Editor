@@ -1,0 +1,3267 @@
+[
+  {
+    "type": "function",
+    "name": "gimpshop_get_status",
+    "description": "Read the current editor readiness, document, active layer, selection, history, viewport, color, memory, and recipe-count status before choosing a mutating command.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "x_gimpshopToolName": "gimpshop.get_status"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_get_creative_brief_example",
+    "description": "Return a valid creative brief object that can be edited for a client, campaign, channel list, or recurring designer queue.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "x_gimpshopToolName": "gimpshop.get_creative_brief_example"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_plan_creative_brief",
+    "description": "Plan a campaign or client creative brief into a validated job sheet, run manifest, and first visible Agent Command JSON without mutating the document.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GIMPshop Automation Creative Brief",
+      "description": "A compact campaign or client brief that can be planned into a validated automation job sheet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "campaign": {
+          "type": "string",
+          "minLength": 1
+        },
+        "client": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1
+        },
+        "headline": {
+          "type": "string",
+          "minLength": 1
+        },
+        "headlines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "thumbnailTitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "proofLabel": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "outputDir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outDir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deliverables": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "social",
+              "thumbnail",
+              "watermark",
+              "client-proof"
+            ]
+          }
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "social",
+              "socials",
+              "reel",
+              "reels",
+              "shorts",
+              "thumbnail",
+              "thumbnails",
+              "youtube",
+              "watermark",
+              "watermark-proof",
+              "brand",
+              "brand-proof",
+              "client-proof",
+              "client proof",
+              "proof",
+              "handoff"
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.plan_creative_brief"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_list_task_packs",
+    "description": "List shipped designer loop task packs with their task brief, loop type, handoff checks, and ready Agent Command payload.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "x_gimpshopToolName": "gimpshop.list_task_packs"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_get_task_pack_command",
+    "description": "Return the exact visible Agent Command JSON for a shipped designer loop task pack so an agent can adapt or run it.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "social-launch-variant-pack",
+            "thumbnail-ab-test-pack",
+            "brand-watermark-proof-pack",
+            "client-proof-handoff-pack"
+          ]
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.get_task_pack_command"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_run_task_pack",
+    "description": "Run a shipped designer loop task pack by id, creating its canvas and leaving the normal visible run report for the operator.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "social-launch-variant-pack",
+            "thumbnail-ab-test-pack",
+            "brand-watermark-proof-pack",
+            "client-proof-handoff-pack"
+          ]
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.run_task_pack"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_create_blank_document",
+    "description": "Create a new named blank document with a known canvas size so an agent can bootstrap a recipe run without a human opening a file first.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "width",
+        "height"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dpi": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 16384
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 16384
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.create_blank_document"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_create_and_apply_recipe",
+    "description": "Create a new blank document and immediately apply a generated editable recipe, leaving the normal visible run report for the operator.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "document",
+        "json"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "object",
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 16384
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 16384
+            }
+          }
+        },
+        "json": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "GIMPshop Automation Recipe",
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "loop",
+                "tags",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "loop": {
+                  "type": "string",
+                  "enum": [
+                    "social-variants",
+                    "product-cleanup",
+                    "thumbnail-cover",
+                    "watermark-branding",
+                    "proofing-handoff"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "defaultValue": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-look-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "action"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-photo-action"
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "adaptive-equalize",
+                              "anisotropic-smooth",
+                              "canny-edges",
+                              "content-aware-fill",
+                              "crosshatch",
+                              "dehaze",
+                              "dither",
+                              "denoise",
+                              "equalize",
+                              "extract-palette",
+                              "halftone",
+                              "ink-sketch",
+                              "low-poly",
+                              "match-color-to-below",
+                              "median-denoise",
+                              "normal-map",
+                              "oil-paint",
+                              "pixel-art",
+                              "pixel-sort",
+                              "quantize-colors",
+                              "retinex",
+                              "stipple",
+                              "surface-blur",
+                              "superpixel-mosaic",
+                              "total-variation-denoise"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-layer-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-text-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "add-text-layer"
+                          },
+                          "text": {
+                            "type": "object",
+                            "required": [
+                              "content"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "align": {
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "center",
+                                  "right"
+                                ]
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "color": {
+                                "type": "string",
+                                "anyOf": [
+                                  {
+                                    "pattern": "^#[0-9a-fA-F]{6}$"
+                                  },
+                                  {
+                                    "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                  }
+                                ]
+                              },
+                              "content": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "fontSize": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "object",
+                                "required": [
+                                  "x",
+                                  "y"
+                                ],
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "color"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "set-foreground-color",
+                              "set-background-color"
+                            ]
+                          },
+                          "color": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "pattern": "^#[0-9a-fA-F]{6}$"
+                              },
+                              {
+                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "width",
+                          "height"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "resize-canvas"
+                          },
+                          "width": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "height": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "anchor": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "fit-to-window"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "export"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "export"
+                          },
+                          "export": {
+                            "type": "object",
+                            "required": [
+                              "fileSuffix",
+                              "format"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "background": {
+                                "type": "string",
+                                "enum": [
+                                  "transparent",
+                                  "white",
+                                  "black"
+                                ]
+                              },
+                              "fileSuffix": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "format": {
+                                "type": "string",
+                                "enum": [
+                                  "png",
+                                  "jpeg",
+                                  "webp"
+                                ]
+                              },
+                              "quality": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1
+                              },
+                              "scale": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "note"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "operator-note"
+                          },
+                          "note": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "variables": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Variables",
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.create_and_apply_recipe"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_create_and_apply_recipe_variant_queue",
+    "description": "Create a new blank document and run one generated templated recipe across a named variant queue, leaving the normal multi-variant report.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "document",
+        "json",
+        "jobs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "object",
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "height": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 16384
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "width": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 16384
+            }
+          }
+        },
+        "jobs": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Variant Queue",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "GIMPshop Automation Variables",
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "variables"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "variables": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "GIMPshop Automation Variables",
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "json": {
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "GIMPshop Automation Recipe",
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "loop",
+                "tags",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "loop": {
+                  "type": "string",
+                  "enum": [
+                    "social-variants",
+                    "product-cleanup",
+                    "thumbnail-cover",
+                    "watermark-branding",
+                    "proofing-handoff"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "defaultValue": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-look-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "action"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-photo-action"
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "adaptive-equalize",
+                              "anisotropic-smooth",
+                              "canny-edges",
+                              "content-aware-fill",
+                              "crosshatch",
+                              "dehaze",
+                              "dither",
+                              "denoise",
+                              "equalize",
+                              "extract-palette",
+                              "halftone",
+                              "ink-sketch",
+                              "low-poly",
+                              "match-color-to-below",
+                              "median-denoise",
+                              "normal-map",
+                              "oil-paint",
+                              "pixel-art",
+                              "pixel-sort",
+                              "quantize-colors",
+                              "retinex",
+                              "stipple",
+                              "surface-blur",
+                              "superpixel-mosaic",
+                              "total-variation-denoise"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-layer-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-text-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "add-text-layer"
+                          },
+                          "text": {
+                            "type": "object",
+                            "required": [
+                              "content"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "align": {
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "center",
+                                  "right"
+                                ]
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "color": {
+                                "type": "string",
+                                "anyOf": [
+                                  {
+                                    "pattern": "^#[0-9a-fA-F]{6}$"
+                                  },
+                                  {
+                                    "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                  }
+                                ]
+                              },
+                              "content": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "fontSize": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "position": {
+                                "type": "object",
+                                "required": [
+                                  "x",
+                                  "y"
+                                ],
+                                "properties": {
+                                  "x": {
+                                    "type": "number"
+                                  },
+                                  "y": {
+                                    "type": "number"
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "color"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "set-foreground-color",
+                              "set-background-color"
+                            ]
+                          },
+                          "color": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "pattern": "^#[0-9a-fA-F]{6}$"
+                              },
+                              {
+                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "width",
+                          "height"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "resize-canvas"
+                          },
+                          "width": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "height": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "anchor": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "fit-to-window"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "export"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "export"
+                          },
+                          "export": {
+                            "type": "object",
+                            "required": [
+                              "fileSuffix",
+                              "format"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "background": {
+                                "type": "string",
+                                "enum": [
+                                  "transparent",
+                                  "white",
+                                  "black"
+                                ]
+                              },
+                              "fileSuffix": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "format": {
+                                "type": "string",
+                                "enum": [
+                                  "png",
+                                  "jpeg",
+                                  "webp"
+                                ]
+                              },
+                              "quality": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1
+                              },
+                              "scale": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "note"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "operator-note"
+                          },
+                          "note": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.create_and_apply_recipe_variant_queue"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_validate_recipe",
+    "description": "Validate a GIMPshop automation recipe before asking the browser editor to run it.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GIMPshop Automation Recipe",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "loop",
+        "tags",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "loop": {
+          "type": "string",
+          "enum": [
+            "social-variants",
+            "product-cleanup",
+            "thumbnail-cover",
+            "watermark-branding",
+            "proofing-handoff"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "defaultValue": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-look-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "action"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-photo-action"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "adaptive-equalize",
+                      "anisotropic-smooth",
+                      "canny-edges",
+                      "content-aware-fill",
+                      "crosshatch",
+                      "dehaze",
+                      "dither",
+                      "denoise",
+                      "equalize",
+                      "extract-palette",
+                      "halftone",
+                      "ink-sketch",
+                      "low-poly",
+                      "match-color-to-below",
+                      "median-denoise",
+                      "normal-map",
+                      "oil-paint",
+                      "pixel-art",
+                      "pixel-sort",
+                      "quantize-colors",
+                      "retinex",
+                      "stipple",
+                      "surface-blur",
+                      "superpixel-mosaic",
+                      "total-variation-denoise"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-layer-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-text-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "add-text-layer"
+                  },
+                  "text": {
+                    "type": "object",
+                    "required": [
+                      "content"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "color": {
+                        "type": "string",
+                        "anyOf": [
+                          {
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          {
+                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                          }
+                        ]
+                      },
+                      "content": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fontSize": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "color"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "set-foreground-color",
+                      "set-background-color"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "anyOf": [
+                      {
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      {
+                        "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "width",
+                  "height"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "resize-canvas"
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "anchor": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "fit-to-window"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "export"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "export"
+                  },
+                  "export": {
+                    "type": "object",
+                    "required": [
+                      "fileSuffix",
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "background": {
+                        "type": "string",
+                        "enum": [
+                          "transparent",
+                          "white",
+                          "black"
+                        ]
+                      },
+                      "fileSuffix": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "png",
+                          "jpeg",
+                          "webp"
+                        ]
+                      },
+                      "quality": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "note"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "operator-note"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.validate_recipe"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_import_recipe",
+    "description": "Save a validated custom recipe into the browser editor so it can be reused by humans or agents.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GIMPshop Automation Recipe",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "loop",
+        "tags",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "loop": {
+          "type": "string",
+          "enum": [
+            "social-variants",
+            "product-cleanup",
+            "thumbnail-cover",
+            "watermark-branding",
+            "proofing-handoff"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "defaultValue": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-look-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "action"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-photo-action"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "adaptive-equalize",
+                      "anisotropic-smooth",
+                      "canny-edges",
+                      "content-aware-fill",
+                      "crosshatch",
+                      "dehaze",
+                      "dither",
+                      "denoise",
+                      "equalize",
+                      "extract-palette",
+                      "halftone",
+                      "ink-sketch",
+                      "low-poly",
+                      "match-color-to-below",
+                      "median-denoise",
+                      "normal-map",
+                      "oil-paint",
+                      "pixel-art",
+                      "pixel-sort",
+                      "quantize-colors",
+                      "retinex",
+                      "stipple",
+                      "surface-blur",
+                      "superpixel-mosaic",
+                      "total-variation-denoise"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-layer-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-text-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "add-text-layer"
+                  },
+                  "text": {
+                    "type": "object",
+                    "required": [
+                      "content"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "color": {
+                        "type": "string",
+                        "anyOf": [
+                          {
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          {
+                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                          }
+                        ]
+                      },
+                      "content": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fontSize": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "color"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "set-foreground-color",
+                      "set-background-color"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "anyOf": [
+                      {
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      {
+                        "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "width",
+                  "height"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "resize-canvas"
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "anchor": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "fit-to-window"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "export"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "export"
+                  },
+                  "export": {
+                    "type": "object",
+                    "required": [
+                      "fileSuffix",
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "background": {
+                        "type": "string",
+                        "enum": [
+                          "transparent",
+                          "white",
+                          "black"
+                        ]
+                      },
+                      "fileSuffix": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "png",
+                          "jpeg",
+                          "webp"
+                        ]
+                      },
+                      "quality": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "note"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "operator-note"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.import_recipe"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_apply_recipe",
+    "description": "Apply editable recipe steps to the active document and run export steps through the browser download path.",
+    "parameters": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "GIMPshop Automation Recipe",
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "loop",
+        "tags",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "loop": {
+          "type": "string",
+          "enum": [
+            "social-variants",
+            "product-cleanup",
+            "thumbnail-cover",
+            "watermark-branding",
+            "proofing-handoff"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "defaultValue": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-look-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "action"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-photo-action"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "adaptive-equalize",
+                      "anisotropic-smooth",
+                      "canny-edges",
+                      "content-aware-fill",
+                      "crosshatch",
+                      "dehaze",
+                      "dither",
+                      "denoise",
+                      "equalize",
+                      "extract-palette",
+                      "halftone",
+                      "ink-sketch",
+                      "low-poly",
+                      "match-color-to-below",
+                      "median-denoise",
+                      "normal-map",
+                      "oil-paint",
+                      "pixel-art",
+                      "pixel-sort",
+                      "quantize-colors",
+                      "retinex",
+                      "stipple",
+                      "surface-blur",
+                      "superpixel-mosaic",
+                      "total-variation-denoise"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-layer-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "presetId"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "apply-text-style-preset"
+                  },
+                  "presetId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "text"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "add-text-layer"
+                  },
+                  "text": {
+                    "type": "object",
+                    "required": [
+                      "content"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ]
+                      },
+                      "bold": {
+                        "type": "boolean"
+                      },
+                      "color": {
+                        "type": "string",
+                        "anyOf": [
+                          {
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          {
+                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                          }
+                        ]
+                      },
+                      "content": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "fontSize": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "italic": {
+                        "type": "boolean"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "position": {
+                        "type": "object",
+                        "required": [
+                          "x",
+                          "y"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "color"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "set-foreground-color",
+                      "set-background-color"
+                    ]
+                  },
+                  "color": {
+                    "type": "string",
+                    "anyOf": [
+                      {
+                        "pattern": "^#[0-9a-fA-F]{6}$"
+                      },
+                      {
+                        "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "width",
+                  "height"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "resize-canvas"
+                  },
+                  "width": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "anchor": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "fit-to-window"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "export"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "const": "export"
+                  },
+                  "export": {
+                    "type": "object",
+                    "required": [
+                      "fileSuffix",
+                      "format"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "background": {
+                        "type": "string",
+                        "enum": [
+                          "transparent",
+                          "white",
+                          "black"
+                        ]
+                      },
+                      "fileSuffix": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "png",
+                          "jpeg",
+                          "webp"
+                        ]
+                      },
+                      "quality": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      },
+                      "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type",
+                  "note"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "operator-note"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.apply_recipe"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_apply_photo_action",
+    "description": "Apply one published photo action such as denoise, dehaze, equalize, content-aware-fill, oil-paint, pixel-sort, retinex, or surface-blur to the active document through the normal recipe/runtime path.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "adaptive-equalize",
+            "anisotropic-smooth",
+            "canny-edges",
+            "content-aware-fill",
+            "crosshatch",
+            "dehaze",
+            "dither",
+            "denoise",
+            "equalize",
+            "extract-palette",
+            "halftone",
+            "ink-sketch",
+            "low-poly",
+            "match-color-to-below",
+            "median-denoise",
+            "normal-map",
+            "oil-paint",
+            "pixel-art",
+            "pixel-sort",
+            "quantize-colors",
+            "retinex",
+            "stipple",
+            "surface-blur",
+            "superpixel-mosaic",
+            "total-variation-denoise"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.apply_photo_action"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_apply_recipe_with_variables",
+    "description": "Apply a reusable template recipe with per-job variables such as headline, accent color, client name, and export suffix.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "recipe"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recipe": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Recipe",
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "description",
+            "loop",
+            "tags",
+            "steps"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "loop": {
+              "type": "string",
+              "enum": [
+                "social-variants",
+                "product-cleanup",
+                "thumbnail-cover",
+                "watermark-branding",
+                "proofing-handoff"
+              ]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "parameters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "defaultValue": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "required": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-look-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "action"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-photo-action"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "adaptive-equalize",
+                          "anisotropic-smooth",
+                          "canny-edges",
+                          "content-aware-fill",
+                          "crosshatch",
+                          "dehaze",
+                          "dither",
+                          "denoise",
+                          "equalize",
+                          "extract-palette",
+                          "halftone",
+                          "ink-sketch",
+                          "low-poly",
+                          "match-color-to-below",
+                          "median-denoise",
+                          "normal-map",
+                          "oil-paint",
+                          "pixel-art",
+                          "pixel-sort",
+                          "quantize-colors",
+                          "retinex",
+                          "stipple",
+                          "surface-blur",
+                          "superpixel-mosaic",
+                          "total-variation-denoise"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-layer-style-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-text-style-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "add-text-layer"
+                      },
+                      "text": {
+                        "type": "object",
+                        "required": [
+                          "content"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "align": {
+                            "type": "string",
+                            "enum": [
+                              "left",
+                              "center",
+                              "right"
+                            ]
+                          },
+                          "bold": {
+                            "type": "boolean"
+                          },
+                          "color": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "pattern": "^#[0-9a-fA-F]{6}$"
+                              },
+                              {
+                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                              }
+                            ]
+                          },
+                          "content": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "fontSize": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "italic": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "position": {
+                            "type": "object",
+                            "required": [
+                              "x",
+                              "y"
+                            ],
+                            "properties": {
+                              "x": {
+                                "type": "number"
+                              },
+                              "y": {
+                                "type": "number"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "color"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "set-foreground-color",
+                          "set-background-color"
+                        ]
+                      },
+                      "color": {
+                        "type": "string",
+                        "anyOf": [
+                          {
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          {
+                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "resize-canvas"
+                      },
+                      "width": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "height": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "anchor": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "fit-to-window"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "export"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "export"
+                      },
+                      "export": {
+                        "type": "object",
+                        "required": [
+                          "fileSuffix",
+                          "format"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "background": {
+                            "type": "string",
+                            "enum": [
+                              "transparent",
+                              "white",
+                              "black"
+                            ]
+                          },
+                          "fileSuffix": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "format": {
+                            "type": "string",
+                            "enum": [
+                              "png",
+                              "jpeg",
+                              "webp"
+                            ]
+                          },
+                          "quality": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
+                          },
+                          "scale": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "note"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "operator-note"
+                      },
+                      "note": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "variables": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Variables",
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.apply_recipe_with_variables"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_apply_recipe_variant_queue",
+    "description": "Run one templated recipe across multiple parameter sets and return a multi-variant report for social, thumbnail, product, or client-proof loops.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "recipe",
+        "variants"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recipe": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Recipe",
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "description",
+            "loop",
+            "tags",
+            "steps"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "loop": {
+              "type": "string",
+              "enum": [
+                "social-variants",
+                "product-cleanup",
+                "thumbnail-cover",
+                "watermark-branding",
+                "proofing-handoff"
+              ]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "parameters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "defaultValue": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "required": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "steps": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-look-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "action"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-photo-action"
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "adaptive-equalize",
+                          "anisotropic-smooth",
+                          "canny-edges",
+                          "content-aware-fill",
+                          "crosshatch",
+                          "dehaze",
+                          "dither",
+                          "denoise",
+                          "equalize",
+                          "extract-palette",
+                          "halftone",
+                          "ink-sketch",
+                          "low-poly",
+                          "match-color-to-below",
+                          "median-denoise",
+                          "normal-map",
+                          "oil-paint",
+                          "pixel-art",
+                          "pixel-sort",
+                          "quantize-colors",
+                          "retinex",
+                          "stipple",
+                          "surface-blur",
+                          "superpixel-mosaic",
+                          "total-variation-denoise"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-layer-style-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "presetId"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "apply-text-style-preset"
+                      },
+                      "presetId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "text"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "add-text-layer"
+                      },
+                      "text": {
+                        "type": "object",
+                        "required": [
+                          "content"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "align": {
+                            "type": "string",
+                            "enum": [
+                              "left",
+                              "center",
+                              "right"
+                            ]
+                          },
+                          "bold": {
+                            "type": "boolean"
+                          },
+                          "color": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "pattern": "^#[0-9a-fA-F]{6}$"
+                              },
+                              {
+                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                              }
+                            ]
+                          },
+                          "content": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "fontSize": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "italic": {
+                            "type": "boolean"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "position": {
+                            "type": "object",
+                            "required": [
+                              "x",
+                              "y"
+                            ],
+                            "properties": {
+                              "x": {
+                                "type": "number"
+                              },
+                              "y": {
+                                "type": "number"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "color"
+                    ],
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "set-foreground-color",
+                          "set-background-color"
+                        ]
+                      },
+                      "color": {
+                        "type": "string",
+                        "anyOf": [
+                          {
+                            "pattern": "^#[0-9a-fA-F]{6}$"
+                          },
+                          {
+                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "width",
+                      "height"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "resize-canvas"
+                      },
+                      "width": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "height": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "anchor": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "fit-to-window"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "export"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "const": "export"
+                      },
+                      "export": {
+                        "type": "object",
+                        "required": [
+                          "fileSuffix",
+                          "format"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "background": {
+                            "type": "string",
+                            "enum": [
+                              "transparent",
+                              "white",
+                              "black"
+                            ]
+                          },
+                          "fileSuffix": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "format": {
+                            "type": "string",
+                            "enum": [
+                              "png",
+                              "jpeg",
+                              "webp"
+                            ]
+                          },
+                          "quality": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 1
+                          },
+                          "scale": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "note"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "operator-note"
+                      },
+                      "note": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "variants": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "title": "GIMPshop Automation Variant Queue",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "title": "GIMPshop Automation Variables",
+                "type": "object",
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "variables"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "variables": {
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "title": "GIMPshop Automation Variables",
+                    "type": "object",
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.apply_recipe_variant_queue"
+  }
+]

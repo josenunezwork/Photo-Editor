@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerStyleType } from '@/model/Layer';
-import { parseEffects, parseLayerColorLabel, parseLayerStyles, parseTextContent, projectFileNamePreview } from './gimpshop';
+import { parseEffects, parseLayerColorLabel, parseLayerStyles, parseProjectBlendMode, parseTextContent, projectFileNamePreview } from './gimpshop';
 
 describe('parseEffects', () => {
   it('preserves valid nodes and their params/enabled/opacity', () => {
@@ -90,12 +90,35 @@ describe('parseLayerColorLabel', () => {
   });
 });
 
+describe('parseProjectBlendMode', () => {
+  it('preserves valid blend modes for ordinary layers', () => {
+    expect(parseProjectBlendMode('raster', 'multiply')).toBe('multiply');
+    expect(parseProjectBlendMode('adjustment', 'legacy-screen')).toBe('legacy-screen');
+  });
+
+  it('preserves pass-through only for groups', () => {
+    expect(parseProjectBlendMode('group', 'pass-through')).toBe('pass-through');
+    expect(parseProjectBlendMode('raster', 'pass-through')).toBe('normal');
+    expect(parseProjectBlendMode('adjustment', 'pass-through')).toBe('normal');
+  });
+
+  it('falls back to normal for missing or unknown blend modes', () => {
+    expect(parseProjectBlendMode('group', undefined)).toBe('normal');
+    expect(parseProjectBlendMode('raster', 'future-mode')).toBe('normal');
+  });
+});
+
 describe('parseTextContent', () => {
   it('fills defaults for a minimal record', () => {
     const text = parseTextContent({ content: 'Hi' });
     expect(text?.content).toBe('Hi');
     expect(text?.fontSize).toBe(48);
     expect(text?.align).toBe('left');
+    expect(text?.letterSpacing).toBe(0);
+  });
+
+  it('preserves explicit text tracking', () => {
+    expect(parseTextContent({ content: 'Hi', letterSpacing: 1.25 })?.letterSpacing).toBe(1.25);
   });
 
   it('returns undefined when content is missing', () => {

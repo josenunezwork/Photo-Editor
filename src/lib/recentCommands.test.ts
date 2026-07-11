@@ -3,12 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_RECENT_COMMANDS,
   RECENT_COMMANDS_STORAGE_KEY,
+  clearRecentCommands,
   loadRecentCommands,
   persistRecentCommands,
   recentCommandsWith,
 } from './recentCommands';
 
-interface FakeStorage extends Pick<Storage, 'getItem' | 'setItem'> {
+interface FakeStorage extends Pick<Storage, 'getItem' | 'removeItem' | 'setItem'> {
   storedValue: () => string | null;
 }
 
@@ -22,11 +23,16 @@ function fakeStorage(initialValue: string | null = null): FakeStorage {
         value = nextValue;
       }
     }),
+    removeItem: vi.fn((key: string) => {
+      if (key === RECENT_COMMANDS_STORAGE_KEY) {
+        value = null;
+      }
+    }),
     storedValue: () => value,
   };
 }
 
-function installStorage(storage: Pick<Storage, 'getItem' | 'setItem'>): void {
+function installStorage(storage: Partial<Storage> & Pick<Storage, 'getItem' | 'setItem'>): void {
   vi.stubGlobal('window', { localStorage: storage as unknown as Storage });
 }
 
@@ -107,5 +113,34 @@ describe('persistRecentCommands', () => {
     installStorage(storage);
 
     expect(() => persistRecentCommands(['tool.brush'])).not.toThrow();
+  });
+});
+
+describe('clearRecentCommands', () => {
+  it('removes the persisted recent-command payload', () => {
+    const storage = fakeStorage(JSON.stringify(['tool.brush']));
+    installStorage(storage);
+
+    clearRecentCommands();
+
+    expect(storage.removeItem).toHaveBeenCalledWith(RECENT_COMMANDS_STORAGE_KEY);
+    expect(storage.storedValue()).toBeNull();
+  });
+
+  it('does not throw when browser storage is unavailable or rejects removals', () => {
+    vi.stubGlobal('window', undefined);
+
+    expect(() => clearRecentCommands()).not.toThrow();
+
+    const storage: Pick<Storage, 'getItem' | 'removeItem' | 'setItem'> = {
+      getItem: vi.fn(() => null),
+      setItem: vi.fn(),
+      removeItem: vi.fn(() => {
+        throw new Error('blocked');
+      }),
+    };
+    installStorage(storage);
+
+    expect(() => clearRecentCommands()).not.toThrow();
   });
 });

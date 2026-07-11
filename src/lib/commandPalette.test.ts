@@ -7,8 +7,13 @@ import {
   commandPaletteDisabledReasonLabel,
   commandPaletteEmptyState,
   commandPaletteFooterMeta,
+  commandPaletteGroupFilterItems,
   commandPaletteLauncherMeta,
   commandPaletteOptionAriaLabel,
+  commandPaletteQueryInsight,
+  commandPaletteRecentCommandItems,
+  commandPaletteSuggestedQueryItems,
+  commandPaletteSuggestedQueries,
   firstActiveResultIndex,
   firstSelectableIndex,
   fuzzyMatch,
@@ -114,6 +119,40 @@ describe('rankPaletteCommands', () => {
     expect(result.map((match) => match.command.id)).toEqual(['d']);
     expect(result[0]?.matchHint).toEqual({ kind: 'keyword', label: 'soften' });
     expect(result[0]?.ranges).toEqual([]);
+  });
+
+  it('matches multi-word hidden keyword phrases when the terms are present', () => {
+    const result = rankPaletteCommands(
+      [
+        command({ id: 'white-balance', title: 'Neutralize Color Cast', group: 'Image', keywords: 'enhance automatic correct white balance cast' }),
+      ],
+      'white balance',
+    );
+
+    expect(result.map((match) => match.command.id)).toEqual(['white-balance']);
+    expect(result[0]?.matchHint).toEqual({ kind: 'keyword', label: 'white balance' });
+  });
+
+  it('does not match unrelated long hidden keyword strings by scattered subsequence alone', () => {
+    const result = rankPaletteCommands(
+      [
+        command({
+          id: 'poster-type',
+          title: 'Apply Poster Type Style',
+          group: 'Type Style Presets',
+          keywords: 'Poster text-poster type style typography Apply Poster Type Style Display 96 px Bold Center Line 0.95 Track 0 #F8FAFC',
+        }),
+        command({
+          id: 'portra-look',
+          title: 'Apply Portra Soft Look',
+          group: 'Look Presets',
+          keywords: 'Portra Soft look preset effect stack adjustment 6 nodes Exposure Film Grain Vignette',
+        }),
+      ],
+      'portra soft look',
+    );
+
+    expect(result.map((match) => match.command.id)).toEqual(['portra-look']);
   });
 
   it('prefers direct title highlighting over keyword hints', () => {
@@ -227,6 +266,169 @@ describe('commandPaletteEmptyState', () => {
   });
 });
 
+describe('commandPaletteSuggestedQueries', () => {
+  it('hides starter chips when there are no commands', () => {
+    expect(commandPaletteSuggestedQueries(0)).toEqual([]);
+  });
+
+  it('returns curated starter searches for common workflows', () => {
+    expect(commandPaletteSuggestedQueries(240)).toEqual([
+      { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
+      { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
+      { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
+      { ariaLabel: 'Search command palette for panel and workspace commands', label: 'Panels', query: 'panel' },
+      { ariaLabel: 'Search command palette for view commands', label: 'View', query: 'view' },
+      { ariaLabel: 'Search command palette for color commands', label: 'Color', query: 'color' },
+      { ariaLabel: 'Search command palette for effects and presets', label: 'Effects', query: 'effect preset' },
+      { ariaLabel: 'Search command palette for benchmark and performance commands', label: 'Benchmark', query: 'benchmark' },
+    ]);
+  });
+
+  it('returns defensive copies of starter search metadata', () => {
+    const first = commandPaletteSuggestedQueries(1);
+    const second = commandPaletteSuggestedQueries(1);
+
+    expect(first).not.toBe(second);
+    expect(first[0]).not.toBe(second[0]);
+  });
+});
+
+describe('commandPaletteSuggestedQueryItems', () => {
+  it('counts starter search results with the palette ranking logic', () => {
+    const commands: PaletteCommand[] = [
+      command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', keywords: 'handoff workspace packet' }),
+      command({ id: 'tool:text', title: 'Text Tool', group: 'Tools' }),
+      command({ id: 'layer:new', title: 'New Layer', group: 'Layer' }),
+      command({ id: 'window:layers', title: 'Focus Layers Panel', group: 'Window' }),
+      command({ id: 'view:fit', title: 'Fit on Screen', group: 'View' }),
+      command({ id: 'view:perf', title: 'Show Performance HUD', group: 'View', keywords: 'run benchmark fps performance frame timing profiler overlay' }),
+      command({ id: 'color:picker', title: 'Color Picker', group: 'Tools' }),
+      command({ id: 'preset:portra', title: 'Apply Portra Soft Look', group: 'Look Presets', keywords: 'effect preset film' }),
+      command({ id: 'preset:grain', title: 'Apply Film Grain Look', group: 'Look Presets', keywords: 'effect preset grain' }),
+    ];
+
+    expect(commandPaletteSuggestedQueryItems(commands)).toEqual([
+      {
+        ariaLabel: 'Search command palette for handoff commands, 1 command',
+        label: 'Handoff',
+        query: 'handoff',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Search command palette for text commands, 1 command',
+        label: 'Text',
+        query: 'text',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Search command palette for layer commands, 2 commands',
+        label: 'Layers',
+        query: 'layer',
+        resultCount: 2,
+        resultLabel: '2 commands',
+      },
+      {
+        ariaLabel: 'Search command palette for panel and workspace commands, 1 command',
+        label: 'Panels',
+        query: 'panel',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Search command palette for view commands, 2 commands',
+        label: 'View',
+        query: 'view',
+        resultCount: 2,
+        resultLabel: '2 commands',
+      },
+      {
+        ariaLabel: 'Search command palette for color commands, 1 command',
+        label: 'Color',
+        query: 'color',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Search command palette for effects and presets, 2 commands',
+        label: 'Effects',
+        query: 'effect preset',
+        resultCount: 2,
+        resultLabel: '2 commands',
+      },
+      {
+        ariaLabel: 'Search command palette for benchmark and performance commands, 1 command',
+        label: 'Benchmark',
+        query: 'benchmark',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+    ]);
+  });
+
+  it('hides starter searches that would not return any command', () => {
+    expect(commandPaletteSuggestedQueryItems([
+      command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', keywords: 'handoff workspace packet' }),
+    ])).toEqual([
+      {
+        ariaLabel: 'Search command palette for handoff commands, 1 command',
+        label: 'Handoff',
+        query: 'handoff',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+    ]);
+  });
+});
+
+describe('commandPaletteRecentCommandItems', () => {
+  const commands: PaletteCommand[] = [
+    command({ id: 'file:new', title: 'New Document', group: 'File', shortcut: 'Cmd+N' }),
+    command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', shortcut: 'Shift+Cmd+H' }),
+    command({ id: 'file:export', title: 'Export As', group: 'File', enabled: false, disabledReason: 'Open a document first' }),
+  ];
+
+  it('returns recent commands in persisted order with accessible labels', () => {
+    expect(commandPaletteRecentCommandItems(commands, ['edit:handoff', 'file:new'])).toEqual([
+      {
+        ariaLabel: 'Recent command Copy Editor Handoff Pack, Edit, shortcut Shift+Cmd+H',
+        caption: 'Shift+Cmd+H',
+        command: commands[1],
+        disabledReason: null,
+      },
+      {
+        ariaLabel: 'Recent command New Document, File, shortcut Cmd+N',
+        caption: 'Cmd+N',
+        command: commands[0],
+        disabledReason: null,
+      },
+    ]);
+  });
+
+  it('dedupes recent ids, skips stale ids, and caps visible actions', () => {
+    expect(commandPaletteRecentCommandItems(commands, ['missing', 'file:new', 'file:new', 'edit:handoff'], 1)).toEqual([
+      {
+        ariaLabel: 'Recent command New Document, File, shortcut Cmd+N',
+        caption: 'Cmd+N',
+        command: commands[0],
+        disabledReason: null,
+      },
+    ]);
+  });
+
+  it('keeps disabled recent commands visible with their reason', () => {
+    expect(commandPaletteRecentCommandItems(commands, ['file:export'])).toEqual([
+      {
+        ariaLabel: 'Recent command Export As, File, unavailable: Open a document first',
+        caption: 'File',
+        command: commands[2],
+        disabledReason: 'Open a document first',
+      },
+    ]);
+  });
+});
+
 describe('commandPaletteFooterMeta', () => {
   it('summarizes the full command list while browsing', () => {
     const matches = rankPaletteCommands(
@@ -313,6 +515,173 @@ describe('commandPaletteFooterMeta', () => {
       resultSummary: '1 result - 1 disabled',
       runHint: 'No runnable command',
     });
+  });
+});
+
+describe('commandPaletteQueryInsight', () => {
+  it('is hidden while browsing or when a query has no matches', () => {
+    const matches = rankPaletteCommands([command({ id: 'a', title: 'New Layer', group: 'Layer' })], '');
+
+    expect(commandPaletteQueryInsight(matches, '')).toBeNull();
+    expect(commandPaletteQueryInsight([], 'missing')).toBeNull();
+  });
+
+  it('summarizes title matches with runnable counts and group buckets', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'a', title: 'New Layer', group: 'Layer' }),
+        command({ id: 'b', title: 'New Document', group: 'File' }),
+      ],
+      'new',
+    );
+
+    expect(commandPaletteQueryInsight(matches, 'new')).toEqual({
+      groupBreakdown: [
+        { count: 1, group: 'Layer' },
+        { count: 1, group: 'File' },
+      ],
+      matchSource: 'Title match',
+      primaryGroup: 'Layer',
+      primaryTitle: 'New Layer',
+      resultSummary: '2 runnable results',
+    });
+  });
+
+  it('names hidden aliases when an alias produced the primary match', () => {
+    const matches = rankPaletteCommands(
+      [command({ id: 'picker', title: 'Color Picker', group: 'Tools', keywords: 'eyedropper sample pick' })],
+      'eyedropper',
+    );
+
+    expect(commandPaletteQueryInsight(matches, 'eyedropper')).toEqual({
+      groupBreakdown: [{ count: 1, group: 'Tools' }],
+      matchSource: 'Alias: eyedropper',
+      primaryGroup: 'Tools',
+      primaryTitle: 'Color Picker',
+      resultSummary: '1 runnable result',
+    });
+  });
+
+  it('describes group matches when the query matched the command group', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'doc', title: 'New Document', group: 'File' }),
+        command({ id: 'export', title: 'Export As', group: 'File', enabled: false }),
+      ],
+      'file',
+    );
+
+    expect(commandPaletteQueryInsight(matches, 'file')).toEqual({
+      groupBreakdown: [{ count: 2, group: 'File' }],
+      matchSource: 'File match',
+      primaryGroup: 'File',
+      primaryTitle: 'New Document',
+      resultSummary: '1 runnable result - 1 unavailable result',
+    });
+  });
+
+  it('uses the first runnable command as the primary insight when disabled matches rank lower', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'export', title: 'Export As', group: 'File', enabled: false }),
+        command({ id: 'quick', title: 'Quick Export PNG', group: 'File' }),
+      ],
+      'export',
+    );
+
+    expect(commandPaletteQueryInsight(matches, 'export')?.primaryTitle).toBe('Quick Export PNG');
+    expect(commandPaletteQueryInsight(matches, 'export')?.resultSummary).toBe(
+      '1 runnable result - 1 unavailable result',
+    );
+  });
+});
+
+describe('commandPaletteGroupFilterItems', () => {
+  it('returns no chips without results', () => {
+    expect(commandPaletteGroupFilterItems([], null)).toEqual([]);
+  });
+
+  it('builds all and leading group chips from current matches', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
+        command({ id: 'style', title: 'Apply Gold Foil FX', group: 'Layer Effects Presets' }),
+        command({ id: 'type', title: 'Apply Poster Type Style', group: 'Type Style Presets', enabled: false }),
+      ],
+      'apply',
+    );
+
+    expect(commandPaletteGroupFilterItems(matches, null)).toEqual([
+      { active: true, ariaLabel: 'Filter command palette to all 3 results', count: 3, group: null, label: 'All' },
+      {
+        active: false,
+        ariaLabel: 'Filter command palette to 1 result in Look Presets',
+        count: 1,
+        group: 'Look Presets',
+        label: 'Look Presets',
+      },
+      {
+        active: false,
+        ariaLabel: 'Filter command palette to 1 result in Layer Effects Presets',
+        count: 1,
+        group: 'Layer Effects Presets',
+        label: 'Layer Effects Presets',
+      },
+      {
+        active: false,
+        ariaLabel: 'Filter command palette to 1 result in Type Style Presets',
+        count: 1,
+        group: 'Type Style Presets',
+        label: 'Type Style Presets',
+      },
+    ]);
+  });
+
+  it('marks a requested group chip active', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
+        command({ id: 'type', title: 'Apply Poster Type Style', group: 'Type Style Presets' }),
+      ],
+      'apply',
+    );
+
+    expect(commandPaletteGroupFilterItems(matches, 'Type Style Presets').map((item) => [item.label, item.active])).toEqual([
+      ['All', false],
+      ['Look Presets', false],
+      ['Type Style Presets', true],
+    ]);
+  });
+
+  it('prioritizes fuller groups before earlier incidental groups', () => {
+    const matches = rankPaletteCommands(
+      [
+        command({ id: 'image', title: 'Edge-Preserving Smooth', group: 'Image' }),
+        command({ id: 'look-a', title: 'Apply Portra Soft Look', group: 'Look Presets' }),
+        command({ id: 'look-b', title: 'Apply Vivid Look', group: 'Look Presets' }),
+        command({ id: 'look-c', title: 'Apply Dramatic Look', group: 'Look Presets' }),
+        command({ id: 'type-a', title: 'Apply Poster Type Style', group: 'Type Style Presets' }),
+        command({ id: 'type-b', title: 'Apply Caption Type Style', group: 'Type Style Presets' }),
+        command({ id: 'layer', title: 'Apply Gold Foil FX', group: 'Layer Effects Presets' }),
+      ],
+      '',
+    );
+
+    expect(commandPaletteGroupFilterItems(matches, null).map((item) => item.label)).toEqual([
+      'All',
+      'Look Presets',
+      'Type Style Presets',
+      'Image',
+    ]);
+  });
+
+  it('falls back to all results when the active group is stale', () => {
+    const matches = rankPaletteCommands([command({ id: 'look', title: 'Apply Portra Soft Look', group: 'Look Presets' })], 'apply');
+
+    expect(commandPaletteGroupFilterItems(matches, 'Missing').map((item) => [item.label, item.active])).toEqual([
+      ['All', true],
+      ['Look Presets', false],
+    ]);
   });
 });
 

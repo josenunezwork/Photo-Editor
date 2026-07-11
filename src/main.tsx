@@ -2,7 +2,12 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 
 import App from './App';
+import { applyAppearance, loadAppearance } from './lib/appearance';
 import './index.css';
+
+// Apply the persisted theme/accent before the first paint so there is no flash
+// of the default dark palette when the user has chosen light or a custom accent.
+applyAppearance(loadAppearance());
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>

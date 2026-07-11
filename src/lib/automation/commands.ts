@@ -1,0 +1,597 @@
+import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
+import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
+import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
+
+export interface AutomationCreateBlankDocumentPayload {
+  dpi?: number;
+  height: number;
+  name?: string;
+  width: number;
+}
+
+export interface AutomationCreateAndRunRecipeJsonPayload {
+  document: AutomationCreateBlankDocumentPayload;
+  json: string;
+  variables?: AutomationRecipeVariables;
+}
+
+export interface AutomationCreateAndRunRecipeJsonVariantsPayload {
+  document: AutomationCreateBlankDocumentPayload;
+  jobs: AutomationVariantJob[];
+  json: string;
+}
+
+export type AutomationOpenImageMode = 'open' | 'place';
+
+export interface AutomationOpenImageDataUrlPayload {
+  dataUrl: string;
+  mode?: AutomationOpenImageMode;
+  name?: string;
+}
+
+export interface AutomationRunOpenAiEditPayload {
+  document?: AutomationCreateBlankDocumentPayload;
+  includeImageContext?: boolean;
+  instruction: string;
+  maxRounds?: number;
+  model?: string;
+  sourceImage?: AutomationOpenImageDataUrlPayload;
+}
+
+export type AutomationPanelCommand =
+  | { command: 'create-and-run-recipe-json'; document: AutomationCreateBlankDocumentPayload; json: string; variables: AutomationRecipeVariables }
+  | { command: 'create-and-run-recipe-json-variants'; document: AutomationCreateBlankDocumentPayload; jobs: AutomationVariantJob[]; json: string }
+  | { command: 'create-blank-document'; document: AutomationCreateBlankDocumentPayload }
+  | { command: 'delete-custom-recipe'; id: string }
+  | { command: 'get-creative-brief-example' }
+  | { command: 'get-task-pack-command'; id: string }
+  | { command: 'get-manifest' }
+  | { command: 'get-openai-edit-status' }
+  | { command: 'get-prompt' }
+  | { command: 'get-status' }
+  | { command: 'import-recipe-json'; json: string }
+  | { command: 'list-recipes' }
+  | { command: 'list-task-packs' }
+  | { command: 'open-image-data-url'; image: AutomationOpenImageDataUrlPayload }
+  | { command: 'plan-creative-brief'; brief: AutomationCreativeBrief }
+  | { command: 'run-recipe-by-id'; id: string; variables: AutomationRecipeVariables }
+  | { command: 'run-recipe-json'; json: string; variables: AutomationRecipeVariables }
+  | { command: 'run-recipe-variants-by-id'; id: string; jobs: AutomationVariantJob[] }
+  | { command: 'run-recipe-json-variants'; jobs: AutomationVariantJob[]; json: string }
+  | { command: 'run-openai-mock-edit'; document?: AutomationCreateBlankDocumentPayload; includeImageContext: boolean; instruction: string; maxRounds?: number; model?: string; sourceImage?: AutomationOpenImageDataUrlPayload }
+  | { command: 'run-openai-edit'; document?: AutomationCreateBlankDocumentPayload; includeImageContext: boolean; instruction: string; maxRounds?: number; model?: string; sourceImage?: AutomationOpenImageDataUrlPayload }
+  | { command: 'run-task-pack-by-id'; id: string }
+  | { command: 'validate-recipe'; json: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function variablesFromUnknown(value: unknown, errors: string[], path: string): AutomationRecipeVariables {
+  if (value === undefined) {
+    return {};
+  }
+
+  if (!isRecord(value)) {
+    errors.push(path + ' must be an object.');
+    return {};
+  }
+
+  const variables: AutomationRecipeVariables = {};
+
+  Object.entries(value).forEach(([key, item]) => {
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+      variables[key] = item;
+      return;
+    }
+
+    errors.push(path + '.' + key + ' must be a string, number, or boolean.');
+  });
+
+  return variables;
+}
+
+function jobsFromUnknown(value: unknown, errors: string[]): AutomationVariantJob[] {
+  if (!Array.isArray(value)) {
+    errors.push('jobs must be an array.');
+    return [];
+  }
+
+  return value.map((item, index): AutomationVariantJob => {
+    const path = 'jobs[' + index.toString() + ']';
+
+    if (!isRecord(item)) {
+      errors.push(path + ' must be an object.');
+      return { variables: {} };
+    }
+
+    if (Object.prototype.hasOwnProperty.call(item, 'variables')) {
+      if (item.name !== undefined && typeof item.name !== 'string') {
+        errors.push(path + '.name must be a string.');
+      }
+
+      return {
+        name: typeof item.name === 'string' && item.name.trim().length > 0 ? item.name.trim() : undefined,
+        variables: variablesFromUnknown(item.variables, errors, path + '.variables'),
+      };
+    }
+
+    return { variables: variablesFromUnknown(item, errors, path) };
+  });
+}
+
+function recipeJsonFromUnknown(value: unknown): string | null {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (isRecord(value)) {
+    return JSON.stringify(value);
+  }
+
+  return null;
+}
+
+function looksLikeRecipe(value: unknown): boolean {
+  return isRecord(value)
+    && typeof value.id === 'string'
+    && typeof value.name === 'string'
+    && Array.isArray(value.steps);
+}
+
+function recipeIdFromUnknown(value: unknown, command: string, errors: string[]): string | null {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value;
+  }
+
+  if (isRecord(value) && typeof value.id === 'string' && value.id.trim().length > 0) {
+    return value.id;
+  }
+
+  errors.push(command + ' requires a recipe id string or payload.id.');
+
+  return null;
+}
+
+function taskPackIdFromUnknown(value: unknown, command: string, errors: string[]): string | null {
+  if (typeof value === 'string' && value.trim().length > 0) {
+    return value.trim();
+  }
+
+  if (isRecord(value) && typeof value.id === 'string' && value.id.trim().length > 0) {
+    return value.id.trim();
+  }
+
+  errors.push(command + ' requires a task pack id string or payload.id.');
+
+  return null;
+}
+
+function positiveIntegerFromUnknown(value: unknown, path: string, errors: string[]): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    errors.push(path + ' must be a positive number.');
+    return null;
+  }
+
+  const rounded = Math.round(value);
+
+  if (rounded > 16384) {
+    errors.push(path + ' must be 16384 or smaller.');
+    return null;
+  }
+
+  return rounded;
+}
+
+function optionalDpiFromUnknown(value: unknown, errors: string[], path: string): number | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    errors.push(path + ' must be a positive number.');
+    return undefined;
+  }
+
+  return Math.round(value);
+}
+
+const SUPPORTED_IMAGE_DATA_URL_PATTERN = /^data:image\/(?:png|jpe?g|webp);base64,/i;
+const RUN_OPENAI_EDIT_SECRET_FIELD_NAMES = new Set([
+  'apiKey',
+  'authorization',
+  'bearerToken',
+  'openAiApiKey',
+  'openaiApiKey',
+  'OPENAI_API_KEY',
+]);
+
+function openImageDataUrlFromUnknown(value: unknown, errors: string[], path = 'payload'): AutomationOpenImageDataUrlPayload | null {
+  if (!isRecord(value)) {
+    errors.push('open-image-data-url requires ' + path + '.dataUrl.');
+    return null;
+  }
+
+  const dataUrl = typeof value.dataUrl === 'string' ? value.dataUrl.trim() : '';
+
+  if (!SUPPORTED_IMAGE_DATA_URL_PATTERN.test(dataUrl)) {
+    errors.push(path + '.dataUrl must be a PNG, JPEG, or WebP data URL.');
+  }
+
+  let mode: AutomationOpenImageMode | undefined;
+
+  if (value.mode !== undefined) {
+    if (value.mode !== 'open' && value.mode !== 'place') {
+      errors.push(path + '.mode must be "open" or "place" when provided.');
+    } else {
+      mode = value.mode;
+    }
+  }
+
+  let name: string | undefined;
+
+  if (value.name !== undefined) {
+    if (typeof value.name !== 'string' || value.name.trim().length === 0) {
+      errors.push(path + '.name must be a non-empty string when provided.');
+    } else {
+      name = value.name.trim();
+    }
+  }
+
+  if (errors.length > 0) {
+    return null;
+  }
+
+  return {
+    dataUrl,
+    ...(mode === undefined ? {} : { mode }),
+    ...(name === undefined ? {} : { name }),
+  };
+}
+
+function createBlankDocumentFromUnknown(value: unknown, errors: string[], path = 'payload'): AutomationCreateBlankDocumentPayload | null {
+  if (!isRecord(value)) {
+    errors.push('create-blank-document requires ' + path + '.width and ' + path + '.height.');
+    return null;
+  }
+
+  const width = positiveIntegerFromUnknown(value.width, path + '.width', errors);
+  const height = positiveIntegerFromUnknown(value.height, path + '.height', errors);
+  const dpi = optionalDpiFromUnknown(value.dpi, errors, path + '.dpi');
+
+  if (value.name !== undefined && typeof value.name !== 'string') {
+    errors.push(path + '.name must be a string.');
+  }
+
+  if (width === null || height === null || errors.length > 0) {
+    return null;
+  }
+
+  const name = typeof value.name === 'string' && value.name.trim().length > 0 ? value.name.trim() : undefined;
+
+  return {
+    ...(dpi === undefined ? {} : { dpi }),
+    height,
+    ...(name === undefined ? {} : { name }),
+    width,
+  };
+}
+
+function createAndRunRecipeJsonFromUnknown(value: unknown, errors: string[]): AutomationCreateAndRunRecipeJsonPayload | null {
+  if (!isRecord(value)) {
+    errors.push('create-and-run-recipe-json requires a payload object.');
+    return null;
+  }
+
+  const document = createBlankDocumentFromUnknown(value.document, errors, 'payload.document');
+  const json = recipeJsonFromUnknown(value.json);
+
+  if (!json) {
+    errors.push('create-and-run-recipe-json requires payload.json.');
+  }
+
+  const variables = variablesFromUnknown(value.variables, errors, 'payload.variables');
+
+  return document && json && errors.length === 0 ? { document, json, variables } : null;
+}
+
+function createAndRunRecipeJsonVariantsFromUnknown(value: unknown, errors: string[]): AutomationCreateAndRunRecipeJsonVariantsPayload | null {
+  if (!isRecord(value)) {
+    errors.push('create-and-run-recipe-json-variants requires a payload object.');
+    return null;
+  }
+
+  const document = createBlankDocumentFromUnknown(value.document, errors, 'payload.document');
+  const json = recipeJsonFromUnknown(value.json);
+
+  if (!json) {
+    errors.push('create-and-run-recipe-json-variants requires payload.json.');
+  }
+
+  const jobs = jobsFromUnknown(value.jobs, errors);
+
+  return document && json && errors.length === 0 ? { document, jobs, json } : null;
+}
+
+function creativeBriefFromUnknown(value: unknown, errors: string[]): AutomationCreativeBrief | null {
+  let source = value;
+
+  if (typeof source === 'string') {
+    try {
+      source = JSON.parse(source) as unknown;
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'plan-creative-brief payload JSON could not be parsed.');
+      return null;
+    }
+  }
+
+  if (isRecord(source) && source.brief !== undefined) {
+    source = source.brief;
+  }
+
+  const parsed = automationCreativeBriefFromUnknown(source);
+
+  errors.push(...parsed.errors);
+
+  return parsed.brief;
+}
+
+function runOpenAiEditFromUnknown(value: unknown, errors: string[], commandName: 'run-openai-edit' | 'run-openai-mock-edit'): AutomationRunOpenAiEditPayload | null {
+  const source = typeof value === 'string' ? { instruction: value } : value;
+
+  if (!isRecord(source)) {
+    errors.push(commandName + ' requires an instruction string or payload.instruction.');
+    return null;
+  }
+
+  Object.keys(source).forEach((key) => {
+    if (RUN_OPENAI_EDIT_SECRET_FIELD_NAMES.has(key)) {
+      errors.push(commandName + ' must not include API keys or bearer tokens; paste the OpenAI key into the AI Edit session field instead.');
+    }
+  });
+
+  const instruction = typeof source.instruction === 'string' ? source.instruction.trim() : '';
+
+  if (instruction.length === 0) {
+    errors.push(commandName + ' requires a non-empty instruction.');
+  }
+
+  let model: string | undefined;
+
+  if (source.model !== undefined) {
+    if (typeof source.model !== 'string' || source.model.trim().length === 0) {
+      errors.push(commandName + ' model must be a non-empty string when provided.');
+    } else {
+      model = source.model.trim();
+    }
+  }
+
+  let maxRounds: number | undefined;
+
+  if (source.maxRounds !== undefined) {
+    if (typeof source.maxRounds !== 'number' || !Number.isFinite(source.maxRounds) || source.maxRounds <= 0) {
+      errors.push(commandName + ' maxRounds must be a positive number when provided.');
+    } else {
+      maxRounds = Math.max(1, Math.min(Math.round(source.maxRounds), 8));
+    }
+  }
+
+  let includeImageContext = true;
+
+  if (source.includeImageContext !== undefined) {
+    if (typeof source.includeImageContext !== 'boolean') {
+      errors.push(commandName + ' includeImageContext must be a boolean when provided.');
+    } else {
+      includeImageContext = source.includeImageContext;
+    }
+  }
+
+  let document: AutomationCreateBlankDocumentPayload | undefined;
+
+  if (source.document !== undefined) {
+    const documentErrors: string[] = [];
+    const parsedDocument = createBlankDocumentFromUnknown(source.document, documentErrors, 'payload.document');
+
+    errors.push(...documentErrors);
+
+    if (parsedDocument) {
+      document = parsedDocument;
+    }
+  }
+
+  let sourceImage: AutomationOpenImageDataUrlPayload | undefined;
+
+  if (source.sourceImage !== undefined) {
+    const imageErrors: string[] = [];
+    const parsedImage = openImageDataUrlFromUnknown(source.sourceImage, imageErrors, 'payload.sourceImage');
+
+    errors.push(...imageErrors);
+
+    if (parsedImage) {
+      sourceImage = parsedImage;
+    }
+  }
+
+  return instruction.length > 0 && errors.length === 0
+    ? {
+      ...(document === undefined ? {} : { document }),
+      includeImageContext,
+      instruction,
+      ...(maxRounds === undefined ? {} : { maxRounds }),
+      ...(model === undefined ? {} : { model }),
+      ...(sourceImage === undefined ? {} : { sourceImage }),
+    }
+    : null;
+}
+
+export function automationCommandExample(): string {
+  return JSON.stringify(AUTOMATION_AGENT_COMMAND_EXAMPLES[0].command, null, 2);
+}
+
+export function parseAutomationCommand(value: unknown): { command: AutomationPanelCommand | null; errors: string[] } {
+  const parsed = value;
+
+  if (!isRecord(parsed) || typeof parsed.command !== 'string') {
+    return { command: null, errors: ['Agent command must be an object with a command string.'] };
+  }
+
+  const errors: string[] = [];
+  const payload = parsed.payload;
+  const command = parsed.command;
+
+  if (
+    command === 'list-recipes'
+    || command === 'list-task-packs'
+    || command === 'get-creative-brief-example'
+    || command === 'get-manifest'
+    || command === 'get-openai-edit-status'
+    || command === 'get-prompt'
+    || command === 'get-status'
+  ) {
+    return { command: { command }, errors: [] };
+  }
+
+  if (command === 'get-task-pack-command' || command === 'run-task-pack-by-id') {
+    const id = taskPackIdFromUnknown(payload ?? parsed.id, command, errors);
+
+    return { command: id && errors.length === 0 ? { command, id } : null, errors };
+  }
+
+  if (command === 'create-blank-document') {
+    const document = createBlankDocumentFromUnknown(payload ?? parsed.document, errors);
+
+    return { command: document && errors.length === 0 ? { command, document } : null, errors };
+  }
+
+  if (command === 'open-image-data-url') {
+    const image = openImageDataUrlFromUnknown(payload ?? parsed.image, errors);
+
+    return { command: image && errors.length === 0 ? { command, image } : null, errors };
+  }
+
+  if (command === 'plan-creative-brief') {
+    const brief = creativeBriefFromUnknown(payload ?? parsed.brief, errors);
+
+    return { command: brief && errors.length === 0 ? { command, brief } : null, errors };
+  }
+
+  if (command === 'run-openai-edit' || command === 'run-openai-mock-edit') {
+    const request = runOpenAiEditFromUnknown(payload ?? parsed, errors, command);
+
+    return {
+      command: request && errors.length === 0
+        ? {
+          command,
+          ...(request.document === undefined ? {} : { document: request.document }),
+          includeImageContext: request.includeImageContext ?? true,
+          instruction: request.instruction,
+          ...(request.maxRounds === undefined ? {} : { maxRounds: request.maxRounds }),
+          ...(request.model === undefined ? {} : { model: request.model }),
+          ...(request.sourceImage === undefined ? {} : { sourceImage: request.sourceImage }),
+        }
+        : null,
+      errors,
+    };
+  }
+
+  if (command === 'create-and-run-recipe-json') {
+    const request = createAndRunRecipeJsonFromUnknown(payload, errors);
+
+    return {
+      command: request && errors.length === 0
+        ? { command, document: request.document, json: request.json, variables: request.variables ?? {} }
+        : null,
+      errors,
+    };
+  }
+
+  if (command === 'create-and-run-recipe-json-variants') {
+    const request = createAndRunRecipeJsonVariantsFromUnknown(payload, errors);
+
+    return {
+      command: request && errors.length === 0
+        ? { command, document: request.document, jobs: request.jobs, json: request.json }
+        : null,
+      errors,
+    };
+  }
+
+  if (command === 'delete-custom-recipe') {
+    const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
+
+    return { command: id && errors.length === 0 ? { command, id } : null, errors };
+  }
+
+  if (command === 'run-recipe-by-id') {
+    const id = recipeIdFromUnknown(payload ?? parsed.id, command, errors);
+    const variables = variablesFromUnknown(isRecord(payload) ? payload.variables : isRecord(parsed) ? parsed.variables : undefined, errors, 'variables');
+
+    return { command: id && errors.length === 0 ? { command, id, variables } : null, errors };
+  }
+
+  if (command === 'run-recipe-json') {
+    const source = isRecord(payload) ? payload : parsed;
+    const recipeSource = isRecord(source) && source.json !== undefined
+      ? source.json
+      : looksLikeRecipe(payload)
+        ? payload
+        : undefined;
+    const json = recipeJsonFromUnknown(recipeSource);
+
+    if (!json) {
+      errors.push('run-recipe-json requires payload.json or payload as recipe JSON.');
+    }
+
+    const variables = variablesFromUnknown(isRecord(source) ? source.variables : undefined, errors, 'variables');
+
+    return { command: json && errors.length === 0 ? { command, json, variables } : null, errors };
+  }
+
+  if (command === 'run-recipe-variants-by-id') {
+    const source = isRecord(payload) ? payload : parsed;
+    const id = recipeIdFromUnknown(source, command, errors);
+    const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
+
+    return { command: id && errors.length === 0 ? { command, id, jobs } : null, errors };
+  }
+
+  if (command === 'run-recipe-json-variants') {
+    const source = isRecord(payload) ? payload : parsed;
+    const json = recipeJsonFromUnknown(isRecord(source) ? source.json : undefined);
+
+    if (!json) {
+      errors.push('run-recipe-json-variants requires payload.json.');
+    }
+
+    const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
+
+    return { command: json && errors.length === 0 ? { command, jobs, json } : null, errors };
+  }
+
+  if (command === 'import-recipe-json' || command === 'validate-recipe') {
+    const json = recipeJsonFromUnknown(payload ?? parsed.json);
+
+    if (!json) {
+      errors.push(command + ' requires a recipe JSON payload.');
+    }
+
+    return { command: json && errors.length === 0 ? { command, json } : null, errors };
+  }
+
+  return { command: null, errors: ['Unsupported agent command: ' + command] };
+}
+
+export function parseAutomationCommandJson(text: string): { command: AutomationPanelCommand | null; errors: string[] } {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    return {
+      command: null,
+      errors: [error instanceof Error ? error.message : 'Agent command JSON could not be parsed.'],
+    };
+  }
+
+  return parseAutomationCommand(parsed);
+}

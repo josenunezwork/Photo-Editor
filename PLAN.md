@@ -1835,6 +1835,1568 @@ Layers and History search now use a shared compact SearchInput primitive with a 
 no-document layer search and no-document/no-edits history search states carry tested reason copy, so dimmed search
 fields explain themselves from keyboard focus instead of becoming silent panel chrome.
 
+## I299 — Panel header toggle context ✅
+Panel dock headers now announce the action they perform, not just the panel name. Expanded panels expose Collapse
+copy, collapsed panels expose Expand copy, and the tooltip/accessibility text carries the live badge context such as
+layer counts, effect counts, history depth, or palette size. The primitive metadata is covered by focused tests so
+future panel badges keep the same action-first behavior.
+
+## I300 — Panel dock accordion semantics ✅
+The collapsible panel headers now expose proper accordion semantics with aria-expanded and aria-controls, and panel
+bodies receive stable React-generated ids even while collapsed. Hidden panels keep an empty controlled region mounted
+without rendering the expensive panel content, so Layers, Properties, History, Color, Scopes, and Navigator announce
+their collapsed/expanded relationship cleanly to assistive tech while preserving the previous lazy panel behavior.
+
+## I301 — Panel dock badge state tones ✅
+Panel dock badges now distinguish active counts from empty or unavailable states. Layer, Properties, History, and Color
+badges pick up the accent tone only when they have meaningful live counts, no-document/empty states mute themselves,
+and utility panels such as Scopes and Navigator stay neutral while available. Badge-tone metadata and primitive class
+mapping are covered by focused tests.
+
+## I302 — Window panel collapse/expand all ✅
+The Window menu now includes Collapse All Panels and Expand All Panels actions for quick dock cleanup or full-panel
+recovery. The actions route through a shared editor-store setter, disable themselves when every panel is already in
+the requested state, and provide command-palette disabled reasons so the new commands explain their current state.
+Focused store coverage verifies all six dock panels collapse and expand together.
+
+## I303 — Option-click panel focus gesture ✅
+Panel headers now support an Option-click focus gesture: normal click still expands or collapses the chosen panel,
+while Option-click expands that panel and collapses the other five dock sections. Header tooltips advertise the
+gesture alongside the live badge context, and focused store coverage verifies the shared focus-panel state.
+
+## I304 — Resizable panel dock ✅
+The right panel dock is now user-resizable instead of fixed at 288 px. A slim keyboard-accessible separator between
+canvas and panels supports drag resizing, ArrowLeft/ArrowRight nudges, Shift+Arrow larger nudges, Home/End bounds,
+and double-click reset. Width is clamped to a tested 240-420 px range, reset-workspace restores the default width and
+accurately reports that change, and focused tests cover clamp, store, and reset-summary behavior.
+
+## I305 — Persistent panel dock width ✅
+Panel dock width now persists as a workspace preference. The store loads a defensively parsed saved width on startup,
+resizes write the clamped value back to localStorage, and Reset Workspace persists the default 288 px width. Storage
+helpers tolerate malformed values and unavailable/quota-limited storage, with focused tests covering load, clamp, and
+persist behavior.
+
+## I306 — Persistent panel dock layout ✅
+Panel visibility and collapsed/expanded state now persist with the same defensive workspace-preference discipline as
+panel width. The store loads saved panel layout on startup, writes changes from individual toggles, collapse/expand-all,
+Option-click focus, and the panel-dock show/hide control, and Reset Workspace persists the default visible layout.
+Malformed or partial saved layout data falls back safely, with focused tests covering parser and persistence behavior.
+
+## I307 — First-run sample tour strip ✅
+The empty canvas now makes the strongest demo path visible before a file is open. A compact Sample tour strip under
+Try Sample calls out editable type, the live grouped/masked/effects stack, and export handoff coverage, with shared
+metadata for labels, tooltips, and aria copy so the first screen stays consistent with the sample document's actual
+showcase value. Verified by focused empty-canvas tests, production build, and live-browser smoke: the tour renders as
+three accessible list items, the sample action remains present, the panel fits inside the default 1280 x 720 viewport,
+and the console stays clean.
+
+## I308 — Guided sample tour actions ✅
+The Sample tour strip now behaves like a guided entry point instead of static copy. Each tour card is a keyboard
+reachable button that opens the layered sample, restores the panel dock if it was hidden, and focuses the panel that
+matches the promise: Properties for editable type and handoff, Layers for the live stack. The action labels and target
+panels live in the same tested metadata as the visible tour copy. Verified by focused empty-canvas tests, production
+build, and live-browser click-through: all three tour buttons open the sample, the empty state disappears, the target
+panel is expanded while the sibling panel is collapsed, and the console stays clean.
+
+## I309 — Window panel focus commands ✅
+Panel focus is now explicit for keyboard and menu users instead of relying on the Option-click header gesture alone.
+The Window menu exposes Focus Layers/Properties/History/Color/Scopes/Navigator Panel commands, each restores the dock
+if panels were hidden, expands the target panel, and collapses the rest. Already-focused panels disable with direct
+reason copy, and command-palette aliases surface the commands for dock, stack, handoff, overview, histogram, and
+palette workflow intent. Verified by focused alias tests, production build, and live-browser smoke through both Window
+menu and command palette: focus commands appear, disabled reason copy is announced, executing Layers/Properties focus
+updates the dock state, and the console stays clean.
+
+## I310 — Responsive sample-tour cards ✅
+The empty-state tour buttons now read like real editor controls: each carries a compact lucide icon for type, layer
+stack, or code handoff plus a target-panel cue, and the first-run panel adapts to narrow viewports instead of assuming
+a 500 px desktop card. The action grid, sample tour, and presets collapse to one column below the small breakpoint,
+the panel scrolls internally when the viewport is tight, and its max width is constrained against the visible viewport
+beside the fixed toolbar. Verified by production build and live-browser responsive smoke: the desktop panel stays
+centered at 500 px without internal scroll, the 390 x 844 viewport keeps the panel fully onscreen with deliberate
+internal scrolling and three icon-bearing tour buttons, and the console stays clean.
+
+## I311 — Guided sample commands ✅
+The guided sample paths are now available from File and the command palette, not only the empty-state tour strip. File
+adds Try Sample: Editable Type, Try Sample: Live Stack, and Try Sample: Handoff, all sourced from the same tour
+metadata as the first-run cards. The sample loader now reports whether it actually opened so a canceled discard prompt
+does not trigger panel focus, and palette aliases surface the variants for editable type, live stack/mask, and CSS
+handoff intent. Verified by focused metadata/alias tests, production build, and live-browser smoke: File shows all
+three variants, searching `handoff css sample` runs Try Sample: Handoff, the layered sample opens with Properties
+focused and Layers collapsed, and the console stays clean.
+
+## I312 — Guided workflow documentation ✅
+The README and user guide now describe the guided sample and panel-focus workflows that were added in I307-I311. The
+User Guide's Starting A Document section explains the Sample tour cards, File > Try Sample variants, and useful
+command-palette phrases, while a new Workspace And Panels section documents dock resizing, persistent panel layout,
+collapse/expand-all, Window > Focus Panel commands, and the Option-click header focus gesture. README highlights now
+call out the guided sample tour as a showcase path.
+
+## I313 — Pass-through group compositing ✅
+Pass-through groups now let child layers blend directly against the outer backdrop instead of rendering into an
+isolated transparent group and then compositing the group as Normal. The compositor detects plain pass-through groups,
+seeds the child render with the current accumulator, and copies the child result back into the normal render target;
+groups with aggregate opacity, masks, enabled effects/styles, or transforms stay on the isolated path until those
+modifiers can be applied faithfully. Verified by focused eligibility tests, production build, full suite
+(**1184 tests green**), and a live-browser WebGL harness: a 1 x 1 isolated Normal group with a mid-gray Multiply child
+stayed 128/128/128, while the same child in a pass-through group darkened the gray backdrop to 61/61/61 with a clean
+console.
+
+## I314 — Pass-through group defaults and blend picker filtering ✅
+New group layers now default to Pass-through, matching desktop editor expectations now that the compositor path is
+implemented. The Layers panel blend-mode picker filters its options by active layer type, so Pass-through appears for
+groups but is hidden from raster/adjustment/empty states where it behaves like Normal. Layer-row metadata now treats
+Pass-through as the compact group default and calls out Normal or other non-default group compositing modes instead.
+Verified by focused model/blend-option/layer-meta/compositor tests, production build, full suite (**1187 tests
+green**), and live-browser smoke: adding a layer group creates `Group 2 · Group layer · Group · Pass-through`, the
+group blend dropdown exposes Pass-through, and the console stays clean.
+
+## I315 — Pass-through docs and public test-count refresh ✅
+The user-facing docs now describe the practical pass-through group behavior: new groups default to Pass-through, child
+blend modes can interact with the visible backdrop, and groups with aggregate opacity, masks, enabled effects/styles,
+or transforms still use the isolated fallback path. README's public test badge, feature table, and Testing & quality
+section now match the latest full suite count (**1187 tests green**), while the stats footnote now distinguishes
+runtime feature counts from the Vitest total. Verified by `npm run stats` and stale-count searches across README and
+the user guide.
+
+## I316 — Pass-through isolation row chip ✅
+Pass-through groups now explain their compositor fallback directly in the layer stack. A pass-through group stays
+compact as `Group` while it can blend children against the outer backdrop, but the row/status metadata adds
+`Isolated` when opacity, an enabled mask, enabled effects/styles, or a transform forces the safe isolated group path.
+The chip reuses the same `passThroughGroupEligibility` helper as the WebGL compositor so UI copy and render behavior
+share one definition. README's live test count is refreshed to **1188**. Verified by focused layer-meta/compositor
+tests, production build, full suite (**1188 tests green**), and live-browser smoke: creating a group, setting opacity
+to 50%, and reading the status row shows `Group 2 · Group layer · Group · 50% · Isolated` with a clean console.
+
+## I317 — New Group pass-through setup cue ✅
+The Layer > New Group dialog now previews the new pass-through default before creation. Its setup summary includes
+`Pass-through default` beside the empty-stack and document-size cues, so users see the group compositing behavior at
+the same decision point where they name the group. Verified by focused layer-meta tests, production build, and
+live-browser smoke through Layer > New Group: the dialog summary reads
+`Group 2 · Group layer · Empty stack container · Pass-through default · 1600 x 1000 px` with a clean console.
+
+## I318 — Project blend-mode import guardrails ✅
+Native .gimpshop project loading now validates blend-mode ids instead of trusting arbitrary manifest strings. Unknown
+or missing modes fall back to Normal, while Pass-through is preserved only for group layers and normalized back to
+Normal for raster or adjustment layers where the UI cannot expose that group-only mode. This keeps hand-edited or old
+project files from creating impossible layer states after the pass-through rollout. Verified by focused project-format
+tests, production build, and the full suite (**1191 tests green**). README's live test count now matches the suite.
+
+## I319 — Add Group footer pass-through cue ✅
+The Layers panel footer now labels its quick group action as `Add pass-through layer group`, with matching tooltip copy
+that says it creates a new pass-through group to organize layers. This lines up the one-click footer path with the
+Layer > New Group dialog and the new default group compositor semantics. Verified by focused layer-meta tests,
+production build, and live-browser smoke: the Layers footer exposes exactly one `Add pass-through layer group` button
+with a clean console.
+
+## I320 — Group compositing mode commands ✅
+Layer menu and command-palette users can now switch selected groups between Pass-through and Normal without opening
+the blend-mode dropdown. The new Set Group Pass-through and Set Group Normal commands disable with direct reasons
+when no group is selected or the group already uses that mode, and curated aliases surface them for searches such as
+`passthrough group` and `isolated group mode`. Verified by alias tests, production build, full suite (**1192 tests
+green**), and live-browser palette smoke: Set Group Normal changed `Group 2` to `Group · Normal`, Set Group
+Pass-through restored compact `Group`, and the console stayed clean. README's live test count now matches 1192.
+
+## I321 — Group compositing command guide note ✅
+The user guide's Layers section now documents the new group compositing mode commands beside the pass-through behavior
+explanation. It names Layer > Set Group Pass-through, Layer > Set Group Normal, and the command-palette search phrases
+`passthrough group` and `isolated group mode`, so the keyboard path is discoverable without reading the PLAN.
+
+## I322 — Quiet deterministic Vitest localStorage ✅
+Vitest now installs a tiny in-memory `localStorage` before test modules load and resets it before each test. This
+keeps storage-backed preferences and custom presets deterministic in the Node environment while removing Node's
+experimental localStorage warnings from full-suite output. Verified by focused storage-heavy tests, the full suite
+(**1192 tests green**, with no localStorage warning noise), and production build.
+
+## I323 — Pass-through isolation reason tooltips ✅
+Pass-through group rows now explain why they become isolated instead of only showing the compact Isolated chip. The
+compositor exposes every aggregate modifier that forces isolation (opacity, enabled mask, enabled effects, enabled
+styles, or transform), layer metadata turns those into concise tooltips, and the Layers panel attaches that explanation
+to the row metadata. Verified by focused compositor/layer-meta tests, production build, and full suite (**1198 tests
+green**).
+
+## I324 — Group compositing context-menu switches ✅
+Group compositing is now reachable from the layer row itself. The Layers panel context menu includes Set group
+Pass-through and Set group Normal, with disabled reasons for non-groups and already-current modes, and both commands
+route through the same blend-mode store action as the Layer menu and command palette. Verified by focused layer-meta
+tests, production build, and full suite (**1200 tests green**).
+
+## I325 — Status-bar group compositing detail ✅
+The active-layer status tooltip now reuses the same group compositing explanation as the Layers row, so isolated
+pass-through groups are explained from the bottom status strip as well as the layer stack. Group metadata appends the
+pass-through detail to tooltip and aria text while raster/adjustment status output stays unchanged. Verified by focused
+status-bar tests, production build, and full suite (**1201 tests green**).
+
+## I326 — Reachable locked-text quick-action tooltips ✅
+Properties-panel text quick actions now keep their locked-state guidance reachable. Disabled text actions render as
+focusable aria-disabled tooltip triggers instead of native disabled buttons, so locked text layers can still explain
+why Center, Fit, and Rasterize actions are unavailable. Verified by production build, live-browser locked-text smoke
+showing the Unlock tooltip with no new console logs, and full suite (**1201 tests green**).
+
+## I327 — Properties disabled-preset tooltip reachability ✅
+More Properties-panel unavailable controls now keep their explanation reachable. Empty effect-stack and layer-style
+toggle buttons use the shared disabled-aware tooltip icon button, while Save look and Save FX render as focusable
+aria-disabled tooltip triggers when there is nothing to save. Verified by production build, live-browser Save look
+tooltip smoke with no new console logs, and full suite (**1201 tests green**).
+
+## I328 — Scroll-safe layer context menus ✅
+Layer context menus now cap themselves to the viewport and scroll internally, preventing long text/mask/group command
+sets from placing lower actions below the in-app browser window. This complements the earlier group-command placement
+fix and keeps right-click workflows usable on shorter viewports. Verified by production build, live-browser context
+menu inspection showing max-height 696px and overflow-y auto with no new console logs, and full suite (**1201 tests
+green**).
+
+## I329 — Ungroup context disabled reason ✅
+The Layers panel context menu now explains why Ungroup is unavailable on non-group layers instead of presenting a
+silent disabled row. The row uses the same compact disabled-reason badge pattern as the newer group compositing
+commands. Verified by production build, live-browser text-layer context-menu smoke showing Ungroup unavailable with
+Select a group layer first, no new console logs, and full suite (**1201 tests green**).
+
+## I330 — Layer-row style stack summaries ✅
+Layer row and active-layer status metadata now surface layer styles alongside masks, effects, blend modes, and color
+labels. Enabled style stacks show compact counts such as 1 style or 2 styles, while present-but-disabled style stacks
+show styles off; pass-through groups with enabled styles still show their isolated fallback plus the style count.
+Verified by focused layer-meta tests, production build, and full suite (**1202 tests green**).
+
+## I331 — Type Styles count includes custom presets ✅
+The Type Styles header count now reflects the full available preset set instead of only the six built-in styles.
+A small helper counts built-in plus custom presets, keeping the Properties panel badge accurate after users save
+their own reusable typography styles. Verified by focused text-style preset tests, production build, full suite
+(**1203 tests green**), and live-browser smoke: saving a temporary custom Type Style moved the badge from 6 to 7,
+deleting it restored 6, and the console stayed clean.
+
+## I332 — Layer search matches styles-off chips ✅
+Layer search terms now line up with the new style-stack row chips. Disabled layer styles add styles off to the
+search index, so searching the phrase shown in the Layers panel finds the corresponding layer. Verified by focused
+document-filter tests, production build, live-browser search smoke on the editable-type sample, and full suite
+(**1203 tests green**).
+
+## I333 — Layer search matches numeric fx/style chips ✅
+Layer search now understands the compact numeric chips shown in layer rows. Enabled effect and style stack counts add
+search terms such as 1 fx and 2 styles, so users can filter by the exact stack summaries they see in the Layers panel.
+Verified by focused document-filter tests, production build, live-browser search for 2 styles on the editable-type
+sample, and full suite (**1203 tests green**).
+
+## I334 — Layer search matches group compositing chips ✅
+Layer search now indexes group compositing behavior terms. Pass-through groups match pass through/pass-through terms,
+plain pass-through groups match backdrop, and isolated groups match isolated, including pass-through groups isolated by
+opacity, masks, effects/styles, or transforms. Verified by focused document-filter tests, production build,
+live-browser search for isolated on an opacity-isolated pass-through group, and full suite (**1204 tests green**).
+
+## I335 — Layer search tooltip reflects metadata search ✅
+The Layers panel search tooltip now accurately describes the widened search index. Instead of saying search only works
+by layer name, it now calls out names, masks, effects, styles, labels, and state so the UI copy matches the metadata
+chips and behavior terms added in recent passes. Verified by focused layer-meta tests, production build, and full
+suite (**1204 tests green**).
+
+## I336 — Layers-panel Merge Down context action ✅
+The Layers panel context menu now exposes Merge Down directly on layer rows, opening the same guarded rasterization
+confirmation used by the Layer menu and Cmd+E shortcut. The item is disabled with row-specific explanations for groups,
+missing same-level lower layers, and lower group blockers, while mergeable raster/adjustment/text pairs still flow
+through the canvas compositor action so the visible two-layer composite is baked consistently. Verified by focused
+merge-helper tests, production build, live-browser context-menu smoke on the editable sample, and the full Vitest suite
+(**1205 tests green**).
+
+## I337 — Merge Down menu disabled reasons ✅
+Layer menu and command-palette Merge Down entries now reuse the same layerMergeDownActionMeta reasoning as the Layers
+panel context menu. Disabled states call out the real blocker, such as selecting a group, having no same-level lower
+layer, or sitting above a group, instead of using a generic non-group-layer message. Verified by production build,
+live-browser Layer menu and command-palette smoke on a selected group, and the full Vitest suite (**1205 tests green**).
+
+## I338 — Stamp Visible composite layer ✅
+Layer > Stamp Visible now captures the current visible composite into a new full-document raster layer while leaving
+the original stack intact. The command inserts the stamped layer above the active layer's top-level stack block, uses a
+collision-free Stamped visible name, records a normal undoable history command, and is searchable from Cmd+K with
+merge-visible/composite/snapshot aliases. Verified by focused stamp-visible and alias tests, production build,
+live-browser Layer menu smoke on the layered sample, and the full Vitest suite (**1211 tests green**).
+
+## I339 — Scroll-safe app dropdown menus ✅
+Shared Radix dropdown menus now use the same viewport-aware max height and vertical scrolling as layer-row context
+menus. Long application menus such as Layer stay reachable on desktop-height windows, which kept Stamp Visible
+clickable from its actual menu location instead of only through search. Verified by production build, live-browser
+computed-style/menu smoke showing 696 px max-height with overflow auto, successful Layer > Stamp Visible execution,
+and the full Vitest suite (**1211 tests green**).
+
+## I340 — Layers-panel Stamp Visible context action ✅
+Layer rows now expose Stamp Visible in their context menu beside Merge Down. Right-clicking a target row can stamp the
+current visible composite above that row's top-level stack block, while the original layers remain editable and the
+operation stays undoable through the shared canvas action. Verified by production build, live-browser context-menu
+smoke on the layered sample, and the full Vitest suite (**1211 tests green**).
+
+## I341 — Collapse and expand all layer groups ✅
+Layer > Collapse All Groups and Layer > Expand All Groups now fold or reveal every group in the document through a
+single undoable store command. The commands are disabled with precise reasons when there is no document, no group, or
+the stack is already fully collapsed/expanded, and Cmd+K can find them through fold/unfold/open/close aliases. Verified
+by focused group-collapse helper/store tests, production build, live-browser command-palette smoke on the layered
+sample, and the full Vitest suite (**1216 tests green**).
+
+## I342 — Layers-panel collapse/expand all group context actions ✅
+Layer-row context menus now include Collapse All Groups and Expand All Groups beside the existing group actions. Pointer
+workflow users can fold or reveal the full layer tree without leaving the stack panel, and the entries reuse the same
+disabled reasons as Layer menu and Cmd+K. Verified by production build, live-browser context-menu smoke on the layered
+sample, and the full Vitest suite (**1216 tests green**).
+
+## I343 — Group row child-count metadata ✅
+Group rows now include a direct child-count chip in their layer metadata, so collapsed stacks still advertise how many
+layers they contain. The count is supplied by the Layers panel from the document tree while the shared metadata helper
+keeps existing non-panel summaries unchanged unless a count is provided. Verified by focused layer metadata tests,
+production build, live-browser group-row smoke on the layered sample, and the full Vitest suite (**1217 tests green**).
+
+## I344 — Layer search matches group child-count chips ✅
+Layer search now indexes the same direct child-count chips shown on group rows, so queries like 4 children or 1 child
+surface the matching stack while preserving the normal ancestor/descendant context. Verified by focused document-filter
+tests, production build, live-browser group-search smoke on the layered sample, and the full Vitest suite
+(**1218 tests green**).
+
+## I345 — One-click layer filter reset ✅
+The layer filter strip now includes a compact clear-filters icon beside the color-label swatches. It clears both the
+text query and label filter in one action, while disabled tooltip copy explains the no-document and no-active-filter
+states. Verified by focused layer-meta tests, production build, live-browser combined-filter smoke on the layered
+sample, and the full Vitest suite (**1221 tests green**).
+
+## I346 — Count-aware layer label filters ✅
+Layer color-label filter swatches now expose count-aware tooltip and aria-label copy, including active-state wording
+for the selected label. The swatches also report pressed state for assistive tech while keeping the compact color-chip
+layout intact. Verified by focused layer-meta tests, production build, live-browser label-count smoke on the layered
+sample, and the full Vitest suite (**1224 tests green**).
+
+## I347 — Group tooltips include child counts ✅
+Group row metadata tooltips now include the supplied direct-child count before the compositing explanation, keeping the
+hover/focus details aligned with the visible row chip. Non-panel tooltip callers keep their previous copy unless they
+pass a count. Verified by focused layer-meta tests, production build, live-browser tooltip smoke on the layered sample,
+and the full Vitest suite (**1225 tests green**).
+
+## I348 — Layer search count tooltip explains context rows ✅
+The compact layer search count now has tooltip metadata that distinguishes direct matches from ancestor/descendant rows
+shown for context, while preserving the concise 1/7-style badge. SearchInput exposes an optional count tooltip for other
+callers. Verified by focused layer-meta tests, production build, live-browser count-tooltip smoke on the layered sample,
+and the full Vitest suite (**1228 tests green**).
+
+## I349 — Status bar reports groups and collapsed groups ✅
+The document structure status readout now includes group counts and collapsed-group counts alongside layer visibility,
+masks, effects, and styles. This makes complex grouped stacks legible from the footer without opening every group.
+Verified by focused document-stats tests, production build, live-browser footer smoke on the layered sample, and the
+full Vitest suite (**1229 tests green**).
+
+## I350 — Active group status includes child counts ✅
+The active-layer section of the status bar now receives the selected group's direct-child count from the document tree,
+so group rows and footer metadata stay consistent. Group status tooltips also inherit the child-count context. Verified
+by focused status-bar tests, production build, live-browser active-group smoke on the layered sample, and the full
+Vitest suite (**1230 tests green**).
+
+## I351 — Portra Soft one-click look preset ✅
+The built-in look presets now include Portra Soft, a gentle editable portrait/product look made from Exposure, Color
+Temperature, Vibrance, negative Clarity, Film Grain, and Vignette nodes. Registry tests assert the preset exists and
+that every node stays wired to real operation parameters; stats now report 21 one-click looks. Verified by focused
+registry tests, stats, production build, live-browser preset-application smoke on the layered sample, and the full
+Vitest suite (**1231 tests green**).
+
+## I352 — Look preset buttons explain editable node counts ✅
+Look preset buttons now use shared metadata for aria labels and tooltips, naming the editable adjustment-node count and
+explaining disabled states when the active layer cannot host live effects. Built-in and custom preset buttons share the
+same copy path. Verified by focused registry/preset metadata tests, production build, live-browser tooltip smoke on
+Portra Soft, and the full Vitest suite (**1233 tests green**).
+
+## I353 — Effect stack toggle names node counts ✅
+The Properties panel effect-stack bypass control now uses shared metadata that names how many effect nodes will be
+bypassed or re-enabled, including mixed enabled/disabled stacks and empty-stack disabled copy. Verified by focused
+effect-meta tests, production build, live-browser stack-toggle smoke on the layered sample, and the full Vitest suite
+(**1237 tests green**).
+
+## I354 — Layer effects preset buttons explain style counts ✅
+Layer effects preset buttons now expose tooltip and aria-label copy naming how many editable layer effects they append,
+with built-in and custom FX presets sharing the same metadata helper. Verified by focused layer-style metadata tests,
+production build, live-browser Frosted Glass tooltip smoke on the layered sample, and the full Vitest suite
+(**1239 tests green**).
+
+## I355 — Save-preset buttons name stack sizes ✅
+The Properties panel save-look and save-FX controls now use count-aware metadata: populated stacks name how many nodes or
+layer effects will be saved, while empty stacks explain what must be added before saving. Verified by focused
+effect/layer-style metadata tests, production build, live-browser save-button smoke on the layered sample, and the full
+Vitest suite (**1243 tests green**).
+
+## I356 — Layer effects stack toggle names style counts ✅
+The Layer Effects bypass control now mirrors the live-adjustment stack toggle with count-aware labels for bypassing or
+re-enabling style effects, including mixed enabled/disabled stacks and empty-stack disabled copy. Verified by focused
+layer-style metadata tests, production build, live-browser styled-layer toggle smoke on the layered sample, and the full
+Vitest suite (**1247 tests green**).
+
+## I357 — Gold Foil layer effects preset ✅
+Layer Effects now include a Gold Foil preset for editable metallic title/card treatments, built from Gradient Overlay,
+Bevel & Emboss, Inner Shadow, and Drop Shadow. Stats now report 11 layer-style presets. Verified by focused
+layer-style metadata tests, stats, production build, live-browser preset-application smoke on the layered sample, and
+the full Vitest suite (**1248 tests green**).
+
+## I358 — Searchable look and FX preset chips ✅
+The Properties panel preset chip rows are now searchable. Look presets filter by preset name, editable node count,
+nested adjustment type, and operation category, so Portra, grain, Stylize, and 3 nodes all narrow the list. Layer Effects
+presets get the same treatment for preset names, style counts, and nested style types such as bevel, shadow, and
+outer-glow. Both rows show visible/total counts, clear buttons, and empty-search recovery while keeping save-preset
+actions reachable. Verified by focused effect/layer-style metadata tests, production build, stats, and the full Vitest
+suite (**1256 tests green**).
+
+## I359 — Searchable Type Style chips ✅
+Editable text Type Styles now get the same preset-discovery treatment as look and FX presets. The Properties text
+section filters built-in and custom Type Styles by style name plus typography traits including font family labels,
+alignment, weight/style, color, size, line height, and tracking; the row shows visible/total counts, a clear action, and
+an empty-search recovery state while leaving Save Type reachable. Focused Type Style tests cover label, Display font,
+italic, center alignment, tracking, custom color, custom alignment, defensive blank-search copies, and empty-state copy.
+Verified by focused text-style preset tests, production build, full Vitest suite (**1259 tests green**), and live-browser
+smoke on the layered sample: Display filters to Poster at 1/6, an empty query shows 0/6 recovery, clear restores 6/6,
+and the console stays clean.
+
+## I360 — Type Style chips describe their typography ✅
+Type Style chips now share tested button metadata that names the exact typography a preset will apply before the user
+clicks it: font family, size, weight/style, alignment, line height, tracking, and color. Built-in and custom Type Style
+chips use the same metadata path through the Properties panel's tooltip-capable chip control, so searched rows remain
+accessible and self-describing. Verified by focused text-style preset metadata tests, production build, full Vitest suite
+(**1260 tests green**), and live-browser smoke on the layered sample: Display filters to Poster at 1/6, the Poster
+chip exposes the full typography aria label, the matching tooltip appears on hover, and the console stays clean.
+
+## I361 — Command palette preset commands ✅
+Look presets, Layer Effects presets, and Type Style presets are now first-class command-palette actions. Built-in and
+custom presets are injected alongside menu/tool commands with state-aware disabled reasons, stable ids, and hidden
+keywords from their nested adjustment nodes, layer-style nodes, and Type Style typography summaries. This means searches
+such as grain, Portra Soft Look, bevel, Gold Foil FX, Display, or Poster Type Style can apply the right preset directly
+from Cmd/Ctrl+K. Verified by focused preset-palette metadata tests, production build, stats, and the full Vitest suite
+(**1264 tests green**), plus live-browser command-palette smoke on the layered sample: Gold Foil FX appears under Layer
+Effects Presets, Poster Type Style appears under Type Style Presets with the correct text-layer disabled reason on a
+raster layer, Portra Soft Look applies from the palette, the active base layer reaches 8 fx, and the console stays clean.
+
+## I362 — Token-aware command palette keyword matching ✅
+Hidden command-palette keywords now match multi-word queries by real keyword tokens instead of allowing a whole long
+keyword string to satisfy a query as a scattered subsequence. Phrase aliases such as white balance still work, curated
+workflow aliases such as isolated group mode and css handoff stay covered with explicit terms, and precise preset queries
+such as Portra Soft Look no longer surface unrelated Type Style presets just because their typography summaries contain
+scattered matching letters. Verified by focused command-palette, command-alias, and preset-palette tests, production
+build, stats, and the full Vitest suite (**1266 tests green**), plus live-browser command-palette regression smoke on
+the layered sample: the exact "portra soft look" query showed only "Apply Portra Soft Look", no Type Style preset false
+positives, applied from the palette to the selected Base gradient plate, moved the active layer from 2 fx to 8 fx, closed
+the palette, and left the console clean.
+
+## I363 — Command palette query insight strip ✅
+Active command-palette searches now get a compact insight strip above the results. It names the current best runnable
+match, explains whether the hit came from the title, a hidden alias, or a command group, summarizes runnable versus
+unavailable results, and shows the leading result groups so preset-heavy searches feel easier to trust at a glance.
+Verified by focused command-palette tests, production build, stats, and the full Vitest suite (**1271 tests green**),
+plus live-browser smoke on the layered sample: the exact "portra soft look" query showed Best Apply Portra Soft Look,
+Alias: portra soft look, 1 runnable result, Look Presets 1, no Type Style false positives, then Enter applied the preset
+to the selected Base gradient plate, moved it to 8 fx, closed the palette, and left the console clean.
+
+## I364 — Command palette result group filters ✅
+The command-palette insight strip now turns leading result groups into accessible filter chips. Active searches show
+All plus the top groups with counts, clicking a group scopes the current result list without rewriting the query, and
+typing a new query resets the filter back to All. The chip labels are command-palette-specific and the buttons carry a
+stable data attribute so they do not collide with other toolbar controls that also start with "Show". Verified by
+focused command-palette tests, production build, stats, and the full Vitest suite (**1275 tests green**), plus
+live-browser smoke on the layered sample: searching "preset" showed All 39, Look Presets 21, Image 1, and Layer Effects
+Presets 11; clicking Look Presets scoped all 21 visible options to that group, All restored 39 options, a new "portra
+soft look" query reset All while keeping the token-aware Portra result clean, and the console stayed clean.
+
+## I365 — Command palette group buckets prioritize useful result density ✅
+Command-palette group chips now sort by result count, with original result order only used as a tie breaker. This keeps
+rich buckets such as Look Presets, Layer Effects Presets, and Type Style Presets ahead of incidental one-result groups
+when a broad query such as "preset" matches many command families. Verified by focused command-palette tests,
+production build, stats, and the full Vitest suite (**1276 tests green**), plus live-browser smoke on the layered
+sample: searching "preset" showed All 39, Look Presets 21, Layer Effects Presets 11, and Type Style Presets 6 in that
+order, with no Image chip crowding the top buckets and a clean console.
+
+## I366 — Color Picker click-target swatch intent ✅
+The Color Picker options bar now makes the actual click behavior visible instead of hiding it in long tooltip copy.
+A compact intent pill shows Click and Alt-click targets with live foreground/background swatches, while the existing
+target, source, and sample-size controls remain beside it. The pure picker-intent metadata uppercases swatch colors,
+flips correctly when the primary picker target is Background, and names the merged/layer source plus sample footprint.
+Verified by focused tool-status tests, production build, stats, and the full Vitest suite (**1278 tests green**), plus
+live-browser smoke: selecting the Color Picker tool showed one intent pill with Click FG and Alt-click BG, default
+swatches #F2F2F4/#17171A, the existing FG/BG/Merged/Layer/Point/3x3/5x5 controls, and the long picker guide text; a
+second browser check switched the picker target to Background and verified the pill flipped to Click BG / Alt-click FG
+with swatches swapped, all with a clean console.
+
+## I367 — Color Picker next-pick status swatch preview ✅
+The status bar now mirrors the Color Picker's next-pick target before any sample has been taken. When no last-picked
+color exists, the compact picker readout shows the selected foreground/background swatch color with accessible copy
+that names the target, source, and sample footprint; once a color is picked, the existing Last pick readout still wins.
+Verified by focused status-bar metadata tests, production build, stats, and the full Vitest suite (**1279 tests green**),
+plus live-browser smoke: selecting the Color Picker with Background active showed the status bar's next-pick swatch as
+#17171A, then switching back to Foreground changed it to #F2F2F4, all while preserving the target/source/sample text and
+keeping the console clean.
+
+## I368 — Color Picker last-pick options chip ✅
+The Color Picker options bar now keeps the latest sampled color visible beside the click-intent pill. After a successful
+sample, a compact Last pick chip shows the sampled swatch and hex plus target/source/sample-size/position details, with
+full accessible copy for the exact swatch, source, footprint, and document coordinate. Verified by focused tool-status
+metadata tests, production build, stats, and the full Vitest suite (**1281 tests green**), plus live-browser smoke on
+the layered sample: before sampling there was no Last pick chip, after clicking the canvas the chip showed the sampled
+#C6E41A foreground/merged/point readout at x 840, y 520, the status bar matched the same sample, and a filtered
+finished-code console check reported zero new warnings or errors.
+
+## I369 — Copy last picked color ✅
+The Color Picker's Last pick chip now includes a compact copy button that writes the sampled HEX value to the clipboard
+and reports success through the existing toast system. The shared text clipboard helper now falls back to the
+textarea/execCommand path when navigator.clipboard.writeText is denied, improving copy reliability for the new chip and
+existing text/HEX/palette copy flows. Verified by focused tool-status and clipboard tests, production build, stats, and
+the full Vitest suite (**1282 tests green**), plus live-browser smoke on the layered sample: after sampling #88BC15,
+the options bar exposed Copy last picked color #88BC15 to clipboard, clicking it produced Copied #88BC15, the browser
+clipboard contained #88BC15, and a filtered finished-code console check showed zero new warnings or errors.
+
+## I370 — Save last picked color ✅
+The Color Picker's Last pick chip now also includes a compact save action for sending the sampled HEX value directly to
+the saved palette. The save button uses the same metadata as the chip, moves existing saved colors back to the top, and
+reports either Saved or Moved through the shared toast system. Verified by focused tool-status tests, production build,
+stats, and the full Vitest suite (**1282 tests green**), plus live-browser smoke on the layered sample: after sampling
+#88BC15, the options bar exposed Copy and Save actions, clicking Save produced Saved #88BC15 to palette, and a filtered
+finished-code console check showed zero new warnings or errors.
+
+## I371 — Color Picker layer-sampling availability warning ✅
+The Color Picker options bar now explains the inactive Layer source state instead of letting users discover it only
+after a failed canvas click. When Layer sampling is selected without an active raster layer, a compact warning pill says
+Layer sample unavailable and points users toward selecting a raster layer or switching back to Merged. Verified by
+focused tool-status tests, production build, stats, and the full Vitest suite (**1285 tests green**), plus live-browser
+smoke on the empty editor: Color Picker opened with no warning in Merged mode, switching the source to Layer produced
+one warning pill, the Layer radio was selected, and a filtered finished-code console check showed zero new warnings or
+errors.
+
+## I372 — Color Picker locked-layer sample warning ✅
+Layer-source picker guidance now follows the sampler's real availability rule: the active layer must be raster-backed
+and unlocked. Locked active raster layers now show a distinct Layer sample locked warning with guidance to unlock the
+layer, pick another raster layer, or return to Merged. Verified by focused tool-status tests, production build, stats,
+and the full Vitest suite (**1286 tests green**), plus live-browser smoke on the layered sample: locking the active
+editable text layer, switching the Color Picker source to Layer, and reading the options bar produced one Layer sample
+locked pill, no missing-layer warning, and zero new filtered console warnings or errors.
+
+## I373 — Color Picker Layer-source recovery action ✅
+Layer-source picker warnings now include a compact Use Merged action, turning the warning from passive explanation into
+a one-click recovery path. The action reuses tested warning metadata and switches the Color Picker source back to the
+visible merged composite without requiring users to re-find the source segmented control. Verified by focused
+tool-status tests, production build, stats, and the full Vitest suite (**1286 tests green**), plus live-browser smoke on
+the empty editor: switching Color Picker source to Layer showed one warning with Use Merged, clicking it selected
+Merged, cleared the warning/action, and produced zero new filtered console warnings or errors.
+
+## I374 — Color Picker option palette commands ✅
+The command palette now exposes the Color Picker's target, source, and sample-footprint setup as direct Tool Options
+commands. Searches such as sample background, picker merged, active layer sample, and 5x5 average can switch the
+picker into the requested mode and bring the Color Picker tool forward without hunting through the options bar. Verified
+by focused command-alias tests, production build, stats, and the full Vitest suite (**1287 tests green**), plus
+live-browser smoke on the empty editor: palette commands selected the Color Picker, switched to 5x5 average sampling,
+changed the target to Background with the intent pill updated, switched source to Layer, showed the layer-sampling
+warning/recovery action, and produced zero new filtered console warnings or errors.
+
+## I375 — Color Picker send last pick to opposite swatch ✅
+The Color Picker's Last pick chip now includes a direct transfer action for the opposite swatch. After sampling into
+Foreground, the new action sends that exact HEX to Background; after sampling into Background, it sends the sample to
+Foreground. The action uses tested metadata for its accessible label and tooltip, reuses the existing color-store
+setters, and reports the result through the shared toast system. Verified by focused tool-status tests, production
+build, stats, and the full Vitest suite (**1288 tests green**), plus live-browser smoke on the layered sample: sampled
+#88BC15, confirmed the transfer button read "Send last picked color #88BC15 to the background swatch", clicked it,
+confirmed both foreground and background inputs read #88BC15, saw the transfer toast, and produced zero new filtered
+console warnings or errors.
+
+## I376 — Color Picker Last pick menu and palette actions ✅
+The Color Picker's latest sample is now reachable from the Edit menu and command palette, not only the options-bar
+chip. Copy Last Picked Color, Save Last Picked Color, and Send Last Pick to Opposite Swatch stay disabled with a direct
+"Sample a color with the Color Picker first" reason until a sample exists, then reuse the same normalized Last pick
+metadata as the chip for HEX copy, palette save, and opposite-swatch transfer. Curated aliases surface the commands
+from sampled-color intent phrases such as copy sampled hex, save picked color, and send sample to background swatch.
+Verified by focused command-alias tests, production build, stats, and the full Vitest suite (**1289 tests green**),
+plus live-browser command-palette smoke on the layered sample: sampled #88BC15, searched "send sample to background
+swatch", ran Send Last Pick to Opposite Swatch from a 265-command palette, confirmed both color inputs read #88BC15,
+saw the transfer toast, and produced zero new filtered console warnings or errors.
+
+## I377 — Color panel readable foreground action ✅
+The Color panel's foreground/background contrast readout is now actionable. A compact readable-foreground button
+chooses black or white, whichever produces stronger WCAG contrast against the current background, and applies it to the
+foreground swatch without changing the background. The suggestion metadata is tested in the color-contrast helper so
+the UI can expose a stable aria label and tooltip with the chosen HEX, ratio, and rating. Verified by focused
+color-contrast tests, production build, stats, and the full Vitest suite (**1290 tests green**), plus live-browser
+smoke in the Color panel: set FG and BG to #808080, saw Low contrast at 1.0:1, clicked
+"Set foreground to readable #000000 for background #808080", confirmed foreground #000000, background #808080, and
+the contrast readout improved to 5.3:1 AA with zero new filtered console warnings or errors.
+
+## I378 — Set Readable Foreground command ✅
+The readable-foreground contrast fix is now available from the Edit menu and command palette, so keyboard users can
+apply the same black/white foreground suggestion without opening the Color panel. The command uses the tested contrast
+suggestion helper against the current background swatch, updates foreground, and reports the chosen HEX plus contrast
+ratio through the toast system. Curated aliases surface it from accessibility phrases such as wcag contrast fix and
+readable text color. Verified by focused command-alias tests, production build, stats, and the full Vitest suite
+(**1291 tests green**), plus live-browser command-palette smoke on the empty editor: the 266-command palette found Set
+Readable Foreground from "wcag contrast fix", ran it, changed foreground to #FFFFFF against background #17171A, showed
+the 18:1 contrast toast, and produced zero new filtered console warnings or errors.
+
+## I379 — Color panel copy contrast summary ✅
+The Color panel's contrast readout now includes a compact copy action for design handoff. It copies a normalized
+summary such as `FG #F2F2F4 on BG #17171A - contrast 16:1 (AAA)`, with tested metadata for the accessible label and
+tooltip so the action names the exact foreground/background pair before users click it. Verified by focused
+color-contrast and clipboard helper tests, production build, stats, and the full Vitest suite (**1292 tests green**).
+Live-browser smoke confirmed the button rendered for `#F2F2F4` on `#17171A`, the readout reported `16:1, AAA`, the
+click reached the app with zero new filtered console warnings or errors, and the in-app browser surfaced its expected
+background-focus Clipboard API limitation as a toast during automated verification.
+
+## I380 — Friendly clipboard focus errors ✅
+Clipboard actions now normalize the common browser `Document is not focused` failure into actionable UI copy instead
+of surfacing a raw DOMException. A shared `clipboardErrorMessage` helper preserves specific validation errors but turns
+focus-denied clipboard writes into "Click inside the editor and try again." Color panel copy/paste actions, the
+Color Picker Last pick chip, and the related Edit-menu copy commands now use the helper. Verified by focused clipboard
+tests, production build, stats, and the full Vitest suite (**1293 tests green**), plus live-browser smoke of the
+contrast-copy denial path: the toast read "Could not copy contrast summary. Click inside the editor and try again."
+with zero new filtered console warnings or errors.
+
+## I381 — Clipboard copy error consistency ✅
+The friendly clipboard-focus formatter now covers the remaining text-handoff copy surfaces as well. Properties-panel
+text export buttons and Layers-panel text handoff actions now use `clipboardErrorMessage`, matching the Color panel,
+Color Picker Last pick chip, and Edit-menu copy commands. Specific validation errors still pass through unchanged,
+while browser focus-denied clipboard writes get the actionable "Click inside the editor and try again" copy. Verified
+by focused clipboard tests, production build, grep verification that text-copy UI handlers use the helper, stats, and
+the full Vitest suite (**1293 tests green**).
+
+## I382 — Copy Contrast Summary command ✅
+The Color panel's contrast handoff copy is now reachable from the Edit menu and command palette. Copy Contrast Summary
+uses the same normalized `colorContrastCopyText` payload as the panel button, routes through the shared clipboard
+helper, and reports friendly clipboard-focus errors through `clipboardErrorMessage`. Curated aliases surface it from
+phrases such as copy wcag contrast and ratio handoff. Verified by focused command-alias tests, production build, stats,
+and the full Vitest suite (**1294 tests green**), plus live-browser command-palette smoke on the empty editor:
+Cmd+K opened the 267-command palette, "copy wcag contrast" ran Copy Contrast Summary, the friendly clipboard-focus
+toast appeared, and zero new filtered console warnings or errors were produced.
+
+## I383 — Set Readable Background command ✅
+Contrast fixing now works from either side of the foreground/background pair. `readableBackgroundSuggestionMeta`
+chooses black or white for the background behind the current foreground, matching the readable-foreground helper's
+normalized ratio/rating metadata. Edit > Set Readable Background and command-palette aliases such as readable
+background color and wcag background fix apply the chosen background swatch and report the resulting contrast ratio.
+Verified by focused color-contrast and command-alias tests, production build, stats, and the full Vitest suite
+(**1296 tests green**), plus live-browser command-palette smoke on the empty editor: the new command ranked first for
+readable background color, set both background swatch inputs to `#000000` behind the default light foreground, and
+produced zero new filtered console warnings or errors.
+
+## I384 — Copy Color CSS Tokens ✅
+The Color panel's contrast row now has a code copy action for prototype handoff. `colorContrastCssTokensText` exports
+the current foreground/background pair as `--gimpshop-fg` and `--gimpshop-bg`, includes a sample
+`.gimpshop-color-pair` rule, and preserves the contrast ratio/rating as a CSS comment. The same action is available
+from Edit > Copy Color CSS Tokens and command-palette aliases such as css color tokens and theme handoff. Verified by
+focused color-contrast and command-alias tests, production build, live-browser smoke, stats, and the full Vitest suite
+(**1298 tests green**). Browser smoke confirmed the Color panel rendered exactly one CSS-token button, the 269-command
+launcher found Copy Color CSS Tokens from css color tokens, the copy action reached the expected toast path, and zero
+new filtered console warnings or errors were produced.
+
+## I385 — Save Contrast Pair ✅
+The Color panel's contrast row can now stash the current foreground/background pair directly into Saved colors. The
+new plus action shares tested `colorContrastSavePairMeta` copy with Edit > Save Contrast Pair, while command-palette
+aliases such as save wcag pair and save palette contrast route keyboard users to the same bulk `addSavedColors`
+workflow. Verified by focused color-contrast and command-alias tests, production build, live-browser smoke, stats, and
+the full Vitest suite (**1300 tests green**). Browser smoke confirmed one save-pair button rendered, the 270-command
+launcher found Save Contrast Pair from save wcag pair, the success toast appeared, both `#F2F2F4` and `#17171A`
+appeared in Saved colors, and zero new filtered console warnings or errors were produced.
+
+## I386 — Saved palette CSS token export ✅
+Saved colors now have a CSS-token handoff path in addition to the existing HEX-list copy. `savedPaletteCssTokensText`
+normalizes, dedupes, caps, and exports the palette as numbered variables such as `--gimpshop-palette-01`, while
+`savedPaletteCssTokensMeta` gives the Saved header's code action exact count-aware labels and disabled copy for empty
+palettes. Verified by focused saved-colors tests, production build, live-browser render smoke, stats, and the full
+Vitest suite (**1302 tests green**). Browser render smoke confirmed the Saved header exposed exactly one "Copy 3 saved
+colors as CSS tokens" action beside the regular HEX copy, the saved contrast pair remained visible as `#F2F2F4` and
+`#17171A`, and zero new filtered console warnings or errors were produced.
+
+## I387 — Saved palette CSS token command ✅
+The Saved palette CSS export is now keyboard-discoverable. Edit > Copy Saved Palette CSS Tokens runs the same
+`savedPaletteCssTokensText` formatter as the Color panel code action, carries an explicit disabled reason when no
+saved colors exist, and is searchable through command-palette aliases such as saved palette css and swatches theme
+tokens. Verified by focused command-alias tests, production build, live-browser command-palette smoke, stats, and the
+full Vitest suite (**1303 tests green**). Browser smoke confirmed the launcher reported 271 commands, the saved-palette
+CSS action existed beside three saved colors, saved palette css found the command, the copy action reached the expected
+toast path, and zero new filtered console warnings or errors were produced.
+
+## I388 — Saved palette command parity ✅
+The existing Saved palette HEX copy and hue sort actions are now keyboard-discoverable too. Edit > Copy Saved Palette
+uses the same HEX clipboard helper as the Color panel, Edit > Sort Saved Palette by Hue calls the existing store sort,
+and both commands carry explicit disabled reasons for empty or single-color palettes. Aliases such as copy saved hex
+and sort saved hue route directly to the right actions. Verified by focused command-alias tests, production build,
+live-browser command-palette smoke, stats, and the full Vitest suite (**1304 tests green**). Browser smoke confirmed
+the launcher reported 273 commands, sort saved hue found and ran Sort Saved Palette by Hue, the saved palette reordered
+with `#88BC15` first, copy saved hex found Copy Saved Palette and reached the expected toast path, and zero new
+filtered console warnings or errors were produced.
+
+## I389 — Copy Document Status command ✅
+Document state can now be copied as a compact handoff block. `documentStatusCopyText` exports the active document name,
+save state, pixel dimensions, DPI, zoom, layer/group/mask/effect/style structure, and estimated memory including undo
+history. Edit > Copy Document Status is disabled with explicit no-document guidance and is searchable through aliases
+such as doc stats handoff and copy document memory. Verified by focused document-stats and command-alias tests,
+production build, live-browser command-palette smoke on the layered sample, stats, and the full Vitest suite
+(**1307 tests green**). Browser smoke confirmed the sample opened, the launcher reported 274 commands, doc stats
+handoff found Copy Document Status, the copy action reached the expected toast path, and zero new filtered console
+warnings or errors were produced.
+
+## I390 — Copy Active Layer Status command ✅
+The selected layer now has its own copyable handoff block. `activeLayerStatusCopyText` reports the layer name, type
+(including editable text layers), visible/locked state, size, position, rotation, opacity, blend mode, and the same
+mask/effect/style/color-label detail string used by the Layers panel. Edit > Copy Active Layer Status is disabled with
+explicit no-layer guidance and is searchable through aliases such as active layer status and copy layer state. Verified
+by focused layer-meta and command-alias tests, production build, live-browser command-palette smoke on the layered
+sample, stats, and the full Vitest suite (**1310 tests green**). Browser smoke confirmed Try Sample opened, the
+launcher reported 275 commands, active layer status found Copy Active Layer Status ahead of Document Status, the copy
+action reached the expected toast path, and zero new filtered console warnings or errors were produced.
+
+## I391 — Copy Selection Status command ✅
+Selections now have a copyable status block for mask/crop/debug handoff. `selectionStatusCopyText` reports whether a
+selection is active, the selection canvas size, bounds origin and dimensions, feather radius, and weighted coverage so
+antialiased or feathered selections stay meaningful outside the editor. Edit > Copy Selection Status is disabled with
+explicit no-selection guidance and is searchable through aliases such as selection bounds handoff and copy selection
+coverage. Verified by focused selection-HUD and command-alias tests, production build, live-browser smoke on the
+layered sample after Text to Selection, stats, and the full Vitest suite (**1313 tests green**). Browser smoke confirmed
+the launcher reported 276 commands, Text to Selection created an active selection, Copy Selection Status was found from
+selection bounds handoff, the copy action reached the expected toast path, and zero new filtered console warnings or
+errors were produced.
+
+## I392 — Layer-status alias collision fix ✅
+The document-status alias no longer steals layer-status searches after Copy Document Status becomes recent. Copy
+Document Status now advertises document structure instead of the broader hidden keyword layers, and the command-alias
+tests include a recency-aware regression proving layer status handoff still ranks Copy Active Layer Status first even
+when Copy Document Status has MRU bonus. Verified by focused command-alias tests, production build, live-browser
+command-palette smoke, stats, and the full Vitest suite (**1313 tests green**). Browser smoke confirmed layer status
+handoff surfaces Copy Active Layer Status without Copy Document Status intruding, and zero new filtered console warnings
+or errors were produced.
+
+## I393 — Navigator quick zoom controls ✅
+The Navigator panel is now an active navigation control instead of only a minimap. When expanded, it shows Zoom out,
+Zoom in, Fit, and 100% controls under the composite thumbnail, plus a tested document/view summary with the current
+zoom, document dimensions, visible pixel span, and visible coordinate range. The summary math lives in
+`src/lib/navigator.ts` beside the existing minimap geometry so partial-pixel and edge-clamped views stay deterministic.
+Verified by focused Navigator tests, production build, live-browser smoke on the layered sample, and the full Vitest
+suite (**1318 tests green**). Browser smoke confirmed the expanded Navigator rendered a 240 x 150 minimap, exposed the
+four zoom controls, showed `Document 1600 x 1000 px` / `Visible View 1600 x 1000 px`, then Zoom in updated the readout
+to `60%` with `View 1447 x 927 px`, and the console stayed clean.
+
+## I394 — Navigator fit selection and layer targets ✅
+Navigator now has direct Fit Selection and Fit Layer target controls under the minimap, so users can jump the viewport
+to the thing they are editing instead of panning manually after creating a precise selection. The shared Navigator fit
+helper clamps targets to document bounds, centers them with a dock-friendly margin, and rejects invalid or fully
+off-document rectangles; focused tests cover normal fit, clipped targets, invalid targets, and max-zoom clamping.
+The panel keeps disabled states honest: Fit Selection explains that a selection is required, while Fit Layer requires
+an active non-group layer with usable bounds. Verified by focused Navigator tests, production build, live-browser smoke
+on the layered sample, and the full Vitest suite (**1322 tests green**). Browser smoke confirmed Selection was disabled
+before a selection existed, Text to Selection enabled it, Fit Selection zoomed to `200%` with `View 468 x 307 px`,
+Fit Layer returned to the full active-layer span at `55%`, and the console stayed clean.
+
+## I395 — View and palette fit-target commands ✅
+View > Fit Selection and View > Fit Active Layer now expose the Navigator target-fit workflow outside
+the dock, and the command palette inherits both commands with state-specific disabled reasons. Natural
+queries such as `zoom to selection` and `fit layer bounds` rank the right command first, so users can
+jump from keyboard search directly to the current selection or active layer without hunting through the
+Navigator panel. The menu callbacks reuse the shared Navigator fit helper, keeping clamping, margins,
+and viewport centering identical across the dock, menu, and palette.
+Verified by focused command-alias tests, production build, live-browser smoke on the layered sample,
+and the full Vitest suite (**1323 tests green**). Browser smoke confirmed the palette shows Fit
+Selection as unavailable with `Make a selection before fitting the view to it`, Text to Selection then
+enables it, `zoom to selection` zooms to `200%` with `View 468 x 307 px`, `fit layer bounds` returns
+the active-layer span at `55%`, and the console stayed clean.
+
+## I396 — Layer bounds to selection ✅
+Layer > Layer Bounds to Selection now turns the active non-group layer's document footprint into an
+undoable rectangular selection, using the existing selection rasterizer and history path instead of a
+parallel mask implementation. The command clips partially off-canvas layers to the document, ignores
+group or fully off-document targets without history churn, and is also available from the Layers panel
+context menu. The command palette indexes it with natural phrases such as `select layer bounds` and
+`layer footprint ants`, so the new workflow pairs directly with Navigator's Fit Selection command.
+Verified by focused editor-store tests, focused command-alias tests, production build, live-browser
+smoke on the layered sample, and the full Vitest suite (**1327 tests green**). Browser smoke confirmed
+the palette count increased to 279 commands, `select layer bounds` ran Layer Bounds to Selection,
+the selection readout became `1600 x 1000 px at x 0, y 0`, the Navigator Fit Selection control enabled,
+the Layer menu exposes the command, and the console stayed clean.
+
+## I397 — Layer context fit in view ✅
+The Layers panel context menu now includes Fit layer in view for non-group layers, giving users a direct
+right-click route from the layer stack to the same viewport targeting used by Navigator and View > Fit
+Active Layer. The action reuses the shared Navigator fit helper, so document clipping, margins, and
+centering remain consistent across the dock, View menu, command palette, and layer-row context menu.
+Verified by production build, live-browser context-menu smoke on the layered sample, and the full
+Vitest suite (**1327 tests green**). Browser smoke expanded the Layers panel, opened the active layer's
+context menu, confirmed Fit layer in view was present, ran it, and verified the Navigator/viewport
+readout changed to `55%` with `View 1600 x 1000 px`; the console stayed clean.
+
+## I398 — Layer-bounds selection combine commands ✅
+The Layer menu now exposes Add Layer Bounds to Selection, Subtract Layer Bounds from Selection, and
+Intersect Layer Bounds with Selection alongside the base Layer Bounds to Selection command. These use
+the same tested store action and selection-combine labels as the hidden implementation, with subtract
+and intersect disabled until a real selection exists. Command-palette aliases cover natural workflow
+phrases such as `add layer footprint`, `subtract layer footprint`, and `intersect layer footprint`.
+Verified by focused command-alias tests, production build, live-browser palette smoke on the layered
+sample, and the full Vitest suite (**1327 tests green**). Browser smoke confirmed the palette grew to
+282 commands, Subtract Layer Bounds from Selection is unavailable before a selection with the expected
+reason, Add Layer Bounds to Selection creates a `1600 x 1000 px at x 0, y 0` selection, Subtract Layer
+Bounds from Selection clears it back to No selection, and the console stayed clean.
+
+## I399 — Layer alignment commands ✅
+The Layer menu now includes six canvas alignment commands and six selection-target alignment commands for
+unlocked raster/text layers: left, horizontal center, right, top, vertical center, and bottom. The store
+path is undoable, rounds offsets consistently with manual layer movement, skips locked/group/missing
+targets without history churn, and uses the active selection bounds when the selection-target commands
+run. The Layers panel context menu also exposes quick Center layer horizontally in canvas/selection
+shortcuts for common layer-stack positioning work.
+Verified by focused editor-store tests, focused command-alias tests, production build, live-browser
+palette/context-menu smoke on the layered sample, and the full Vitest suite (**1331 tests green**).
+Browser smoke confirmed the command palette grew to 294 commands, Align Layer Left snapped a moved
+sample layer from `x 120` back to `x 0`, Text to Selection produced `436 x 111 px at x 227, y 224`,
+Align Layer to Selection Right moved the layer to `x -937`, the context-menu Center layer horizontally
+in canvas action returned it to `x 0`, and the console stayed clean.
+
+## I400 — One-step layer centering ✅
+Layer > Center Layer in Canvas and Layer > Center Layer in Selection now center an unlocked raster/text
+layer on both axes in one undoable command, instead of requiring separate horizontal and vertical
+alignment steps. The store command reuses the layer-alignment bounds helpers, skips locked/group/missing
+or selectionless targets without history churn, and the Layers panel context menu now exposes the same
+full centering actions for canvas and selection targets. Palette aliases route phrases such as
+`center layer canvas` and `center layer selection` to the new commands while axis-specific searches
+still surface the granular alignment commands.
+Verified by focused editor-store tests, focused command-alias tests, production build, live-browser
+palette/context-menu smoke on the layered sample, and the full Vitest suite (**1333 tests green**).
+Browser smoke confirmed the palette grew to 296 commands, Center Layer in Canvas moved a sample layer
+from `x 120, y 60` back to `x 0, y 0`, Text to Selection produced `436 x 111 px at x 227, y 224`,
+Center layer in selection from the Layers context menu moved the full-canvas layer to `x -355, y -220`,
+and the console stayed clean.
+
+## I401 — Properties layer-position controls ✅
+The Properties panel now gives active layers a compact Layer Position section with X/Y offset fields,
+1 px / 10 px nudge controls, one-click center-in-canvas and center-in-selection controls, plus canvas
+and selection edge/center align icon buttons. The controls reuse the same undoable store commands as the
+Layer menu and Layers context menu, while a tested Properties metadata helper keeps unavailable states
+honest for no layer, group or adjustment layers, locked layers, and selection-target commands before a selection exists. `setLayerOffset`
+now ignores non-finite input before recording history, which keeps transient number-input edits from
+poisoning layer geometry. The Position header can also copy absolute-position CSS for the selected layer,
+including sanitized selectors, size/offset, opacity, rotation, hidden state, and supported CSS blend modes.
+Verified by focused editor-store, Properties metadata, and layer-CSS formatter tests, production build, the
+full Vitest suite (**1341 tests green**), and a live dev-server served-module smoke confirming the Layer
+Position section, nudge controls, CSS copy action, and canvas/selection alignment controls are present on
+`127.0.0.1:5173`.
+
+## I402 — Layer-position CSS command surfaces ✅
+Copy Layer Position CSS is now discoverable beyond the Properties panel. The Layer menu, command palette,
+and Layers panel context menu all route to the same tested `layerCssClipboardPayload`, so copied geometry
+CSS stays identical whether users work from the selected layer panel, menu bar, palette search, or layer-row
+context menu. Command aliases rank layer geometry searches such as `layer css handoff`, `position css`, and
+`absolute layer style export` to the new command without stealing generic text-CSS handoff searches from
+editable text export.
+Verified by focused command-alias and layer-CSS formatter tests, production build, the full Vitest suite
+(**1342 tests green**), and live dev-server served-module smoke confirming the Layer menu command,
+context-menu label, palette alias source, and Properties copy control are present on `127.0.0.1:5173`.
+
+## I403 — Properties layer handoff preview ✅
+The Layer Position section now shows the exact handoff payload that its copy button emits, including the
+generated class name and formatted geometry snippet. The preview reuses the shared layer handoff payload
+instead of rebuilding strings in React, so the visible snippet, Properties copy button, Layer menu,
+command palette, and layer-row context menu stay aligned.
+Verified by production build, the full Vitest suite (**1342 tests green**), and live dev-server
+served-module smoke confirming the `Layer position handoff preview` node and shared payload are present on
+`127.0.0.1:5173`.
+
+## I404 — Layer-position HTML handoff formats ✅
+Layer-position handoff now matches the text-handoff pattern with CSS, HTML, and HTML+CSS formats. The pure
+formatter exports sanitized class names, escaped aria labels, standalone CSS, standalone HTML placeholders,
+and paste-ready `<style>` + markup snippets. Properties gets a Layer handoff format selector, while the
+Layer menu, command palette, and layer-row context menu expose Copy Layer Position CSS, HTML, and HTML and
+CSS commands. Palette aliases route HTML-specific geometry searches to the new commands without stealing
+generic text handoff searches.
+Verified by focused layer-handoff and command-alias tests, production build, the full Vitest suite
+(**1344 tests green**), `npm run stats`, and live dev-server served-module smoke confirming the Properties
+format selector/preview plus Layer menu, context-menu, and alias strings are present on `127.0.0.1:5173`.
+
+## I405 — Reset layer transform command ✅
+Unlocked raster/text layers now have a one-step Reset Layer Transform command that clears offset and rotation
+back to x 0, y 0, and 0 degrees without touching pixels, visibility, effects, or handoff metadata. The command
+is undoable in the store, exposed from the Properties Layer Position controls, the Layer menu, the Layers panel
+context menu, and command-palette aliases such as `reset layer position` and `clear layer rotation`, with the
+same disabled-state rules as existing geometry edits.
+Verified by focused editor-store and command-alias tests, production build, the full Vitest suite
+(**1346 tests green**), `npm run stats`, and live dev-server served-module smoke confirming the Properties,
+Layer menu, context-menu, and alias strings are present on `127.0.0.1:5173`.
+
+## I406 — Properties rotation input ✅
+Layer rotation is now directly editable in the Properties panel's Layer Position block, next to X and Y. The
+control presents degrees with one decimal of precision, converts back to the radians stored in the layer model,
+uses the existing undoable `setLayerRotation` command, and shares the same disabled-state guidance as other
+geometry edits for groups, adjustments, and locked layers.
+Verified by focused Properties metadata, editor-store, and command-alias tests, production build, the full
+Vitest suite (**1348 tests green**), `npm run stats`, and live dev-server served-module smoke confirming the
+served Properties module includes the degrees rotation field and conversion helpers on `127.0.0.1:5173`.
+
+## I407 — Properties quick 90-degree rotation controls ✅
+The Properties Layer Position block now includes compact rotate-left and rotate-right controls around the
+reset action. They apply -90 and +90 degree deltas through the existing undoable `setLayerRotation` path,
+share the same locked/group/adjustment disabled guidance as the numeric rotation field, and leave the
+existing center and align rows stable.
+Verified by focused Properties metadata, editor-store, and command-alias tests, production build, the full
+Vitest suite (**1348 tests green**), `npm run stats`, `git diff --check`, and live dev-server
+served-module smoke confirming the quick rotation labels and icons are present on `127.0.0.1:5173`.
+
+## I408 — First-class 90-degree layer rotation commands ✅
+Quarter-turn layer rotation is now a real command path instead of only a Properties-panel shortcut. The store
+has an undoable `rotateLayerByDegrees` action with explicit Rotate layer 90° CW/CCW history labels, the
+Properties quick buttons call that action, and the Layer menu, Layers panel context menu, and command palette
+all expose matching clockwise and counterclockwise commands with the same locked/group disabled guidance as
+other geometry edits.
+Verified by focused editor-store, command-alias, and Properties metadata tests, production build, the full
+Vitest suite (**1350 tests green**), `npm run stats`, `git diff --check`, and live dev-server
+served-module smoke confirming the store action, menu/context labels, Properties quick buttons, and aliases
+are present on `127.0.0.1:5173`.
+
+## I409 — Flip selected layer horizontally or vertically ✅
+Layer-only pixel flipping is now exposed without requiring a full-document flip. The store has an undoable
+`flipLayer` action that calls the compositor resource bridge for the selected raster/text layer's pixels and
+mask, with the same operation used for undo and redo. The commands are available from the Properties Layer
+Position block, Layer menu, Layers panel context menu, and command palette aliases for mirror/reflect searches,
+while locked layers, groups, missing targets, and missing WebGL resources no-op without history churn.
+Verified by focused editor-store, command-alias, and Properties metadata tests, production build, the full
+Vitest suite (**1352 tests green**), `npm run stats`, `git diff --check`, and live dev-server served-module
+smoke confirming the store action, Properties buttons, Layer menu/context labels, and aliases are present on
+`127.0.0.1:5173`.
+
+## I410 — Fit pixel layer to canvas or selection ✅
+Pixel layers can now be proportionally resized into the canvas or active selection without dragging transform
+handles. The undoable `fitLayerToBounds` store action uses the same compositor resample path as Free Transform,
+backs up layer and mask resources, centers the fitted result in the target bounds, and leaves editable text layers
+on their dedicated text-fit workflow. Properties, the Layer menu, Layers panel context menu, and command-palette
+aliases now expose Fit Layer to Canvas and Fit Layer to Selection with honest disabled reasons for text, groups,
+locked layers, selectionless targets, and missing WebGL resources.
+Verified by focused editor-store, command-alias, and Properties metadata tests, production build, the full
+Vitest suite (**1356 tests green**), `npm run stats`, `git diff --check`, and live dev-server served-module
+smoke confirming the store action, Properties controls, Layer menu/context labels, and aliases are present on
+`127.0.0.1:5173`.
+
+## I411 — Fill pixel layer to canvas or selection ✅
+Pixel layers can now cover the canvas or active selection without manual transform handles. The undoable
+`fillLayerToBounds` action uses the compositor resource bridge to resample the layer and mask from a centered
+source crop, sets the layer geometry to the target bounds, and preserves undo/redo through resource backups.
+Properties, the Layer menu, Layers panel context menu, and command-palette aliases expose Fill Layer to Canvas
+and Fill Layer to Selection beside the fit commands, with the same disabled guidance for text, groups, locked
+layers, selectionless targets, and missing WebGL resources.
+Verified by focused editor-store, command-alias, and Properties metadata tests, production build, the full
+Vitest suite (**1358 tests green**), `npm run stats`, `git diff --check`, and live dev-server served-module
+smoke confirming the store action, Properties controls, Layer menu/context labels, and aliases are present on
+`127.0.0.1:5173`.
+
+## I412 — Crop pixel layer to canvas or selection ✅
+Pixel layers can now be trimmed to the canvas or active selection without scaling. The undoable
+`cropLayerToBounds` action intersects the layer footprint with the target bounds, resamples the layer and mask from
+that source rectangle at the same size, and preserves undo/redo through compositor resource backups. Properties, the
+Layer menu, Layers panel context menu, and command-palette aliases expose Crop Layer to Canvas and Crop Layer to
+Selection beside the fit/fill commands, while disabled tooltips now use action-specific fit/fill/crop wording.
+Verified by focused editor-store, command-alias, and Properties metadata tests, production build, the full Vitest
+suite (**1360 tests green**), `npm run stats`, `git diff --check`, and live dev-server served-module smoke
+confirming the store action, Properties controls, Layer menu/context labels, and aliases are present on
+`127.0.0.1:5173`.
+
+## I413 — History transform icons for layer geometry ✅
+History panel metadata now treats layer-geometry commands as transform actions instead of generic layer edits. Align,
+center, nudge, fit, fill, crop, rotate, flip, reset, canvas-size, and image-size labels all share the transform icon
+family, while bucket fills, color fill adjustments, masks, selections, and ordinary layer-property edits keep their
+existing semantic icons.
+Verified by focused history tests, production build, the full Vitest suite (**1360 tests green**), `npm run stats`,
+`git diff --check`, and live dev-server served-module smoke confirming the transform classification terms are
+present on `127.0.0.1:5173`.
+
+## I414 — Layer anchor placement grid ✅
+Layer positioning now has true 3x3 anchor placement instead of requiring separate horizontal and vertical align
+commands. The store exposes one undoable `snapLayerToAnchor` action for canvas or active-selection bounds, with
+top/center/bottom and left/center/right combinations covered by focused tests. Properties adds compact Canvas Anchor
+and Selection Anchor 3x3 button grids, the Layer menu and layer-row context menu expose matching Snap Layer commands,
+and command-palette aliases surface pin/anchor searches such as `pin layer canvas top left corner`.
+Verified by focused editor-store and command-alias tests, production build, the full Vitest suite (**1362 tests
+green**), `npm run stats`, `git diff --check`, and live dev-server served-module smoke confirming the store action,
+Properties anchor grids, Layer menu/context labels, and aliases are present on `127.0.0.1:5173`.
+
+## I415 — Context-menu selection combine variants ✅
+Layer-row context menus now expose the same selection-combine workflows as the Layer menu. Text layers can add,
+subtract, or intersect rendered type alpha with the active selection directly from the row, and any non-group layer can
+add, subtract, or intersect its bounds with the current selection without leaving the Layers panel. Disabled reasons
+match the existing selection requirements, so subtract/intersect explain when a selection is needed while add/replace
+remain available for valid targets.
+Verified by production build, the full Vitest suite (**1362 tests green**), `npm run stats`, `git diff --check`,
+and live dev-server served-module smoke confirming the context labels and dispatcher actions are present on
+`127.0.0.1:5173`.
+
+## I416 — Semantic History search ✅
+History search now understands command families, not just literal labels. Searching `transform` or `geometry`
+surfaces snap/fit/fill/crop/align style commands, `adjustment` finds effect and color operations such as Gradient
+Map, and `file` includes the opened-document baseline plus save/open/export-style actions. The History search
+tooltip and placeholder now advertise label-or-kind search so the behavior is discoverable.
+Verified by focused history tests, production build, the full Vitest suite (**1363 tests green**), `npm run stats`,
+`git diff --check`, and live dev-server served-module smoke confirming the semantic search terms and History panel
+placeholder are present on `127.0.0.1:5173`.
+
+## I417 — History kind quick filters ✅
+The History panel now exposes semantic search as one-click filters. A compact icon row under Search lets users filter
+the timeline by Transform, Layer, Selection, Mask, Brush, Fill, Adjust, or File; pressing an active filter clears it.
+The buttons reuse the same icon family as timeline rows and route through the semantic search query, so long edit
+timelines can be narrowed without remembering query terms.
+Verified by production build, the full Vitest suite (**1363 tests green**), `npm run stats`, `git diff --check`, and
+live dev-server served-module smoke confirming the kind filter row and labels are present on `127.0.0.1:5173`.
+
+## I418 — Counted strict History kind filters ✅
+History kind filters now behave as real command-family filters instead of just writing text into search. The shared
+history model can filter by strict semantic icon family, report per-kind counts, and combine a kind filter with the
+existing label-or-kind text search. The History panel shows count badges on Transform, Layer, Selection, Mask, Brush,
+Fill, Adjust, and File filters, and clearing an empty filtered state resets both text and kind filters.
+Verified by focused history tests, production build, the full Vitest suite (**1364 tests green**), `npm run stats`,
+`git diff --check`, and live dev-server served-module smoke confirming the strict filter helpers, count badges, and
+History panel filter actions are present on `127.0.0.1:5173`.
+
+## I419 — Direct History filter clearing ✅
+The History panel now shows a compact Clear control whenever a text search or kind filter is active. It resets both
+the search field and the strict kind filter, so users can recover the full timeline without waiting for the empty-state
+recovery action or clearing one control at a time.
+Verified by production build, the full Vitest suite (**1364 tests green**), `npm run stats`, `git diff --check`, and
+live dev-server served-module smoke confirming the Clear filters control is present on `127.0.0.1:5173`.
+
+## I420 — Copyable History summary ✅
+The History panel now has a Copy action that exports the active timeline as a handoff note. The copied text includes
+undo/redo counts, total commands, retained history memory and limit, max depth, current state, next undo/redo targets,
+and every timeline row with its semantic command family and undo/current/redo phase. The copy button stays disabled
+with an explicit no-document reason before a document exists, while an untouched open document still exports the
+Opened document baseline.
+Verified by focused history-summary/history tests, production build, the full Vitest suite (**1369 tests green**),
+`npm run stats`, `git diff --check`, and live dev-server served-module smoke confirming the formatter and History
+panel copy wiring are present on `127.0.0.1:5173`.
+
+## I421 — History summary command routing ✅
+Copy History Summary is now available from Edit and the command palette, not just the History panel toolbar. The menu
+item shares the same clipboard payload and success/error handling as the panel action, disables with explicit
+no-document guidance, and curated aliases route searches such as `history handoff`, `undo timeline`, and `copy redo
+states` to the command.
+Verified by focused command-alias/history-summary tests, production build, the full Vitest suite (**1370 tests green**),
+`npm run stats`, `git diff --check`, and live dev-server served-module smoke confirming the Edit menu command and
+command-palette alias metadata are present on `127.0.0.1:5173`.
+
+## I422 — Filter-aware History summary copy ✅
+The History panel Copy action now follows the timeline currently on screen. With search text or a strict kind filter
+active, the copied summary includes a filtered-scope line and exports only the visible matching timeline rows, while
+still reporting the full undo/redo counts, current state, retained memory, and next undo/redo targets. Empty filtered
+summaries now say that no timeline rows match instead of producing a blank Timeline section; Edit > Copy History
+Summary remains the full-timeline route. Filtered copy success toasts report the scoped row count copied.
+Verified by focused history-summary/command-alias tests, production build, the full Vitest suite (**1373 tests green**),
+`npm run stats`, `git diff --check`, and live dev-server served-module smoke confirming the filtered scope formatter
+and History panel copy options are present on `127.0.0.1:5173`.
+
+## I423 — Document-named History handoffs ✅
+History summary copies now identify the source document when they come from the live editor. The shared formatter can
+include a `Document: ...` line, and both the History panel Copy action and Edit > Copy History Summary pass the active
+document name into the payload. Existing pure formatter callers can still omit the name for model-only tests or future
+headless uses.
+Verified by focused history-summary/command-alias tests, production build, the full Vitest suite (**1374 tests green**),
+`npm run stats`, `git diff --check`, and live dev-server served-module smoke confirming the formatter, History panel,
+and Edit menu route pass document names on `127.0.0.1:5173`.
+
+## I424 — Copyable Layers stack summary ✅
+The Layers panel now has a Copy action beside search for exporting the current stack view. The shared layer-stack
+formatter records document name, canvas size, total/visible/hidden/locked/group/text/adjustment counts, active layer,
+and each visible row with its type, state, hierarchy indentation, and the same compact row metadata shown in the panel.
+When layer search or a color-label filter is active, the copied text marks the filtered scope and exports only those
+visible filtered rows instead of the full panel view.
+Verified by focused layer-stack/history-summary/command-alias tests, production build, the full Vitest suite
+(**1378 tests green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the
+formatter and Layers panel copy route are present on 127.0.0.1:5173.
+
+## I425 — Layer stack summary command routing ✅
+Copy Layer Stack Summary is now available from the Layer menu and command palette, not only the Layers panel search
+row. The command reuses the shared stack-summary payload, disables with explicit no-document guidance, and curated
+aliases route hierarchy and stack handoff searches such as layer stack handoff, copy layer hierarchy, and visible
+hidden locked layers to the command.
+Verified by focused layer-stack/command-alias tests, production build, the full Vitest suite (**1379 tests green**),
+npm run stats, git diff --check, and live dev-server served-module smoke confirming the Layer menu command and
+command-palette alias metadata are present on 127.0.0.1:5173.
+
+## I426 — Collapsed group state in layer stack summaries ✅
+Layer stack handoff copies now explain panel hierarchy state as well as layer metadata. The shared formatter reports
+collapsed-group count and marks group rows as Expanded or Collapsed, so a copied visible stack makes it clear when
+hidden child rows are absent because a group is folded rather than missing from the document.
+Verified by focused layer-stack/command-alias tests, production build, the full Vitest suite (**1379 tests green**),
+npm run stats, git diff --check, and live dev-server served-module smoke confirming collapsed-group counts and row
+state are present on 127.0.0.1:5173.
+
+## I427 — Copyable Navigator view summary ✅
+Navigator now exports the current view state as a handoff note. A shared pure helper formats document name, document
+size, canvas viewport, zoom, visible document size/range/origin, and pan; the Navigator panel exposes it as a Copy
+icon beside zoom controls, while View > Copy Navigator View Summary and command-palette aliases such as navigator
+handoff, copy viewport zoom, and visible range pan route to the same payload.
+Verified by focused Navigator/command-alias tests, production build, the full Vitest suite (**1383 tests green**),
+npm run stats, git diff --check, and live dev-server served-module smoke confirming the helper, Navigator panel,
+View menu command, and alias metadata are present on 127.0.0.1:5173.
+
+## I428 — Copyable Workspace summary ✅
+Workspace layout can now be exported as a handoff note. A shared pure helper formats panel dock visibility, panel
+width, expanded and collapsed panels, rulers, pixel grid, and performance HUD state; Window > Copy Workspace Summary
+and command-palette aliases such as workspace handoff, copy panel layout, and dock collapsed summary route to that
+clipboard payload.
+Verified by focused workspace-summary/command-alias tests, production build, the full Vitest suite (**1387 tests
+green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the helper, Window menu
+command, and alias metadata are present on 127.0.0.1:5173.
+
+## I429 — Editor handoff pack ✅
+Edit > Copy Editor Handoff Pack now composes the existing workspace, document status, Navigator, layer stack, active
+layer, selection, and history summaries into one clipboard report. The command works without an open document by
+still reporting workspace state and explicit empty document/layer/selection sections, and command-palette aliases such
+as editor handoff pack, review workspace document, and copy full status summary route to it.
+Verified by focused editor-handoff/command-alias tests, production build, the full Vitest suite (**1390 tests
+green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the helper, Edit menu
+command, and alias metadata are present on 127.0.0.1:5173.
+
+## I430 — Top-bar handoff launcher ✅
+The editor handoff pack is now visible without opening a menu: a compact clipboard-list button sits beside the
+command launcher in the top bar, uses tested accessible labels for document and empty-workspace states, and calls the
+same clipboard payload as Edit > Copy Editor Handoff Pack.
+Verified by focused editor-handoff/command-alias tests, production build, the full Vitest suite (**1391 tests
+green**), npm run stats, git diff --check, live dev-server served-module smoke confirming the launcher metadata and
+top-bar ClipboardList button, and in-app browser visual smoke confirming the button is visible and uniquely labelled
+on 127.0.0.1:5173. Browser clipboard writes were blocked by the automation tab's document-focus policy and surfaced
+the existing focus-error toast.
+
+## I431 — Handoff pack clipboard fallback ✅
+Copy Editor Handoff Pack now keeps the generated report recoverable when browser clipboard access is blocked. The copy
+failure path opens an Editor Handoff Pack dialog with a read-only, focus-selecting text area and tested line/character
+metadata, while preserving the existing error toast.
+Verified by focused editor-handoff/command-alias tests, production build, the full Vitest suite (**1392 tests
+green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the fallback metadata,
+fallback state, dialog, and read-only handoff text area are present on 127.0.0.1:5173. In-app browser fallback-dialog
+DOM verification was attempted twice but the browser-control kernel timed out before returning the dialog state.
+
+## I432 — Handoff fallback Copy Again ✅
+The Editor Handoff Pack fallback dialog now has a Copy Again action that retries the same generated payload from the
+focused modal. The top-bar/menu command and retry button share one clipboard handler, so successful retries close the
+fallback and failed retries keep the report available.
+Verified by focused editor-handoff/command-alias tests, production build, the full Vitest suite (**1392 tests
+green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the shared retry
+handler, fallback state close path, and Copy Again control are present on 127.0.0.1:5173.
+
+## I433 — Handoff fallback text save ✅
+The Editor Handoff Pack fallback dialog now includes Save Text, which writes the generated report to a deterministic
+`.txt` file name derived from the document name or `gimpshop-editor-handoff.txt` when no document is open. Filename
+normalization is unit-tested, and the export stays fully client-side via a temporary Blob URL.
+Verified by focused editor-handoff/command-alias tests, production build, the full Vitest suite (**1393 tests
+green**), npm run stats, git diff --check, and live dev-server served-module smoke confirming the filename helper,
+Blob save helper, Save Text button, and FileDown icon are present on 127.0.0.1:5173.
+
+## I434 — Handoff pack section index ✅
+Editor Handoff Pack payloads now include a compact `Sections:` line before the detailed report body. The section index
+lists Workspace, Document status, Navigator view, Layer stack, Active layer, Selection, and History in the same order
+the pack renders them, making long fallback previews and copied reports easier to scan.
+Verified by focused editor-handoff tests, production build, the full Vitest suite (**1393 tests green**), npm run
+stats, git diff --check, and live dev-server served-module smoke confirming the `Sections:` line and section-order
+mapping are present on 127.0.0.1:5173.
+
+## I435 — Handoff pack keyboard shortcut ✅
+Copy Editor Handoff Pack now has a real shortcut, `Shift+Cmd+H`, shown in the Edit menu and Keyboard Shortcuts dialog.
+The global keymap routes the chord to the same top-bar/menu copy handler, and shortcut search can find the action by
+handoff intent.
+Verified by focused keymap tests, production build, the full Vitest suite (**1393 tests green**), npm run stats, git
+diff --check, and live dev-server served-module smoke confirming the shortcut constant, help row, global key handler,
+and Edit menu shortcut are present on 127.0.0.1:5173.
+
+## I436 — Command palette starter searches ✅
+The command palette now opens with compact starter-search chips for Handoff, Text, Layers, View, Color, and Effects.
+Each chip seeds the search box with a tested curated query and then reuses the existing ranking, best-match strip,
+group filters, and keyboard navigation. This makes Cmd+K useful before users know exact command names.
+Verified by focused command-palette tests, production build, the full Vitest suite (**1396 tests green**), npm run
+stats, git diff --check, live dev-server served-module smoke, and in-app browser smoke confirming Cmd+K shows six
+starter chips and the Handoff chip seeds the query with Copy Editor Handoff Pack in the results on 127.0.0.1:5173.
+
+## I437 — Command palette recent quick actions ✅
+The command palette now surfaces recent commands as quick-action chips when it opens with an empty query. Recent chips
+reuse the existing persisted command history, preserve disabled states and reasons, and sit above the starter-search
+chips so repeated workflows can run without typing.
+Verified by focused command-palette tests (**62 tests green**), production build, the full Vitest suite
+(**1399 tests green**), npm run stats, git diff --check, and served-module smoke confirming the recent helper and
+recent-chip DOM selectors are present in the live dev-server modules. In-app browser smoke was attempted twice, but
+the browser automation layer timed out on basic page/tab operations before returning usable UI evidence, so no browser
+pass is counted for this slice.
+
+## I438 — Command palette clear-recent control ✅
+The command palette recent-actions row now includes a compact Clear control that removes the local persisted command
+history, hides the recent row immediately, and returns focus to the search box so users can reset the quick-action
+surface without leaving the palette.
+Verified by focused recent-command storage tests (**9 tests green**), focused command-palette tests
+(**62 tests green**), production build, the full Vitest suite (**1401 tests green**), npm run stats, git diff
+--check, and served-module smoke confirming the live dev server exposes `clearRecentCommands`,
+`removeItem(RECENT_COMMANDS_STORAGE_KEY)`, and `data-command-palette-clear-recent`. No browser pass is counted
+because the in-app browser automation layer was still timing out on basic tab/page operations.
+
+## I439 — Command palette counted starter searches ✅
+Starter-search chips now show live result counts computed through the same command ranking logic as real palette
+queries. Empty starter searches are hidden, and the count is included in each chip's accessible label so users can
+prioritize useful entry points before typing.
+Verified by focused command-palette tests (**64 tests green**), production build, the full Vitest suite
+(**1403 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `commandPaletteSuggestedQueryItems`, `resultCount`, `resultLabel`, and the starter-chip count badge
+rendering.
+
+## I440 — Command palette recent action hints ✅
+Recent command quick-action chips now show a compact shortcut caption when the command has one, or the command group
+when it does not. The hint keeps repeated actions scannable without opening the full result list.
+Verified by focused command-palette tests (**64 tests green**), production build, the full Vitest suite
+(**1403 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the recent-chip caption fallback and rendered `item.caption` badge.
+
+## I441 — Status bar selection footprint ✅
+The status bar selection readout now includes the selected bounds' canvas footprint percentage beside size and feather
+radius. The calculation uses only the selection bounds and document dimensions, avoiding full-mask scans during cursor
+updates while still making selection scale obvious at a glance.
+Verified by focused status-bar tests (**17 tests green**), production build, the full Vitest suite
+(**1404 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the bounds-area calculation and the selection footprint label. I442 later moved the shared footprint formatter
+into the selection HUD helper so the status bar and canvas HUD use the same calculation.
+
+## I442 — Canvas selection HUD footprint ✅
+The floating canvas selection HUD now mirrors the selection bounds footprint percentage from the status bar. The
+footprint formatter lives in the selection HUD helper and is reused by the status bar so both surfaces stay consistent
+while avoiding full-mask scans.
+Verified by focused selection-HUD tests (**7 tests green**), focused status-bar tests (**17 tests green**),
+production build, the full Vitest suite (**1406 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming `selectionBoundsFootprintPercent`, the status-bar import, and the canvas HUD call with document
+dimensions are live on the dev server.
+
+## I443 — Canvas selection status copy ✅
+The floating canvas selection HUD now includes a Copy selection status action beside Deselect and Invert. It reuses the
+existing selection-status handoff payload and shared clipboard error handling so selection bounds, feather, and weighted
+coverage can be copied without opening the Select menu.
+Verified by focused selection-HUD tests (**7 tests green**), production build, the full Vitest suite
+(**1406 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `copySelectionStatusFromHud`, `selectionStatusCopyText`, clipboard error handling, and the Copy icon button
+in the selection HUD.
+
+## I444 — Canvas selection fit action ✅
+The floating canvas selection HUD now includes a Fit selection in view action that uses the existing Navigator fit-rect
+viewport helper. Selection navigation is available directly from the canvas HUD instead of requiring the Navigator
+panel.
+Verified by focused selection-HUD tests (**7 tests green**), focused Navigator tests (**19 tests green**), production
+build, the full Vitest suite (**1406 tests green**), npm run stats, git diff --check, and served-module smoke
+confirming the live dev server exposes the `navigatorFitRectViewport` import, `fitSelectionFromHud`, and the HUD
+Scan button.
+
+## I445 — Generated palette CSS token export ✅
+The Color panel's Harmony and Tints & Shades generated palettes now include a CSS-token copy action alongside raw HEX
+copy and Save. The action reuses the saved-palette token formatter so generated palette handoffs match saved palette
+exports.
+Verified by focused saved-color tests (**18 tests green**), production build, the full Vitest suite
+(**1407 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `generatedPaletteCssTokensMeta`, `copyGeneratedPaletteCssTokens`, and the Harmony/Tints Code buttons.
+
+## I446 — Recent colors CSS token export ✅
+The Color panel's Recent colors row now includes a CSS-token copy action beside raw HEX copy, Save, and Clear. This
+keeps recent, generated, and saved palette handoffs consistent.
+Verified by focused recent-color tests (**7 tests green**), production build, the full Vitest suite
+(**1407 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the recent-colors `css` action metadata, `copyRecentPaletteCssTokens`, and the Recent row Code button.
+
+## I447 — Active color CSS token copy ✅
+The Color panel active HEX row now includes a Code action that copies the current foreground or background color as a
+single CSS custom property. It uses target-aware metadata and normalized HEX output for quick design-token handoff.
+Verified by focused toolbar-color tests (**17 tests green**), production build, the full Vitest suite
+(**1408 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `colorCssTokenCopyLabel`, `colorCssTokenText`, `copyActiveCssToken`, and the active-row Code button.
+
+## I448 — Active color CSS paste affordance ✅
+The Color panel active HEX paste button now says it accepts HEX/CSS color snippets, matching the existing clipboard
+parser that can read colors from CSS custom-property text.
+Verified by focused toolbar-color tests (**17 tests green**), focused clipboard-text tests (**15 tests green**),
+production build, the full Vitest suite (**1408 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes the HEX/CSS paste label and active Color panel paste/copy wiring.
+
+## I449 — Saved palette CSS paste affordance ✅
+The Saved palette empty state, paste action label, tooltip, and paste-error fallback now say HEX/CSS palette, matching
+the existing clipboard parser that can import colors from CSS custom-property snippets.
+Verified by focused saved-color tests (**18 tests green**), focused clipboard-text tests (**15 tests green**),
+production build, the full Vitest suite (**1408 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes the HEX/CSS saved-palette label, tooltip, and paste fallback.
+
+## I450 — Saved palette paste command ✅
+Edit > Paste Saved Palette now imports copied HEX lists or CSS color-token snippets into Saved colors, using the same
+clipboard parser as the Color panel. The command palette can surface it through searches such as paste saved palette
+and paste palette css, completing the menu/search path beside the existing saved-palette copy, CSS-token, and sort
+commands.
+Verified by focused command-alias tests (**45 tests green**), focused clipboard-text tests (**15 tests green**),
+production build, the full Vitest suite (**1408 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes `Paste Saved Palette`, `pasteSavedPalette`, `readPaletteFromClipboard`,
+and the new palette paste aliases.
+
+## I451 — Foreground/background CSS token commands ✅
+Edit > Copy Foreground CSS Token and Edit > Copy Background CSS Token now export the individual color CSS custom
+properties from the same formatter used by the Color panel active-row code button. Command-palette aliases surface
+the commands through searches such as copy fg css token and background variable.
+Verified by focused command-alias tests (**45 tests green**), focused toolbar-color tests (**17 tests green**),
+production build, the full Vitest suite (**1408 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes the foreground/background token menu items, formatter wiring, and aliases.
+
+## I452 — Recent color menu commands ✅
+Edit now mirrors the Recent row actions with Copy Recent Colors, Copy Recent Colors CSS Tokens, Save Recent Colors
+to Palette, and Clear Recent Colors. The command palette can surface each workflow through searches such as copy
+recent hex, recent css tokens, save recent palette, and clear recent swatches.
+Verified by focused command-alias tests (**46 tests green**), focused recent-color tests (**7 tests green**),
+focused editor-store tests (**114 tests green**), production build, the full Vitest suite (**1409 tests green**),
+npm run stats, git diff --check, and served-module smoke confirming the live dev server exposes the Recent color
+menu commands, callbacks, and aliases.
+
+## I453 — Recent color count badge ✅
+The Color panel Recent header now shows a compact session-count badge with a tooltip, making it clear how many
+recent colors are available for copy, CSS-token export, saving, or clearing.
+Verified by focused recent-color tests (**8 tests green**), production build, the full Vitest suite
+(**1410 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `recentColorsCountMeta` and the Recent header `countMeta` badge wiring.
+
+## I454 — Recent color capacity badge ✅
+Recent color capacity now lives in the recent-color helper module and is shared by the editor store. The Color panel
+Recent badge shows count/max, with tooltip copy for empty, remaining-slot, and full states so the 12-color session
+history limit is visible.
+Verified by focused recent-color tests (**8 tests green**), focused editor-store tests (**114 tests green**),
+production build, the full Vitest suite (**1410 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes shared `MAX_RECENT_COLORS` usage in recent-color helpers and editor state.
+
+## I455 — Navigator visible coverage readout ✅
+Navigator summaries now include the percentage of the document currently visible in the viewport. The panel shows a
+Coverage row beside document and visible-span readouts, and Copy Navigator View Summary includes the same coverage
+line for handoff notes.
+Verified by focused Navigator tests (**20 tests green**), production build, the full Vitest suite
+(**1411 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes Navigator coverage labels, copy-payload coverage, and the panel Coverage row.
+
+## I456 — Status-bar zoom coverage tooltip ✅
+The status-bar zoom readout now reuses Navigator visible-coverage math in its aria label and tooltip, giving users
+viewport coverage context even when the Navigator panel is collapsed.
+Verified by focused status-bar tests (**18 tests green**), focused Navigator tests (**20 tests green**), production
+build, the full Vitest suite (**1412 tests green**), npm run stats, git diff --check, and served-module smoke
+confirming the live dev server exposes the zoom coverage metadata and StatusBar `navigatorViewSummary` wiring.
+
+## I457 — Navigator coverage command search ✅
+Command-palette aliases for Copy Navigator View Summary now include coverage/percent/area terms, so searches such as
+viewport coverage surface the copied Navigator handoff summary that includes the new visible-coverage line.
+Verified by focused command-alias tests (**46 tests green**), production build, the full Vitest suite
+(**1412 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the Navigator coverage alias terms.
+
+## I458 — Editable text plain-content handoff ✅
+Editable text handoff now includes a plain Text format that copies the literal layer content without HTML/CSS/SVG
+wrapping. Properties exposes the format in the handoff preview and header button, while Layer menu, command palette,
+and Layers-panel context menu expose Copy Text Content alongside the existing CSS/HTML/SVG exports.
+Verified by focused text-handoff tests (**9 tests green**), focused command-alias tests (**46 tests green**),
+production build, the full Vitest suite (**1413 tests green**), npm run stats, git diff --check, and served-module
+smoke confirming the live dev server exposes the text formatter, Properties button/format, Layer menu command,
+Layers context-menu action, and command aliases.
+
+## I459 — Text handoff preview detail label ✅
+The Properties text handoff preview now labels plain Text exports as literal content and keeps the generated class
+selector label for CSS/HTML/SVG formats, so the preview header matches the selected export format.
+Verified by focused text-handoff tests (**10 tests green**), production build, the full Vitest suite
+(**1414 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `textLayerHandoffDetail` and Properties handoff-detail wiring.
+
+## I460 — README handoff and Navigator copy sync ✅
+The README portfolio summary now reflects the current Text/HTML/CSS/SVG handoff preview, Copy Text Content flow,
+Navigator visible coverage, and current 1414-test suite count.
+Verified by README/plan grep, production build, the full Vitest suite (**1414 tests green**), npm run stats, and
+git diff --check.
+
+## I461 — Layers stack composition readout ✅
+The Layers panel now shows a compact stack readout below search with visible, hidden, group, and text-layer counts.
+Its tooltip summarizes the same stack composition used by Copy Layer Stack Summary, including locked, collapsed-group,
+and adjustment-layer counts, so dense documents are scannable before copying a handoff block.
+Verified by focused layer-stack tests (**6 tests green**), production build, the full Vitest suite
+(**1416 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `layerStackStatusMeta` and Layers panel status-strip wiring.
+
+## I462 — History memory usage meter ✅
+The History panel Memory stat now shows retained snapshot usage as both bytes and a percent-of-limit meter, with
+tooltip text that names the configured cap. This makes undo-budget pressure visible during large raster or GPU
+snapshot-heavy editing sessions without opening the copied history summary.
+Verified by focused history-summary tests (**12 tests green**), production build, the full Vitest suite
+(**1419 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `historyMemoryUsageMeta` and History panel memory-meter wiring.
+
+## I463 — History summary memory percent ✅
+Copy History Summary now includes the same percent-of-limit readout as the History panel memory meter, so pasted
+timeline handoffs preserve both retained bytes and undo-budget pressure.
+Verified by focused history-summary tests (**12 tests green**), production build, the full Vitest suite
+(**1419 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the retained-memory percent line in `historySummaryPayload`.
+
+## I464 — Scopes sample resolution readout ✅
+The Scopes panel now shows a compact sample/output readout after drawing a waveform, RGB parade, or vectorscope.
+The readout names the composite sample size and rendered scope resolution, with tooltip copy tied to the active scope
+mode, so analysis panels are easier to explain in reviews and bug reports.
+Verified by focused Scopes tests (**9 tests green**), production build, the full Vitest suite (**1421 tests green**),
+npm run stats, git diff --check, and served-module smoke confirming the live dev server exposes `scopeSampleMeta`
+and Scopes panel sample/readout wiring.
+
+## I465 — Performance benchmark detail line ✅
+The Performance HUD benchmark result now includes a second detail line with measured frame count and total benchmark
+duration, making sustained-throughput results easier to compare in reviews without guessing from avg ms/frame alone.
+Verified by focused perf-stat tests (**8 tests green**), production build, the full Vitest suite
+(**1422 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `formatBenchmarkDetail` and Performance HUD detail rendering.
+
+## I466 — Workspace summary focused-panel field ✅
+Copy Workspace Summary now reports the focused dock panel when exactly one panel is expanded and the dock is visible.
+This makes Window > Focus Panel workflows explicit in handoff notes instead of forcing reviewers to infer focus state
+from expanded/collapsed panel lists.
+Verified by focused workspace-summary tests (**4 tests green**), production build, the full Vitest suite
+(**1423 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the `Focused panel` workspace summary field.
+
+## I467 — Scopes sample summary copy ✅
+The Scopes panel sample/output readout now includes a copy action that exports the active scope mode, composite sample
+size, and rendered scope resolution through the shared clipboard/toast path.
+Verified by focused Scopes tests (**9 tests green**), production build, the full Vitest suite (**1423 tests green**),
+npm run stats, git diff --check, and served-module smoke confirming the live dev server exposes scope summary text
+and Scopes panel copy wiring.
+
+## I468 — Performance benchmark summary copy ✅
+The Performance HUD now exposes a copy action after a benchmark runs. The copied block includes the benchmark header,
+document/layer/fps line, measured frame count, and total benchmark duration through the shared clipboard/toast path.
+Verified by focused perf-stat tests (**9 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes `formatBenchmarkSummaryText` and Performance HUD benchmark-copy wiring.
+
+## I469 — Focused-panel workspace alias ✅
+Command-palette aliases for Copy Workspace Summary now include focused/single-panel terms, so searches like focused
+panel handoff surface the copied workspace summary that reports the new focused-panel field.
+Verified by focused command-alias tests (**46 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes focused/single-panel alias terms for Copy Workspace Summary.
+
+## I470 — Scopes dock badge count ✅
+The Scopes dock header badge now uses a count-style `3` label with tooltip copy for waveform, RGB parade, and
+vectorscope availability, instead of the less explicit `RGB` label. No-document copy now explains the document
+requirement directly.
+Verified by focused panel-dock tests (**15 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the count-style Scopes badge metadata.
+
+## I471 — Navigator dock coverage badge ✅
+The Navigator dock header badge now shows the current visible-coverage percentage when a document is open, using the
+same Navigator summary math as the panel, status-bar zoom tooltip, and copied Navigator summary. It falls back to Map
+when coverage cannot be computed.
+Verified by focused panel-dock and Navigator tests (**32 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes Navigator coverage badge metadata and PanelDock `navigatorViewSummary` wiring.
+
+## I472 — History dock memory tooltip ✅
+The History dock header badge now keeps its compact undo/redo count label but adds retained-history memory percentage
+to its accessible label and tooltip, using the same memory meta as the History panel meter and copied summary.
+Verified by focused panel-dock and history-summary tests (**24 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes History badge memory metadata and PanelDock `historyMemoryUsageMeta` wiring.
+
+## I473 — Properties dock style-count badge ✅
+The Properties dock header badge now combines live AdjustmentNode effects and layer styles for the active layer,
+keeping a compact total `fx` label while the tooltip names both counts when styles are present.
+Verified by focused panel-dock tests (**12 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes Properties badge style-count metadata and PanelDock style-count wiring.
+
+## I474 — Color dock saved/recent badge ✅
+The Color dock header badge now shows saved/recent palette counts in its compact label, matching the tooltip and
+accessible label that already name both saved and recent colors.
+Verified by focused panel-dock tests (**12 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the Color badge saved/recent count label.
+
+## I475 — Complete panel-restore tooltip ✅
+The hidden-panel restore button now names every docked panel it brings back, including Scopes and Navigator, instead
+of the older four-panel tooltip copy.
+Verified by focused panel-dock tests (**12 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the corrected six-panel restore tooltip.
+
+## I476 — Layers dock visible/hidden tooltip ✅
+The Layers dock header badge now keeps the total layer count visible while its accessible label and tooltip report
+the visible/hidden split, so users can spot hidden layer state without expanding the panel.
+Verified by focused panel-dock tests (**12 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes Layers badge visible/hidden metadata and PanelDock layer-count wiring.
+
+## I477 — Scopes and Navigator focus aliases ✅
+Command-palette aliases now route panel-search phrases like vectorscope panel and minimap panel to the Scopes and
+Navigator focus commands, matching the newer dock panels and their visual vocabulary.
+Verified by focused command-alias tests (**46 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the vectorscope and minimap alias terms.
+
+## I478 — README test-count badge refresh ✅
+The public README test badge and Testing & quality section now report the current 1424-test Vitest suite, matching
+the feature-count table and latest full-suite verification.
+Verified by production build, the full Vitest suite (**1424 tests green**), npm run stats, git diff --check, and
+README content smoke confirming the 1424 badge and Testing & quality count with no stale 1313 count left.
+
+## I479 — Command palette Panels starter chip ✅
+The command palette starter chips now include Panels, giving users a one-click search seed for dock focus and workspace
+commands alongside Handoff, Text, Layers, View, Color, and Effects.
+Verified by focused command-palette tests (**64 tests green**), production build, the full Vitest suite
+(**1424 tests green**), npm run stats, git diff --check, and served-module smoke confirming the live dev server
+exposes the Panels starter-chip metadata.
+
+## I480 — Bounded dock badge labels ✅
+Panel header badges now use a fixed compact max width with truncation, so wider live labels such as saved/recent
+counts or coverage percentages cannot crowd panel titles while full detail remains in tooltip and aria copy.
+Verified by focused panel primitive tests (**4 tests green**), production build, the full Vitest suite
+(**1425 tests green**), npm run stats, git diff --check, README count smoke for the 1425 badge/table/testing
+section, and served-module smoke confirming the live dev server exposes the bounded badge class.
+
+## I481 — Workspace reset six-panel summary ✅
+Workspace reset copy now compares all six dock panels against the persisted defaults, including collapsing default-
+collapsed Scopes and Navigator when they are open instead of only expanding the original four panels.
+Verified by focused workspace-reset tests (**5 tests green**), production build, the full Vitest suite
+(**1426 tests green**), npm run stats, git diff --check, README count smoke for 1426, and served-module smoke
+confirming the live dev server exposes the six-panel reset summary logic.
+
+## I482 — Reset Workspace dock-default aliases ✅
+Command-palette aliases now surface Reset Workspace for dock-default cleanup phrases such as restore panel defaults
+and collapse scopes navigator, matching the six-panel reset summary behavior.
+Verified by focused command-alias tests (**47 tests green**), production build, the full Vitest suite
+(**1427 tests green**), npm run stats, git diff --check, README count smoke for 1427, and served-module smoke
+confirming the live dev server exposes Reset Workspace dock-default alias terms.
+
+## I483 — Workspace summary reset-drift field ✅
+Copy Workspace Summary now reports reset drift from the persisted defaults, using the same six-panel reset summary
+logic so handoff notes show whether reset would show the dock, restore width, expand panels, collapse Scopes/Navigator,
+show rulers, or hide the pixel grid.
+Verified by focused workspace summary/reset/editor-handoff tests (**14 tests green**), production build, the full Vitest suite
+(**1427 tests green**), npm run stats, git diff --check, README count smoke for 1427, and served-module smoke
+confirming the live dev server exposes the reset-drift summary field.
+
+## I484 — Reset Workspace hides Performance HUD ✅
+Reset Workspace now treats the opt-in Performance HUD as workspace chrome: the reset summary says when it will be
+hidden, the store reset turns it off, and workspace handoff reset-drift lines include that HUD cleanup.
+Verified by focused workspace reset/summary/editor-handoff/store tests (**128 tests green**), production build, the
+full Vitest suite (**1427 tests green**), npm run stats, git diff --check, README count smoke for 1427, and
+served-module smoke confirming the live dev server exposes Performance HUD reset summary and store wiring.
+
+## I485 — Performance HUD reset alias ✅
+Command-palette aliases now surface Reset Workspace for Performance HUD cleanup phrases such as reset performance hud,
+matching the reset action that hides the opt-in overlay.
+Verified by focused command-alias tests (**47 tests green**), production build, the full Vitest suite
+(**1427 tests green**), npm run stats, git diff --check, README count smoke for 1427, and served-module smoke
+confirming the live dev server exposes Performance HUD reset alias terms.
+
+## I486 — Performance HUD benchmark aliases ✅
+Command-palette aliases now surface Show/Hide Performance HUD for benchmark-oriented phrases such as run benchmark
+and fps overlay, making the built-in throughput test easier to discover.
+Verified by focused command-alias tests (**48 tests green**), production build, the full Vitest suite
+(**1428 tests green**), npm run stats, git diff --check, README count smoke for 1428, and served-module smoke
+confirming the live dev server exposes Performance HUD benchmark alias terms.
+
+## I487 — Benchmark starter search chip ✅
+The command palette starter chips now include Benchmark, giving users a one-click seed for the Performance HUD and
+built-in throughput test alongside Handoff, Text, Layers, Panels, View, Color, and Effects.
+Verified by focused command-palette tests (**64 tests green**), production build, the full Vitest suite
+(**1428 tests green**), npm run stats, git diff --check, README count smoke for 1428, and served-module smoke
+confirming the live dev server exposes the Benchmark starter-chip metadata.
+
+## I488 — Reset-drift workspace summary alias ✅
+Command-palette aliases now surface Copy Workspace Summary for reset-drift handoff phrases, matching the new copied
+workspace summary field that explains how far the current layout differs from reset defaults.
+Verified by focused command-alias tests (**48 tests green**), production build, the full Vitest suite
+(**1428 tests green**), npm run stats, git diff --check, README count smoke for 1428, and served-module smoke
+confirming the live dev server exposes reset-drift workspace summary alias terms.
+
+## I489 — README Benchmark command-palette path ✅
+The README Performance section and feature list now mention that the built-in throughput benchmark is reachable from
+the command palette Benchmark starter chip, not only through View > Show Performance HUD.
+Verified by production build, the full Vitest suite (**1428 tests green**), npm run stats, git diff --check, README
+count smoke for 1428, and README content smoke confirming the Benchmark command-palette wording.
+
 ---
 # Resume-grade hardening (R6)
 
@@ -2569,6 +4131,261 @@ div-by-zero-safe. The one confirmed (LOW):
   that still pushed an undo step. Fixed: relax equalize's guard to the genuinely-empty case (`n === 0`); the
   `denom<=0` identity branch already covers single-value channels independently of dimensions. Regression
   test (a 1×64 strip now equalizes to the full range) added. **1119 tests green.**
+
+## PT41 — Text type-style presets  ✅
+Editable text layers now have six built-in Type Styles in the Properties panel: Hero, Poster, Editorial,
+Caption, Annotation, and Mono Label. Each preset updates typography only (font family, size, line height,
+alignment, weight/style, and color) while preserving the user's copy and placement, so sample/portfolio text
+can be restyled quickly without destructive edits. Store action is undoable as one command. Verified by focused
+store/preset tests, full suite (**1124 tests green**), production build, and in-browser smoke on the layered
+sample (Poster changed Display/96px/#f8fafc, console clean).
+
+## PT42 — Custom Type Styles  ✅
+Type Styles now match the rest of the preset system: save the active text layer's current typography as a
+local custom preset, apply it to other text layers, and delete it from the Type Styles chip row. Persistence is
+validated defensively so malformed localStorage data is skipped. Verified by parser/store lifecycle tests,
+full suite (**1129 tests green**), production build, and in-browser smoke: saved "Portfolio Type" from the
+sample text layer, custom chip appeared with delete affordance, dialog closed, console clean.
+
+## PT43 — Text-tool Type Style insertion presets  ✅
+The Text tool options bar now exposes the same built-in/custom Type Styles before placement. Choosing a preset
+updates the insertion defaults (font family, size, line height, weight/style, alignment) and foreground color,
+so the next click creates a text layer already styled instead of requiring after-the-fact Properties edits.
+Verified by focused preset/store tests, full suite (**1131 tests green**), production build, and in-browser smoke:
+selected Poster in the Text tool, confirmed the selector label switched to Poster and the options became
+Display/96px/0.95/center + foreground #f8fafc, clicked the canvas, and the new Text 8 layer inherited those
+settings with console clean.
+
+## PT44 — Text tracking / letter spacing  ✅
+Editable text layers now carry tracking as first-class text metadata. The renderer measures tracked line width for
+left/center/right alignment, the Text tool options bar and Layer ▸ Add Text Layer dialog expose Track before
+placement, Properties edits Track after creation, Type Styles preserve it, and .gimpshop import/export round-trips
+it with a safe zero default for older projects. Verified by focused text/store/preset/project tests, full suite
+(**1132 tests green**), production build, and in-browser smoke: set Text tool tracking to 4.5, clicked the canvas,
+confirmed the new text layer and Properties panel both showed Track 4.5, console clean.
+
+## PT45 — Rasterize editable text layers  ✅
+Editable type now has a familiar commit-to-pixels escape hatch. Layer ▸ Rasterize Text Layer and the Layers panel
+context menu's Rasterize text item remove the selected text layer's editable metadata while preserving its existing
+raster pixels, layer styles, masks, opacity, blend mode, label, and stack position; undo/redo restores or removes the
+type metadata as one history command. The command is enabled only for unlocked text layers, is also available through
+the command palette, and explains unavailable states. Verified by focused store tests, full suite (**1134 tests
+green**), production build, and in-browser smoke: the layered sample headline changed from Text layer to Raster layer,
+History showed Rasterize text layer, Cmd+Z restored the text editor and Track -0.5, the empty-state command palette
+said Select an editable text layer first, the Layers context menu path rasterized the headline, console clean.
+
+## PT46 — Text to Selection  ✅
+Editable type can now become a live selection without rasterizing the layer. A new text-selection helper converts the
+rendered text layer's alpha channel into a float selection mask, preserving antialiased glyph edges as partial
+coverage. Layer ▸ Text to Selection, the command palette, and the Layers panel context menu all create an undoable
+selection from the selected text layer while leaving the type editable. Verified by focused alpha/store tests, full
+suite (**1138 tests green**), production build, and in-browser smoke: running Text to Selection on the layered sample
+headline produced a 436 x 111 px selection, Cmd+Z cleared it, the Layers context-menu path recreated it, console clean.
+
+## PT47 — Text selection boolean commands  ✅
+Text-derived selections now participate in the same boolean workflow as marquee/lasso/wand tools. Layer menu and
+command-palette commands expose Add Text to Selection, Subtract Text from Selection, and Intersect Text with Selection;
+subtract/intersect explain that an active selection is required, while all variants reuse the same rendered-alpha text
+mask and remain undoable as named history commands. Verified by focused store combine-mode tests, full suite (**1139
+tests green**), production build, and in-browser smoke: with the sample headline selected, Text to Selection created a
+selection, Subtract Text from Selection was enabled and cleared that same mask, and console stayed clean.
+
+## PT48 — Center editable text from rendered bounds  ✅
+Editable text layers can now be centered from their actual rendered glyph bounds without rasterizing. The shared
+text-selection helper reports alpha bounds, then Center Text in Canvas / Center Text Horizontally / Center Text
+Vertically offset the text anchor so the visible type lands on the document center while keeping the layer editable.
+The command is undoable, re-renders the text texture, respects locked text layers, and is available from the Layer menu
+and Layers panel context menu. Verified by helper/store tests, full suite (**1143 tests green**), production build, and
+in-browser smoke on the sample headline: Center Text in Canvas moved Properties X/Y from 226/220 to 581/441, Cmd+Z
+restored 226/220, the context-menu item was visible, console clean.
+
+## PT49 — Fit editable text to canvas/selection width  ✅
+Editable text layers now have width-fitting commands that scale the rendered glyph bounds without rasterizing. The
+shared text-selection helper measures the current alpha bounds, computes a clamped font-size scale, and repositions the
+text anchor so Layer ▸ Fit Text to Canvas Width fills the document width while Layer ▸ Fit Text to Selection Width fits
+inside the active selection's width. The commands are undoable, locked-layer safe, exposed through the command palette,
+and the canvas-width path is also available from the Layers panel context menu. Verified by helper/store tests, full
+suite (**1148 tests green**), production build, and in-browser smoke on the layered sample: command palette showed Fit
+Text to Canvas Width, Fit Text to Selection Width explained Make a selection first without a selection, History recorded
+Fit text to canvas width, Undo moved history back to 0/1 with Redo available, console clean.
+
+## PT50 — Fit editable text into canvas/selection bounds  ✅
+Editable text can now be box-fit, not only width-fit. Layer ▸ Fit Text to Canvas and Layer ▸ Fit Text to Selection
+scale by the tighter of target width or height, then recenter the rendered glyph bounds in that target rectangle while
+preserving editable type metadata. The canvas box-fit path is also available from the Layers panel context menu, and
+the command palette now exposes both box-fit and width-fit variants with disabled-state guidance for selection-only
+commands. Verified by helper/store tests, full suite (**1152 tests green**), production build, and in-browser
+command-palette smoke on the layered sample: 197 commands, Fit Text to Canvas executed, console clean.
+
+## PT51 — Copy editable text CSS  ✅
+Editable type now has a design-handoff escape hatch that keeps metadata useful outside the editor. The Properties text
+header includes a Copy CSS action that formats the selected text layer as an absolute-positioned CSS rule using a
+selector slugged from the layer name, with color, font family, size, line-height, tracking, weight/style, alignment,
+and pre-wrapped line breaks, then writes it through the shared text clipboard helper with toast feedback. Verified by
+focused formatter/clipboard tests, production build, and in-browser smoke on the layered sample: the Copy text layer CSS
+control appears on the editable headline and the console stays clean.
+
+## PT52 — Properties text quick actions  ✅
+The most useful editable-type commands are now visible at the point of editing instead of living only in menus.
+Selecting a text layer shows compact icon actions in the Properties text section for Center in Canvas, Fit to Canvas,
+Fit to Canvas Width, Text to Selection, and Rasterize Text Layer. Locked text disables destructive/repositioning actions
+with honest tooltips, while Text to Selection remains available because it does not mutate the layer. Verified by
+production build; the commands reuse the already-tested store paths from PT45-PT50.
+
+## PT53 — Copy editable text HTML  ✅
+The text design-handoff path now exports markup as well as CSS. The Properties text header includes Copy HTML beside
+Copy CSS, generating a safe escaped div with the same layer-name-derived class used by the CSS snippet, so the two
+clipboard actions paste together cleanly into web prototypes. Verified by focused text handoff tests, production build,
+and docs updated to describe the matching HTML/CSS workflow.
+
+## PT54 — Copy combined text handoff snippet  ✅
+Text-layer handoff now has a one-click bundle for prototypes. The Properties text header includes Copy HTML and CSS,
+which emits a paste-ready snippet containing a style block plus escaped markup that share the same layer-name-derived
+class. Users can still copy HTML or CSS separately, but the combined action removes the stitching step for quick web
+handoff. Verified by focused text handoff tests and production build.
+
+## PT55 — Copy editable text SVG  ✅
+Editable text now has a vector handoff path. The Properties text header includes Copy SVG, generating an escaped SVG
+document with the layer-sized viewport, typography attributes, text anchor, tracking, and multiline tspans that share
+the layer-name-derived class. This complements the HTML/CSS handoff for design tools and vector-friendly prototypes.
+Verified by focused SVG formatter tests and production build.
+
+## PT56 — Palette and menu text handoff commands  ✅
+Text handoff is now discoverable outside the Properties panel. The Layer menu and command palette include Copy Text
+CSS, Copy Text HTML, Copy Text HTML and CSS, and Copy Text SVG, all sharing the same tested clipboard payload helper
+and toast messaging as the Properties header. Hidden command aliases surface the actions for web, markup, snippet,
+vector, and handoff searches. Verified by focused text formatter/alias/clipboard tests, production build, and docs.
+
+## PT57 — Layers-panel text handoff context menu  ✅
+Text-layer handoff is now reachable directly from the layer stack. Right-clicking a text layer in the Layers panel
+shows Copy text CSS, Copy text HTML, Copy text HTML and CSS, and Copy text SVG beside the existing center, fit,
+selection, and rasterize actions. These context entries share the same clipboard payload helper and toast feedback as
+Properties, Layer menu, and command palette actions, and remain enabled for locked text because copying is
+non-mutating. Verified by focused text/clipboard tests, production build, and docs.
+
+## UXP1 — UX polish & creative-filter pass (Claude, direct implementation)  ✅
+Direct-implementation session (not a Codex handoff) focused on "look & work better" + cool features. All changes
+verified in-browser, `tsc -b`/`vite build` clean, and the test suite green throughout (1507 → **1531** tests).
+
+- **Motion system** — first entrance/exit animation in the app: `tailwind.config.js` keyframes
+  (fade/dialog/palette/pop/slide-up-fade) wired into every Radix surface (Dialog, CommandPalette, Dropdown,
+  Select, Tooltip) via `data-[state]` variants with trigger-anchored `transform-origin`, plus a
+  `prefers-reduced-motion` guard in `index.css`. NOTE: tailwind.config keyframe additions require a full dev-server
+  restart (HMR won't emit them).
+- **WCAG-AA contrast** — `--text-muted` #6f6f7a→#90909b and `--accent-hover` #5a98ff→#7aa8ff lift ~113 real-text
+  usages from 2.7–3.9:1 to 4.3–5.7:1. Widened `--bg-active` (#3a3a44→#43434e) so the active tool/row is scannable.
+- **Micro-interactions** — IconButton press-scale (`active:scale-95`); empty-state hero tiles get hover-lift +
+  accent border + icon scale + card entrance animation; panel resize handle gained a persistent grip that brightens
+  to accent on hover.
+- **Scrubby controls** — new tested `src/lib/scrub.ts` + shared `ScrubValue` primitive: every parameter readout and
+  the Layers opacity value now support horizontal drag-to-scrub (Shift ×10 / Alt ×0.1), double-click-to-reset to
+  default, and arrow-key nudge, with full ARIA. Uplifts all ~344 parameter controls.
+- **Native EyeDropper** — feature-gated pipette in the Color panel (`src/lib/eyeDropper.ts`, tested) samples any
+  on-screen pixel into foreground/background.
+- **Engine robustness** — `applyNode()` switch made exhaustive (`never` guard) so a half-wired op is a compile error,
+  not a silent identity no-op; seed randomization is now param-driven (`opUsesSeed`) with an explicit injected-seed set
+  for film-grain/clouds/glitch; strengthened `registry.test.ts`.
+- **New GPU ops** — **Tritone** (shadow/midtone/highlight ink map) and **Sepia**, both Color-category adjustment nodes
+  (5-spot recipe: AdjustmentNode union, OP_DEFINITIONS, shader, apply method, switch case) + `opSearch` metadata.
+- **New look presets** — Vintage Sepia, Cyanotype, Risograph (one-click stacks using the new ops).
+- **A11y** — the 9 AutomationPanel textareas now use the shared `focus-ring` instead of bare `outline-none`.
+
+## PT58 — Properties handoff preview  ✅
+Editable text now previews its export snippet directly in the Properties panel. The Text section shows a Handoff block
+with the generated class name, a CSS/HTML/HTML+CSS/SVG format selector, a live code preview, and a matching Copy
+button. The preview and all copy buttons share the same textLayerClipboardPayload helper, so the visible snippet
+stays identical to menu, command-palette, context-menu, and header copy actions. Verified by focused text/clipboard
+tests, production build, and docs.
+
+## UXP2 — UX audit sweep: panels, canvas, a11y, discoverability (Claude, direct implementation)  ✅
+Second direct-implementation "look & work better" pass, driven by a 7-dimension parallel source audit. All changes
+verified in-browser, `tsc -b`/`vite build` clean, suite green throughout (1531 → **1543** tests).
+
+- **Panel clipping bug (all panels)** — Radix ScrollArea's viewport wrapper is `display:table; min-width:100%`,
+  so panel content sized to its min-content width (~371px) and its right ~84px was clipped inside the 288px dock
+  (row action icons, values). Forced `[data-radix-scroll-area-viewport] > div { display:block }` in `index.css`.
+  Verified: inner width now equals the dock width; all Layers/Properties row actions visible.
+- **Focus ring — contrast + clip-proof** — `.focus-ring:focus-visible` switched to an inset 2px `--accent-hover`
+  ring plus a soft outer glow. Inset can't be clipped by `overflow:hidden` ancestors (segmented ToggleGroup / picker
+  pills) and clears the 3:1 non-text contrast minimum on hover/active surfaces.
+- **Per-node "Reset to defaults"** — `resetEffectParams(layerId, nodeId)` store action writes every param back to its
+  op-definition default (and opacity to 1) as one undoable command, skipped as a no-op when already default. A
+  RotateCcw button sits in the Properties NodeEditor header. Verified: Vibrance 0.4/0.1 → 0/0, one history entry, undo
+  restores. +2 store tests.
+- **Global "?" / F1 → Keyboard Shortcuts** — the shortcuts cheat-sheet now opens from anywhere via `?`/F1
+  (`keymap.ts`), with a matching Help-menu shortcut hint and new "Keyboard shortcuts" + "Constrain move to axis" rows.
+- **Shift-constrains Move drag** to the dominant axis (Photoshop/GIMP muscle memory).
+- **Busy overlay for long CPU ops** — `deferHeavyWork` sets a busy label, yields (double-rAF) so the spinner paints,
+  then runs the blocking op; a 250ms timeout fallback guarantees the op still completes in a backgrounded tab where
+  rAF is paused. Wraps `runWholeLayerPixelOp`, `runSelectionFill`, and `contentAwareScale`. Verified: overlay renders
+  "Equalize…", op applies.
+- **Histogram channel toggle + log scale** — the Properties histogram gained an RGB/R/G/B channel toggle (solo colour
+  per channel) and a Lin/Log scale switch; the curve/levels editors' shared histogram is unchanged.
+- **Navigator continuous zoom slider** — a log-scaled slider (`src/lib/zoomSlider.ts`, 5 tests) driving `zoomTo`,
+  spanning the full 2%–6400% clamp with 100% near mid-travel.
+- **Command-palette favorites** — star any command to pin it (`src/lib/favoriteCommands.ts`, 5 tests, localStorage);
+  a "★ Favorites" chip row shows when the query is empty. Verified: pin persists, section + filled star render.
+- **Extract palette from image** — the Color panel's Saved section gained a palette button that median-cut quantizes
+  the composite into 8 swatches (`extractImagePalette` canvas action, reuses the tested `medianCut`, wrapped in the
+  busy overlay). Verified on the sample gradient: 8 diverse colors saved + persisted.
+- **Number-key layer opacity** — bare `1`–`9` set the active layer to 10–90% and `0` to 100% (`keymap.ts`), the
+  Photoshop/GIMP shortcut. Verified: 100% → `5` → 50% → `0` → 100%.
+- **Skip-to-content link** (first focusable, slides in on focus → `#canvas-workspace`) and **assertive error toasts**
+  (errors now render in a `role="alert"`/`aria-live="assertive"` region) and a **capped History timeline height**.
+
+## UXP3 — "Look & work better" initiative (Claude, direct implementation)  ✅
+Third direct-implementation polish initiative, driven by a parallel multi-agent source audit (6 subsystem
+maps + synthesis). Implemented directly by Claude (not a Codex handoff) per an autonomous long-running request;
+each iteration verified in-browser with `npm run typecheck`, full suite green, and `npm run build` clean.
+
+- **Iter 1 — design-system cohesion micro-polish**  ✅ (suite 1543 green)
+  - `SearchInput` focus now lights up the **visible frame** (new `.focus-ring-within` box-shadow class in `index.css`,
+    immune to border-color cascade) and the control aligns to `h-7` to match sibling inputs.
+  - `ToggleGroup` gained a real disabled state (`data-[disabled]` opacity/cursor/no-hover), matching the other primitives.
+  - Destructive `ConfirmDialog` button uses a `.focus-ring-danger` (white inset ring + danger halo) instead of the
+    clashing blue accent ring.
+  - Command palette: fixed the lone `duration-100` motion outlier → `duration-150`; added a **keyboard `⌥S` pin**
+    for the active row (completing the pointer-only favorites flow) with a footer hint.
+  - Empty-state card footer surfaces `⌘K command palette · ? keyboard shortcuts` onboarding chips.
+- **Iter 2 — appearance system (theme + accent)**  ✅ (suite **1557** green, +14 `appearance.test.ts`)
+  - New `src/lib/appearance.ts`: `ThemeMode` (dark/light) + accent (8 curated presets + custom), localStorage-persisted
+    (`gimpshop:appearance`), applied to `:root` **before first paint** in `main.tsx` (no theme flash).
+  - Tuned **light theme** as a `:root[data-theme='light']` token override in `tokens.css`; `.checkerboard` now uses a
+    themeable `--checker-tint`. Accent hover/muted tints derived per-theme (`accentVarsFor`) and set inline on `:root`.
+  - **WebGL viewport backdrop is theme-aware**: `Compositor.setBackdrop()` replaces the hardcoded `0.094` clear color;
+    `CanvasView` drives it from `appearance.theme` (`canvasBackdropRgb`, kept in sync with `--bg-canvas`).
+  - Store: `appearance` state + `setAppearanceTheme` / `toggleAppearanceTheme` / `setAppearanceAccent`.
+    New **Appearance** section in the Preferences dialog (Dark/Light segmented toggle, accent swatches + custom picker)
+    and a **View ▸ Switch to Light/Dark Theme** command. Verified end-to-end in-browser in both themes with a document open.
+- **Iter 3 — zen / distraction-free mode**  ✅ (suite 1557 green)
+  - Store `zenMode` + `toggleZenMode`/`setZenMode` (not persisted; also cleared by Reset Workspace). `F` toggles it,
+    `Esc` exits (both in `useGlobalKeymap`; added to `SHORTCUTS` + the View cheat-sheet section).
+  - `AppShell` collapses the grid to a full-bleed canvas (topbar/options/status rows and toolbar/dock columns hidden)
+    with a transient "press F or Esc to exit" hint (auto-hides after 2.6s) and a low-profile corner exit button so a
+    pointer path out always exists. New **View ▸ Zen Mode** command. Verified: toggle hides all chrome, exit restores it.
+- **Iter 4 — crash / accidental-close session recovery**  ✅ (suite **1565** green, +8 `sessionRecovery.test.ts`)
+  - New `src/lib/sessionRecovery.ts`: IndexedDB store (`gimpshop-recovery`) for the serialized `.gimpshop` archive, with
+    guarded no-ops where IDB is unavailable, plus pure `recoverySummary` / `recoveryAgeLabel` helpers (unit-tested).
+  - `CanvasView` debounce-autosaves the dirty document (2.5s idle, re-armed per revision) via the existing
+    `createGimpshopArchive` + compositor readback; the manual `saveProject` clears the recovery copy.
+  - On first load with no open document, a **"Restore previous session?"** dialog offers Restore (reuses the proven
+    `openProject` path on a `File` built from the stored bytes) or Discard. Verified in-browser: an edit writes a valid
+    3.3MB PK-zip `.gimpshop` archive (correct name/size/layer-count) to IndexedDB. (Live restore-dialog screenshot is
+    blocked only by the harness refusing to reload a dirty page — `beforeunload` — which real crashes bypass.)
+  - Known tradeoff: autosave serializes the full archive, so very large documents pay a readback+encode cost on each
+    idle autosave; debounced to fire only when the user pauses.
+- **Iter 5 — finishing touches**  ✅
+  - `applyAppearance` now also syncs `:root` `color-scheme` (so native controls/scrollbars match) and the mobile/PWA
+    `<meta name="theme-color">`. Filtered layer list shows a "Clear filters to reorder layers" title hint on rows
+    whose drag is disabled by an active filter.
+- **Adversarial review** — a 3-dimension parallel source audit + adversarial verify over all UXP3 additions (~600 new
+  lines) surfaced exactly one confirmed bug: the command-palette keyboard pin used `event.key === 's'`, which never
+  matches on macOS (Option+S composes 'ß'); fixed to `event.code === 'KeyS'`. No other confirmed defects.
+- **Docs**: `docs/USER_GUIDE.md` gained Appearance, Zen mode, and Automatic session recovery sections plus the `F`
+  shortcut. Verified throughout: `tsc --noEmit` clean, `vite build` clean, suite green (1531 baseline → **1565**).
+- **Deferred backlog** (from the audit, for future loops): live blend-mode preview on hover; solo a single adjustment
+  node; draggable ruler guides + smart alignment guides; before/after split compare; multi-stop gradient editor;
+  clipping masks; named history snapshots; system/auto theme; persistent color samplers; Properties reorder drop-indicator.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

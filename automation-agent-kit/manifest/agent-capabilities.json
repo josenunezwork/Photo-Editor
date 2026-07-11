@@ -1,0 +1,480 @@
+[
+  {
+    "command": "list-recipes",
+    "browserMethod": "listRecipes()",
+    "description": "Read the built-in and saved custom recipe catalog before choosing an existing loop.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "discovering reusable recipes",
+      "avoiding duplicate generated recipes"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "none",
+    "sideEffect": "none",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "not required; read-only command"
+  },
+  {
+    "command": "get-manifest",
+    "browserMethod": "getManifest()",
+    "description": "Read the full automation manifest, schemas, task packs, prompt seed, and playbook.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "bootstrapping an agent session",
+      "refreshing the contract from the page"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "manifest/gimpshop-automation-tools.json",
+    "sideEffect": "none",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --manifest"
+  },
+  {
+    "command": "get-prompt",
+    "browserMethod": "getPrompt()",
+    "description": "Read the compact LLM prompt seed for writing safe editable recipes.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "prompting another model",
+      "recipe generation guardrails"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "prompts/llm-automation-prompt.md",
+    "sideEffect": "none",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "not required; read-only command"
+  },
+  {
+    "command": "get-status",
+    "browserMethod": "getStatus()",
+    "description": "Read document, active layer, selection, history, viewport, color, memory, and recipe readiness before mutating anything.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "required preflight",
+      "checking whether a document is open"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "none",
+    "sideEffect": "none",
+    "toolName": "gimpshop.get_status",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "not required; read-only command"
+  },
+  {
+    "command": "get-openai-edit-status",
+    "browserMethod": "getOpenAiEditStatus()",
+    "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "OpenAI AI Edit preflight",
+      "checking model/key/source image readiness before a live provider call"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "none",
+    "sideEffect": "none",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "not required; read-only command"
+  },
+  {
+    "command": "run-openai-edit",
+    "browserMethod": "runOpenAiEdit(payload)",
+    "description": "Send a natural-language instruction to the client-side OpenAI AI Edit harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
+    "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; OpenAI API key must already be stored in the AI Edit session field; reaching maxRounds after tool calls reports an incomplete run",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "natural-language image edits",
+      "agent-driven OpenAI harness runs",
+      "using the current canvas snapshot as visual context"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-openai-mock-edit",
+    "browserMethod": "runOpenAiMockEdit(payload)",
+    "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
+    "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; no OpenAI API key is required because the deterministic mock provider is used",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "no-key proof of arbitrary AI edit instructions",
+      "visible Agent Command smoke tests",
+      "source-image handoff verification before a live provider call"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "get-creative-brief-example",
+    "browserMethod": "getCreativeBriefExample()",
+    "description": "Return an editable business-language brief for campaign, client, channel, and deliverable intake.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "starting a client queue",
+      "learning the brief schema"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/automation-creative-brief.schema.json",
+    "sideEffect": "planning",
+    "toolName": "gimpshop.get_creative_brief_example",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --brief ./creative-brief.json"
+  },
+  {
+    "command": "plan-creative-brief",
+    "browserMethod": "planCreativeBrief(briefOrJson)",
+    "description": "Plan one creative brief into a validated job sheet, handoff queue, warnings, and first Agent Command JSON without editing pixels.",
+    "input": "creative brief object, { brief }, or JSON string",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "campaign intake",
+      "multi-deliverable designer loops",
+      "client proof queues"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/automation-creative-brief.schema.json",
+    "sideEffect": "planning",
+    "toolName": "gimpshop.plan_creative_brief",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --brief ./creative-brief.json"
+  },
+  {
+    "command": "list-task-packs",
+    "browserMethod": "listTaskPacks()",
+    "description": "List shipped designer loop packs for social variants, thumbnails, watermark proofs, and client proof handoffs.",
+    "input": "none",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "choosing a known designer loop",
+      "avoiding custom recipe generation"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "manifest/agent-capabilities.json",
+    "sideEffect": "none",
+    "toolName": "gimpshop.list_task_packs",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --manifest"
+  },
+  {
+    "command": "get-task-pack-command",
+    "browserMethod": "getTaskPackCommand(id)",
+    "description": "Return ready visible Agent Command JSON for a shipped designer loop pack.",
+    "input": "task pack id string or { id }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "visible fallback runs",
+      "copying a known task into an agent inbox"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "planning",
+    "toolName": "gimpshop.get_task_pack_command",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "create-blank-document",
+    "browserMethod": "createBlankDocument(payload)",
+    "description": "Create a new named blank canvas with known size and optional dpi for later editable automation.",
+    "input": "{ width, height, name?, dpi? }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "bootstrapping an empty session",
+      "preparing a canvas before follow-up commands"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "toolName": "gimpshop.create_blank_document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "open-image-data-url",
+    "browserMethod": "openImageDataUrl(payload)",
+    "description": "Open a PNG, JPEG, or WebP data URL as the active image document, or place it as a new layer in the current document.",
+    "input": "{ dataUrl, name?, mode? } where mode is open or place",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "source image handoff",
+      "CLI-to-browser OpenAI edit setup",
+      "opening an image before running a generated edit command"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "create-and-run-recipe-json",
+    "browserMethod": "createAndRunRecipeJson(payload)",
+    "description": "Create a new canvas, validate a generated recipe, run it, and leave a visible Run Report.",
+    "input": "{ document, json, variables? }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "cold-start generated jobs",
+      "single deliverable automation"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "toolName": "gimpshop.create_and_apply_recipe",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "create-and-run-recipe-json-variants",
+    "browserMethod": "createAndRunRecipeJsonVariants(payload)",
+    "description": "Create a new canvas and run one generated templated recipe across a variant queue.",
+    "input": "{ document, json, jobs }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "social variants",
+      "thumbnail A/B tests",
+      "batch export queues"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "toolName": "gimpshop.create_and_apply_recipe_variant_queue",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "validate-recipe",
+    "browserMethod": "validateRecipe(recipeOrJson)",
+    "description": "Validate recipe JSON against the supported editable step contract before running or saving it.",
+    "input": "recipe object or JSON string",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "preflight for generated recipes",
+      "checking template variables"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/automation-recipe.schema.json",
+    "sideEffect": "none",
+    "toolName": "gimpshop.validate_recipe",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --recipe ./recipe.gimpshop-recipe.json"
+  },
+  {
+    "command": "import-recipe-json",
+    "browserMethod": "importRecipeJson(json)",
+    "description": "Save a validated custom recipe into the browser recipe library for human and agent reuse.",
+    "input": "recipe object or JSON string",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "making generated loops reusable",
+      "saving client-specific recipes"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/automation-recipe.schema.json",
+    "sideEffect": "recipe-library",
+    "toolName": "gimpshop.import_recipe",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --recipe ./recipe.gimpshop-recipe.json"
+  },
+  {
+    "command": "delete-custom-recipe",
+    "browserMethod": "deleteCustomRecipe(id)",
+    "description": "Remove a saved custom recipe by id from the browser recipe library.",
+    "input": "recipe id string or { id }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "cleaning generated test recipes",
+      "removing stale client recipes"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "recipe-library",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-recipe-by-id",
+    "browserMethod": "runRecipeById(id, variables?)",
+    "description": "Run a built-in or saved custom recipe on the active document with optional variables.",
+    "input": "recipe id string, or { id, variables? }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "reusing an existing recipe on the open document",
+      "single-job parameterized loops"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-recipe-json",
+    "browserMethod": "runRecipeJson(json, variables?)",
+    "description": "Run one generated recipe on the active document without saving it.",
+    "input": "recipe object, recipe JSON string, or { json, variables? }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "one-off generated edits",
+      "testing a recipe before import"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "toolName": "gimpshop.apply_recipe_with_variables",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-recipe-variants-by-id",
+    "browserMethod": "runRecipeVariantsById(id, jobs)",
+    "description": "Run one existing recipe across a named variable queue on the active document.",
+    "input": "{ id, jobs }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "batch copy variants",
+      "recurring open-document queues"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-recipe-json-variants",
+    "browserMethod": "runRecipeJsonVariants(json, jobs)",
+    "description": "Run one generated templated recipe across a named variable queue on the active document.",
+    "input": "{ json, jobs }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "generated batch loops",
+      "multi-export content queues"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "toolName": "gimpshop.apply_recipe_variant_queue",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-task-pack-by-id",
+    "browserMethod": "runTaskPackById(id)",
+    "description": "Run a shipped designer loop pack by id, creating its intended canvas and visible Run Report.",
+    "input": "task pack id string or { id }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "known social, thumbnail, watermark, or proof loops",
+      "fastest browser execution path"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "toolName": "gimpshop.run_task_pack",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  }
+]

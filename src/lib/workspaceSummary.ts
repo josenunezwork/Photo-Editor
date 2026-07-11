@@ -1,0 +1,93 @@
+import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
+import { workspaceResetSummary } from './workspaceReset';
+
+export interface WorkspaceSummaryInput {
+  collapsedPanels: Record<PanelDockPanelId, boolean>;
+  panelWidth: number;
+  showPanels: boolean;
+  showPixelGrid: boolean;
+  showRulers: boolean;
+  showPerfHud: boolean;
+}
+
+export interface WorkspaceSummaryPayload {
+  successMessage: string;
+  text: string;
+}
+
+const PANEL_LABELS: Record<PanelDockPanelId, string> = {
+  layers: 'Layers',
+  properties: 'Properties',
+  history: 'History',
+  color: 'Color',
+  scopes: 'Scopes',
+  navigator: 'Navigator',
+};
+
+const PANEL_ORDER = Object.keys(PANEL_LABELS) as PanelDockPanelId[];
+
+function visibilityLabel(visible: boolean): string {
+  return visible ? 'Shown' : 'Hidden';
+}
+
+function toggleLabel(enabled: boolean): string {
+  return enabled ? 'On' : 'Off';
+}
+
+function formatPanelList(labels: string[]): string {
+  return labels.length > 0 ? labels.join(', ') : 'None';
+}
+
+function formatPanelWidth(width: number): string {
+  const clampedWidth = Number.isFinite(width) ? Math.round(width) : PANEL_DOCK_DEFAULT_WIDTH;
+
+  if (clampedWidth === PANEL_DOCK_DEFAULT_WIDTH) {
+    return clampedWidth.toString() + ' px';
+  }
+
+  return clampedWidth.toString() + ' px (default ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px)';
+}
+
+function resetDriftLabel(input: WorkspaceSummaryInput): string {
+  const resetSummary = workspaceResetSummary(input);
+
+  if (!resetSummary) {
+    return 'None';
+  }
+
+  return [
+    resetSummary.restoresPanelDock ? 'show dock' : null,
+    resetSummary.restoresPanelWidth ? 'restore width' : null,
+    resetSummary.collapsedPanelLabels.length > 0 ? 'expand ' + formatPanelList(resetSummary.collapsedPanelLabels) : null,
+    resetSummary.expandedPanelLabels.length > 0 ? 'collapse ' + formatPanelList(resetSummary.expandedPanelLabels) : null,
+    resetSummary.restoresRulers ? 'show rulers' : null,
+    resetSummary.restoresPixelGrid ? 'hide pixel grid' : null,
+    resetSummary.restoresPerfHud ? 'hide performance HUD' : null,
+  ].filter((item): item is string => item !== null).join('; ');
+}
+
+export function workspaceSummaryPayload(input: WorkspaceSummaryInput): WorkspaceSummaryPayload {
+  const expandedPanels = PANEL_ORDER
+    .filter((panel) => !input.collapsedPanels[panel])
+    .map((panel) => PANEL_LABELS[panel]);
+  const collapsedPanels = PANEL_ORDER
+    .filter((panel) => input.collapsedPanels[panel])
+    .map((panel) => PANEL_LABELS[panel]);
+  const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;
+
+  return {
+    successMessage: 'Copied workspace summary.',
+    text: [
+      'Workspace summary',
+      'Panel dock: ' + visibilityLabel(input.showPanels),
+      'Panel width: ' + formatPanelWidth(input.panelWidth),
+      'Expanded panels: ' + formatPanelList(expandedPanels),
+      'Collapsed panels: ' + formatPanelList(collapsedPanels),
+      'Focused panel: ' + (focusedPanel ?? 'None'),
+      'Reset drift: ' + resetDriftLabel(input),
+      'Rulers: ' + toggleLabel(input.showRulers),
+      'Pixel grid: ' + toggleLabel(input.showPixelGrid),
+      'Performance HUD: ' + visibilityLabel(input.showPerfHud),
+    ].join('\n'),
+  };
+}

@@ -24,6 +24,16 @@ export interface ScopeImage {
   data: Uint8ClampedArray;
 }
 
+export type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
+
+export interface ScopeSampleMeta {
+  ariaLabel: string;
+  detailLabel: string;
+  label: string;
+  summaryText: string;
+  tooltip: string;
+}
+
 export interface WaveformOptions {
   /** Trace brightness multiplier applied to accumulated density. */
   gain?: number;
@@ -46,9 +56,46 @@ export interface VectorscopeOptions {
 const LUMA_R = 0.2126;
 const LUMA_G = 0.7152;
 const LUMA_B = 0.0722;
+const SCOPE_MODE_LABELS: Record<ScopeMode, string> = {
+  parade: 'RGB parade',
+  vectorscope: 'Vectorscope',
+  waveform: 'Luma waveform',
+};
+
+export function scopeSampleMeta(
+  mode: ScopeMode,
+  sampleWidth: number,
+  sampleHeight: number,
+  outputWidth: number,
+  outputHeight: number,
+): ScopeSampleMeta {
+  const modeLabel = SCOPE_MODE_LABELS[mode];
+  const sampleLabel = dimensionLabel(sampleWidth, sampleHeight);
+  const outputLabel = dimensionLabel(outputWidth, outputHeight);
+  const summaryLines = [
+    'Scope sample summary',
+    'Mode: ' + modeLabel,
+    'Composite sample: ' + sampleLabel,
+    'Scope output: ' + outputLabel,
+  ];
+
+  return {
+    ariaLabel: modeLabel + ' built from a ' + sampleLabel + ' composite sample into a ' + outputLabel + ' scope output',
+    detailLabel: 'Scope ' + outputLabel,
+    label: 'Sample ' + sampleLabel,
+    summaryText: summaryLines.join('\n'),
+    tooltip: modeLabel + ' uses a ' + sampleLabel + ' composite sample and renders a ' + outputLabel + ' scope image.',
+  };
+}
 
 function createImage(width: number, height: number): ScopeImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
+}
+
+function dimensionLabel(width: number, height: number): string {
+  const safeWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
+  const safeHeight = Number.isFinite(height) ? Math.max(0, Math.floor(height)) : 0;
+  return safeWidth.toString() + ' x ' + safeHeight.toString();
 }
 
 function emitTrace(

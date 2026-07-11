@@ -2,6 +2,8 @@ import {
   useEditorStore,
 } from '@/state/editorStore';
 import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from '@/lib/documentStats';
+import { getLayerChildren } from '@/model/Document';
+import { navigatorViewSummary } from '@/lib/navigator';
 import {
   statusBarColorPipelineMeta,
   statusBarGeometryMeta,
@@ -51,24 +53,33 @@ export function StatusBar() {
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const history = useEditorStore((state) => state.history);
   const viewport = useEditorStore((state) => state.viewport);
+  const canvasSize = useEditorStore((state) => state.canvasSize);
   const cursor = useEditorStore((state) => state.cursor);
   const activeTool = useEditorStore((state) => state.activeTool);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const toolOptions = useEditorStore((state) => state.toolOptions);
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
+  const foregroundColor = useEditorStore((state) => state.foregroundColor);
+  const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const activeGroupChildCount = document && activeLayer?.type === 'group'
+    ? getLayerChildren(document, activeLayer.id).length
+    : undefined;
   const selection = document?.selection;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const hasSelection = Boolean(selection?.bounds);
   const toolMeta = statusBarToolMeta(activeTool);
-  const layerMeta = statusBarLayerMeta(activeLayer);
+  const layerMeta = statusBarLayerMeta(activeLayer, activeGroupChildCount);
   const targetMeta = statusBarTargetMeta(activeLayer, editingMask);
   const layerGeometryMeta = statusBarGeometryMeta(activeLayer);
   const selectionMeta = statusBarSelectionMeta(selection);
-  const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions);
+  const pickerMeta = statusBarPickerMeta(lastPickedColor, toolOptions, { backgroundColor, foregroundColor });
   const paintStatusText = paintToolStatusText(activeTool, toolOptions);
   const paintStatusLabel = paintToolStatusLabel(activeTool);
-  const zoomMeta = statusBarZoomMeta(viewport.zoom);
+  const viewSummary = document
+    ? navigatorViewSummary(document.width, document.height, canvasSize.width, canvasSize.height, viewport)
+    : null;
+  const zoomMeta = statusBarZoomMeta(viewport.zoom, viewSummary?.coverageLabel);
   const colorPipelineMeta = statusBarColorPipelineMeta();
   const documentStructureMeta = documentStructureStatusMeta(document);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName);

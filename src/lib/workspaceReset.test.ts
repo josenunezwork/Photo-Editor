@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH } from './panelDock';
 import { workspaceResetSummary, type WorkspaceResetState } from './workspaceReset';
 
 const defaultWorkspace: WorkspaceResetState = {
-  collapsedPanels: {
-    layers: false,
-    properties: false,
-    history: false,
-    color: false,
-  },
+  collapsedPanels: { ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels },
+  panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
   showPanels: true,
+  showPerfHud: false,
   showPixelGrid: false,
   showRulers: true,
 };
@@ -26,16 +24,24 @@ describe('workspaceResetSummary', () => {
         properties: false,
         history: true,
         color: false,
+        scopes: false,
+        navigator: false,
       },
+      panelWidth: 360,
       showPanels: false,
+      showPerfHud: true,
       showPixelGrid: true,
       showRulers: false,
     })).toEqual({
-      body: 'Reset workspace layout? This will show the panel dock, expand 2 panels (Layers and History), show rulers, and hide the pixel grid. The current document, layers, and history stay unchanged.',
+      body: 'Reset workspace layout? This will show the panel dock, restore panel width to 288 px, expand 2 panels (Layers and History), collapse 2 panels (Scopes and Navigator), show rulers, hide the pixel grid, and hide the performance HUD. The current document, layers, and history stay unchanged.',
       collapsedPanelCount: 2,
       collapsedPanelLabels: ['Layers', 'History'],
       confirmLabel: 'Reset Workspace',
+      expandedPanelCount: 2,
+      expandedPanelLabels: ['Scopes', 'Navigator'],
       restoresPanelDock: true,
+      restoresPanelWidth: true,
+      restoresPerfHud: true,
       restoresPixelGrid: true,
       restoresRulers: true,
       title: 'Reset Workspace',
@@ -49,5 +55,54 @@ describe('workspaceResetSummary', () => {
     })?.body).toBe(
       'Reset workspace layout? This will hide the pixel grid. The current document, layers, and history stay unchanged.',
     );
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      showPerfHud: true,
+    })?.body).toBe(
+      'Reset workspace layout? This will hide the performance HUD. The current document, layers, and history stay unchanged.',
+    );
+  });
+
+  it('summarizes default-collapsed panels that reset will close', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      collapsedPanels: {
+        ...defaultWorkspace.collapsedPanels,
+        scopes: false,
+      },
+    })).toEqual({
+      body: 'Reset workspace layout? This will collapse 1 panel (Scopes). The current document, layers, and history stay unchanged.',
+      collapsedPanelCount: 0,
+      collapsedPanelLabels: [],
+      confirmLabel: 'Reset Workspace',
+      expandedPanelCount: 1,
+      expandedPanelLabels: ['Scopes'],
+      restoresPanelDock: false,
+      restoresPanelWidth: false,
+      restoresPerfHud: false,
+      restoresPixelGrid: false,
+      restoresRulers: false,
+      title: 'Reset Workspace',
+    });
+  });
+
+  it('enables reset when only the panel dock width changed', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      panelWidth: 360,
+    })).toEqual({
+      body: 'Reset workspace layout? This will restore panel width to 288 px. The current document, layers, and history stay unchanged.',
+      collapsedPanelCount: 0,
+      collapsedPanelLabels: [],
+      confirmLabel: 'Reset Workspace',
+      expandedPanelCount: 0,
+      expandedPanelLabels: [],
+      restoresPanelDock: false,
+      restoresPanelWidth: true,
+      restoresPerfHud: false,
+      restoresPixelGrid: false,
+      restoresRulers: false,
+      title: 'Reset Workspace',
+    });
   });
 });

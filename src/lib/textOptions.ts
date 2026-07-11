@@ -24,6 +24,7 @@ export interface TextLayerSetupSummaryInput {
   fontFamily: string;
   fontSize: number;
   italic: boolean;
+  letterSpacing: number;
   lineHeight: number;
   name: string;
 }
@@ -96,12 +97,14 @@ export function textLayerSetupSummary({
   fontFamily,
   fontSize,
   italic,
+  letterSpacing,
   lineHeight,
   name,
 }: TextLayerSetupSummaryInput): string {
   const displayName = name.trim() || 'Automatic name';
   const size = Math.round(roundedBounded(fontSize, 24, 1)).toString() + ' px';
   const line = 'Line ' + roundedBounded(lineHeight, 1.25, 0.5, 100).toString();
+  const tracking = 'Track ' + roundedBounded(letterSpacing, 0, -20, 10).toString();
 
   return [
     displayName,
@@ -110,6 +113,7 @@ export function textLayerSetupSummary({
     size + ' ' + textStyleLabel(bold, italic),
     TEXT_ALIGN_OPTIONS.find((option) => option.value === align)?.label ?? 'Left',
     line,
+    tracking,
     colorLabel(color),
     contentPreview(content),
   ].join(' · ');

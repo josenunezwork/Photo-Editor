@@ -1,8 +1,12 @@
-export type WorkspacePanelId = 'layers' | 'properties' | 'history' | 'color';
+import { DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
+
+export type WorkspacePanelId = PanelDockPanelId;
 
 export interface WorkspaceResetState {
   collapsedPanels: Record<WorkspacePanelId, boolean>;
+  panelWidth: number;
   showPanels: boolean;
+  showPerfHud: boolean;
   showPixelGrid: boolean;
   showRulers: boolean;
 }
@@ -12,7 +16,11 @@ export interface WorkspaceResetSummary {
   collapsedPanelCount: number;
   collapsedPanelLabels: string[];
   confirmLabel: string;
+  expandedPanelCount: number;
+  expandedPanelLabels: string[];
   restoresPanelDock: boolean;
+  restoresPanelWidth: boolean;
+  restoresPerfHud: boolean;
   restoresPixelGrid: boolean;
   restoresRulers: boolean;
   title: string;
@@ -23,7 +31,11 @@ const PANEL_LABELS: Record<WorkspacePanelId, string> = {
   properties: 'Properties',
   history: 'History',
   color: 'Color',
+  scopes: 'Scopes',
+  navigator: 'Navigator',
 };
+
+const PANEL_ORDER = Object.keys(PANEL_LABELS) as WorkspacePanelId[];
 
 function formatList(items: string[]): string {
   if (items.length === 0) {
@@ -46,22 +58,38 @@ function panelCountLabel(count: number): string {
 }
 
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
-  const collapsedPanelLabels = (Object.keys(PANEL_LABELS) as WorkspacePanelId[])
-    .filter((panel) => state.collapsedPanels[panel])
+  const collapsedPanelLabels = PANEL_ORDER
+    .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
+    .map((panel) => PANEL_LABELS[panel]);
+  const expandedPanelLabels = PANEL_ORDER
+    .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
     .map((panel) => PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;
+  const restoresPanelWidth = state.panelWidth !== PANEL_DOCK_DEFAULT_WIDTH;
   const restoresRulers = !state.showRulers;
   const restoresPixelGrid = state.showPixelGrid;
+  const restoresPerfHud = state.showPerfHud;
 
-  if (collapsedPanelLabels.length === 0 && !restoresPanelDock && !restoresRulers && !restoresPixelGrid) {
+  if (
+    collapsedPanelLabels.length === 0 &&
+    expandedPanelLabels.length === 0 &&
+    !restoresPanelDock &&
+    !restoresPanelWidth &&
+    !restoresRulers &&
+    !restoresPixelGrid &&
+    !restoresPerfHud
+  ) {
     return null;
   }
 
   const resetActions = [
     restoresPanelDock ? 'show the panel dock' : null,
+    restoresPanelWidth ? 'restore panel width to ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px' : null,
     collapsedPanelLabels.length > 0 ? 'expand ' + panelCountLabel(collapsedPanelLabels.length) + ' (' + formatList(collapsedPanelLabels) + ')' : null,
+    expandedPanelLabels.length > 0 ? 'collapse ' + panelCountLabel(expandedPanelLabels.length) + ' (' + formatList(expandedPanelLabels) + ')' : null,
     restoresRulers ? 'show rulers' : null,
     restoresPixelGrid ? 'hide the pixel grid' : null,
+    restoresPerfHud ? 'hide the performance HUD' : null,
   ].filter((action): action is string => action !== null);
 
   return {
@@ -72,7 +100,11 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     collapsedPanelCount: collapsedPanelLabels.length,
     collapsedPanelLabels,
     confirmLabel: 'Reset Workspace',
+    expandedPanelCount: expandedPanelLabels.length,
+    expandedPanelLabels,
     restoresPanelDock,
+    restoresPanelWidth,
+    restoresPerfHud,
     restoresPixelGrid,
     restoresRulers,
     title: 'Reset Workspace',

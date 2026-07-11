@@ -1,23 +1,126 @@
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { navigatorRecenterPan, navigatorThumb, navigatorViewRect } from '@/lib/navigator';
+import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import {
+  navigatorFitRectViewport,
+  navigatorRecenterPan,
+  navigatorThumb,
+  navigatorViewCopyMeta,
+  navigatorViewCopyPayload,
+  navigatorViewRect,
+  navigatorViewSummary,
+  type NavigatorRect,
+} from '@/lib/navigator';
+import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/viewportZoom';
+import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/zoomSlider';
 import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 150;
 const SAMPLE_MAX_EDGE = 240;
 
+function NavigatorActionButton({
+  children,
+  disabled,
+  label,
+  onClick,
+  tooltip,
+}: {
+  children: ReactNode;
+  disabled: boolean;
+  label: string;
+  onClick: () => void;
+  tooltip: string;
+}) {
+  const className = 'focus-ring inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
+
+  if (disabled) {
+    return (
+      <Tooltip content={tooltip} side="top">
+        <span
+          aria-disabled="true"
+          aria-label={label}
+          className={className + ' cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary'}
+          role="button"
+          tabIndex={0}
+        >
+          {children}
+        </span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Tooltip content={tooltip} side="top">
+      <button aria-label={label} className={className} onClick={onClick} type="button">
+        {children}
+      </button>
+    </Tooltip>
+  );
+}
+
 export function NavigatorPanel() {
+  const actions = useCanvasActions();
   const bridge = useEditorStore((state) => state.resourceBridge);
   const hasDocument = useEditorStore((state) => state.document !== null);
+  const documentName = useEditorStore((state) => state.document?.name ?? null);
   const revision = useEditorStore((state) => state.document?.revision ?? null);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const documentWidth = useEditorStore((state) => state.document?.width ?? 0);
   const documentHeight = useEditorStore((state) => state.document?.height ?? 0);
+  const selectionBounds = useEditorStore((state) => state.document?.selection?.bounds ?? null);
+  const activeLayer = useEditorStore((state) => state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId) ?? null);
+  const zoomTo = useEditorStore((state) => state.zoomTo);
+  const fitToWindow = useEditorStore((state) => state.fitToWindow);
+  const actualSize = useEditorStore((state) => state.actualSize);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   // Cached composite thumbnail so panning/zooming only redraws the rectangle.
   const thumbnailRef = useRef<HTMLCanvasElement | null>(null);
+  const summary = hasDocument
+    ? navigatorViewSummary(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport)
+    : null;
+  const zoomOutMeta = {
+    label: viewportZoomActionLabel('zoom-out', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-out', hasDocument),
+  };
+  const zoomInMeta = {
+    label: viewportZoomActionLabel('zoom-in', hasDocument),
+    tooltip: viewportZoomActionTooltip('zoom-in', hasDocument),
+  };
+  const fitMeta = {
+    label: viewportZoomActionLabel('fit', hasDocument),
+    tooltip: viewportZoomActionTooltip('fit', hasDocument),
+  };
+  const actualSizeMeta = {
+    label: viewportZoomActionLabel('actual-size', hasDocument),
+    tooltip: viewportZoomActionTooltip('actual-size', hasDocument),
+  };
+  const copyMeta = navigatorViewCopyMeta(hasDocument);
+  const canFitSelection = hasDocument && selectionBounds !== null;
+  const canFitLayer = hasDocument && activeLayer !== null && activeLayer.type !== 'group' && activeLayer.size.w > 0 && activeLayer.size.h > 0;
+  const fitSelectionMeta = canFitSelection
+    ? {
+      label: 'Fit Navigator view to selection',
+      tooltip: 'Fit the canvas view to the active selection.',
+    }
+    : {
+      label: 'Make a selection to fit Navigator view to selection',
+      tooltip: hasDocument ? 'Make a selection before fitting the Navigator view to it.' : 'Open a document before fitting the Navigator view to a selection.',
+    };
+  const fitLayerMeta = canFitLayer
+    ? {
+      label: 'Fit Navigator view to active layer',
+      tooltip: 'Fit the canvas view to the active layer bounds.',
+    }
+    : {
+      label: 'Select a non-group layer to fit Navigator view to layer',
+      tooltip: hasDocument ? 'Select a raster, text, or adjustment layer before fitting the Navigator view to it.' : 'Open a document before fitting the Navigator view to a layer.',
+    };
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -131,31 +234,199 @@ export function NavigatorPanel() {
     setViewport(navigatorRecenterPan(thumb, minimapX, minimapY, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
   }, []);
 
+  const stepZoom = useCallback((direction: 'in' | 'out') => {
+    zoomTo(nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
+  }, [zoomTo]);
+
+  const fitTarget = useCallback((target: NavigatorRect | null) => {
+    const { canvasSize: currentCanvasSize, document, setViewport } = useEditorStore.getState();
+
+    if (!document || !target) {
+      return;
+    }
+
+    const nextViewport = navigatorFitRectViewport(
+      target,
+      document.width,
+      document.height,
+      currentCanvasSize.width,
+      currentCanvasSize.height,
+    );
+
+    if (nextViewport) {
+      setViewport(nextViewport);
+    }
+  }, []);
+
+  const fitSelection = useCallback(() => {
+    fitTarget(useEditorStore.getState().document?.selection?.bounds ?? null);
+  }, [fitTarget]);
+
+  const fitActiveLayer = useCallback(() => {
+    const document = useEditorStore.getState().document;
+    const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+
+    if (!layer || layer.type === 'group') {
+      return;
+    }
+
+    fitTarget({ x: layer.offset.x, y: layer.offset.y, w: layer.size.w, h: layer.size.h });
+  }, [fitTarget]);
+
+  const copyNavigatorViewSummary = useCallback(() => {
+    if (!hasDocument || !documentName) {
+      actions?.showToast('Open a document before copying Navigator view summary', 'error');
+      return;
+    }
+
+    const payload = navigatorViewCopyPayload(documentWidth, documentHeight, canvasSize.width, canvasSize.height, viewport, {
+      documentName,
+    });
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy Navigator view summary.'), 'error');
+      });
+  }, [actions, canvasSize.height, canvasSize.width, documentHeight, documentName, documentWidth, hasDocument, viewport]);
+
   return (
     <div className="flex flex-col items-center gap-2 p-2">
       {hasDocument ? (
-        <canvas
-          aria-label="Navigator minimap. Click or drag to recenter the view."
-          className="cursor-pointer rounded border border-border bg-canvas"
-          onPointerDown={(event) => {
-            // Recenter first so a click still works even if pointer capture is
-            // unavailable; capture only enables the optional drag-to-pan.
-            recenter(event);
-
-            try {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            } catch {
-              // Pointer capture is best-effort; click-to-recenter already ran.
-            }
-          }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        <>
+          <canvas
+            aria-label="Navigator minimap. Click or drag to recenter the view."
+            className="cursor-pointer rounded border border-border bg-canvas"
+            onPointerDown={(event) => {
+              // Recenter first so a click still works even if pointer capture is
+              // unavailable; capture only enables the optional drag-to-pan.
               recenter(event);
-            }
-          }}
-          ref={canvasRef}
-          style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
-        />
+
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId);
+              } catch {
+                // Pointer capture is best-effort; click-to-recenter already ran.
+              }
+            }}
+            onPointerMove={(event) => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                recenter(event);
+              }
+            }}
+            ref={canvasRef}
+            style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
+          />
+          <div className="flex w-full max-w-[240px] items-center gap-2">
+            <Slider
+              ariaLabel="Canvas zoom"
+              disabled={!hasDocument}
+              disabledTooltip="Open a document to adjust zoom"
+              label="Canvas zoom"
+              max={1}
+              min={0}
+              onChange={(position) => zoomTo(sliderPositionToZoom(position))}
+              step={0.001}
+              tooltip="Drag to zoom (log scale)"
+              value={hasDocument ? zoomToSliderPosition(viewport.zoom) : zoomToSliderPosition(1)}
+              valueText={summary?.zoomLabel ?? '—'}
+            />
+          </div>
+          <div className="flex w-full max-w-[240px] items-center justify-between gap-1">
+            <TooltipIconButton
+              className="border-border bg-input hover:bg-hover"
+              label={zoomOutMeta.label}
+              onClick={() => stepZoom('out')}
+              side="top"
+              size="sm"
+              tooltip={zoomOutMeta.tooltip}
+            >
+              <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
+            <span
+              aria-label={summary?.ariaLabel}
+              className="numeric min-w-[58px] rounded border border-border bg-input px-2 py-1 text-center text-[11px] text-primary"
+            >
+              {summary?.zoomLabel}
+            </span>
+            <TooltipIconButton
+              className="border-border bg-input hover:bg-hover"
+              label={zoomInMeta.label}
+              onClick={() => stepZoom('in')}
+              side="top"
+              size="sm"
+              tooltip={zoomInMeta.tooltip}
+            >
+              <ZoomIn aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
+            <TooltipIconButton
+              className="border-border bg-input hover:bg-hover"
+              label={fitMeta.label}
+              onClick={fitToWindow}
+              side="top"
+              size="sm"
+              tooltip={fitMeta.tooltip}
+            >
+              <Maximize2 aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
+            <Tooltip content={actualSizeMeta.tooltip} side="top">
+              <button
+                aria-label={actualSizeMeta.label}
+                className="focus-ring h-7 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={actualSize}
+                type="button"
+              >
+                100%
+              </button>
+            </Tooltip>
+            <TooltipIconButton
+              className="border-border bg-input hover:bg-hover"
+              label={copyMeta.ariaLabel}
+              onClick={copyNavigatorViewSummary}
+              side="top"
+              size="sm"
+              tooltip={copyMeta.tooltip}
+            >
+              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            </TooltipIconButton>
+          </div>
+          <div className="grid w-full max-w-[240px] grid-cols-2 gap-1">
+            <NavigatorActionButton
+              disabled={!canFitSelection}
+              label={fitSelectionMeta.label}
+              onClick={fitSelection}
+              tooltip={fitSelectionMeta.tooltip}
+            >
+              <Scan aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="truncate">Selection</span>
+            </NavigatorActionButton>
+            <NavigatorActionButton
+              disabled={!canFitLayer}
+              label={fitLayerMeta.label}
+              onClick={fitActiveLayer}
+              tooltip={fitLayerMeta.tooltip}
+            >
+              <Layers3 aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="truncate">Layer</span>
+            </NavigatorActionButton>
+          </div>
+          {summary ? (
+            <div className="grid w-full max-w-[240px] gap-1 rounded border border-border bg-input/70 px-2 py-1.5 text-[10px] text-muted" role="status">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span>Document</span>
+                <span className="numeric truncate text-secondary">{summary.documentLabel}</span>
+              </div>
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span>Visible</span>
+                <span className="numeric truncate text-secondary">{summary.visibleLabel}</span>
+              </div>
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span>Coverage</span>
+                <span className="numeric truncate text-secondary">{summary.coverageLabel}</span>
+              </div>
+              <div className="numeric truncate text-secondary">{summary.positionLabel}</div>
+            </div>
+          ) : null}
+        </>
       ) : (
         <div className="flex h-28 w-full items-center justify-center px-3 text-center text-[11px] text-muted">
           Open a document to navigate it from a minimap.

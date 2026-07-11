@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createPerfAccumulator,
   formatBenchmark,
+  formatBenchmarkDetail,
+  formatBenchmarkSummaryText,
   formatFps,
   formatMs,
   pushPerfSample,
@@ -67,5 +69,24 @@ describe('perf formatting', () => {
     expect(
       formatBenchmark({ iterations: 60, totalMs: 300, avgMs: 5, fps: 200, width: 512, height: 512, layerCount: 1 }),
     ).toBe('512×512 · 1 layer · 5.0 ms/frame · 200 fps');
+  });
+
+  it('formats benchmark measurement detail', () => {
+    expect(
+      formatBenchmarkDetail({ iterations: 60, totalMs: 300, avgMs: 5, fps: 200, width: 1600, height: 1000, layerCount: 7 }),
+    ).toBe('60 frames · 300 ms total');
+    expect(
+      formatBenchmarkDetail({ iterations: 1, totalMs: 5.4, avgMs: 5.4, fps: 185, width: 512, height: 512, layerCount: 1 }),
+    ).toBe('1 frame · 5.4 ms total');
+  });
+
+  it('formats a copyable benchmark summary block', () => {
+    expect(
+      formatBenchmarkSummaryText({ iterations: 60, totalMs: 300, avgMs: 5, fps: 200, width: 1600, height: 1000, layerCount: 7 }),
+    ).toBe([
+      'Performance benchmark',
+      '1600×1000 · 7 layers · 5.0 ms/frame · 200 fps',
+      '60 frames · 300 ms total',
+    ].join('\n'));
   });
 });

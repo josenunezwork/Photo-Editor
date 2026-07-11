@@ -1,0 +1,740 @@
+import { useEffect, useMemo } from 'react';
+
+import {
+  AUTOMATION_LLM_TOOL_MANIFEST,
+  AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
+  BUILT_IN_AUTOMATION_RECIPES,
+  automationDesignerLoopTaskPackCommandJson,
+  automationLlmPrompt,
+  automationRecipeWithUniqueId,
+  loadCustomAutomationRecipes,
+  parseAutomationRecipeJson,
+  persistCustomAutomationRecipes,
+  validateAutomationRecipe,
+  type AutomationRecipe,
+  type AutomationRecipeVariables,
+  type AutomationDesignerLoopTaskPack,
+  type AutomationVariantJob,
+  type AutomationValidationResult,
+} from '@/lib/automation/recipes';
+import {
+  parseAutomationCommand,
+  type AutomationCreateAndRunRecipeJsonPayload,
+  type AutomationCreateAndRunRecipeJsonVariantsPayload,
+  type AutomationCreateBlankDocumentPayload,
+  type AutomationOpenImageDataUrlPayload,
+  type AutomationRunOpenAiEditPayload,
+} from '@/lib/automation/commands';
+import {
+  OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY,
+  OPENAI_AUTOMATION_DEFAULT_MODEL,
+  OPENAI_AUTOMATION_MODEL_STORAGE_KEY,
+  type OpenAiAutomationRunResult,
+} from '@/lib/automation/openaiHarness';
+import {
+  dispatchOpenAiAutomationBrowserRunEvent,
+  runOpenAiAutomationBrowserEdit,
+  runOpenAiAutomationBrowserMockEdit,
+  runOpenAiAutomationBrowserMockSmoke,
+} from '@/lib/automation/openaiBrowser';
+import {
+  openAiAutomationMockSourceImagePayload,
+  openAiAutomationSmokeInstruction,
+} from '@/lib/automation/openaiSmoke';
+import { automationCreativeBriefExample, type AutomationCreativeBrief } from '@/lib/automation/briefs';
+import {
+  automationCreativeBriefAgentPlanFromUnknown,
+  type AutomationCreativeBriefAgentPlan,
+} from '@/lib/automation/creativeBriefPlan';
+import { openAiAutomationReadiness, type OpenAiAutomationReadiness } from '@/lib/automation/openaiReadiness';
+import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/status';
+import {
+  automationSourceImageFileFromDataUrl,
+  automationSourceImageFileName,
+  automationSourceImageMimeType,
+} from '@/lib/automation/sourceImage';
+import {
+  AUTOMATION_COMMAND_EVENT,
+  AUTOMATION_MANIFEST_ELEMENT_ID,
+  AUTOMATION_READY_ATTRIBUTE,
+  AUTOMATION_REPORT_EVENT,
+  AUTOMATION_RESULT_EVENT,
+} from '@/lib/automation/bridge';
+import { automationReportDetail, type AutomationReportSource } from '@/lib/automation/reports';
+import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+
+export interface GimpshopAutomationApi {
+  version: string;
+  createAndRunRecipeJson: (payload: AutomationCreateAndRunRecipeJsonPayload) => Promise<AutomationRunResult>;
+  createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
+  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
+  deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
+  getManifest: () => typeof AUTOMATION_LLM_TOOL_MANIFEST;
+  getOpenAiEditStatus: () => OpenAiAutomationReadiness;
+  getPrompt: () => string;
+  getStatus: () => AutomationEditorStatus;
+  getCreativeBriefExample: () => AutomationCreativeBrief;
+  getTaskPackCommand: (id: string) => { commandJson: string; ok: true; taskPack: AutomationDesignerLoopTaskPack };
+  importRecipeJson: (json: string) => { errors: string[]; ok: false } | { ok: true; recipe: AutomationRecipe };
+  listRecipes: () => AutomationRecipe[];
+  listTaskPacks: () => AutomationDesignerLoopTaskPack[];
+  openImageDataUrl: (payload: AutomationOpenImageDataUrlPayload) => Promise<AutomationEditorStatus>;
+  planCreativeBrief: (briefOrJson: unknown) => AutomationCreativeBriefAgentPlan;
+  runOpenAiEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationRunResult>;
+  runOpenAiMockEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationRunResult>;
+  runOpenAiLiveSmoke: () => Promise<OpenAiAutomationRunResult>;
+  runOpenAiMockSmoke: () => Promise<OpenAiAutomationRunResult>;
+  runOpenAiMockSourceImageSmoke: () => Promise<OpenAiAutomationRunResult>;
+  runRecipeById: (id: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
+  runRecipeJson: (json: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
+  runRecipeJsonVariants: (json: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
+  runRecipeVariantsById: (id: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
+  runTaskPackById: (id: string) => Promise<AutomationRunResult | AutomationVariantRunResult>;
+  validateRecipe: (recipeOrJson: AutomationRecipe | string) => AutomationValidationResult;
+}
+
+interface AutomationCommandDetail {
+  command: string;
+  id: string;
+  payload?: unknown;
+}
+
+declare global {
+  interface Window {
+    gimpshopAutomation?: GimpshopAutomationApi;
+  }
+}
+
+function cloneRecipe(recipe: AutomationRecipe): AutomationRecipe {
+  return JSON.parse(JSON.stringify(recipe)) as AutomationRecipe;
+}
+
+function cloneTaskPack(pack: AutomationDesignerLoopTaskPack): AutomationDesignerLoopTaskPack {
+  return JSON.parse(JSON.stringify(pack)) as AutomationDesignerLoopTaskPack;
+}
+
+function allRecipes(): AutomationRecipe[] {
+  return [...BUILT_IN_AUTOMATION_RECIPES, ...loadCustomAutomationRecipes()].map(cloneRecipe);
+}
+
+function allTaskPacks(): AutomationDesignerLoopTaskPack[] {
+  return AUTOMATION_DESIGNER_LOOP_TASK_PACKS.map(cloneTaskPack);
+}
+
+function findTaskPack(id: string): AutomationDesignerLoopTaskPack {
+  const pack = AUTOMATION_DESIGNER_LOOP_TASK_PACKS.find((candidate) => candidate.id === id);
+
+  if (!pack) {
+    throw new Error('Automation task pack "' + id + '" was not found.');
+  }
+
+  return cloneTaskPack(pack);
+}
+
+function currentAutomationStatus(): AutomationEditorStatus {
+  const state = useEditorStore.getState();
+  const customRecipeCount = loadCustomAutomationRecipes().length;
+
+  return automationEditorStatus({
+    activeTool: state.activeTool,
+    backgroundColor: state.backgroundColor,
+    builtInRecipeCount: BUILT_IN_AUTOMATION_RECIPES.length,
+    customRecipeCount,
+    dirty: state.dirty,
+    document: state.document,
+    foregroundColor: state.foregroundColor,
+    history: state.history,
+    savedProjectName: state.savedProjectName,
+    viewport: state.viewport,
+  });
+}
+
+function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
+  const document = createBlankDocument(payload.width, payload.height, payload.name ?? 'Untitled', payload.dpi);
+
+  useEditorStore.getState().setDocument(document, { dirty: true, savedProjectName: null });
+
+  return currentAutomationStatus();
+}
+
+async function openAutomationImageDataUrl(
+  actions: ReturnType<typeof useCanvasActions>,
+  payload: AutomationOpenImageDataUrlPayload,
+): Promise<AutomationEditorStatus> {
+  if (!actions) {
+    throw new Error('Canvas actions are not ready for image import.');
+  }
+
+  const file = await automationSourceImageFileFromDataUrl(payload);
+
+  await actions.openImageFile(file, payload.mode ?? 'open', { confirmDiscard: false });
+
+  return currentAutomationStatus();
+}
+
+function planCreativeBriefOrThrow(briefOrJson: unknown): AutomationCreativeBriefAgentPlan {
+  const parsed = automationCreativeBriefAgentPlanFromUnknown(briefOrJson);
+
+  if (!parsed.result) {
+    throw new Error(parsed.errors.join('\n'));
+  }
+
+  return parsed.result;
+}
+
+function isAutomationCommandDetail(value: unknown): value is AutomationCommandDetail {
+  return Boolean(value)
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && typeof (value as { command?: unknown }).command === 'string'
+    && typeof (value as { id?: unknown }).id === 'string';
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Automation command failed.';
+}
+
+function browserStorageValue(storage: () => Storage, key: string): string {
+  try {
+    return storage().getItem(key)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function currentOpenAiEditStatus(actions: ReturnType<typeof useCanvasActions>): OpenAiAutomationReadiness {
+  return openAiAutomationReadiness({
+    apiKeyPresent: browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY).length > 0,
+    hasCanvasActions: Boolean(actions),
+    model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY) || OPENAI_AUTOMATION_DEFAULT_MODEL,
+    snapshotCompositeAvailable: Boolean(actions?.snapshotComposite),
+    status: currentAutomationStatus(),
+  });
+}
+
+function automationSourceImageName(payload: AutomationOpenImageDataUrlPayload): string {
+  return automationSourceImageFileName(payload, automationSourceImageMimeType(payload.dataUrl));
+}
+
+function publishAutomationReport(kind: 'run', result: AutomationRunResult, source: AutomationReportSource): void;
+function publishAutomationReport(kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): void;
+function publishAutomationReport(kind: 'run' | 'variants', result: AutomationRunResult | AutomationVariantRunResult, source: AutomationReportSource): void {
+  window.dispatchEvent(new CustomEvent(AUTOMATION_REPORT_EVENT, {
+    detail: automationReportDetail(kind, result, source),
+  }));
+}
+
+function installManifestElement(): void {
+  const existingElement = document.getElementById(AUTOMATION_MANIFEST_ELEMENT_ID);
+  const manifestText = JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2);
+
+  document.documentElement.setAttribute(AUTOMATION_READY_ATTRIBUTE, 'ready');
+
+  if (existingElement instanceof HTMLScriptElement) {
+    existingElement.textContent = manifestText;
+    return;
+  }
+
+  const element = document.createElement('script');
+
+  element.id = AUTOMATION_MANIFEST_ELEMENT_ID;
+  element.type = 'application/json';
+  element.textContent = manifestText;
+  document.head.appendChild(element);
+}
+
+function uninstallManifestElement(): void {
+  document.documentElement.removeAttribute(AUTOMATION_READY_ATTRIBUTE);
+  document.getElementById(AUTOMATION_MANIFEST_ELEMENT_ID)?.remove();
+}
+
+export function AutomationBridge() {
+  const actions = useCanvasActions();
+  const applyLookPreset = useEditorStore((state) => state.applyPreset);
+  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
+  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
+  const addTextLayer = useEditorStore((state) => state.addTextLayer);
+  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
+  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
+
+  const runtime = useMemo<AutomationRuntime>(() => ({
+    actions,
+    editor: {
+      addTextLayer,
+      applyLayerStylePreset,
+      applyLookPreset,
+      applyTextStylePreset,
+      getDocumentName: () => useEditorStore.getState().document?.name ?? null,
+      hasDocument: () => useEditorStore.getState().document !== null,
+      setBackgroundColor,
+      setForegroundColor,
+    },
+  }), [
+    actions,
+    addTextLayer,
+    applyLayerStylePreset,
+    applyLookPreset,
+    applyTextStylePreset,
+    setBackgroundColor,
+    setForegroundColor,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const api: GimpshopAutomationApi = {
+      version: AUTOMATION_LLM_TOOL_MANIFEST.version,
+      createAndRunRecipeJson: async (payload) => {
+        createAutomationDocument(payload.document);
+
+        const parsed = parseAutomationRecipeJson(payload.json);
+
+        if (!parsed.recipe) {
+          throw new Error(parsed.errors.join('\n'));
+        }
+
+        const result = await runAutomationRecipe(parsed.recipe, runtime, payload.variables ?? {});
+
+        publishAutomationReport('run', result, 'browser-api');
+
+        return result;
+      },
+      createAndRunRecipeJsonVariants: async (payload) => {
+        createAutomationDocument(payload.document);
+
+        const parsed = parseAutomationRecipeJson(payload.json);
+
+        if (!parsed.recipe) {
+          throw new Error(parsed.errors.join('\n'));
+        }
+
+        const result = await runAutomationVariantQueue(parsed.recipe, payload.jobs, runtime);
+
+        publishAutomationReport('variants', result, 'browser-api');
+
+        return result;
+      },
+      createBlankDocument: createAutomationDocument,
+      deleteCustomRecipe: (id) => {
+        const customRecipes = loadCustomAutomationRecipes();
+        const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== id);
+
+        if (nextCustomRecipes.length === customRecipes.length) {
+          return { deleted: false, ok: true };
+        }
+
+        persistCustomAutomationRecipes(nextCustomRecipes);
+
+        return { deleted: true, ok: true };
+      },
+      getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
+      getOpenAiEditStatus: () => currentOpenAiEditStatus(actions),
+      getPrompt: () => automationLlmPrompt(),
+      getStatus: currentAutomationStatus,
+      getCreativeBriefExample: () => automationCreativeBriefExample(),
+      getTaskPackCommand: (id) => {
+        const taskPack = findTaskPack(id);
+
+        return {
+          commandJson: automationDesignerLoopTaskPackCommandJson(taskPack),
+          ok: true,
+          taskPack,
+        };
+      },
+      importRecipeJson: (json) => {
+        const parsed = parseAutomationRecipeJson(json);
+
+        if (!parsed.recipe) {
+          return { errors: parsed.errors, ok: false };
+        }
+
+        const customRecipes = loadCustomAutomationRecipes();
+        const recipe = automationRecipeWithUniqueId(parsed.recipe, [...BUILT_IN_AUTOMATION_RECIPES, ...customRecipes]);
+        const nextCustomRecipes = [...customRecipes, recipe];
+
+        persistCustomAutomationRecipes(nextCustomRecipes);
+
+        return { ok: true, recipe: cloneRecipe(recipe) };
+      },
+      listRecipes: allRecipes,
+      listTaskPacks: allTaskPacks,
+      openImageDataUrl: async (payload) => openAutomationImageDataUrl(actions, payload),
+      planCreativeBrief: planCreativeBriefOrThrow,
+      runOpenAiEdit: async (payload) => {
+        const apiKey = browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY);
+
+        if (apiKey.length === 0) {
+          throw new Error('OpenAI API key is not set. Paste a key into the AI Edit panel for this browser session.');
+        }
+
+        let sourceImageName: string | null = null;
+
+        if (payload.sourceImage) {
+          sourceImageName = automationSourceImageName(payload.sourceImage);
+
+          if (payload.document && payload.sourceImage.mode === 'place') {
+            createAutomationDocument(payload.document);
+          }
+
+          await openAutomationImageDataUrl(actions, payload.sourceImage);
+        } else if (payload.document) {
+          createAutomationDocument(payload.document);
+        }
+
+        const model = (payload.model ?? browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY))
+          || OPENAI_AUTOMATION_DEFAULT_MODEL;
+        const run = await runOpenAiAutomationBrowserEdit({
+          apiKey,
+          getStatus: currentAutomationStatus,
+          hasDocument: () => useEditorStore.getState().document !== null,
+          includeImageContext: payload.includeImageContext,
+          instruction: payload.instruction,
+          maxRounds: payload.maxRounds,
+          model,
+          snapshotComposite: actions?.snapshotComposite,
+          windowRef: window,
+        });
+
+        dispatchOpenAiAutomationBrowserRunEvent({
+          ...run,
+          instruction: payload.instruction,
+          model: run.result.model,
+          source: 'live',
+          sourceImageName,
+        }, window);
+
+        return run.result;
+      },
+      runOpenAiMockEdit: async (payload) => {
+        const instruction = payload.instruction.trim();
+
+        if (instruction.length === 0) {
+          throw new Error('OpenAI mock edit requires a non-empty instruction.');
+        }
+
+        let sourceImageName: string | null = null;
+
+        if (payload.sourceImage) {
+          sourceImageName = automationSourceImageName(payload.sourceImage);
+
+          if (payload.document && payload.sourceImage.mode === 'place') {
+            createAutomationDocument(payload.document);
+          }
+
+          await openAutomationImageDataUrl(actions, payload.sourceImage);
+        } else if (payload.document) {
+          createAutomationDocument(payload.document);
+        }
+
+        const model = (payload.model ?? browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY))
+          || OPENAI_AUTOMATION_DEFAULT_MODEL;
+        const run = await runOpenAiAutomationBrowserMockEdit({
+          createDocument: () => createAutomationDocument({
+            dpi: 72,
+            height: 1080,
+            name: 'OpenAI mock instructed edit',
+            width: 1080,
+          }),
+          getStatus: currentAutomationStatus,
+          hasDocument: () => useEditorStore.getState().document !== null,
+          includeImageContext: payload.includeImageContext,
+          instruction,
+          maxRounds: payload.maxRounds,
+          model,
+          snapshotComposite: actions?.snapshotComposite,
+          windowRef: window,
+        });
+
+        dispatchOpenAiAutomationBrowserRunEvent({
+          ...run,
+          instruction,
+          model: run.result.model,
+          source: 'mock',
+          sourceImageName,
+        }, window);
+
+        return run.result;
+      },
+      runOpenAiLiveSmoke: async () => {
+        const apiKey = browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY);
+
+        if (apiKey.length === 0) {
+          throw new Error('OpenAI API key is not set. Paste a key into the AI Edit panel for this browser session.');
+        }
+
+        if (useEditorStore.getState().document === null) {
+          createAutomationDocument({
+            dpi: 72,
+            height: 128,
+            name: 'OpenAI live smoke',
+            width: 128,
+          });
+        }
+
+        const instruction = openAiAutomationSmokeInstruction('denoise');
+        const model = browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
+          || OPENAI_AUTOMATION_DEFAULT_MODEL;
+        const run = await runOpenAiAutomationBrowserEdit({
+          apiKey,
+          getStatus: currentAutomationStatus,
+          hasDocument: () => useEditorStore.getState().document !== null,
+          instruction,
+          maxRounds: 4,
+          model,
+          snapshotComposite: actions?.snapshotComposite,
+          windowRef: window,
+        });
+
+        dispatchOpenAiAutomationBrowserRunEvent({
+          ...run,
+          instruction,
+          model: run.result.model,
+          source: 'live-smoke',
+        }, window);
+
+        return run.result;
+      },
+      runOpenAiMockSmoke: async () => {
+        const instruction = openAiAutomationSmokeInstruction('denoise');
+        const run = await runOpenAiAutomationBrowserMockSmoke({
+          createDocument: () => createAutomationDocument({
+            dpi: 72,
+            height: 128,
+            name: 'OpenAI mock smoke',
+            width: 128,
+          }),
+          getStatus: currentAutomationStatus,
+          hasDocument: () => useEditorStore.getState().document !== null,
+          instruction,
+          model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
+            || OPENAI_AUTOMATION_DEFAULT_MODEL,
+          snapshotComposite: actions?.snapshotComposite,
+          windowRef: window,
+        });
+
+        dispatchOpenAiAutomationBrowserRunEvent({
+          ...run,
+          instruction,
+          model: run.result.model,
+          source: 'mock',
+        }, window);
+
+        return run.result;
+      },
+      runOpenAiMockSourceImageSmoke: async () => {
+        const instruction = openAiAutomationSmokeInstruction('denoise');
+        const sourceImage = openAiAutomationMockSourceImagePayload();
+        const sourceImageName = automationSourceImageName(sourceImage);
+
+        await openAutomationImageDataUrl(actions, sourceImage);
+
+        const run = await runOpenAiAutomationBrowserMockSmoke({
+          getStatus: currentAutomationStatus,
+          hasDocument: () => useEditorStore.getState().document !== null,
+          instruction,
+          model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
+            || OPENAI_AUTOMATION_DEFAULT_MODEL,
+          snapshotComposite: actions?.snapshotComposite,
+          windowRef: window,
+        });
+
+        dispatchOpenAiAutomationBrowserRunEvent({
+          ...run,
+          instruction,
+          model: run.result.model,
+          source: 'mock',
+          sourceImageName,
+        }, window);
+
+        return run.result;
+      },
+      runRecipeById: async (id, variables = {}) => {
+        const recipe = allRecipes().find((candidate) => candidate.id === id);
+
+        if (!recipe) {
+          throw new Error('Automation recipe "' + id + '" was not found.');
+        }
+
+        const result = await runAutomationRecipe(recipe, runtime, variables);
+
+        publishAutomationReport('run', result, 'browser-api');
+
+        return result;
+      },
+      runRecipeJson: async (json, variables = {}) => {
+        const parsed = parseAutomationRecipeJson(json);
+
+        if (!parsed.recipe) {
+          throw new Error(parsed.errors.join('\n'));
+        }
+
+        const result = await runAutomationRecipe(parsed.recipe, runtime, variables);
+
+        publishAutomationReport('run', result, 'browser-api');
+
+        return result;
+      },
+      runRecipeJsonVariants: async (json, jobs) => {
+        const parsed = parseAutomationRecipeJson(json);
+
+        if (!parsed.recipe) {
+          throw new Error(parsed.errors.join('\n'));
+        }
+
+        const result = await runAutomationVariantQueue(parsed.recipe, jobs, runtime);
+
+        publishAutomationReport('variants', result, 'browser-api');
+
+        return result;
+      },
+      runRecipeVariantsById: async (id, jobs) => {
+        const recipe = allRecipes().find((candidate) => candidate.id === id);
+
+        if (!recipe) {
+          throw new Error('Automation recipe "' + id + '" was not found.');
+        }
+
+        const result = await runAutomationVariantQueue(recipe, jobs, runtime);
+
+        publishAutomationReport('variants', result, 'browser-api');
+
+        return result;
+      },
+      runTaskPackById: async (id) => {
+        const taskPack = findTaskPack(id);
+
+        if (taskPack.command.command === 'create-and-run-recipe-json') {
+          createAutomationDocument(taskPack.command.payload.document);
+
+          const result = await runAutomationRecipe(
+            taskPack.command.payload.json,
+            runtime,
+            taskPack.command.payload.variables ?? {},
+          );
+
+          publishAutomationReport('run', result, 'browser-api');
+
+          return result;
+        }
+
+        createAutomationDocument(taskPack.command.payload.document);
+
+        const result = await runAutomationVariantQueue(
+          taskPack.command.payload.json,
+          taskPack.command.payload.jobs,
+          runtime,
+        );
+
+        publishAutomationReport('variants', result, 'browser-api');
+
+        return result;
+      },
+      validateRecipe: (recipeOrJson) => {
+        if (typeof recipeOrJson === 'string') {
+          const parsed = parseAutomationRecipeJson(recipeOrJson);
+
+          return { errors: parsed.errors, ok: parsed.recipe !== null };
+        }
+
+        return validateAutomationRecipe(recipeOrJson);
+      },
+    };
+
+    window.gimpshopAutomation = api;
+    installManifestElement();
+
+    const handleCommand = (event: Event) => {
+      if (!(event instanceof CustomEvent) || !isAutomationCommandDetail(event.detail)) {
+        return;
+      }
+
+      const detail = event.detail;
+
+      void (async () => {
+        try {
+          let result: unknown;
+          const parsed = parseAutomationCommand(detail);
+
+          if (!parsed.command) {
+            throw new Error(parsed.errors.join('\n'));
+          }
+          const command = parsed.command;
+
+          if (command.command === 'list-recipes') {
+            result = api.listRecipes();
+          } else if (command.command === 'list-task-packs') {
+            result = api.listTaskPacks();
+          } else if (command.command === 'open-image-data-url') {
+            result = await api.openImageDataUrl(command.image);
+          } else if (command.command === 'get-manifest') {
+            result = api.getManifest();
+          } else if (command.command === 'get-prompt') {
+            result = api.getPrompt();
+          } else if (command.command === 'get-status') {
+            result = api.getStatus();
+          } else if (command.command === 'get-openai-edit-status') {
+            result = api.getOpenAiEditStatus();
+          } else if (command.command === 'get-creative-brief-example') {
+            result = api.getCreativeBriefExample();
+          } else if (command.command === 'plan-creative-brief') {
+            result = api.planCreativeBrief(command.brief);
+          } else if (command.command === 'run-openai-mock-edit') {
+            result = await api.runOpenAiMockEdit(command);
+          } else if (command.command === 'run-openai-edit') {
+            result = await api.runOpenAiEdit(command);
+          } else if (command.command === 'get-task-pack-command') {
+            result = api.getTaskPackCommand(command.id);
+          } else if (command.command === 'create-blank-document') {
+            result = api.createBlankDocument(command.document);
+          } else if (command.command === 'create-and-run-recipe-json') {
+            result = await api.createAndRunRecipeJson(command);
+          } else if (command.command === 'create-and-run-recipe-json-variants') {
+            result = await api.createAndRunRecipeJsonVariants(command);
+          } else if (command.command === 'validate-recipe') {
+            result = api.validateRecipe(command.json);
+          } else if (command.command === 'import-recipe-json') {
+            result = api.importRecipeJson(command.json);
+          } else if (command.command === 'delete-custom-recipe') {
+            result = api.deleteCustomRecipe(command.id);
+          } else if (command.command === 'run-recipe-by-id') {
+            result = await api.runRecipeById(command.id, command.variables);
+          } else if (command.command === 'run-recipe-json') {
+            result = await api.runRecipeJson(command.json, command.variables);
+          } else if (command.command === 'run-recipe-variants-by-id') {
+            result = await api.runRecipeVariantsById(command.id, command.jobs);
+          } else if (command.command === 'run-task-pack-by-id') {
+            result = await api.runTaskPackById(command.id);
+          } else {
+            result = await api.runRecipeJsonVariants(command.json, command.jobs);
+          }
+
+          window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {
+            detail: { id: detail.id, ok: true, result },
+          }));
+        } catch (error) {
+          window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {
+            detail: { error: errorMessage(error), id: detail.id, ok: false },
+          }));
+        }
+      })();
+    };
+
+    window.addEventListener(AUTOMATION_COMMAND_EVENT, handleCommand);
+
+    return () => {
+      window.removeEventListener(AUTOMATION_COMMAND_EVENT, handleCommand);
+      uninstallManifestElement();
+
+      if (window.gimpshopAutomation === api) {
+        delete window.gimpshopAutomation;
+      }
+    };
+  }, [runtime]);
+
+  return null;
+}
