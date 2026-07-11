@@ -4429,6 +4429,27 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   regenerated automation artifacts, manifest validation, and browser smoke cover persistence, conservative migration,
   visible disclosure, hidden specialist-tool state, identical command registration, and document/history invariance.
 
+## PT61 — Essentials Focus Dock  ✅
+
+- Replaced Essentials' 4,827 px vertical core-panel stack with a four-destination Focus Dock: Layers, Adjust,
+  History, and Color remain visible in one compact tablist while the selected panel receives the full remaining
+  height and its own scroll area. Radix tab semantics provide arrow-key navigation, selected state, and focus rings.
+- Force-mounted inactive panel bodies preserve local searches and drafts across tab changes without contributing to
+  layout height. Hidden Adjust content gates GPU histogram readback until selected. Live layer/effect/history/color
+  badges remain visible in the tab chrome and selected-panel header, and the tabpanel focus stop keeps a visible ring.
+- Persisted `activeEssentialPanel` independently from Pro's accordion collapse map, including safe malformed-state
+  fallback and migration of an unambiguous legacy single-panel focus. Focus/toggle/reset/bulk commands in Essentials
+  cannot rewrite Pro layout state, and switching experiences does not touch pixels, history, or document dirtiness.
+- Window commands retain their stable semantic ids and full command registration. Essentials opens/focuses the
+  requested tab and explains why accordion-wide collapse/expand does not apply; Pro retains its prior behavior.
+- Narrow-workspace QA also removed a 73 px horizontal overflow at an actual 820 px viewport: the brand block now
+  compacts to its icon below desktop width, keeping the canvas and complete Focus Dock inside the viewport.
+- Workspace reset summaries, copied workspace summaries, and editor handoff packs now report the selected Focus Dock
+  panel in Essentials while preserving the existing Pro expanded/collapsed/focused output.
+- Verification: focused panel/store/workspace/handoff coverage, the full **136-file / 1,687-test** suite, strict
+  typecheck, production build, generated automation artifacts, manifest validation, responsive browser checks,
+  and console/diff hygiene.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

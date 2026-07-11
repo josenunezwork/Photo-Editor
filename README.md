@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1678_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1687_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -48,7 +48,9 @@ The same editor can be presented as an **Essentials** workspace for a calmer fir
 workspace with every precision and automation surface visible. This is progressive disclosure, not
 a reduced-capability edition: documents, history, file formats, shortcuts, menu commands, the command
 palette, and automation all use the same underlying engine in both workspaces. Switch at any time from
-the top-bar mode control, View menu, or Preferences without changing the open document.
+the top-bar mode control, View menu, or Preferences without changing the open document. Essentials uses
+a compact **Focus Dock**—Layers, Adjust, History, and Color are always one click away while only the
+selected panel fills the dock—so opening a document does not bury everyday controls below a long scroll.
 
 ## Why this is hard
 
@@ -124,7 +126,7 @@ estimated working-set size, so regressions are visible while you edit.
 ## Highlights
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
-- **Essentials / Pro workspaces** — Essentials keeps the core tools, four everyday dock panels, guided
+- **Essentials / Pro workspaces** — Essentials keeps the core tools, a four-destination Focus Dock, guided
   start choices, and a contextual next-step status line in view; Pro discloses the complete toolbar,
   Automation, Scopes, Navigator, full diagnostics, and the top-bar handoff control. Fresh installs start
   in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
@@ -313,7 +315,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **1655 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1687 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the

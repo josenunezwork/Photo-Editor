@@ -51,7 +51,7 @@ import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
-import { visiblePanelDockPanelIds } from '@/lib/panelDock';
+import { essentialPanelDockPanelLabel, isEssentialPanelDockPanelId, visiblePanelDockPanelIds } from '@/lib/panelDock';
 import { ACCENT_PRESETS, appearanceSummary, type AppearanceState, type ThemeMode } from '@/lib/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
@@ -245,6 +245,7 @@ export function MenuBar() {
   const savedColors = useEditorStore((state) => state.savedColors);
   const viewport = useEditorStore((state) => state.viewport);
   const history = useEditorStore((state) => state.history);
+  const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const showRulers = useEditorStore((state) => state.showRulers);
@@ -459,8 +460,8 @@ export function MenuBar() {
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
-    [collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    () => workspaceResetSummary({ activeEssentialPanel, collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+    [activeEssentialPanel, collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const pendingResetWorkspace = resetWorkspaceDialogOpen ? currentWorkspaceResetSummary : null;
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
@@ -481,8 +482,9 @@ export function MenuBar() {
     [document, flattenImageDialogOpen],
   );
   const visiblePanelIds = visiblePanelDockPanelIds(experienceMode);
-  const allPanelsCollapsed = visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const allPanelsExpanded = visiblePanelIds.every((panel) => !collapsedPanels[panel]);
+  const essentialsFocusDock = experienceMode === 'essentials';
+  const allPanelsCollapsed = !essentialsFocusDock && visiblePanelIds.every((panel) => collapsedPanels[panel]);
+  const allPanelsExpanded = !essentialsFocusDock && visiblePanelIds.every((panel) => !collapsedPanels[panel]);
   const canvasSizeHint = document
     ? canvasResizeSummary({
         anchor: canvasAnchor,
@@ -656,6 +658,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!workspaceResetSummary({
+      activeEssentialPanel: state.activeEssentialPanel,
       collapsedPanels: state.collapsedPanels,
       experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
@@ -1160,6 +1163,7 @@ export function MenuBar() {
       savedProjectName: state.savedProjectName,
       viewport: state.viewport,
       workspace: {
+        activeEssentialPanel: state.activeEssentialPanel,
         collapsedPanels: state.collapsedPanels,
         experienceMode: state.experienceMode,
         panelWidth: state.panelWidth,
@@ -1308,6 +1312,7 @@ export function MenuBar() {
   const copyWorkspaceSummary = useCallback(() => {
     const state = useEditorStore.getState();
     const payload = workspaceSummaryPayload({
+      activeEssentialPanel: state.activeEssentialPanel,
       collapsedPanels: state.collapsedPanels,
       experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
@@ -1481,6 +1486,16 @@ export function MenuBar() {
     }
   };
 
+  const focusDockPanel = (panel: PanelId): void => {
+    const state = useEditorStore.getState();
+
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+
+    state.focusPanel(panel);
+  };
+
   const panelItem = (panel: PanelId): DropdownItem => {
     if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
       return {
@@ -1488,6 +1503,21 @@ export function MenuBar() {
         commandId: 'editor.window.toggle-' + panel + '-panel',
         label: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
         onSelect: () => openProPanel(panel, false),
+      };
+    }
+
+    if (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)) {
+      const label = essentialPanelDockPanelLabel(panel);
+
+      return {
+        commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
+        commandId: 'editor.window.toggle-' + panel + '-panel',
+        disabled: showPanels && activeEssentialPanel === panel,
+        disabledReason: showPanels && activeEssentialPanel === panel
+          ? label + ' is already open in the Focus Dock'
+          : undefined,
+        label: 'Open ' + label + ' Panel',
+        onSelect: () => focusDockPanel(panel),
       };
     }
 
@@ -1504,19 +1534,13 @@ export function MenuBar() {
       return false;
     }
 
+    if (experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)) {
+      return showPanels && activeEssentialPanel === panel;
+    }
+
     return showPanels
       && !collapsedPanels[panel]
       && visiblePanelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
-  };
-
-  const focusDockPanel = (panel: PanelId): void => {
-    const state = useEditorStore.getState();
-
-    if (!state.showPanels) {
-      state.togglePanels();
-    }
-
-    state.focusPanel(panel);
   };
 
   const focusPanelItem = (panel: PanelId): DropdownItem => {
@@ -1529,11 +1553,18 @@ export function MenuBar() {
       };
     }
 
+    const label = experienceMode === 'essentials' && isEssentialPanelDockPanelId(panel)
+      ? essentialPanelDockPanelLabel(panel)
+      : panelLabels[panel];
+
     return {
       commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
       commandId: 'editor.window.focus-' + panel + '-panel',
-      label: 'Focus ' + panelLabels[panel] + ' Panel',
+      label: 'Focus ' + label + ' Panel',
       disabled: panelIsFocused(panel),
+      disabledReason: panelIsFocused(panel)
+        ? label + ' is already focused'
+        : undefined,
       onSelect: () => focusDockPanel(panel),
     };
   };
@@ -2269,8 +2300,18 @@ export function MenuBar() {
         { label: '-' },
         ...panelIds.map(focusPanelItem),
         { label: '-' },
-        { label: 'Collapse All Panels', disabled: allPanelsCollapsed, onSelect: () => setAllPanelsCollapsed(true) },
-        { label: 'Expand All Panels', disabled: allPanelsExpanded, onSelect: () => setAllPanelsCollapsed(false) },
+        {
+          label: 'Collapse All Panels',
+          disabled: essentialsFocusDock || allPanelsCollapsed,
+          disabledReason: essentialsFocusDock ? 'Essentials keeps one focused panel open' : undefined,
+          onSelect: () => setAllPanelsCollapsed(true),
+        },
+        {
+          label: 'Expand All Panels',
+          disabled: essentialsFocusDock || allPanelsExpanded,
+          disabledReason: essentialsFocusDock ? 'Essentials shows one focused panel at a time' : undefined,
+          onSelect: () => setAllPanelsCollapsed(false),
+        },
         { label: 'Copy Workspace Summary', onSelect: copyWorkspaceSummary },
         { label: '-' },
         { label: 'Reset Workspace', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
@@ -2484,11 +2525,11 @@ export function MenuBar() {
         text={handoffFallbackText ?? ''}
       />
       <header className="flex h-topbar items-center border-b border-strong bg-app">
-        <div className="flex h-full w-[172px] items-center gap-2 border-r border-border px-3">
+        <div className="flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3">
           <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
-          <div className="min-w-0 leading-none">
+          <div className="hidden min-w-0 leading-none xl:block">
             <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
         </div>
@@ -2580,7 +2621,7 @@ export function MenuBar() {
           <Tooltip content={topbarStatus.tooltip} side="bottom">
             <div
               aria-label={topbarStatus.ariaLabel}
-              className="numeric flex h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted"
+              className="numeric hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
             >
               <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>
               <span className="sr-only">{topbarStatus.ariaLabel}</span>

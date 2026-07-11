@@ -48,6 +48,7 @@ describe('workspaceResetSummary', () => {
       restoresRulers: true,
       restoresGuides: false,
       restoresGuideSnapping: false,
+      restoresEssentialPanel: false,
       title: 'Reset Workspace',
     });
   });
@@ -88,31 +89,57 @@ describe('workspaceResetSummary', () => {
       restoresRulers: false,
       restoresGuides: false,
       restoresGuideSnapping: false,
+      restoresEssentialPanel: false,
       title: 'Reset Workspace',
     });
   });
 
-  it('ignores hidden Pro-only panel drift in Essentials', () => {
-    expect(workspaceResetSummary({
-      ...defaultWorkspace,
-      experienceMode: 'essentials',
-      collapsedPanels: {
-        ...defaultWorkspace.collapsedPanels,
-        navigator: false,
-        scopes: false,
-      },
-    })).toBeNull();
-
+  it('ignores the preserved Pro accordion state in Essentials', () => {
     expect(workspaceResetSummary({
       ...defaultWorkspace,
       experienceMode: 'essentials',
       collapsedPanels: {
         ...defaultWorkspace.collapsedPanels,
         layers: true,
+        properties: true,
+        history: true,
+        color: true,
         navigator: false,
         scopes: false,
       },
-    })?.collapsedPanelLabels).toEqual(['Layers']);
+    })).toBeNull();
+  });
+
+  it('resets a non-default Essentials Focus Dock tab to Layers', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      experienceMode: 'essentials',
+      activeEssentialPanel: 'history',
+    })).toEqual({
+      body: 'Reset workspace layout? This will open Layers in the Essentials dock. The current document, layers, and history stay unchanged.',
+      collapsedPanelCount: 0,
+      collapsedPanelLabels: [],
+      confirmLabel: 'Reset Workspace',
+      expandedPanelCount: 0,
+      expandedPanelLabels: [],
+      restoresPanelDock: false,
+      restoresPanelWidth: false,
+      restoresPerfHud: false,
+      restoresPixelGrid: false,
+      restoresRulers: false,
+      restoresGuides: false,
+      restoresGuideSnapping: false,
+      restoresEssentialPanel: true,
+      title: 'Reset Workspace',
+    });
+  });
+
+  it('does not treat the remembered Essentials tab as Pro workspace drift', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      activeEssentialPanel: 'color',
+      experienceMode: 'pro',
+    })).toBeNull();
   });
 
   it('enables reset when only the panel dock width changed', () => {
@@ -133,6 +160,7 @@ describe('workspaceResetSummary', () => {
       restoresRulers: false,
       restoresGuides: false,
       restoresGuideSnapping: false,
+      restoresEssentialPanel: false,
       title: 'Reset Workspace',
     });
   });

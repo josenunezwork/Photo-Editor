@@ -30,6 +30,7 @@ function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHa
     savedProjectName: null,
     viewport: { zoom: 1, panX: 0, panY: 0 },
     workspace: {
+      activeEssentialPanel: 'layers',
       collapsedPanels,
       experienceMode: 'essentials',
       panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
@@ -79,6 +80,7 @@ describe('editorHandoffPayload', () => {
     expect(payload.text).toContain('Editor handoff pack');
     expect(payload.text).toContain('Sections: Workspace, Document status, Navigator view, Layer stack, Active layer, Selection, History');
     expect(payload.text).toContain('Workspace summary');
+    expect(payload.text).toContain('Focus Dock panel: Layers');
     expect(payload.text).toContain('Reset drift: None');
     expect(payload.text).toContain('Document status\nNo document open');
     expect(payload.text).toContain('Navigator view summary\nNo document open');

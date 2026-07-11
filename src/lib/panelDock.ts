@@ -15,12 +15,13 @@ const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
 
-export const ESSENTIAL_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
+export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
   'layers',
   'properties',
   'history',
   'color',
-];
+] as const satisfies readonly PanelDockPanelId[];
+export type EssentialPanelDockPanelId = (typeof ESSENTIAL_PANEL_DOCK_PANEL_IDS)[number];
 export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator'];
 export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
   ...ESSENTIAL_PANEL_DOCK_PANEL_IDS,
@@ -31,12 +32,32 @@ export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDo
   return mode === 'essentials' ? ESSENTIAL_PANEL_DOCK_PANEL_IDS : PANEL_DOCK_PANEL_IDS;
 }
 
+export const DEFAULT_ACTIVE_ESSENTIAL_PANEL: EssentialPanelDockPanelId = 'layers';
+
+const ESSENTIAL_PANEL_DOCK_PANEL_LABELS: Record<EssentialPanelDockPanelId, string> = {
+  color: 'Color',
+  history: 'History',
+  layers: 'Layers',
+  properties: 'Adjust',
+};
+
+export function essentialPanelDockPanelLabel(panel: EssentialPanelDockPanelId): string {
+  return ESSENTIAL_PANEL_DOCK_PANEL_LABELS[panel];
+}
+
+export function isEssentialPanelDockPanelId(value: unknown): value is EssentialPanelDockPanelId {
+  return typeof value === 'string'
+    && (ESSENTIAL_PANEL_DOCK_PANEL_IDS as readonly string[]).includes(value);
+}
+
 export interface PanelDockLayoutPrefs {
+  activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   showPanels: boolean;
 }
 
 export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
+  activeEssentialPanel: DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   collapsedPanels: {
     layers: false,
     properties: false,
@@ -86,6 +107,7 @@ function parsePanelDockLayoutPrefs(value: unknown): PanelDockLayoutPrefs {
   }
 
   const candidate = value as {
+    activeEssentialPanel?: unknown;
     collapsedPanels?: Partial<Record<PanelDockPanelId, unknown>>;
     showPanels?: unknown;
   };
@@ -98,8 +120,19 @@ function parsePanelDockLayoutPrefs(value: unknown): PanelDockLayoutPrefs {
     }),
     { ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels },
   );
+  const legacyExpandedEssentialPanels = ESSENTIAL_PANEL_DOCK_PANEL_IDS.filter(
+    (panel) => candidate.collapsedPanels?.[panel] === false,
+  );
+  const migratedActiveEssentialPanel = legacyExpandedEssentialPanels.length === 1
+    ? legacyExpandedEssentialPanels[0]
+    : DEFAULT_ACTIVE_ESSENTIAL_PANEL;
 
   return {
+    activeEssentialPanel: isEssentialPanelDockPanelId(candidate.activeEssentialPanel)
+      ? candidate.activeEssentialPanel
+      : candidate.activeEssentialPanel === undefined
+        ? migratedActiveEssentialPanel
+        : DEFAULT_ACTIVE_ESSENTIAL_PANEL,
     collapsedPanels,
     showPanels: typeof candidate.showPanels === 'boolean'
       ? candidate.showPanels
@@ -133,7 +166,7 @@ export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
 
 export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
   return mode === 'essentials'
-    ? 'Show Layers, Properties, History, and Color panels'
+    ? 'Show the Essentials Focus Dock: Layers, Adjust, History, and Color'
     : 'Show Layers, Properties, History, Color, Scopes, and Navigator panels';
 }
 

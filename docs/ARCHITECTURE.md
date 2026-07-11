@@ -139,13 +139,21 @@ Startup resolution is conservative:
 - Malformed, unreadable, unenumerable, or unwritable storage falls back to Pro.
 
 Disclosure is implemented at the UI edges. Toolbar keeps a focused direct-tool set plus a More-tools menu
-in Essentials; PanelDock keeps Layers, Properties, History, and Color visible while Pro also renders
-Automation, Scopes, and Navigator; StatusBar swaps between contextual guidance and full diagnostics; and
-CanvasView progressively reveals empty-document presets and sample tours. MenuBar owns the top-bar switch,
-View commands, and Preferences cards. Panel width and collapsed state remain one shared workspace state;
-there are no independent per-mode panel-layout snapshots. Bulk collapse, focus, and reset actions operate
-only on the panels disclosed by the current experience, so Essentials does not silently rewrite hidden
-Scopes or Navigator state that will become visible after a later switch to Pro.
+in Essentials. PanelDock renders a Radix tab-based Focus Dock for Layers, Adjust/Properties, History, and
+Color, force-mounting the four panel bodies so local search/draft state survives tab changes while CSS hides
+inactive content. Expensive visibility-dependent work remains gated: the hidden Adjust panel retains its local
+drafts but does not schedule GPU histogram readback until selected. Each active body owns the remaining height
+through an independent ScrollArea. Pro keeps
+the vertical accordion and additionally renders Automation, Scopes, and Navigator. StatusBar swaps between
+contextual guidance and full diagnostics; CanvasView progressively reveals empty-document presets and sample
+tours; MenuBar owns the top-bar switch, View commands, and Preferences cards.
+
+Panel visibility and width remain shared workspace chrome. `activeEssentialPanel` is persisted separately
+from the Pro `collapsedPanels` map in the version-tolerant panel-dock preference payload. Essentials focus,
+toggle, bulk-collapse, and reset actions never rewrite the Pro accordion snapshot; Pro accordion actions do
+not replace the selected Essentials tab. Window commands keep stable semantic ids in both experiences, and
+workspace summaries/reset drift report the mode-appropriate model instead of deriving a fictitious accordion
+state for Essentials.
 
 The shared command and automation surfaces must not be filtered by workspace experience. Menu commands,
 shortcuts, command-palette entries, semantic command ids, and `AutomationBridge` stay registered and mounted

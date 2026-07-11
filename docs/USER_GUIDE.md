@@ -8,9 +8,10 @@ GIMPshop Web has two workspace experiences over the same editor:
 
 - **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
   Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, and Liquify remain available
-  from **More tools** with their normal shortcuts. The dock shows Layers, Properties, History, and Color;
-  the status bar emphasizes a contextual **Next** hint; and the empty canvas initially favors New Canvas
-  and Open File.
+  from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Adjust,
+  History, and Color visible as four tabs while giving the selected panel the full dock height; the
+  status bar emphasizes a contextual **Next** hint; and the empty canvas initially favors New Canvas and
+  Open File.
 - **Pro** places all tools directly on the toolbar and also shows the Automation, Scopes, and Navigator
   dock panels, the full diagnostic status bar, and the top-bar editor-handoff control.
 
@@ -342,26 +343,31 @@ Destructive operations should appear in history so they can be undone.
 
 ## Workspace And Panels
 
-The Essentials right dock contains Layers, Properties, History, and Color. Pro adds Automation, Scopes, and Navigator
-after those four core panels. Drag the divider beside the dock to resize it, double-click the divider to reset its
-width, or use arrow keys on the divider for keyboard resizing. Dock width and the store-backed collapsed/expanded
-states persist locally as workspace preferences. Automation starts collapsed and its open state lasts only for the
-current app session. Essentials and Pro do not maintain separate panel-layout snapshots; switching changes which
-panels are disclosed over the shared workspace state.
+The Essentials right dock is a keyboard-accessible **Focus Dock** with four always-visible destinations: Layers,
+Adjust (the non-destructive Properties controls), History, and Color. Click a tab or focus one and use the arrow keys
+to switch; only the selected panel is visible, and it gets an independent scroll area for the full remaining dock
+height. Panel searches and drafts stay mounted while switching tabs. Pro retains the traditional vertical accordion
+and adds Automation, Scopes, and Navigator after the four core panels.
 
-Use Window > Collapse All Panels or Window > Expand All Panels for quick cleanup of the store-backed panels currently
-visible in the chosen workspace; Automation uses its own header toggle. Use Window > Focus Layers Panel, Focus
-Properties Panel, and the other Focus commands to expand one visible panel and collapse the other visible panels; these commands are
-also searchable from Cmd+K. In Essentials, choosing a Scopes or Navigator show/focus command first switches to Pro,
-then reveals the requested panel. Window > Copy Workspace Summary exports the current workspace experience, panel
-dock visibility, width, expanded/collapsed panels, any single-panel focus state, reset drift from the persisted
-defaults, rulers, pixel grid, and performance HUD state for handoff notes. Option-clicking a panel header performs the
-same focus gesture directly in the dock, and searches such as `focused panel handoff` or `reset drift handoff`
-surface the workspace summary.
-Window > Reset Workspace restores the visible workspace defaults and hides the Performance HUD without changing the
-Essentials/Pro choice. In Pro this includes returning Scopes and Navigator to their collapsed defaults; in Essentials,
-their hidden state is preserved. Searches such as `restore panel defaults` or `reset performance hud` route to the
-same command.
+Drag the divider beside the dock to resize it, double-click the divider to reset its width, or use arrow keys on the
+divider for keyboard resizing. Dock visibility and width are shared between workspaces. The selected Essentials tab
+and Pro's collapsed/expanded accordion state persist independently, so switching workspaces restores the exact panel
+context used in each without touching the document. Automation starts collapsed and its open state lasts only for the
+current app session.
+
+In Essentials, Window > Open/Focus Layers, Adjust, History, or Color selects that Focus Dock tab and restores the dock
+if it was hidden. Collapse All Panels and Expand All Panels remain registered for command compatibility but explain
+that one focused panel always stays open. In Pro, those bulk commands collapse or expand the store-backed accordion,
+and Window > Focus commands expand one panel while collapsing the other visible panels. Option-clicking a Pro panel
+header performs the same focus gesture. Choosing a Scopes or Navigator show/focus command while Essentials is active
+first switches to Pro, then reveals the requested panel.
+
+Window > Copy Workspace Summary exports the current experience, dock visibility and width, the selected Focus Dock
+panel in Essentials or expanded/collapsed/focused accordion state in Pro, reset drift, rulers, guides, pixel grid, and
+performance HUD state. Window > Reset Workspace restores Layers as the Essentials Focus Dock destination without
+rewriting the preserved Pro accordion; in Pro it restores all accordion defaults, including collapsed Scopes and
+Navigator. Neither reset changes the Essentials/Pro choice, document, layers, or history. Searches such as
+`focused panel handoff` or `reset drift handoff` surface the workspace summary.
 
 **Ruler guides and snapping.** Drag from the top ruler to create a horizontal guide or from the left ruler to create
 a vertical guide. With the Move tool active, drag an existing guide to reposition it; drag it outside the document to
