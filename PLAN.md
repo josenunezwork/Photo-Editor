@@ -4478,6 +4478,27 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   generated manifest/agent-kit checks, manifest validation, responsive browser checks at 1200×760, 820×700, and
   360×640, keyboard/disabled-result behavior, a clean console, and documentation/diff hygiene.
 
+## PT63 — Essentials contextual canvas action bar  ✅
+
+- Exposed the existing three canonical contextual suggestions directly over the Essentials canvas, with one strong
+  primary action, two responsive secondary actions, a counted **More** route into the complete command center, and a
+  session-local compact disclosure pill. No duplicate command ids or alternate execution paths were introduced.
+- Added a pure action-bar contract for deterministic visibility, three-item capping, primary/secondary emphasis,
+  shortcut/count copy, disclosure state, rationale tooltips, and accessible names. The bar yields to Pro, Zen mode,
+  the open command center, no-document/empty states, and the Crop and Transform direct-manipulation tools.
+- Preserved browser user activation by recording the shared recent-command id and running the canonical command
+  synchronously. The same history, dirty-state, clipboard, dialog, automation, and undo behavior therefore applies
+  whether an action comes from the bar, menu, shortcut, command center, or agent command.
+- Kept the canvas stable with a pointer-transparent AppShell portal that accounts for toolbar and Focus Dock width.
+  At 820 px all three actions fit without overflow; at 360 px the primary action, More, and collapse control remain
+  reachable above the wrapped zoom HUD without covering it. Essentials now places its selection HUD at upper-left
+  while Pro retains the lower-left HUD position.
+- Verification: focused contextual-action/resolver/recent-command coverage plus the full **138-file / 1,722-test**
+  suite, strict typecheck, production build, feature stats, generated automation-artifact checks, manifest validation,
+  manual in-app browser checks at desktop, 820×700, and 360×640, live text/raster/locked/selection/dirty-state
+  transitions, command-center/Pro/Crop/Zen gating, selection/zoom-HUD geometry, collapse/context-change/command-center
+  focus continuity, canonical history execution, clean console, and documentation/diff hygiene.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

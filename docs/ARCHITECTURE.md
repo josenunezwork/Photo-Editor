@@ -146,7 +146,7 @@ drafts but does not schedule GPU histogram readback until selected. Each active 
 through an independent ScrollArea. Pro keeps
 the vertical accordion and additionally renders Automation, Scopes, and Navigator. StatusBar swaps between
 contextual guidance and full diagnostics; CanvasView progressively reveals empty-document presets and sample
-tours; MenuBar owns the top-bar switch, View commands, and Preferences cards.
+tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live contextual-action portal.
 
 Panel visibility and width remain shared workspace chrome. `activeEssentialPanel` is persisted separately
 from the Pro `collapsedPanels` map in the version-tolerant panel-dock preference payload. Essentials focus,
@@ -184,6 +184,19 @@ teardown, recent-command persistence, and command behavior remain identical. Whi
 omits listbox `aria-controls`/`aria-activedescendant`; typing restores the normal ranked result list immediately. The
 result list keeps its accessible label and selected state on each `role="option"` itself, contains no nested controls,
 and exposes row-aligned pointer/touch pin controls in a sibling column plus an active-option control in the footer.
+
+`src/lib/contextualActionBar.ts` derives presentation metadata and one deterministic visibility decision from that
+same suggestion array. The bar is eligible only for an Essentials document with suggestions, outside Zen mode,
+the command center, Crop, and Transform. `ContextualActionBar.tsx` never registers or clones a command: it preserves
+the resolver's canonical command objects and caps the surface at three items. MenuBar's tested execution adapter
+records the same recent-command id before synchronously invoking `command.run()`. Synchronous invocation preserves
+browser user activation for clipboard-backed actions. `AppShell.tsx` owns a pointer-transparent portal target over
+the grid so the bar can account for toolbar and dock width without moving or shrinking the WebGL canvas. At narrow
+widths only the primary action, More, and disclosure control remain visible, with enough bottom clearance for the
+wrapped canvas zoom HUD. CanvasView moves the Essentials selection HUD to the upper-left while retaining its Pro
+bottom-left location, preventing the two overlays from competing. Stable positional keys preserve focus when a
+command changes the suggestion in its slot; the disclosure controls transfer focus to their replacement, and closing
+the command center returns focus to the visible top-bar launcher (or the canvas in Zen mode).
 
 `src/lib/commandPalette.ts` also owns mode-specific launcher copy and counted starter queries. Essentials uses outcome
 language (Enhance, Remove object, Crop, Add text, Export, Handoff), while Pro retains the existing editor-taxonomy

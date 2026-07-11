@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -27,6 +28,7 @@ import {
 } from '@/lib/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
 import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPalette';
+import { contextualActionBarVisibilityMeta, runContextualActionBarSuggestion } from '@/lib/contextualActionBar';
 import { resolveContextualCommands } from '@/lib/contextualCommands';
 import {
   colorContrastCopyText,
@@ -86,6 +88,7 @@ import { nextZoomPercent } from '@/lib/viewportZoom';
 import { workspaceResetSummary } from '@/lib/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, Dropdown, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
@@ -240,6 +243,7 @@ export function MenuBar() {
   const actions = useCanvasActions();
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
+  const activeTool = useEditorStore((state) => state.activeTool);
   const dirty = useEditorStore((state) => state.dirty);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentColors = useEditorStore((state) => state.recentColors);
@@ -346,6 +350,8 @@ export function MenuBar() {
   const zenMode = useEditorStore((state) => state.zenMode);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
+  const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
@@ -413,6 +419,20 @@ export function MenuBar() {
   const [selectionAdjustDialogOpen, setSelectionAdjustDialogOpen] = useState(false);
   const [selectionAdjustKind, setSelectionAdjustKind] = useState<SelectionAdjustKind>('feather');
   const [selectionAdjustRadius, setSelectionAdjustRadius] = useState(12);
+  const compactCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+  const wideCommandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    setContextualActionBarPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
+  }, []);
+
+  const focusCommandPaletteLauncher = useCallback(() => {
+    const launchers = [wideCommandPaletteLauncherRef.current, compactCommandPaletteLauncherRef.current];
+    const visibleLauncher = launchers.find((launcher) => launcher && launcher.getClientRects().length > 0);
+    const canvasWorkspace = globalThis.document.getElementById('canvas-workspace');
+
+    (visibleLauncher ?? canvasWorkspace ?? launchers.find((launcher) => launcher !== null))?.focus();
+  }, []);
 
   const hasDocument = document !== null;
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
@@ -2437,6 +2457,19 @@ export function MenuBar() {
         hasSelection,
       }, paletteCommands)
     : [];
+  const contextualActionBarVisible = contextualActionBarVisibilityMeta({
+    activeTool,
+    commandCenterOpen: commandPaletteOpen,
+    experienceMode,
+    hasDocument,
+    suggestionCount: contextualSuggestions.length,
+    zenMode,
+  }).visible;
+  const contextualActionBarPanelOffset = showPanels ? panelWidth + 16 : 12;
+
+  const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
+    runContextualActionBarSuggestion(suggestion);
+  };
 
   useLayoutEffect(() => {
     commandRegistry.registerCommands(paletteCommands);
@@ -2529,8 +2562,23 @@ export function MenuBar() {
         experienceMode={experienceMode}
         hasDocument={hasDocument}
         onOpenChange={setCommandPaletteOpen}
+        onReturnFocus={focusCommandPaletteLauncher}
         open={commandPaletteOpen}
       />
+      {contextualActionBarPortal && contextualActionBarVisible
+        ? createPortal(
+            <ContextualActionBar
+              collapsed={contextualActionBarCollapsed}
+              commandCount={paletteCommands.length}
+              onCollapsedChange={setContextualActionBarCollapsed}
+              onMoreActions={() => setCommandPaletteOpen(true)}
+              onRun={runContextualAction}
+              panelOffset={contextualActionBarPanelOffset}
+              suggestions={contextualSuggestions}
+            />,
+            contextualActionBarPortal,
+          )
+        : null}
       <EditorHandoffFallbackDialog
         onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
         onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
@@ -2614,6 +2662,7 @@ export function MenuBar() {
               aria-label={paletteLauncher.ariaLabel}
               className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:hidden"
               onClick={() => setCommandPaletteOpen(true)}
+              ref={compactCommandPaletteLauncherRef}
               type="button"
             >
               <Search aria-hidden="true" className="h-3.5 w-3.5" />
@@ -2625,6 +2674,7 @@ export function MenuBar() {
               aria-label={paletteLauncher.ariaLabel}
               className="focus-ring mr-2 hidden h-7 min-w-[188px] items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary lg:flex"
               onClick={() => setCommandPaletteOpen(true)}
+              ref={wideCommandPaletteLauncherRef}
               type="button"
             >
               <span className="flex min-w-0 items-center gap-1.5">

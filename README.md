@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1687_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1722_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -54,7 +54,9 @@ selected panel fills the dock—so opening a document does not bury everyday con
 Its top-bar **What do you want to do?** launcher turns `Cmd/Ctrl+K` into a contextual command center:
 with a document open it offers up to three enabled next actions for the current layer, selection, lock,
 and save state, while natural outcome searches such as `brighten photo`, `remove selected object`,
-`add headline`, and `export for web` still reach the complete shared command catalog.
+`add headline`, and `export for web` still reach the complete shared command catalog. Essentials also
+puts those same live actions directly above the canvas: run the primary step without leaving the edit,
+open **More** for all commands, or collapse the bar to a compact next-actions pill.
 
 ## Why this is hard
 
@@ -131,7 +133,7 @@ estimated working-set size, so regressions are visible while you edit.
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
 - **Essentials / Pro workspaces** — Essentials keeps the core tools, a four-destination Focus Dock, guided
-  start choices, a contextual next-step status line, and an outcome-first command center in view; Pro
+  start choices, a contextual canvas action bar, a concise hint line, and an outcome-first command center in view; Pro
   discloses the complete toolbar, dense command palette, Automation, Scopes, Navigator, full diagnostics,
   and the top-bar handoff control. Fresh installs start
   in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
@@ -220,7 +222,8 @@ estimated working-set size, so regressions are visible while you edit.
   throughput (see [Performance](#performance)).
 - **Command center / palette** — `Cmd/Ctrl+K` reaches the same fuzzy launcher over every menu command,
   adjustment, filter, preset, and tool. With a document open, Essentials can lead with up to three live
-  **Suggested next** cards and outcome-oriented starter searches; Pro preserves the dense command-browser taxonomy. Both include curated
+  **Suggested next** actions both on the canvas and in the command center, plus outcome-oriented starter searches;
+  Pro preserves the dense command-browser taxonomy. Both include curated
   synonyms ("resize"→Image Size, "grayscale"→Desaturate), clearable recent actions, favorites, disabled-state
   guidance, and shortcut/group hints.
 - **Guided sample tour** — first-run cards plus File / command-palette sample variants open the bundled

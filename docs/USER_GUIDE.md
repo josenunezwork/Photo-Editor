@@ -10,8 +10,8 @@ GIMPshop Web has two workspace experiences over the same editor:
   Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, and Liquify remain available
   from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Adjust,
   History, and Color visible as four tabs while giving the selected panel the full dock height; the
-  status bar emphasizes a contextual **Next** hint; and the empty canvas initially favors New Canvas and
-  Open File.
+  status bar keeps a concise **Hint** line; a contextual action bar exposes the best live next steps over
+  the canvas; and the empty canvas initially favors New Canvas and Open File.
 - **Pro** places all tools directly on the toolbar and also shows the Automation, Scopes, and Navigator
   dock panels, the full diagnostic status bar, and the top-bar editor-handoff control.
 
@@ -66,6 +66,14 @@ Each card names the real command, explains why it is useful now, and shows its c
 card follows the normal command path, closes the command center, and adds the action to the shared recent-command
 history. Use Tab and
 Shift+Tab to move through cards, or start typing to switch immediately to the full searchable command list.
+
+The same suggestions appear in Essentials' **Suggested canvas actions** bar above the status bar, so the likely next
+step is available without opening a dialog. The first action remains visible on narrow screens; wider layouts add the
+other two. **More** opens the complete command center, and the chevron collapses the surface to a small **next
+actions** pill that can be reopened at any time during the session. The bar updates as the active layer, selection,
+lock state, or save state changes. It gets out of the way in Pro, Zen mode, the command center, and while Crop or
+Transform owns the canvas. Running an action uses the same canonical command behavior and recent-command history as
+its menu, shortcut, command-center, or automation counterpart.
 
 Essentials also replaces editor-category starter searches with counted outcome chips: **Enhance**, **Remove object**,
 **Crop**, **Add text**, **Export**, and **Handoff**. Natural searches such as `brighten photo`,

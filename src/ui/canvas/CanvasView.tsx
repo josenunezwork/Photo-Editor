@@ -5954,7 +5954,11 @@ export function CanvasView() {
         </div>
       ) : null}
       {document && selectionBounds ? (
-        <div className="absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20">
+        <div
+          className={experienceMode === 'essentials'
+            ? 'absolute left-3 top-14 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20'
+            : 'absolute bottom-14 left-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20'}
+        >
           <div className="flex h-7 min-w-0 items-center gap-2 rounded border border-border bg-input px-2 text-[11px]">
             <span className="text-muted">Selection</span>
             <span className="numeric truncate text-secondary">
