@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { AutomationBridge } from '@/ui/automation/AutomationBridge';
+import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
 import { PanelDock } from '@/ui/layout/PanelDock';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import { StatusBar } from '@/ui/layout/StatusBar';
@@ -32,50 +33,55 @@ export function AppShell() {
 
   return (
     <CanvasActionsProvider>
-      <AutomationBridge />
-      <TooltipProvider>
-        <div
-          className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
-          style={{
-            gridTemplateRows: zenMode
-              ? 'minmax(0, 1fr)'
-              : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
-          }}
-        >
-          <a
-            className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
-            href="#canvas-workspace"
-          >
-            Skip to canvas
-          </a>
-          {zenMode ? null : <MenuBar />}
-          {zenMode ? null : <ToolOptionsBar />}
-          <main
-            className="relative grid min-h-0 border-y border-strong"
+      <EditorCommandRegistryProvider>
+        <AutomationBridge />
+        <TooltipProvider>
+          <div
+            className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
             style={{
-              gridTemplateColumns: zenMode
+              gridTemplateRows: zenMode
                 ? 'minmax(0, 1fr)'
-                : showPanels
-                  ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' + panelWidth.toString() + 'px'
-                  : 'var(--toolbar-w) minmax(0, 1fr) 0px',
+                : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
             }}
           >
-            {zenMode ? null : <Toolbar />}
-            <CanvasView />
-            {zenMode ? (
-              <ZenModeChrome onExit={() => setZenMode(false)} />
-            ) : showPanels ? (
-              <>
-                <PanelDockResizeHandle onWidthChange={setPanelWidth} panelWidth={panelWidth} />
-                <PanelDock />
-              </>
-            ) : (
-              <PanelDockRestoreButton onClick={togglePanels} />
-            )}
-          </main>
-          {zenMode ? null : <StatusBar />}
-        </div>
-      </TooltipProvider>
+            <a
+              className="focus-ring absolute left-3 top-2 z-50 -translate-y-16 rounded border border-accent bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0"
+              href="#canvas-workspace"
+            >
+              Skip to canvas
+            </a>
+            {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. */}
+            <div className={zenMode ? 'hidden' : 'contents'}>
+              <MenuBar />
+            </div>
+            {zenMode ? null : <ToolOptionsBar />}
+            <main
+              className="relative grid min-h-0 border-y border-strong"
+              style={{
+                gridTemplateColumns: zenMode
+                  ? 'minmax(0, 1fr)'
+                  : showPanels
+                    ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' + panelWidth.toString() + 'px'
+                    : 'var(--toolbar-w) minmax(0, 1fr) 0px',
+              }}
+            >
+              {zenMode ? null : <Toolbar />}
+              <CanvasView />
+              {zenMode ? (
+                <ZenModeChrome onExit={() => setZenMode(false)} />
+              ) : showPanels ? (
+                <>
+                  <PanelDockResizeHandle onWidthChange={setPanelWidth} panelWidth={panelWidth} />
+                  <PanelDock />
+                </>
+              ) : (
+                <PanelDockRestoreButton onClick={togglePanels} />
+              )}
+            </main>
+            {zenMode ? null : <StatusBar />}
+          </div>
+        </TooltipProvider>
+      </EditorCommandRegistryProvider>
     </CanvasActionsProvider>
   );
 }

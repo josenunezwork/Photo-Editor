@@ -3,6 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { BLEND_MODES } from '@/engine/blendModes';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
+import type { Guide } from '@/model/Guide';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { LAYER_COLOR_LABELS, createId, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
@@ -10,6 +11,7 @@ import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
 import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { validateProjectDimension } from '@/lib/dimensions';
+import { normalizeGuides } from '@/lib/guides';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
@@ -39,6 +41,7 @@ export interface GimpshopManifest {
     width: number;
     height: number;
     dpi: number;
+    guides: Guide[];
     activeLayerId: string | null;
     revision: number;
     selection: GimpshopSelectionManifest | null;
@@ -127,6 +130,7 @@ export async function createGimpshopArchive({
       width: document.width,
       height: document.height,
       dpi: document.dpi,
+      guides: document.guides,
       activeLayerId: document.activeLayerId,
       revision: document.revision,
       selection,
@@ -157,6 +161,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     width: manifest.document.width,
     height: manifest.document.height,
     dpi: manifest.document.dpi,
+    guides: manifest.document.guides,
     layers,
     activeLayerId: manifest.document.activeLayerId,
   });
@@ -225,6 +230,9 @@ function parseManifest(value: unknown): GimpshopManifest {
     throw new Error('Project manifest layers must be an array.');
   }
 
+  const width = projectDimension(documentRecord.width, 'document.width');
+  const height = projectDimension(documentRecord.height, 'document.height');
+
   return {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
@@ -232,9 +240,10 @@ function parseManifest(value: unknown): GimpshopManifest {
     document: {
       id: requiredString(documentRecord.id, 'document.id'),
       name: requiredString(documentRecord.name, 'document.name'),
-      width: projectDimension(documentRecord.width, 'document.width'),
-      height: projectDimension(documentRecord.height, 'document.height'),
+      width,
+      height,
       dpi: positiveNumber(documentRecord.dpi, 'document.dpi'),
+      guides: parseGuides(documentRecord.guides, width, height),
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
@@ -242,6 +251,40 @@ function parseManifest(value: unknown): GimpshopManifest {
     viewport: parseViewport(manifest.viewport),
     layers: layersValue.map(parseLayerManifest),
   };
+}
+
+export function parseGuides(value: unknown, width: number, height: number): Guide[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const guides: Guide[] = [];
+
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+
+    const orientation = entry.orientation;
+
+    if (
+      typeof entry.id !== 'string' ||
+      entry.id.trim().length === 0 ||
+      (orientation !== 'horizontal' && orientation !== 'vertical') ||
+      typeof entry.position !== 'number' ||
+      !Number.isFinite(entry.position)
+    ) {
+      continue;
+    }
+
+    guides.push({
+      id: entry.id,
+      orientation,
+      position: entry.position,
+    });
+  }
+
+  return normalizeGuides(guides, { width, height });
 }
 
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {

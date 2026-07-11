@@ -20,6 +20,8 @@ function makeInput(overrides: Partial<WorkspaceSummaryInput> = {}): WorkspaceSum
     showPixelGrid: false,
     showRulers: true,
     showPerfHud: false,
+    showGuides: true,
+    snapToGuides: true,
     ...overrides,
   };
 }
@@ -37,6 +39,8 @@ describe('workspaceSummaryPayload', () => {
         'Focused panel: None',
         'Reset drift: None',
         'Rulers: On',
+        'Guides: On',
+        'Guide snapping: On',
         'Pixel grid: Off',
         'Performance HUD: Hidden',
       ].join('\n'),
@@ -69,9 +73,19 @@ describe('workspaceSummaryPayload', () => {
       'Focused panel: None',
       'Reset drift: show dock; restore width; expand Layers, Properties, History, Color; collapse Scopes, Navigator; show rulers; hide pixel grid; hide performance HUD',
       'Rulers: Off',
+      'Guides: On',
+      'Guide snapping: On',
       'Pixel grid: On',
       'Performance HUD: Shown',
     ].join('\n'));
+  });
+
+  it('includes guide visibility and snapping in handoff copy and reset drift', () => {
+    const payload = workspaceSummaryPayload(makeInput({ showGuides: false, snapToGuides: false }));
+
+    expect(payload.text).toContain('Reset drift: show guides; enable guide snapping');
+    expect(payload.text).toContain('Guides: Off');
+    expect(payload.text).toContain('Guide snapping: Off');
   });
 
   it('keeps all-expanded and all-collapsed panel lists explicit', () => {

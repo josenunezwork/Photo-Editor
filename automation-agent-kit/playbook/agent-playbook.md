@@ -15,6 +15,8 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 - Validate every generated recipe before running it.
 - Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.
 - In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.
+- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.
+- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.
 - Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.
 - Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.
 - For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.
@@ -23,7 +25,7 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 ## Visible fallback command shape
 
 - Schema: GIMPshop Visible Agent Command.
-- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.
+- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.
 - Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.
 - Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.
 - Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.

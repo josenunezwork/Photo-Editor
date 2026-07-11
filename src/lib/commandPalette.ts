@@ -1,3 +1,5 @@
+import type { EditorCommandAutomationMeta } from '@/lib/automation/editorCommands';
+
 /**
  * Pure logic for the global command palette (Cmd/Ctrl+K).
  *
@@ -23,7 +25,9 @@ export interface PaletteCommand {
   /** Optional reason shown when a disabled command cannot run. */
   disabledReason?: string;
   /** Invoked when the command is chosen. */
-  run: () => void;
+  run: () => unknown | Promise<unknown>;
+  /** Optional machine-facing identity and safety metadata for the automation registry. */
+  automation?: EditorCommandAutomationMeta;
 }
 
 /** Inclusive-exclusive `[start, end)` character spans to highlight in a string. */

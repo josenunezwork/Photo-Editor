@@ -4,6 +4,7 @@ import { Blend, Check, ClipboardPaste, Code2, Copy, FilePlus2, FolderOpen, Grid3
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { Guide, GuideOrientation } from '@/model/Guide';
 import { createId, createRasterLayer, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -51,6 +52,13 @@ import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
 import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle, type RectResizeHandle } from '@/lib/rect';
 import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
+import {
+  cropGuides,
+  DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+  guidePositionInBounds,
+  scaleGuides,
+  snapLayerOffsetToGuides,
+} from '@/lib/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isEditableTarget, SHORTCUTS } from '@/lib/keymap';
@@ -98,7 +106,7 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
-import { useCanvasActionsRegistry, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, type CanvasActionOutcome, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { PerfHud } from './PerfHud';
 
 interface LocalPoint {
@@ -155,6 +163,14 @@ interface MoveSession {
   offset: LocalPoint;
 }
 
+interface GuideDragSession {
+  guideId: string | null;
+  orientation: GuideOrientation;
+  pointerId: number;
+  point: LocalPoint;
+  position: number;
+}
+
 type RectDragKind = 'draw' | 'move' | RectResizeHandle;
 
 interface RectDragSession {
@@ -201,6 +217,8 @@ type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteracti
 type FilePickerMode = 'open' | 'place';
 
 const RULER_TOP_HEIGHT = 24;
+const RULER_LEFT_WIDTH = 28;
+const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
@@ -230,6 +248,30 @@ interface LoadedProjectLayer {
   layer: Layer;
   bitmap: ImageBitmap | null;
   mask: LoadedProjectMask | null;
+}
+
+function canvasActionNoOp(reason: string, revision: number | null, sideEffect: CanvasActionOutcome['sideEffect'] = 'document'): CanvasActionOutcome {
+  return {
+    documentRevisionAfter: revision,
+    documentRevisionBefore: revision,
+    reason,
+    sideEffect,
+    status: 'no-op',
+  };
+}
+
+function canvasActionApplied(
+  historyLabel: string,
+  revisionBefore: number | null,
+  sideEffect: CanvasActionOutcome['sideEffect'] = 'document',
+): CanvasActionOutcome {
+  return {
+    documentRevisionAfter: useEditorStore.getState().document?.revision ?? null,
+    documentRevisionBefore: revisionBefore,
+    historyLabel,
+    sideEffect,
+    status: 'applied',
+  };
 }
 
 function firstImageFile(fileList: FileList | File[]): File | null {
@@ -874,6 +916,53 @@ function updateLayerOffset(document: EditorDocument, layerId: string, offset: Lo
   return updateLayer(document, layerId, (layer) => ({ ...layer, offset }));
 }
 
+function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
+  return orientation === 'vertical' ? point.x : point.y;
+}
+
+function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
+  const displayed = guides.map((guide) => (
+    draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
+  ));
+
+  if (draft?.guideId === null) {
+    displayed.push({
+      id: CANVAS_GUIDE_DRAFT_ID,
+      orientation: draft.orientation,
+      position: draft.position,
+    });
+  }
+
+  return displayed;
+}
+
+function nearestGuideAtPoint(
+  guides: readonly Guide[],
+  point: LocalPoint,
+  zoom: number,
+): Guide | null {
+  let nearest: Guide | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+
+  for (const guide of guides) {
+    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
+
+    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
+      nearest = guide;
+      nearestDistance = distance;
+    }
+  }
+
+  return nearest;
+}
+
+function guideAccessibleLabel(guide: Guide): string {
+  const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
+  const arrows = guide.orientation === 'vertical' ? 'Left and Right' : 'Up and Down';
+
+  return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
+}
+
 function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
   const data = new Float32Array(document.width * document.height);
 
@@ -1010,6 +1099,7 @@ export function CanvasView() {
   const cloneSourceRef = useRef<LocalPoint | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
+  const guideDragRef = useRef<GuideDragSession | null>(null);
   const commitCropRef = useRef<((rect: RectShape) => void) | null>(null);
   const brushCursorRef = useRef<LocalPoint | null>(null);
   const lastCursorRef = useRef<CursorPosition | null>(null);
@@ -1032,6 +1122,8 @@ export function CanvasView() {
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
   const showRulers = useEditorStore((state) => state.showRulers);
+  const showGuides = useEditorStore((state) => state.showGuides);
+  const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
@@ -1045,6 +1137,9 @@ export function CanvasView() {
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
   const actualSize = useEditorStore((state) => state.actualSize);
   const resizeCanvasInStore = useEditorStore((state) => state.resizeCanvas);
+  const addGuide = useEditorStore((state) => state.addGuide);
+  const moveGuide = useEditorStore((state) => state.moveGuide);
+  const deleteGuide = useEditorStore((state) => state.deleteGuide);
   const setCanvasSize = useEditorStore((state) => state.setCanvasSize);
   const setCursor = useEditorStore((state) => state.setCursor);
   const setResourceBridge = useEditorStore((state) => state.setResourceBridge);
@@ -1066,6 +1161,8 @@ export function CanvasView() {
   const commitCompletedDocumentResourceCommand = useEditorStore((state) => state.commitCompletedDocumentResourceCommand);
   const markDocumentDirty = useEditorStore((state) => state.markDocumentDirty);
   const [interaction, setInteraction] = useState<CanvasInteraction>(null);
+  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
@@ -1118,8 +1215,17 @@ export function CanvasView() {
   useEffect(() => {
     cloneSourceRef.current = null;
     cloneAlignedOffsetRef.current = null;
+    guideDragRef.current = null;
+    setGuideDraft(null);
+    setSelectedGuideId(null);
     disposeAbandonedStrokeBackups();
   }, [document?.id]);
+
+  useEffect(() => {
+    if (selectedGuideId && !document?.guides.some((guide) => guide.id === selectedGuideId)) {
+      setSelectedGuideId(null);
+    }
+  }, [document?.guides, selectedGuideId]);
 
   useEffect(() => {
     cloneAlignedOffsetRef.current = null;
@@ -1511,6 +1617,55 @@ export function CanvasView() {
       context.stroke();
     };
 
+    const drawGuides = () => {
+      if (!document || !showGuides) {
+        return;
+      }
+
+      const documentLeft = viewport.panX;
+      const documentTop = viewport.panY;
+      const documentWidth = document.width * viewport.zoom;
+      const documentHeight = document.height * viewport.zoom;
+
+      if (
+        documentLeft >= canvasSize.width ||
+        documentTop >= canvasSize.height ||
+        documentLeft + documentWidth <= 0 ||
+        documentTop + documentHeight <= 0
+      ) {
+        return;
+      }
+
+      context.save();
+      context.beginPath();
+      context.rect(documentLeft, documentTop, documentWidth, documentHeight);
+      context.clip();
+      context.setLineDash([]);
+      context.lineWidth = 1;
+
+      for (const guide of guidesWithDraft(document.guides, guideDraft)) {
+        const active = guide.id === selectedGuideId || guide.id === CANVAS_GUIDE_DRAFT_ID || guide.id === guideDraft?.guideId;
+        const position = Math.round(
+          (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
+        ) + 0.5;
+
+        context.strokeStyle = active ? '#7aa8ff' : '#3b82f6';
+        context.beginPath();
+
+        if (guide.orientation === 'vertical') {
+          context.moveTo(position, documentTop);
+          context.lineTo(position, documentTop + documentHeight);
+        } else {
+          context.moveTo(documentLeft, position);
+          context.lineTo(documentLeft + documentWidth, position);
+        }
+
+        context.stroke();
+      }
+
+      context.restore();
+    };
+
     const drawPickerSampleFootprint = () => {
       const cursor = brushCursorRef.current;
 
@@ -1644,6 +1799,7 @@ export function CanvasView() {
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
 
       drawPixelGrid();
+      drawGuides();
       drawPickerSampleFootprint();
 
       if (document?.selection?.bounds) {
@@ -1878,7 +2034,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, interaction, lastPickedColor, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, viewport]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, viewport]);
 
   useEffect(() => {
     const compositor = compositorRef.current;
@@ -2548,69 +2704,126 @@ export function CanvasView() {
   // busy label, yields two frames so the overlay actually renders, then runs the op.
   // A timeout fallback guarantees the op still runs if rAF is paused (backgrounded
   // tab), where the invisible spinner does not matter.
-  const deferHeavyWorkRef = useRef<{ frame: number | null; timer: number | null }>({ frame: null, timer: null });
-  const deferHeavyWork = useCallback((label: string, work: () => void) => {
+  const deferHeavyWorkRef = useRef(new Set<{
+    firstFrame: number | null;
+    label: string;
+    reject: (reason?: unknown) => void;
+    resolve: () => void;
+    secondFrame: number | null;
+    settled: boolean;
+    timer: number | null;
+  }>());
+  const deferHeavyWork = useCallback((label: string, work: () => void): Promise<void> => new Promise((resolve, reject) => {
     setBusyLabel(label);
-    let ran = false;
-    const run = () => {
-      if (ran) {
-        return;
+
+    const pending = {
+      firstFrame: null as number | null,
+      label,
+      reject,
+      resolve,
+      secondFrame: null as number | null,
+      settled: false,
+      timer: null as number | null,
+    };
+    const cancelTimers = () => {
+      if (pending.firstFrame !== null) {
+        window.cancelAnimationFrame(pending.firstFrame);
+        pending.firstFrame = null;
       }
-      ran = true;
-      if (deferHeavyWorkRef.current.timer !== null) {
-        window.clearTimeout(deferHeavyWorkRef.current.timer);
+      if (pending.secondFrame !== null) {
+        window.cancelAnimationFrame(pending.secondFrame);
+        pending.secondFrame = null;
       }
-      deferHeavyWorkRef.current.frame = null;
-      deferHeavyWorkRef.current.timer = null;
-      try {
-        work();
-      } finally {
-        setBusyLabel(null);
+      if (pending.timer !== null) {
+        window.clearTimeout(pending.timer);
+        pending.timer = null;
       }
     };
-    deferHeavyWorkRef.current.frame = requestAnimationFrame(() => requestAnimationFrame(run));
-    deferHeavyWorkRef.current.timer = window.setTimeout(run, 250);
-  }, []);
+    const finishBusyState = () => {
+      deferHeavyWorkRef.current.delete(pending);
+      const remaining = Array.from(deferHeavyWorkRef.current);
+      setBusyLabel(remaining[remaining.length - 1]?.label ?? null);
+    };
+    const run = () => {
+      if (pending.settled) {
+        return;
+      }
+
+      pending.settled = true;
+      cancelTimers();
+
+      try {
+        work();
+        resolve();
+      } catch (error) {
+        reject(error);
+      } finally {
+        finishBusyState();
+      }
+    };
+
+    deferHeavyWorkRef.current.add(pending);
+    pending.firstFrame = window.requestAnimationFrame(() => {
+      pending.firstFrame = null;
+      pending.secondFrame = window.requestAnimationFrame(run);
+    });
+    pending.timer = window.setTimeout(run, 250);
+  }), []);
 
   useEffect(() => () => {
-    if (deferHeavyWorkRef.current.frame !== null) {
-      window.cancelAnimationFrame(deferHeavyWorkRef.current.frame);
+    for (const pending of deferHeavyWorkRef.current) {
+      if (pending.firstFrame !== null) {
+        window.cancelAnimationFrame(pending.firstFrame);
+      }
+      if (pending.secondFrame !== null) {
+        window.cancelAnimationFrame(pending.secondFrame);
+      }
+      if (pending.timer !== null) {
+        window.clearTimeout(pending.timer);
+      }
+
+      pending.settled = true;
+      pending.reject(new Error('Canvas work was cancelled because the editor view closed.'));
     }
-    if (deferHeavyWorkRef.current.timer !== null) {
-      window.clearTimeout(deferHeavyWorkRef.current.timer);
-    }
+
+    deferHeavyWorkRef.current.clear();
   }, []);
 
   const runSelectionFill = useCallback(
-    (
+    async (
       config: RegionFillConfig,
       fill: RegionFillFn,
       label: string,
       messages: { noLayer: string; noSelection: string; success: string },
-    ) => {
+    ): Promise<CanvasActionOutcome> => {
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
+      const revisionBefore = currentDocument?.revision ?? null;
 
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         showToast(messages.noLayer, 'error');
-        return;
+        return canvasActionNoOp(messages.noLayer, revisionBefore);
       }
       const selection = currentDocument.selection;
       if (!selection?.bounds) {
         showToast(messages.noSelection, 'info');
-        return;
+        return canvasActionNoOp(messages.noSelection, revisionBefore);
       }
       const sourcePixels = compositor.readLayerPixelsSrgb(layer);
       if (!sourcePixels) {
-        showToast('Could not read the active layer.', 'error');
-        return;
+        const reason = 'Could not read the active layer.';
+        showToast(reason, 'error');
+        return canvasActionNoOp(reason, revisionBefore);
       }
 
-      deferHeavyWork(label, () => {
+      let noOpReason: string | null = null;
+
+      await deferHeavyWork(label, () => {
         const result = fillSelectionRegion(layer, sourcePixels, selection, config, fill);
         if ('skip' in result) {
           showToast(result.skip.message, result.skip.tone);
+          noOpReason = result.skip.message;
           return;
         }
 
@@ -2629,12 +2842,16 @@ export function CanvasView() {
         );
         showToast(messages.success, 'success');
       });
+
+      return noOpReason
+        ? canvasActionNoOp(noOpReason, revisionBefore)
+        : canvasActionApplied(label, revisionBefore);
     },
     [commitCompletedResourceCommand, deferHeavyWork, showToast],
   );
 
   const contentAwareFill = useCallback(() => {
-    runSelectionFill(
+    return runSelectionFill(
       // Source margin scales with the hole so PatchMatch has enough surrounding
       // texture; bounded since the region is capped to 384px before search.
       { margin: (w, h) => Math.min(256, Math.max(24, Math.round(0.6 * Math.max(w, h)))), cap: 384 },
@@ -2649,7 +2866,7 @@ export function CanvasView() {
   }, [runSelectionFill]);
 
   const smoothFill = useCallback(() => {
-    runSelectionFill(
+    return runSelectionFill(
       // Laplace only needs the immediate boundary, so a small margin suffices.
       { margin: () => 24, cap: 256 },
       (region, holeMask) => solveLaplaceFill(region, holeMask),
@@ -2663,22 +2880,29 @@ export function CanvasView() {
   }, [runSelectionFill]);
 
   const runWholeLayerPixelOp = useCallback(
-    (process: (img: CarveImage) => CarveImage, label: string, successMsg: string, noLayerMsg: string) => {
+    async (
+      process: (img: CarveImage) => CarveImage,
+      label: string,
+      successMsg: string,
+      noLayerMsg: string,
+    ): Promise<CanvasActionOutcome> => {
       const compositor = compositorRef.current;
       const { document: currentDocument, resourceBridge } = useEditorStore.getState();
       const layer = activeRasterLayer(currentDocument);
+      const revisionBefore = currentDocument?.revision ?? null;
 
       if (!compositor || !currentDocument || !resourceBridge || !layer) {
         showToast(noLayerMsg, 'error');
-        return;
+        return canvasActionNoOp(noLayerMsg, revisionBefore);
       }
       const sourcePixels = compositor.readLayerPixelsSrgb(layer);
       if (!sourcePixels) {
-        showToast('Could not read the active layer.', 'error');
-        return;
+        const reason = 'Could not read the active layer.';
+        showToast(reason, 'error');
+        return canvasActionNoOp(reason, revisionBefore);
       }
 
-      deferHeavyWork(label, () => {
+      await deferHeavyWork(label, () => {
         const result = process({
           width: sourcePixels.width,
           height: sourcePixels.height,
@@ -2701,12 +2925,14 @@ export function CanvasView() {
         );
         showToast(successMsg, 'success');
       });
+
+      return canvasActionApplied(label, revisionBefore);
     },
     [commitCompletedResourceCommand, deferHeavyWork, showToast],
   );
 
   const adaptiveEqualize = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => clahe(img, { tilesX: 8, tilesY: 8, clipLimit: 2.5 }),
       'Adaptive equalize',
       'Adaptive contrast applied',
@@ -2715,7 +2941,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const dehazeImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => dehaze(img, { patchRadius: 7, omega: 0.95, smoothRadius: 12 }),
       'Dehaze',
       'Dehaze applied',
@@ -2724,7 +2950,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const surfaceBlur = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => bilateral(img, { radius: 4, rangeSigma: 30 }),
       'Surface blur',
       'Surface blur applied',
@@ -2733,7 +2959,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const pixelSortImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => pixelSort(img, { direction: 'horizontal', low: 60, high: 200, ascending: true }),
       'Pixel sort',
       'Pixel sort applied',
@@ -2742,7 +2968,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const quantizeColors = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => medianCut(img, { colors: 16 }).image,
       'Quantize colors',
       'Quantized to a 16-color palette',
@@ -2751,7 +2977,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const ditherImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => floydSteinbergDither(img, { colors: 16 }),
       'Floyd–Steinberg dither',
       'Floyd–Steinberg dither applied',
@@ -2760,7 +2986,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const superpixelMosaic = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 }),
       'Superpixel mosaic',
       'Superpixel mosaic applied',
@@ -2769,7 +2995,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const lowPolyImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => lowPoly(img, { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
       'Low poly',
       'Low poly applied',
@@ -2778,7 +3004,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const inkSketch = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => xdog(img, { sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
       'Ink sketch',
       'Ink sketch (XDoG) applied',
@@ -2787,7 +3013,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const denoiseImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => nonLocalMeans(img, { patchRadius: 2, searchRadius: 5, h: 32 }),
       'Non-local means denoise',
       'Denoise applied',
@@ -2796,7 +3022,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const retinexImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => multiScaleRetinex(img, { scales: [15, 80, 250], alpha: 125, beta: 46, clip: 1 }),
       'Retinex',
       'Retinex (MSRCR) applied',
@@ -2805,7 +3031,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const anisotropicSmooth = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => anisotropicDiffusion(img, { iterations: 15, kappa: 20, lambda: 0.2 }),
       'Anisotropic diffusion',
       'Edge-preserving smoothing applied',
@@ -2814,7 +3040,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const stippleImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => stipple(img, { workingEdge: 360, density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
       'Stipple',
       'Stipple (weighted Voronoi) applied',
@@ -2823,7 +3049,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const oilPaintImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => anisotropicKuwahara(img, { radius: 6, tensorRadius: 2, anisotropy: 2 }),
       'Anisotropic Kuwahara',
       'Painterly (anisotropic Kuwahara) applied',
@@ -2832,7 +3058,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const halftoneImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => halftoneCmyk(img, { cellSize: 6 }),
       'CMYK halftone',
       'CMYK halftone applied',
@@ -2841,7 +3067,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const cannyEdges = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => canny(img, { sigma: 1.2, highPercentile: 0.7, lowRatio: 0.4 }),
       'Canny edges',
       'Canny edge detection applied',
@@ -2850,7 +3076,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const generateNormalMap = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => normalMap(img, { strength: 2 }),
       'Normal map',
       'Normal map generated',
@@ -2859,7 +3085,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const tvDenoise = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => totalVariationDenoise(img, { lambda: 14, iterations: 40 }),
       'Total variation denoise',
       'Total-variation denoise applied',
@@ -2868,7 +3094,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const crosshatchImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => crosshatch(img, { spacing: 5, lineWidth: 1.2 }),
       'Crosshatch',
       'Crosshatch sketch applied',
@@ -2877,7 +3103,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const medianDenoise = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => medianFilter(img, { radius: 1 }),
       'Median filter',
       'Median filter applied',
@@ -2886,7 +3112,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const pixelArtImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => pixelArt(img, { targetSize: 128, colors: 24 }),
       'Pixel art',
       'Pixel art applied',
@@ -2895,7 +3121,7 @@ export function CanvasView() {
   }, [runWholeLayerPixelOp]);
 
   const equalizeImage = useCallback(() => {
-    runWholeLayerPixelOp(
+    return runWholeLayerPixelOp(
       (img) => equalize(img),
       'Equalize',
       'Histogram equalization applied',
@@ -2903,14 +3129,16 @@ export function CanvasView() {
     );
   }, [runWholeLayerPixelOp]);
 
-  const matchColorToBelow = useCallback(() => {
+  const matchColorToBelow = useCallback(async (): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
     const { document: currentDocument, resourceBridge } = useEditorStore.getState();
     const layer = activeRasterLayer(currentDocument);
+    const revisionBefore = currentDocument?.revision ?? null;
 
     if (!compositor || !currentDocument || !resourceBridge || !layer) {
-      showToast('Select an unlocked raster layer to match.', 'error');
-      return;
+      const reason = 'Select an unlocked raster layer to match.';
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, revisionBefore);
     }
 
     // Nearest raster sibling below the active layer is the colour reference.
@@ -2924,15 +3152,17 @@ export function CanvasView() {
       }
     }
     if (!reference) {
-      showToast('No raster layer below to match colour from.', 'info');
-      return;
+      const reason = 'No raster layer below to match colour from.';
+      showToast(reason, 'info');
+      return canvasActionNoOp(reason, revisionBefore);
     }
 
     const targetPixels = compositor.readLayerPixelsSrgb(layer);
     const refPixels = compositor.readLayerPixelsSrgb(reference);
     if (!targetPixels || !refPixels) {
-      showToast('Could not read the layers.', 'error');
-      return;
+      const reason = 'Could not read the layers.';
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, revisionBefore);
     }
 
     const result = matchColor(
@@ -2956,6 +3186,7 @@ export function CanvasView() {
       layer.size.w * layer.size.h * 8 * 2,
     );
     showToast(`Matched colour to ${reference.name}`, 'success');
+    return canvasActionApplied('Match color', revisionBefore);
   }, [commitCompletedResourceCommand, showToast]);
 
   const pasteImageFromClipboard = useCallback(async () => {
@@ -3070,6 +3301,11 @@ export function CanvasView() {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
         width: safeWidth,
         height: safeHeight,
+        guides: scaleGuides(
+          currentDocument.guides,
+          { width: currentDocument.width, height: currentDocument.height },
+          { width: safeWidth, height: safeHeight },
+        ),
         selection: null,
       };
 
@@ -3139,6 +3375,11 @@ export function CanvasView() {
           ...replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id),
           width: safeWidth,
           height: safeHeight,
+          guides: scaleGuides(
+            currentDocument.guides,
+            { width: currentDocument.width, height: currentDocument.height },
+            { width: safeWidth, height: safeHeight },
+          ),
         };
 
         commitCompletedDocumentResourceCommand(
@@ -3154,16 +3395,20 @@ export function CanvasView() {
     [commitCompletedDocumentResourceCommand, deferHeavyWork, showToast],
   );
 
-  const extractImagePalette = useCallback(() => {
+  const extractImagePalette = useCallback(async (): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
+    const revisionBefore = currentDocument?.revision ?? null;
 
     if (!compositor || !currentDocument) {
-      showToast('Open an image to extract a palette.', 'error');
-      return;
+      const reason = 'Open an image to extract a palette.';
+      showToast(reason, 'error');
+      return canvasActionNoOp(reason, revisionBefore, 'workspace');
     }
 
-    deferHeavyWork('Extract palette', () => {
+    let noOpReason: string | null = null;
+
+    await deferHeavyWork('Extract palette', () => {
       compositor.invalidate();
       const composite = compositor.readCompositePixelsSrgb(currentDocument);
       const { palette } = medianCut(
@@ -3176,7 +3421,8 @@ export function CanvasView() {
       );
 
       if (palette.length === 0) {
-        showToast('This image has no opaque pixels to sample.', 'info');
+        noOpReason = 'This image has no opaque pixels to sample.';
+        showToast(noOpReason, 'info');
         return;
       }
 
@@ -3186,6 +3432,10 @@ export function CanvasView() {
       useEditorStore.getState().addSavedColors(hexes);
       showToast('Extracted ' + hexes.length.toString() + ' colors to swatches', 'success');
     });
+
+    return noOpReason
+      ? canvasActionNoOp(noOpReason, revisionBefore, 'workspace')
+      : canvasActionApplied('Extract palette', revisionBefore, 'workspace');
   }, [deferHeavyWork, showToast]);
 
   const cropToSelection = useCallback(() => {
@@ -4265,6 +4515,12 @@ export function CanvasView() {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
         width: Math.max(1, Math.round(crop.w)),
         height: Math.max(1, Math.round(crop.h)),
+        guides: cropGuides(currentDocument.guides, {
+          x: crop.x,
+          y: crop.y,
+          w: Math.max(1, Math.round(crop.w)),
+          h: Math.max(1, Math.round(crop.h)),
+        }),
         selection: null,
       };
       commitCompletedDocumentResourceCommand(
@@ -4384,6 +4640,24 @@ export function CanvasView() {
     [commitDocumentChange, previewDocument],
   );
 
+  const startGuideDrag = (
+    pointerId: number,
+    orientation: GuideOrientation,
+    point: LocalPoint,
+    guideId: string | null,
+  ) => {
+    const draft: GuideDragSession = {
+      guideId,
+      orientation,
+      pointerId,
+      point,
+      position: guideCoordinate(point, orientation),
+    };
+    guideDragRef.current = draft;
+    setGuideDraft(draft);
+    setSelectedGuideId(guideId);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!document) {
       return;
@@ -4391,6 +4665,48 @@ export function CanvasView() {
 
     const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
     const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+
+    if (event.button === 0 && !spacePressedRef.current) {
+      const rulerOrientation = showRulers && showGuides
+        ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
+          ? 'horizontal'
+          : point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT
+            ? 'vertical'
+            : null
+        : null;
+
+      if (rulerOrientation) {
+        startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      const pointerTarget = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-canvas-guide-id]')
+        : null;
+      const targetedGuide = pointerTarget?.dataset.canvasGuideId
+        ? document.guides.find((guide) => guide.id === pointerTarget.dataset.canvasGuideId) ?? null
+        : docPoint.x >= 0 && docPoint.y >= 0 && docPoint.x <= document.width && docPoint.y <= document.height
+          ? nearestGuideAtPoint(document.guides, docPoint, viewport.zoom)
+          : null;
+
+      if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
+        pointerTarget?.focus();
+        startGuideDrag(
+          event.pointerId,
+          targetedGuide.orientation,
+          docPoint,
+          targetedGuide.id,
+        );
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      setSelectedGuideId(null);
+    }
 
     if (shouldPan) {
       panRef.current = {
@@ -4405,8 +4721,6 @@ export function CanvasView() {
       event.preventDefault();
       return;
     }
-
-    const docPoint = screenToDocument(point);
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       const cropRect = clampRectToDocument(interaction.rect, document);
@@ -4624,6 +4938,21 @@ export function CanvasView() {
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     const point = getLocalPoint(event.clientX, event.clientY);
+    const guideDrag = guideDragRef.current;
+
+    if (guideDrag && guideDrag.pointerId === event.pointerId) {
+      const docPoint = screenToDocument(point);
+      const nextDraft = {
+        ...guideDrag,
+        point: docPoint,
+        position: guideCoordinate(docPoint, guideDrag.orientation),
+      };
+      guideDragRef.current = nextDraft;
+      setGuideDraft(nextDraft);
+      event.preventDefault();
+      return;
+    }
+
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
@@ -4666,15 +4995,39 @@ export function CanvasView() {
     if (move && move.pointerId === event.pointerId && document) {
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
+      let lockHorizontalPosition = false;
+      let lockVerticalPosition = false;
       // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
       if (event.shiftKey) {
         if (Math.abs(dx) >= Math.abs(dy)) {
           dy = 0;
+          lockVerticalPosition = true;
         } else {
           dx = 0;
+          lockHorizontalPosition = true;
         }
       }
-      previewDocument(updateLayerOffset(move.before, move.layerId, { x: move.offset.x + dx, y: move.offset.y + dy }));
+
+      const rawOffset = { x: move.offset.x + dx, y: move.offset.y + dy };
+      const movingLayer = move.before.layers.find((layer) => layer.id === move.layerId) ?? null;
+      let nextOffset = rawOffset;
+
+      if (movingLayer && showGuides && snapToGuides && !event.altKey) {
+        const snapped = snapLayerOffsetToGuides(
+          rawOffset,
+          movingLayer.size,
+          move.before.guides,
+          viewport.zoom,
+          DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+          movingLayer.rotation,
+        ).offset;
+        nextOffset = {
+          x: lockHorizontalPosition ? rawOffset.x : snapped.x,
+          y: lockVerticalPosition ? rawOffset.y : snapped.y,
+        };
+      }
+
+      previewDocument(updateLayerOffset(move.before, move.layerId, nextOffset));
       event.preventDefault();
       return;
     }
@@ -4763,6 +5116,43 @@ export function CanvasView() {
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>) => {
+    const guideDrag = guideDragRef.current;
+
+    if (guideDrag && guideDrag.pointerId === event.pointerId) {
+      guideDragRef.current = null;
+      setGuideDraft(null);
+
+      const currentDocument = useEditorStore.getState().document;
+      const cancelled = event.type === 'pointercancel';
+      const insideDocument = Boolean(
+        currentDocument &&
+        guideDrag.point.x >= 0 &&
+        guideDrag.point.y >= 0 &&
+        guideDrag.point.x <= currentDocument.width &&
+        guideDrag.point.y <= currentDocument.height &&
+        guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
+      );
+
+      if (!cancelled && currentDocument) {
+        if (guideDrag.guideId === null) {
+          setSelectedGuideId(insideDocument ? addGuide(guideDrag.orientation, guideDrag.position) : null);
+        } else if (!insideDocument) {
+          deleteGuide(guideDrag.guideId);
+          setSelectedGuideId(null);
+        } else {
+          moveGuide(guideDrag.guideId, guideDrag.position);
+          setSelectedGuideId(guideDrag.guideId);
+        }
+      }
+
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      event.preventDefault();
+      return;
+    }
+
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
@@ -4852,6 +5242,39 @@ export function CanvasView() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) {
         return;
+      }
+
+      if (selectedGuideId) {
+        const currentDocument = useEditorStore.getState().document;
+        const guide = currentDocument?.guides.find((candidate) => candidate.id === selectedGuideId) ?? null;
+
+        if (!currentDocument || !guide) {
+          setSelectedGuideId(null);
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+          deleteGuide(guide.id);
+          setSelectedGuideId(null);
+          event.preventDefault();
+          return;
+        } else if (event.key === 'Escape') {
+          setSelectedGuideId(null);
+          event.preventDefault();
+          return;
+        } else {
+          const direction = guide.orientation === 'vertical'
+            ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+            : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+
+          if (direction !== 0) {
+            const nextPosition = guide.position + direction * (event.shiftKey ? 10 : 1);
+
+            if (guidePositionInBounds(guide.orientation, nextPosition, currentDocument)) {
+              moveGuide(guide.id, nextPosition);
+            }
+
+            event.preventDefault();
+            return;
+          }
+        }
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
@@ -4945,7 +5368,7 @@ export function CanvasView() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, interaction, previewDocument, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -4962,21 +5385,23 @@ export function CanvasView() {
 
   const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
-  const cursorClass = isPanning
-    ? 'cursor-grabbing'
-    : activeTool === 'hand' || spacePanning
-      ? 'cursor-grab'
-      : activeCropCursorClass
-        ? activeCropCursorClass
-        : activeTool === 'move' || activeTool === 'transform'
-          ? 'cursor-move'
-          : activeTool === 'zoom'
-            ? 'cursor-zoom-tool'
-            : activeTool === 'picker'
-              ? 'cursor-picker-tool'
-              : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
-                ? 'cursor-crosshair'
-                : 'cursor-default';
+  const cursorClass = guideDraft
+    ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
+    : isPanning
+      ? 'cursor-grabbing'
+      : activeTool === 'hand' || spacePanning
+        ? 'cursor-grab'
+        : activeCropCursorClass
+          ? activeCropCursorClass
+          : activeTool === 'move' || activeTool === 'transform'
+            ? 'cursor-move'
+            : activeTool === 'zoom'
+              ? 'cursor-zoom-tool'
+              : activeTool === 'picker'
+                ? 'cursor-picker-tool'
+                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                  ? 'cursor-crosshair'
+                  : 'cursor-default';
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -4994,6 +5419,7 @@ export function CanvasView() {
       })
     : [];
   const selectionBounds = document?.selection?.bounds ?? null;
+  const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
   const hasDocument = Boolean(document);
   const recentPreview = recentFiles.slice(0, 3);
   const emptyNewMeta = emptyCanvasActionMeta('new');
@@ -5074,6 +5500,7 @@ export function CanvasView() {
 
   return (
     <section
+      aria-describedby="canvas-guide-instructions"
       aria-label="Canvas workspace"
       className={`relative min-h-0 overflow-hidden bg-canvas ${cursorClass}`}
       id="canvas-workspace"
@@ -5112,8 +5539,54 @@ export function CanvasView() {
       onWheel={onWheel}
       ref={containerRef}
     >
+      <p className="sr-only" id="canvas-guide-instructions">
+        When rulers and guides are visible, drag from the top ruler for a horizontal guide or the left ruler for a vertical guide. Use the Move tool to drag an existing guide. Focus a guide to nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while moving a layer to bypass guide snapping.
+      </p>
+      <div aria-live="polite" className="sr-only">
+        {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}
+      </div>
       <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      {document && showGuides ? document.guides.map((guide) => {
+        const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
+        const documentLeft = viewport.panX;
+        const documentTop = viewport.panY;
+        const documentRight = documentLeft + document.width * viewport.zoom;
+        const documentBottom = documentTop + document.height * viewport.zoom;
+        const crossStart = guide.orientation === 'vertical'
+          ? Math.max(0, documentTop)
+          : Math.max(0, documentLeft);
+        const crossEnd = guide.orientation === 'vertical'
+          ? Math.min(canvasSize.height, documentBottom)
+          : Math.min(canvasSize.width, documentRight);
+
+        if (crossEnd <= crossStart) {
+          return null;
+        }
+
+        const screenPosition = (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + position * viewport.zoom;
+        const vertical = guide.orientation === 'vertical';
+
+        return (
+          <button
+            aria-describedby="canvas-guide-instructions"
+            aria-keyshortcuts={vertical ? 'ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Delete' : 'ArrowUp ArrowDown Shift+ArrowUp Shift+ArrowDown Delete'}
+            aria-label={guideAccessibleLabel({ ...guide, position })}
+            className={vertical
+              ? 'absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 outline-none'
+              : 'absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 outline-none'}
+            data-canvas-guide-id={guide.id}
+            key={guide.id}
+            onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
+            onFocus={() => setSelectedGuideId(guide.id)}
+            style={vertical
+              ? { height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
+              : { height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
+            title={guideAccessibleLabel({ ...guide, position })}
+            type="button"
+          />
+        );
+      }) : null}
       <PerfHud />
       {cropPreview && cropActionPosition ? (
         <div

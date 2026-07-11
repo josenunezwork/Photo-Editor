@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1574_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1655_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -122,7 +122,7 @@ estimated working-set size, so regressions are visible while you edit.
   watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
   and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live
   `window.gimpshopAutomation` API, DOM event bridge, preflight status snapshots, one-command agent canvas-and-recipe runs, schema/tool manifest, agent playbook, visible bridge self-test,
-  direct task-pack run commands, creative-brief planning, a live OpenAI AI Edit harness with browser/Agent Command transport, optional visible-canvas image context, and a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
+  direct task-pack run commands, creative-brief planning, a live OpenAI AI Edit harness with browser/Agent Command transport, optional visible-canvas image context, a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, and live `list` / `preview` / guarded `run` editor-command tools that expose menus, tools, tool options, and presets through stable semantic ids. Promise-returning edits are awaited and explicit no-op receipts stop a run before later exports. The toolkit also includes a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
   `npm run automation:validate` gives LLM/operator loops an offline preflight for generated recipes, commands, job sheets, creative briefs, and the shipped manifest contract.
   Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key OpenAI AI Edit proof, then use `run-openai-edit` after a session key is present for live provider edits.
 - **54 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
@@ -132,8 +132,11 @@ estimated working-set size, so regressions are visible while you edit.
   reorder, alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,
   Type Style presets, live Text/HTML/CSS/SVG handoff preview, menu/palette/context text handoff, and layer-position CSS/HTML handoff, layer-bounds
   and text-to-selection combine workflows, rasterize workflows, search/filter, and a visible stack composition readout.
+- **Ruler guides** — persistent horizontal/vertical guides dragged from live rulers, exact-position dialog, keyboard
+  nudge/delete, move-tool displayed-edge/center snapping (including rotated layers) with Alt bypass, undo/redo, project round-trip, and geometry-aware
+  transforms across scale, content-aware scale, crop, canvas resize, flip, and rotation.
 - **8 layer styles** — drop/inner shadow, outer/inner glow, bevel & emboss, stroke, color & gradient
-  overlay — rendered in the compositor, with 10 one-click presets.
+  overlay — rendered in the compositor, with 11 one-click presets.
 - **Tools** — brush/pencil/eraser (GIMP dab engine), **Liquify** (GPU forward-warp: push/grow/shrink/
   twirl), clone stamp, bucket, gradient, marquee/lasso/wand selections, crop (with live editable
   preview), move, transform, color picker, zoom, hand.
@@ -299,7 +302,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **1574 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1655 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the

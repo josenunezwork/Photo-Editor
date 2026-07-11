@@ -12,6 +12,84 @@
   },
   {
     "type": "function",
+    "name": "gimpshop_list_editor_commands",
+    "description": "Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Optional title, group, or keyword search."
+        },
+        "group": {
+          "type": "string",
+          "description": "Optional exact command group such as Layer, View, Tools, or Presets."
+        },
+        "includeDisabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 60
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.list_editor_commands"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_preview_editor_command",
+    "description": "Dry-run one semantic editor command id and return its current availability and safety metadata without invoking it.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.preview_editor_command"
+  },
+  {
+    "type": "function",
+    "name": "gimpshop_run_editor_command",
+    "description": "Invoke one reviewed semantic editor command. Set allowUi only for commands that should open a visible dialog, and confirmed only after reviewing destructive or external side effects.",
+    "parameters": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowUi": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow a command that opens a visible dialog for human completion."
+        },
+        "confirmed": {
+          "type": "boolean",
+          "default": false,
+          "description": "Required for destructive or external side effects."
+        }
+      }
+    },
+    "x_gimpshopToolName": "gimpshop.run_editor_command"
+  },
+  {
+    "type": "function",
     "name": "gimpshop_get_creative_brief_example",
     "description": "Return a valid creative brief object that can be edited for a client, campaign, channel list, or recurring designer queue.",
     "parameters": {

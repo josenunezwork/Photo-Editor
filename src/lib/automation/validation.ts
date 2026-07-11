@@ -287,6 +287,18 @@ export function validateAutomationManifestContract(): AutomationValidationReport
     errors.push('LLM tool manifest must include gimpshop.get_status.');
   }
 
+  if (!AUTOMATION_LLM_TOOL_MANIFEST.tools.some((tool) => tool.name === 'gimpshop.list_editor_commands')) {
+    errors.push('LLM tool manifest must include gimpshop.list_editor_commands.');
+  }
+
+  if (!AUTOMATION_LLM_TOOL_MANIFEST.tools.some((tool) => tool.name === 'gimpshop.preview_editor_command')) {
+    errors.push('LLM tool manifest must include gimpshop.preview_editor_command.');
+  }
+
+  if (!AUTOMATION_LLM_TOOL_MANIFEST.tools.some((tool) => tool.name === 'gimpshop.run_editor_command')) {
+    errors.push('LLM tool manifest must include gimpshop.run_editor_command.');
+  }
+
   if (!AUTOMATION_LLM_TOOL_MANIFEST.tools.some((tool) => tool.name === 'gimpshop.list_task_packs')) {
     errors.push('LLM tool manifest must include gimpshop.list_task_packs.');
   }

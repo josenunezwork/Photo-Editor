@@ -1,4 +1,5 @@
 import { createId, createRasterLayer, type Layer, type LayerColorLabel } from './Layer';
+import type { Guide } from './Guide';
 import type { Selection } from './Selection';
 
 export interface Document {
@@ -7,6 +8,7 @@ export interface Document {
   width: number;
   height: number;
   dpi: number;
+  guides: Guide[];
   layers: Layer[];
   activeLayerId: string | null;
   selection: Selection | null;
@@ -19,6 +21,7 @@ export interface CreateDocumentOptions {
   width: number;
   height: number;
   dpi?: number;
+  guides?: Guide[];
   layers?: Layer[];
   activeLayerId?: string | null;
 }
@@ -29,6 +32,7 @@ export function createDocument({
   width,
   height,
   dpi = 72,
+  guides = [],
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
 }: CreateDocumentOptions): Document {
@@ -38,6 +42,7 @@ export function createDocument({
     width,
     height,
     dpi,
+    guides: [...guides],
     layers,
     activeLayerId,
     selection: null,

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
+import { editorCommandAutomationMeta } from '@/lib/automation/editorCommands';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
@@ -13,6 +14,7 @@ import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/l
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
 import { historySummaryPayload } from '@/lib/historySummary';
+import { guidePositionInBounds } from '@/lib/guides';
 import {
   KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
@@ -45,6 +47,7 @@ import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { activeLayerStatusCopyText, duplicateLayerSetupSummary, newGroupSetupSummary, newLayerSetupSummary, renameLayerSetupSummary } from '@/lib/layerMeta';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
+import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
@@ -75,6 +78,7 @@ import { workspaceResetSummary } from '@/lib/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
+import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, Dropdown, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
@@ -160,6 +164,18 @@ const selectionAdjustDefaults: Record<SelectionAdjustKind, number> = {
 // Content-Aware Fill / Smooth Fill have a dedicated paletteDisabledReason branch
 // (they also require a raster layer), so they are intentionally not in this set.
 const selectionRequiredPaletteCommands = new Set(['Crop to Selection', 'Feather', 'Grow', 'Shrink', 'Border']);
+const visibleDialogCommandTitles = new Set([
+  'About GIMPshop Web',
+  'Apply Layer Mask',
+  'Clear History',
+  'Crop to Selection',
+  'Delete Layer',
+  'Delete Layer Mask',
+  'Flatten Image',
+  'Keyboard Shortcuts',
+  'Merge Down',
+  'Reset Workspace',
+]);
 
 function menuCommandTitle(item: DropdownItem): string {
   return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
@@ -212,6 +228,7 @@ function layerNameDraft(existingNames: string[], base: string): string {
 
 export function MenuBar() {
   const actions = useCanvasActions();
+  const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const recentFiles = useEditorStore((state) => state.recentFiles);
@@ -222,6 +239,8 @@ export function MenuBar() {
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const showRulers = useEditorStore((state) => state.showRulers);
+  const showGuides = useEditorStore((state) => state.showGuides);
+  const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const showPanels = useEditorStore((state) => state.showPanels);
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
@@ -298,6 +317,10 @@ export function MenuBar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const resetColors = useEditorStore((state) => state.resetColors);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
+  const toggleGuides = useEditorStore((state) => state.toggleGuides);
+  const toggleGuideSnapping = useEditorStore((state) => state.toggleGuideSnapping);
+  const addGuide = useEditorStore((state) => state.addGuide);
+  const clearGuides = useEditorStore((state) => state.clearGuides);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
   const togglePanels = useEditorStore((state) => state.togglePanels);
@@ -314,6 +337,9 @@ export function MenuBar() {
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
+  const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
+  const [newGuideOrientation, setNewGuideOrientation] = useState<GuideOrientation>('vertical');
+  const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
@@ -422,8 +448,8 @@ export function MenuBar() {
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ collapsedPanels, panelWidth, showPanels, showPerfHud, showPixelGrid, showRulers }),
-    [collapsedPanels, panelWidth, showPanels, showPerfHud, showPixelGrid, showRulers],
+    () => workspaceResetSummary({ collapsedPanels, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+    [collapsedPanels, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const pendingResetWorkspace = resetWorkspaceDialogOpen ? currentWorkspaceResetSummary : null;
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
@@ -489,6 +515,17 @@ export function MenuBar() {
   }, [document]);
 
   const openNewDialog = useCallback(() => setNewDialogOpen(true), []);
+  const openNewGuideDialog = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!currentDocument) {
+      return;
+    }
+
+    setNewGuideOrientation('vertical');
+    setNewGuidePosition(Math.round(currentDocument.width / 2));
+    setNewGuideDialogOpen(true);
+  }, []);
   const openExportDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
@@ -613,6 +650,8 @@ export function MenuBar() {
       showPerfHud: state.showPerfHud,
       showPixelGrid: state.showPixelGrid,
       showRulers: state.showRulers,
+      showGuides: state.showGuides,
+      snapToGuides: state.snapToGuides,
     })) {
       return;
     }
@@ -1114,6 +1153,8 @@ export function MenuBar() {
         showPixelGrid: state.showPixelGrid,
         showRulers: state.showRulers,
         showPerfHud: state.showPerfHud,
+        showGuides: state.showGuides,
+        snapToGuides: state.snapToGuides,
       },
     });
 
@@ -1259,6 +1300,8 @@ export function MenuBar() {
       showPixelGrid: state.showPixelGrid,
       showRulers: state.showRulers,
       showPerfHud: state.showPerfHud,
+      showGuides: state.showGuides,
+      snapToGuides: state.snapToGuides,
     });
 
     void copyTextToClipboard(payload.text)
@@ -1686,17 +1729,17 @@ export function MenuBar() {
       label: 'File',
       items: [
         { label: 'New...', shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
-        { label: 'Open...', shortcut: SHORTCUTS.open, onSelect: () => void actions?.openFilePicker() },
+        { label: 'Open...', shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
         { label: 'Place as Layer...', disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
-        { label: 'Try Sample', onSelect: () => void actions?.createSample() },
+        { label: 'Try Sample', onSelect: () => actions?.createSample() },
         ...sampleTourItems.map((item) => ({ label: item.commandTitle, onSelect: () => openSampleTourCommand(item) })),
         { label: 'Open Recent...', onSelect: () => setRecentDialogOpen(true) },
         { label: '-' },
-        { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
+        { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
-        { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => void actions?.quickExportPng() },
+        { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
         { label: 'Export As...', shortcut: SHORTCUTS.export, disabled: !hasDocument, onSelect: openExportDialog },
-        { label: 'Copy to Clipboard', disabled: !hasDocument, onSelect: () => void actions?.copyCompositeToClipboard() },
+        { label: 'Copy to Clipboard', disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
       ],
     },
     {
@@ -1710,9 +1753,9 @@ export function MenuBar() {
         { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: history.redoStack.length === 0, onSelect: redo },
         { label: 'Clear History', disabled: history.undoStack.length === 0 && history.redoStack.length === 0, onSelect: () => setClearHistoryDialogOpen(true) },
         { label: '-' },
-        { label: 'Cut Pixels', shortcut: SHORTCUTS.cut, disabled: !canCutPixels, onSelect: () => void actions?.cutPixelsToClipboard() },
-        { label: 'Copy Composite', shortcut: SHORTCUTS.copy, disabled: !hasDocument, onSelect: () => void actions?.copyCompositeToClipboard() },
-        { label: 'Paste / Place Image', shortcut: 'Cmd+V', onSelect: () => void actions?.pasteImageFromClipboard() },
+        { label: 'Cut Pixels', shortcut: SHORTCUTS.cut, disabled: !canCutPixels, onSelect: () => actions?.cutPixelsToClipboard() },
+        { label: 'Copy Composite', shortcut: SHORTCUTS.copy, disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
+        { label: 'Paste / Place Image', shortcut: 'Cmd+V', onSelect: () => actions?.pasteImageFromClipboard() },
         { label: 'Copy Editor Handoff Pack', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
         { label: 'Copy Automation Recipe Pack', onSelect: copyAutomationRecipePack },
         { label: 'Copy LLM Automation Prompt', onSelect: copyLlmAutomationPrompt },
@@ -2099,6 +2142,15 @@ export function MenuBar() {
         },
         { label: '-' },
         { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
+        { label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
+        { label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
+        { label: 'New Guide...', disabled: !hasDocument, onSelect: openNewGuideDialog },
+        {
+          label: 'Clear Guides',
+          disabled: !document || document.guides.length === 0,
+          disabledReason: !document ? 'Open or create a document first' : 'Add a guide before clearing guides',
+          onSelect: clearGuides,
+        },
         { label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
         { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
         { label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
@@ -2155,7 +2207,7 @@ export function MenuBar() {
   const paletteCommands: PaletteCommand[] = [];
 
   for (const menu of menusWithDisabledReasons) {
-    menu.items.forEach((item, index) => {
+    menu.items.forEach((item) => {
       const onSelect = item.onSelect;
 
       if (item.label === '-' || !onSelect) {
@@ -2164,8 +2216,13 @@ export function MenuBar() {
 
       const title = menuCommandTitle(item);
 
+      const automation = editorCommandAutomationMeta(menu.label, title, {
+        requiresInput: item.label.trim().endsWith('...') || visibleDialogCommandTitles.has(title),
+      });
+
       paletteCommands.push({
-        id: `menu:${menu.label}:${index}`,
+        automation,
+        id: automation.id,
         title,
         group: menu.label,
         shortcut: item.shortcut,
@@ -2230,6 +2287,12 @@ export function MenuBar() {
     });
   }
 
+  useLayoutEffect(() => {
+    commandRegistry.registerCommands(paletteCommands);
+
+    return () => commandRegistry.clearCommands(paletteCommands);
+  }, [commandRegistry, paletteCommands]);
+
   const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette);
   const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
@@ -2262,6 +2325,32 @@ export function MenuBar() {
   const submitContentAwareScale = () => {
     actions?.contentAwareScale({ width: casWidth, height: casHeight });
     setCasDialogOpen(false);
+  };
+
+  const submitNewGuide = () => {
+    if (!document || !guidePositionInBounds(newGuideOrientation, newGuidePosition, document)) {
+      actions?.showToast('Guide position must fall inside the canvas.', 'error');
+      return;
+    }
+
+    const duplicate = document.guides.some((guide) => (
+      guide.orientation === newGuideOrientation && Math.abs(guide.position - newGuidePosition) < 1e-6
+    ));
+
+    if (duplicate) {
+      actions?.showToast('A guide already exists at that position.', 'error');
+      return;
+    }
+
+    const guideId = addGuide(newGuideOrientation, newGuidePosition);
+
+    if (!guideId) {
+      actions?.showToast('The guide could not be added.', 'error');
+      return;
+    }
+
+    setNewGuideDialogOpen(false);
+    actions?.showToast('Added ' + newGuideOrientation + ' guide.', 'success');
   };
 
   const submitSelectionAdjust = () => {
@@ -2519,6 +2608,20 @@ export function MenuBar() {
         summaryLabel="Carved output"
         title="Content-Aware Scale"
         width={casWidth}
+      />
+      <NewGuideDialog
+        documentHeight={document?.height ?? null}
+        documentWidth={document?.width ?? null}
+        onOpenChange={setNewGuideDialogOpen}
+        onOrientationChange={(orientation) => {
+          setNewGuideOrientation(orientation);
+          setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
+        }}
+        onPositionChange={setNewGuidePosition}
+        onSubmit={submitNewGuide}
+        open={newGuideDialogOpen}
+        orientation={newGuideOrientation}
+        position={newGuidePosition}
       />
       <SelectionAdjustDialog
         documentHeight={document?.height ?? null}
@@ -3444,6 +3547,71 @@ function SizeFields({
       <NumberInput label="W" min={1} max={16384} onChange={(event) => onWidthChange(Math.max(1, Number(event.currentTarget.value)))} value={width} />
       <NumberInput label="H" min={1} max={16384} onChange={(event) => onHeightChange(Math.max(1, Number(event.currentTarget.value)))} value={height} />
     </div>
+  );
+}
+
+function NewGuideDialog({
+  documentHeight,
+  documentWidth,
+  onOpenChange,
+  onOrientationChange,
+  onPositionChange,
+  onSubmit,
+  open,
+  orientation,
+  position,
+}: {
+  documentHeight: number | null;
+  documentWidth: number | null;
+  onOpenChange: (open: boolean) => void;
+  onOrientationChange: (orientation: GuideOrientation) => void;
+  onPositionChange: (position: number) => void;
+  onSubmit: () => void;
+  open: boolean;
+  orientation: GuideOrientation;
+  position: number;
+}) {
+  const maximum = orientation === 'vertical' ? documentWidth : documentHeight;
+  const axisLabel = orientation === 'vertical' ? 'X position' : 'Y position';
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="New Guide">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Orientation</span>
+          <Select
+            label="Guide orientation"
+            onChange={(value) => onOrientationChange(value === 'horizontal' ? 'horizontal' : 'vertical')}
+            options={[
+              { value: 'vertical', label: 'Vertical' },
+              { value: 'horizontal', label: 'Horizontal' },
+            ]}
+            value={orientation}
+          />
+        </div>
+        <NumberInput
+          label={axisLabel}
+          max={maximum ?? 16384}
+          min={0}
+          onChange={(event) => onPositionChange(Math.max(0, Number(event.currentTarget.value)))}
+          value={position}
+        />
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          <div className="text-muted">Canvas guide</div>
+          <div className="numeric text-primary">
+            {orientation === 'vertical' ? 'Vertical at x = ' : 'Horizontal at y = '}
+            {Math.round(position).toString()} px
+          </div>
+        </div>
+        <DialogButtons actionLabel="Add Guide" disabled={maximum === null} onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
   );
 }
 

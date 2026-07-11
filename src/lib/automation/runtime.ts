@@ -1,4 +1,4 @@
-import type { CanvasActions, ExportRequest, SizeRequest } from '@/ui/canvas/CanvasActionsContext';
+import type { CanvasActionOutcome, CanvasActions, ExportRequest, SizeRequest } from '@/ui/canvas/CanvasActionsContext';
 
 import { exportExtension } from '@/lib/export/encode';
 
@@ -54,6 +54,7 @@ export interface AutomationStepRunResult {
   index: number;
   label: string;
   note?: string;
+  outcome?: CanvasActionOutcome;
   status: 'ran' | 'noted';
   type: AutomationRecipeStep['type'];
 }
@@ -96,7 +97,7 @@ function automationPhotoActionDefinition(actionId: AutomationPhotoActionId): (ty
   return action;
 }
 
-function runAutomationPhotoAction(actionId: AutomationPhotoActionId, runtime: AutomationRuntime): void {
+async function runAutomationPhotoAction(actionId: AutomationPhotoActionId, runtime: AutomationRuntime): Promise<CanvasActionOutcome> {
   if (!runtime.actions) {
     throw new Error('Canvas actions are not ready.');
   }
@@ -108,7 +109,18 @@ function runAutomationPhotoAction(actionId: AutomationPhotoActionId, runtime: Au
     throw new Error('Photo action is not ready: ' + action.label);
   }
 
-  runAction();
+  const outcome = await runAction();
+
+  const revisionDidNotChange = outcome.sideEffect === 'document'
+    && typeof outcome.documentRevisionBefore === 'number'
+    && typeof outcome.documentRevisionAfter === 'number'
+    && outcome.documentRevisionBefore === outcome.documentRevisionAfter;
+
+  if (outcome.status !== 'applied' || revisionDidNotChange) {
+    throw new Error(outcome.reason ?? (action.label + ' did not change the editor.'));
+  }
+
+  return outcome;
 }
 
 export function automationExportFileName(documentName: string, suffix: string, format: string): string {
@@ -123,10 +135,12 @@ async function runAutomationStep(
   index: number,
   runtime: AutomationRuntime,
 ): Promise<AutomationStepRunResult> {
+  let outcome: CanvasActionOutcome | undefined;
+
   if (step.type === 'apply-look-preset') {
     runtime.editor.applyLookPreset(step.presetId);
   } else if (step.type === 'apply-photo-action') {
-    runAutomationPhotoAction(step.action, runtime);
+    outcome = await runAutomationPhotoAction(step.action, runtime);
   } else if (step.type === 'apply-layer-style-preset') {
     runtime.editor.applyLayerStylePreset(step.presetId);
   } else if (step.type === 'apply-text-style-preset') {
@@ -207,6 +221,7 @@ async function runAutomationStep(
   return {
     index,
     label: automationRecipeStepLabel(step),
+    ...(outcome ? { outcome } : {}),
     status: 'ran',
     type: step.type,
   };

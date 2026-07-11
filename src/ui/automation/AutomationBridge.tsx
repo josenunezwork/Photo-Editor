@@ -49,6 +49,17 @@ import {
 import { openAiAutomationReadiness, type OpenAiAutomationReadiness } from '@/lib/automation/openaiReadiness';
 import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/status';
 import {
+  findAutomationEditorCommand,
+  executePreparedEditorCommand,
+  listAutomationEditorCommands,
+  prepareEditorCommandExecution,
+  type AutomationEditorCommand,
+  type AutomationEditorCommandCatalog,
+  type AutomationEditorCommandListRequest,
+  type AutomationEditorCommandRequest,
+  type AutomationEditorCommandRunRequest,
+} from '@/lib/automation/editorCommands';
+import {
   automationSourceImageFileFromDataUrl,
   automationSourceImageFileName,
   automationSourceImageMimeType,
@@ -65,6 +76,7 @@ import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResul
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 
 export interface GimpshopAutomationApi {
   version: string;
@@ -73,6 +85,15 @@ export interface GimpshopAutomationApi {
   createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
   deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
   getManifest: () => typeof AUTOMATION_LLM_TOOL_MANIFEST;
+  listEditorCommands: (request?: AutomationEditorCommandListRequest) => AutomationEditorCommandCatalog;
+  previewEditorCommand: (request: AutomationEditorCommandRequest) => { command: AutomationEditorCommand; status: AutomationEditorStatus };
+  runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
+    command: AutomationEditorCommand;
+    outcome: 'completed' | 'invoked' | 'opened-ui';
+    receipt: unknown;
+    status: AutomationEditorStatus;
+    statusBefore: AutomationEditorStatus;
+  }>;
   getOpenAiEditStatus: () => OpenAiAutomationReadiness;
   getPrompt: () => string;
   getStatus: () => AutomationEditorStatus;
@@ -148,6 +169,8 @@ function currentAutomationStatus(): AutomationEditorStatus {
     foregroundColor: state.foregroundColor,
     history: state.history,
     savedProjectName: state.savedProjectName,
+    showGuides: state.showGuides,
+    snapToGuides: state.snapToGuides,
     viewport: state.viewport,
   });
 }
@@ -253,6 +276,7 @@ function uninstallManifestElement(): void {
 
 export function AutomationBridge() {
   const actions = useCanvasActions();
+  const editorCommandRegistry = useEditorCommandRegistry();
   const applyLookPreset = useEditorStore((state) => state.applyPreset);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
@@ -290,13 +314,13 @@ export function AutomationBridge() {
     const api: GimpshopAutomationApi = {
       version: AUTOMATION_LLM_TOOL_MANIFEST.version,
       createAndRunRecipeJson: async (payload) => {
-        createAutomationDocument(payload.document);
-
         const parsed = parseAutomationRecipeJson(payload.json);
 
         if (!parsed.recipe) {
           throw new Error(parsed.errors.join('\n'));
         }
+
+        createAutomationDocument(payload.document);
 
         const result = await runAutomationRecipe(parsed.recipe, runtime, payload.variables ?? {});
 
@@ -305,13 +329,13 @@ export function AutomationBridge() {
         return result;
       },
       createAndRunRecipeJsonVariants: async (payload) => {
-        createAutomationDocument(payload.document);
-
         const parsed = parseAutomationRecipeJson(payload.json);
 
         if (!parsed.recipe) {
           throw new Error(parsed.errors.join('\n'));
         }
+
+        createAutomationDocument(payload.document);
 
         const result = await runAutomationVariantQueue(parsed.recipe, payload.jobs, runtime);
 
@@ -333,6 +357,34 @@ export function AutomationBridge() {
         return { deleted: true, ok: true };
       },
       getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
+      listEditorCommands: (request = {}) => listAutomationEditorCommands(editorCommandRegistry.getCommands(), request),
+      previewEditorCommand: (request) => {
+        const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
+
+        if (!found) {
+          throw new Error('Editor command "' + request.id + '" was not found. List commands before previewing.');
+        }
+
+        return { command: found.descriptor, status: currentAutomationStatus() };
+      },
+      runEditorCommand: async (request) => {
+        const prepared = prepareEditorCommandExecution(editorCommandRegistry.getCommands(), request);
+
+        if (!prepared.command || !prepared.descriptor) {
+          throw new Error(prepared.errors.join('\n'));
+        }
+
+        const statusBefore = currentAutomationStatus();
+        const execution = await executePreparedEditorCommand(prepared);
+
+        return {
+          command: prepared.descriptor,
+          outcome: prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked',
+          receipt: execution.result,
+          status: currentAutomationStatus(),
+          statusBefore,
+        };
+      },
       getOpenAiEditStatus: () => currentOpenAiEditStatus(actions),
       getPrompt: () => automationLlmPrompt(),
       getStatus: currentAutomationStatus,
@@ -677,6 +729,12 @@ export function AutomationBridge() {
             result = api.getPrompt();
           } else if (command.command === 'get-status') {
             result = api.getStatus();
+          } else if (command.command === 'list-editor-commands') {
+            result = api.listEditorCommands(command.request);
+          } else if (command.command === 'preview-editor-command') {
+            result = api.previewEditorCommand(command.request);
+          } else if (command.command === 'run-editor-command') {
+            result = await api.runEditorCommand(command.request);
           } else if (command.command === 'get-openai-edit-status') {
             result = api.getOpenAiEditStatus();
           } else if (command.command === 'get-creative-brief-example') {
@@ -734,7 +792,7 @@ export function AutomationBridge() {
         delete window.gimpshopAutomation;
       }
     };
-  }, [runtime]);
+  }, [editorCommandRegistry, runtime]);
 
   return null;
 }

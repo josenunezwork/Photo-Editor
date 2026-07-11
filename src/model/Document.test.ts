@@ -40,6 +40,7 @@ describe('createDocument', () => {
     expect(doc.width).toBe(800);
     expect(doc.height).toBe(600);
     expect(doc.dpi).toBe(72);
+    expect(doc.guides).toEqual([]);
     expect(doc.layers).toEqual([]);
     expect(doc.selection).toBeNull();
     expect(doc.revision).toBe(1);
@@ -51,6 +52,14 @@ describe('createDocument', () => {
     const doc = createDocument({ id: 'fixed-id', name: 'x', width: 1, height: 1, dpi: 300 });
     expect(doc.id).toBe('fixed-id');
     expect(doc.dpi).toBe(300);
+  });
+
+  it('preserves supplied guides without sharing the caller array', () => {
+    const guides = [{ id: 'guide-1', orientation: 'vertical' as const, position: 240 }];
+    const doc = createDocument({ name: 'x', width: 800, height: 600, guides });
+
+    expect(doc.guides).toEqual(guides);
+    expect(doc.guides).not.toBe(guides);
   });
 
   it('defaults activeLayerId to the topmost (last) layer when layers are given', () => {

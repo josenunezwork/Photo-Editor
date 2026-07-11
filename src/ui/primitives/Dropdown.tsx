@@ -11,7 +11,7 @@ export interface DropdownItem {
   shortcut?: string;
   disabled?: boolean;
   disabledReason?: string;
-  onSelect?: () => void;
+  onSelect?: () => unknown | Promise<unknown>;
 }
 
 interface DropdownProps {

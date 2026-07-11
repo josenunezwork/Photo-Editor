@@ -8,12 +8,14 @@ import {
   openAiAutomationExecutionSummaries,
   openAiAutomationInstructions,
   openAiAutomationMutationProofs,
+  openAiAutomationRunVerificationState,
   openAiAutomationRunResultText,
   openAiAutomationRunSummaryText,
   openAiAutomationToolDefinitions,
   openAiAutomationUserInput,
   parseOpenAiAutomationResponse,
   runOpenAiAutomationInstruction,
+  type OpenAiAutomationRunResult,
 } from './openaiHarness';
 import { parseAutomationRecipeJson, type AutomationRecipe } from './recipes';
 import { runAutomationRecipe, type AutomationRuntime } from './runtime';
@@ -41,6 +43,128 @@ describe('OpenAI automation harness', () => {
     expect(instructions).toContain('Current editor status JSON');
     expect(instructions).toContain('Scene.png');
     expect(instructions).toContain('Run get-status as a preflight');
+    expect(instructions).toContain('list_editor_commands');
+  });
+
+  it('does not claim a mutation when an executed step reports an explicit no-op', () => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'run-recipe-json' },
+        agentCommandJson: '{"command":"run-recipe-json"}',
+        capability: null,
+        result: {
+          documentName: 'Locked.png',
+          exportFiles: [],
+          steps: [{
+            index: 0,
+            label: 'Apply photo action: Denoise',
+            outcome: {
+              documentRevisionAfter: 4,
+              documentRevisionBefore: 4,
+              reason: 'Select an unlocked raster layer.',
+              sideEffect: 'document',
+              status: 'no-op',
+            },
+            status: 'ran',
+            type: 'apply-photo-action',
+          }],
+        },
+        toolCall: {
+          arguments: { action: 'denoise' },
+          callId: 'call-no-op',
+          name: 'gimpshop_apply_photo_action',
+        },
+      }],
+      imageContextIncluded: false,
+      model: 'gpt-test',
+      outputText: '',
+      responseIds: ['resp-no-op'],
+      rounds: 1,
+      toolCallCount: 1,
+    };
+
+    expect(openAiAutomationMutationProofs(result)[0]).toMatchObject({
+      applied: false,
+      appliedOutcomeCount: 0,
+      mutationVerified: false,
+      outcomeCount: 1,
+      ranStepCount: 0,
+    });
+  });
+
+  it('uses generic editor-command receipts as mutation proof', () => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'run-editor-command' },
+        agentCommandJson: '{"command":"run-editor-command"}',
+        capability: null,
+        result: {
+          command: {
+            id: 'editor.image.denoise',
+            sideEffect: 'reversible-edit',
+            title: 'Denoise',
+          },
+          outcome: 'completed',
+          receipt: {
+            documentRevisionAfter: 9,
+            documentRevisionBefore: 8,
+            sideEffect: 'document',
+            status: 'applied',
+          },
+          status: { document: { name: 'Portrait.png', revision: 9 }, hasDocument: true },
+          statusBefore: { document: { name: 'Portrait.png', revision: 8 }, hasDocument: true },
+        },
+        toolCall: {
+          arguments: { id: 'editor.image.denoise' },
+          callId: 'call-editor-command',
+          name: 'gimpshop_run_editor_command',
+        },
+      }],
+      imageContextIncluded: false,
+      model: 'gpt-test',
+      outputText: '',
+      responseIds: ['resp-editor-command'],
+      rounds: 1,
+      toolCallCount: 1,
+    };
+
+    expect(openAiAutomationMutationProofs(result)[0]).toMatchObject({
+      applied: true,
+      appliedOutcomeCount: 1,
+      documentRevisionAfter: 9,
+      documentRevisionBefore: 8,
+      documentName: 'Portrait.png',
+      mutationVerified: true,
+      outcomeCount: 1,
+      ranStepCount: 1,
+      stepCount: 1,
+      stepLabels: ['Denoise'],
+    });
+    expect(openAiAutomationRunVerificationState(result)).toBe('verified');
+  });
+
+  it('does not mark read-only OpenAI tool loops as mutation verified', () => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'list-editor-commands' },
+        agentCommandJson: '{"command":"list-editor-commands"}',
+        capability: null,
+        result: { commands: [], total: 0 },
+        toolCall: {
+          arguments: {},
+          callId: 'call-list',
+          name: 'gimpshop_list_editor_commands',
+        },
+      }],
+      imageContextIncluded: false,
+      model: 'gpt-test',
+      outputText: '',
+      responseIds: ['resp-list'],
+      rounds: 1,
+      toolCallCount: 1,
+    };
+
+    expect(openAiAutomationRunVerificationState(result)).toBe('unverified');
   });
 
   it('builds Responses API requests with the automation tool set', () => {
@@ -289,7 +413,16 @@ describe('OpenAI automation harness', () => {
     const calls: string[] = [];
     const runtime: AutomationRuntime = {
       actions: {
-        denoiseImage: () => calls.push('photo:denoise'),
+        denoiseImage: async () => {
+          calls.push('photo:denoise');
+          return {
+            documentRevisionAfter: 2,
+            documentRevisionBefore: 1,
+            historyLabel: 'Non-local means denoise',
+            sideEffect: 'document',
+            status: 'applied',
+          };
+        },
         exportComposite: async (request) => {
           calls.push('export:' + request.fileName);
         },
@@ -376,10 +509,15 @@ describe('OpenAI automation harness', () => {
     expect(openAiAutomationMutationProofs(result)).toEqual([
       {
         applied: true,
+        appliedOutcomeCount: 1,
         command: 'run-recipe-json',
+        documentRevisionAfter: 2,
+        documentRevisionBefore: 1,
         documentName: 'OpenAI source.png',
         exportFiles: [],
+        mutationVerified: true,
         ok: null,
+        outcomeCount: 1,
         ranStepCount: 1,
         statusHasDocument: null,
         stepCount: 1,
@@ -391,7 +529,7 @@ describe('OpenAI automation harness', () => {
     expect(openAiAutomationRunSummaryText(result)).toContain('gimpshop_apply_photo_action -> run-recipe-json');
     expect(openAiAutomationRunSummaryText(result)).toContain('Apply photo action: Denoise');
     expect(openAiAutomationRunSummaryText(result)).toContain('Mutation proofs: 1/1 applied');
-    expect(openAiAutomationRunSummaryText(result)).toContain('Proof: applied; steps ran 1/1; document OpenAI source.png');
+    expect(openAiAutomationRunSummaryText(result)).toContain('Proof: applied; steps ran 1/1; document OpenAI source.png; mutation verified; revision 1 -> 2');
   });
 
   it('runs an OpenAI-generated photo action recipe through the runtime adapter', async () => {
@@ -434,7 +572,16 @@ describe('OpenAI automation harness', () => {
     const calls: string[] = [];
     const runtime: AutomationRuntime = {
       actions: {
-        denoiseImage: () => calls.push('photo:denoise'),
+        denoiseImage: async () => {
+          calls.push('photo:denoise');
+          return {
+            documentRevisionAfter: 2,
+            documentRevisionBefore: 1,
+            historyLabel: 'Non-local means denoise',
+            sideEffect: 'document',
+            status: 'applied',
+          };
+        },
         exportComposite: async (request) => {
           calls.push('export:' + request.fileName + ':' + request.format);
         },

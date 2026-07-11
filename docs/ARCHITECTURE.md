@@ -15,7 +15,7 @@ GIMPshop Web is a single-page, offline-capable image editor. The app is designed
 
 The document model lives under src/model/.
 
-- Document: canvas dimensions, DPI, ordered layer list, active layer, selection mask metadata, and revision tracking.
+- Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, selection mask metadata, and revision tracking.
 - Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state, effect stack, style stack, text content, and group parent/collapsed state.
 - AdjustmentNode: a non-destructive operation with type, params, and enabled.
 - Selection: document-wide mask data and bounds, with helpers for combine, feather, grow, shrink, invert, and border operations.
@@ -29,7 +29,7 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 - The current Document.
 - Tool options and active tool.
-- Active edit target, panels, rulers, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
+- Active edit target, panels, rulers, guide visibility/snapping, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
 - A LayerResourceBridge supplied by the canvas implementation.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
@@ -82,7 +82,7 @@ src/engine/ops/registry.ts declares all operation metadata: operation type, labe
 There are 54 operations across eight categories (registry.ts is the authoritative inventory):
 
 - Tone (11): brightness-contrast, levels, curves, exposure, threshold, invert, linear invert, desaturate, posterize, solarize, clarity.
-- Color (10): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning.
+- Color (12): hue-saturation, color balance, vibrance, temperature, black & white, channel mixer, gradient map, photo filter, color fill, split toning, tritone, sepia.
 - Blur (4): gaussian blur, box blur, motion blur, tilt-shift.
 - Sharpen (3): unsharp mask, sharpen, high pass.
 - Noise (3): RGB noise, HSV noise, film grain.
@@ -109,14 +109,14 @@ File and project IO lives under src/lib/.
 - project/gimpshop.ts: native .gimpshop zip format with manifest and image assets.
 - recent.ts: local recent-file metadata. Browser security still requires re-picking real files.
 
-Project save/load should preserve document dimensions, layer metadata, masks, selection, effect stacks, layer styles, text layers, and pixel assets. Unknown or missing assets should fail gracefully with a user-facing error instead of corrupting the document.
+Project save/load should preserve document dimensions, layer metadata, masks, selection, ruler guides, effect stacks, layer styles, text layers, and pixel assets. Unknown or missing assets should fail gracefully with a user-facing error instead of corrupting the document.
 
 ## UI Layout
 
 The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
-- canvas/: WebGL canvas host, pointer handling, overlays, rulers, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
+- canvas/: WebGL canvas host, pointer handling, overlays, rulers and draggable guides, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
 - panels/: layers, properties, history, color, scopes, and navigator panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 
@@ -186,4 +186,3 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 - Try undo/redo.
 - Export PNG or save/reopen a .gimpshop project.
 - Confirm the console is clean.
-

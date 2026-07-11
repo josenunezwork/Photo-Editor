@@ -26,6 +26,117 @@
     {
       "type": "object",
       "required": [
+        "command"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "list-editor-commands"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "list-editor-commands"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Optional title, group, or keyword search."
+            },
+            "group": {
+              "type": "string",
+              "description": "Optional exact command group such as Layer, View, Tools, or Presets."
+            },
+            "includeDisabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 60
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "preview-editor-command"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "run-editor-command"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "allowUi": {
+              "type": "boolean",
+              "default": false,
+              "description": "Allow a command that opens a visible dialog for human completion."
+            },
+            "confirmed": {
+              "type": "boolean",
+              "default": false,
+              "description": "Required for destructive or external side effects."
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
         "command",
         "payload"
       ],

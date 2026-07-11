@@ -1,6 +1,63 @@
 import { describe, expect, it } from 'vitest';
 import type { LayerStyleType } from '@/model/Layer';
-import { parseEffects, parseLayerColorLabel, parseLayerStyles, parseProjectBlendMode, parseTextContent, projectFileNamePreview } from './gimpshop';
+import { createDocument } from '@/model/Document';
+import {
+  createGimpshopArchive,
+  parseEffects,
+  parseGimpshopProject,
+  parseGuides,
+  parseLayerColorLabel,
+  parseLayerStyles,
+  parseProjectBlendMode,
+  parseTextContent,
+  projectFileNamePreview,
+} from './gimpshop';
+
+describe('project guides', () => {
+  it('defaults missing guide data for backward-compatible project loading', () => {
+    expect(parseGuides(undefined, 800, 600)).toEqual([]);
+  });
+
+  it('keeps valid guides, clamps bounds, deduplicates ids, and skips malformed entries', () => {
+    expect(parseGuides([
+      { id: 'v', orientation: 'vertical', position: 900 },
+      { id: 'h', orientation: 'horizontal', position: -20 },
+      { id: 'v', orientation: 'horizontal', position: 30 },
+      { id: '', orientation: 'vertical', position: 20 },
+      { id: 'bad-orientation', orientation: 'diagonal', position: 20 },
+      { id: 'bad-position', orientation: 'vertical', position: Number.NaN },
+      null,
+    ], 800, 600)).toEqual([
+      { id: 'v', orientation: 'vertical', position: 800 },
+      { id: 'h', orientation: 'horizontal', position: 0 },
+    ]);
+  });
+
+  it('round-trips guides through a .gimpshop archive', async () => {
+    const document = createDocument({
+      guides: [
+        { id: 'guide-v', orientation: 'vertical', position: 320 },
+        { id: 'guide-h', orientation: 'horizontal', position: 180 },
+      ],
+      height: 600,
+      name: 'Guide layout',
+      width: 800,
+    });
+    const archive = await createGimpshopArchive({
+      document,
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const file = {
+      arrayBuffer: async () => new Uint8Array(archive).buffer as ArrayBuffer,
+    } as File;
+    const parsed = await parseGimpshopProject(file);
+
+    expect(parsed.manifest.document.guides).toEqual(document.guides);
+    expect(parsed.document.guides).toEqual(document.guides);
+  });
+});
 
 describe('parseEffects', () => {
   it('preserves valid nodes and their params/enabled/opacity', () => {

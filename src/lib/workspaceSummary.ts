@@ -8,6 +8,8 @@ export interface WorkspaceSummaryInput {
   showPixelGrid: boolean;
   showRulers: boolean;
   showPerfHud: boolean;
+  showGuides?: boolean;
+  snapToGuides?: boolean;
 }
 
 export interface WorkspaceSummaryPayload {
@@ -61,6 +63,8 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
     resetSummary.collapsedPanelLabels.length > 0 ? 'expand ' + formatPanelList(resetSummary.collapsedPanelLabels) : null,
     resetSummary.expandedPanelLabels.length > 0 ? 'collapse ' + formatPanelList(resetSummary.expandedPanelLabels) : null,
     resetSummary.restoresRulers ? 'show rulers' : null,
+    resetSummary.restoresGuides ? 'show guides' : null,
+    resetSummary.restoresGuideSnapping ? 'enable guide snapping' : null,
     resetSummary.restoresPixelGrid ? 'hide pixel grid' : null,
     resetSummary.restoresPerfHud ? 'hide performance HUD' : null,
   ].filter((item): item is string => item !== null).join('; ');
@@ -86,6 +90,8 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
       'Focused panel: ' + (focusedPanel ?? 'None'),
       'Reset drift: ' + resetDriftLabel(input),
       'Rulers: ' + toggleLabel(input.showRulers),
+      'Guides: ' + toggleLabel(input.showGuides ?? true),
+      'Guide snapping: ' + toggleLabel(input.snapToGuides ?? true),
       'Pixel grid: ' + toggleLabel(input.showPixelGrid),
       'Performance HUD: ' + visibilityLabel(input.showPerfHud),
     ].join('\n'),

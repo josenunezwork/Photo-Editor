@@ -36,6 +36,15 @@ export interface SizeRequest {
   anchor?: CanvasAnchor;
 }
 
+export interface CanvasActionOutcome {
+  documentRevisionAfter: number | null;
+  documentRevisionBefore: number | null;
+  historyLabel?: string;
+  reason?: string;
+  sideEffect: 'document' | 'workspace';
+  status: 'applied' | 'no-op';
+}
+
 export interface OpenImageFileOptions {
   confirmDiscard?: boolean;
 }
@@ -59,32 +68,32 @@ export interface CanvasActions {
   resizeCanvas: (request: SizeRequest) => void;
   scaleImage: (request: SizeRequest) => void;
   contentAwareScale: (request: SizeRequest) => void;
-  contentAwareFill: () => void;
-  smoothFill: () => void;
-  adaptiveEqualize: () => void;
-  dehazeImage: () => void;
-  surfaceBlur: () => void;
-  pixelSortImage: () => void;
-  quantizeColors: () => void;
-  ditherImage: () => void;
-  superpixelMosaic: () => void;
-  lowPolyImage: () => void;
-  inkSketch: () => void;
-  denoiseImage: () => void;
-  retinexImage: () => void;
-  anisotropicSmooth: () => void;
-  stippleImage: () => void;
-  oilPaintImage: () => void;
-  halftoneImage: () => void;
-  cannyEdges: () => void;
-  generateNormalMap: () => void;
-  tvDenoise: () => void;
-  crosshatchImage: () => void;
-  medianDenoise: () => void;
-  pixelArtImage: () => void;
-  equalizeImage: () => void;
-  matchColorToBelow: () => void;
-  extractImagePalette: () => void;
+  contentAwareFill: () => Promise<CanvasActionOutcome>;
+  smoothFill: () => Promise<CanvasActionOutcome>;
+  adaptiveEqualize: () => Promise<CanvasActionOutcome>;
+  dehazeImage: () => Promise<CanvasActionOutcome>;
+  surfaceBlur: () => Promise<CanvasActionOutcome>;
+  pixelSortImage: () => Promise<CanvasActionOutcome>;
+  quantizeColors: () => Promise<CanvasActionOutcome>;
+  ditherImage: () => Promise<CanvasActionOutcome>;
+  superpixelMosaic: () => Promise<CanvasActionOutcome>;
+  lowPolyImage: () => Promise<CanvasActionOutcome>;
+  inkSketch: () => Promise<CanvasActionOutcome>;
+  denoiseImage: () => Promise<CanvasActionOutcome>;
+  retinexImage: () => Promise<CanvasActionOutcome>;
+  anisotropicSmooth: () => Promise<CanvasActionOutcome>;
+  stippleImage: () => Promise<CanvasActionOutcome>;
+  oilPaintImage: () => Promise<CanvasActionOutcome>;
+  halftoneImage: () => Promise<CanvasActionOutcome>;
+  cannyEdges: () => Promise<CanvasActionOutcome>;
+  generateNormalMap: () => Promise<CanvasActionOutcome>;
+  tvDenoise: () => Promise<CanvasActionOutcome>;
+  crosshatchImage: () => Promise<CanvasActionOutcome>;
+  medianDenoise: () => Promise<CanvasActionOutcome>;
+  pixelArtImage: () => Promise<CanvasActionOutcome>;
+  equalizeImage: () => Promise<CanvasActionOutcome>;
+  matchColorToBelow: () => Promise<CanvasActionOutcome>;
+  extractImagePalette: () => Promise<CanvasActionOutcome>;
   cropToSelection: () => void;
   stampVisible: () => void;
   flattenImage: () => void;

@@ -327,6 +327,15 @@ Window > Reset Workspace restores the persisted dock defaults, including collaps
 hides the Performance HUD; searches such as `restore panel defaults` or `reset performance hud` route to the same
 command.
 
+**Ruler guides and snapping.** Drag from the top ruler to create a horizontal guide or from the left ruler to create
+a vertical guide. With the Move tool active, drag an existing guide to reposition it; drag it outside the document to
+remove it. A focused guide can be nudged with the arrow keys, by 10 px with Shift+arrow, or removed with Delete or
+Backspace. View > New Guide opens an exact X/Y position dialog and keeps the dialog open with clear feedback for
+duplicate or out-of-bounds positions. View > Show/Hide Guides toggles the overlay
+(`Cmd+;`), and View > Clear Guides removes all guides as one undoable action. Layer edges and centers snap to guides
+within six screen pixels while moving (using the displayed bounds for rotated layers); hold Alt during the drag to bypass snapping. Guides are saved in `.gimpshop`
+projects and follow image scale, content-aware scale, crop, canvas resize, flip, and 90-degree rotation operations.
+
 **Appearance (theme and accent).** Edit > Preferences has an Appearance section to switch between the Dark and Light
 themes and to pick an accent color (eight curated presets plus a custom color picker). View > Switch to Light/Dark
 Theme toggles the theme directly. Your choice is saved locally and applied before the app paints, so there is no flash
@@ -385,6 +394,7 @@ View:
 - Cmd+1: actual size.
 - Cmd++: zoom in.
 - Cmd+-: zoom out.
+- Cmd+;: show or hide guides.
 - F: toggle zen (distraction-free) mode; Esc exits it.
 
 Tools:
@@ -441,7 +451,7 @@ benchmark runs, the copy action exports the same result block for review notes.
 
 ## Saving And Exporting
 
-Use Save Project for the native .gimpshop format. It is a zip-based project package with a JSON manifest plus layer, mask, and selection assets. Use this format when you need to preserve layers, masks, effects, styles, and text metadata.
+Use Save Project for the native .gimpshop format. It is a zip-based project package with a JSON manifest plus layer, mask, and selection assets. Use this format when you need to preserve layers, masks, effects, styles, text metadata, and ruler guides.
 
 Use Export for flattened output formats:
 

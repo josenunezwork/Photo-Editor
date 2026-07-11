@@ -42,6 +42,8 @@ export interface AutomationEditorStatusInput {
   foregroundColor: string;
   history: HistoryState;
   savedProjectName: string | null;
+  showGuides?: boolean;
+  snapToGuides?: boolean;
   viewport: AutomationStatusViewport;
 }
 
@@ -65,6 +67,11 @@ export interface AutomationEditorStatus {
   history: {
     redoCount: number;
     undoCount: number;
+  };
+  guides: {
+    count: number;
+    snapping: boolean;
+    visible: boolean;
   };
   memory: {
     bytes: number;
@@ -155,6 +162,11 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
     history: {
       redoCount: input.history.redoStack.length,
       undoCount: input.history.undoStack.length,
+    },
+    guides: {
+      count: document?.guides.length ?? 0,
+      snapping: input.snapToGuides ?? true,
+      visible: input.showGuides ?? true,
     },
     memory: {
       bytes: memoryBytes,

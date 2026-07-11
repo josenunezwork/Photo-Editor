@@ -28,6 +28,11 @@ function editorStatus(hasDocument: boolean): AutomationEditorStatus {
       redoCount: 0,
       undoCount: 0,
     },
+    guides: {
+      count: 0,
+      snapping: true,
+      visible: true,
+    },
     memory: {
       bytes: 0,
       label: '0 B',

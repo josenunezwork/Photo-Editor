@@ -143,6 +143,18 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
     return { agentCommand: { command: 'get-status' }, errors: [] };
   }
 
+  if (toolName === 'gimpshop.list_editor_commands') {
+    return { agentCommand: { command: 'list-editor-commands', payload: args }, errors: [] };
+  }
+
+  if (toolName === 'gimpshop.preview_editor_command') {
+    return { agentCommand: { command: 'preview-editor-command', payload: args }, errors: [] };
+  }
+
+  if (toolName === 'gimpshop.run_editor_command') {
+    return { agentCommand: { command: 'run-editor-command', payload: args }, errors: [] };
+  }
+
   if (toolName === 'gimpshop.get_creative_brief_example') {
     return { agentCommand: { command: 'get-creative-brief-example' }, errors: [] };
   }
