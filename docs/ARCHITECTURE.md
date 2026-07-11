@@ -161,6 +161,36 @@ in both modes. A command that targets a Pro-only Scopes or Navigator panel may s
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
 
+### Contextual command center
+
+`src/lib/contextualCommands.ts` is the pure policy layer behind Essentials' zero-query command-center home. It accepts
+a deliberately small editor snapshot—document presence and dirtiness, selection presence, and normalized active-layer
+type/lock state—plus the canonical live `PaletteCommand[]`. Policy candidates are identified only by stable semantic
+command id. The resolver keeps the original enabled command objects, attaches concise rationale text, skips missing or
+disabled candidates, deduplicates ids, and returns at most three suggestions without executing or mutating anything.
+
+The policy branches by useful editing state: an editable raster receives non-destructive enhancement/look/type ideas;
+an editable raster selection receives removal, masking, and crop actions; a locked layer receives unlock/copy/new-layer
+escape routes; text receives layout and handoff actions; and an adjustment layer points to its live Adjust controls.
+Without a document, a separate starter branch returns Open, New, and Try Sample so Essentials never falls through to
+the dense zero-query command list. Dirty documents reserve the third preferred slot for Save Project. Enabled document-level actions such as Add Text,
+Export As, Quick Export PNG, and Fit on Screen fill gaps when stronger contextual candidates are unavailable.
+
+`MenuBar.tsx` already owns the authoritative command array and the required store context, so it normalizes editable
+text to the resolver's `text` kind and computes suggestions only for Essentials. `CommandPalette.tsx` renders those
+live commands as a scrollable **Suggested next** card grid when the query is empty. Cards stay outside the combobox
+listbox, carry their rationale in the accessible name, and run through the existing `runCommand` path so dialog
+teardown, recent-command persistence, and command behavior remain identical. While the home is visible, the input
+omits listbox `aria-controls`/`aria-activedescendant`; typing restores the normal ranked result list immediately. The
+result list keeps its accessible label and selected state on each `role="option"` itself, contains no nested controls,
+and exposes row-aligned pointer/touch pin controls in a sibling column plus an active-option control in the footer.
+
+`src/lib/commandPalette.ts` also owns mode-specific launcher copy and counted starter queries. Essentials uses outcome
+language (Enhance, Remove object, Crop, Add text, Export, Handoff), while Pro retains the existing editor-taxonomy
+chips. `src/lib/commandAliases.ts` maps matching natural phrases such as `brighten photo`, `remove selected object`,
+`add headline`, and `export for web` onto the same canonical commands. Suggestions and starter chips are views over
+the registry, not new commands, so command count, semantic ids, automation exposure, and Pro behavior do not drift.
+
 ## Tooling And Interaction
 
 Tools are selected in store as ToolId and exposed by the toolbar, keymap, and canvas pointer handling. Algorithmic helpers live under src/tools/.

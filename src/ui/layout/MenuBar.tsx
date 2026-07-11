@@ -27,6 +27,7 @@ import {
 } from '@/lib/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
 import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPalette';
+import { resolveContextualCommands } from '@/lib/contextualCommands';
 import {
   colorContrastCopyText,
   colorContrastCssTokensText,
@@ -2427,13 +2428,23 @@ export function MenuBar() {
     });
   }
 
+  const contextualSuggestions = experienceMode === 'essentials'
+    ? resolveContextualCommands({
+        activeLayerLocked: activeLayer?.locked ?? false,
+        activeLayerType: activeLayer?.text ? 'text' : (activeLayer?.type ?? null),
+        dirty,
+        hasDocument,
+        hasSelection,
+      }, paletteCommands)
+    : [];
+
   useLayoutEffect(() => {
     commandRegistry.registerCommands(paletteCommands);
 
     return () => commandRegistry.clearCommands(paletteCommands);
   }, [commandRegistry, paletteCommands]);
 
-  const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette);
+  const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);
   const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
@@ -2512,7 +2523,14 @@ export function MenuBar() {
 
   return (
     <>
-      <CommandPalette commands={paletteCommands} onOpenChange={setCommandPaletteOpen} open={commandPaletteOpen} />
+      <CommandPalette
+        commands={paletteCommands}
+        contextualSuggestions={contextualSuggestions}
+        experienceMode={experienceMode}
+        hasDocument={hasDocument}
+        onOpenChange={setCommandPaletteOpen}
+        open={commandPaletteOpen}
+      />
       <EditorHandoffFallbackDialog
         onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
         onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}

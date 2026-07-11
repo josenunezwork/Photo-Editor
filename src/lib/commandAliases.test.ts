@@ -84,7 +84,11 @@ describe('alias-driven palette ranking', () => {
   const commands: PaletteCommand[] = [
     makeCommand('Image Size', 'Image', commandAliasKeywords('Image Size')),
     makeCommand('Canvas Size', 'Image', commandAliasKeywords('Canvas Size')),
+    makeCommand('Auto Contrast', 'Image', commandAliasKeywords('Auto Contrast')),
+    makeCommand('Crop to Selection', 'Image', commandAliasKeywords('Crop to Selection')),
     makeCommand('New', 'File', commandAliasKeywords('New')),
+    makeCommand('Quick Export PNG', 'File', commandAliasKeywords('Quick Export PNG')),
+    makeCommand('Export As', 'File', commandAliasKeywords('Export As')),
     makeCommand('Desaturate', 'Image', commandAliasKeywords('Desaturate')),
     makeCommand('Black & White', 'Image', commandAliasKeywords('Black & White')),
     makeCommand('Gaussian Blur', 'Filter', commandAliasKeywords('Gaussian Blur')),
@@ -104,6 +108,8 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Try Sample: Live Stack', 'File', commandAliasKeywords('Try Sample: Live Stack')),
     makeCommand('Try Sample: Handoff', 'File', commandAliasKeywords('Try Sample: Handoff')),
     makeCommand('Add Text Layer', 'Layer', commandAliasKeywords('Add Text Layer')),
+    makeCommand('Content-Aware Fill', 'Edit', commandAliasKeywords('Content-Aware Fill')),
+    makeCommand('Lasso', 'Tools', commandAliasKeywords('Lasso')),
     makeCommand('New Curves Adjustment Layer', 'Layer', commandAliasKeywords('New Curves Adjustment Layer')),
     makeCommand('New Levels Adjustment Layer', 'Layer', commandAliasKeywords('New Levels Adjustment Layer')),
     makeCommand('Show Only This Layer', 'Layer', commandAliasKeywords('Show Only This Layer')),
@@ -159,6 +165,7 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Color Picker: Point Sample', 'Tool Options', commandAliasKeywords('Color Picker: Point Sample')),
     makeCommand('Color Picker: 3x3 Average', 'Tool Options', commandAliasKeywords('Color Picker: 3x3 Average')),
     makeCommand('Color Picker: 5x5 Average', 'Tool Options', commandAliasKeywords('Color Picker: 5x5 Average')),
+    makeCommand('Crop', 'Tools', commandAliasKeywords('Crop')),
     makeCommand('Copy Last Picked Color', 'Edit', commandAliasKeywords('Copy Last Picked Color')),
     makeCommand('Save Last Picked Color', 'Edit', commandAliasKeywords('Save Last Picked Color')),
     makeCommand('Send Last Pick to Opposite Swatch', 'Edit', commandAliasKeywords('Send Last Pick to Opposite Swatch')),
@@ -201,6 +208,15 @@ describe('alias-driven palette ranking', () => {
   it('surfaces File New for document and canvas creation phrases', () => {
     expect(titlesFor('new document')[0]).toBe('New');
     expect(titlesFor('new canvas')[0]).toBe('New');
+  });
+
+  it('surfaces common creative outcomes without requiring command vocabulary', () => {
+    expect(titlesFor('brighten photo')[0]).toBe('Auto Contrast');
+    expect(titlesFor('remove selected object')[0]).toBe('Content-Aware Fill');
+    expect(titlesFor('remove selected object')).toContain('Lasso');
+    expect(titlesFor('add headline')[0]).toBe('Add Text Layer');
+    expect(titlesFor('export for web')[0]).toBe('Quick Export PNG');
+    expect(titlesFor('crop photo')).toContain('Crop');
   });
 
   it('surfaces grayscale commands for "grayscale"', () => {

@@ -1,4 +1,5 @@
 import type { EditorCommandAutomationMeta } from '@/lib/automation/editorCommands';
+import type { ExperienceMode } from '@/lib/experienceMode';
 
 /**
  * Pure logic for the global command palette (Cmd/Ctrl+K).
@@ -122,7 +123,16 @@ const RECENCY_BONUS_MAX = 3;
 const RECENCY_BONUS_MIN = 0.4;
 const RECENCY_BONUS_STEP = 0.2;
 
-const SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
+const ESSENTIALS_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
+  { ariaLabel: 'Find commands to enhance a photo', label: 'Enhance', query: 'enhance photo' },
+  { ariaLabel: 'Find commands to remove a selected object', label: 'Remove object', query: 'remove object' },
+  { ariaLabel: 'Find commands to crop or reframe a photo', label: 'Crop', query: 'crop photo' },
+  { ariaLabel: 'Find commands to add a headline or text', label: 'Add text', query: 'add headline' },
+  { ariaLabel: 'Find commands to export for the web', label: 'Export', query: 'export for web' },
+  { ariaLabel: 'Find handoff commands', label: 'Handoff', query: 'handoff' },
+];
+
+const PRO_SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
   { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
   { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
   { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
@@ -132,6 +142,10 @@ const SUGGESTED_QUERIES: PaletteSuggestedQuery[] = [
   { ariaLabel: 'Search command palette for effects and presets', label: 'Effects', query: 'effect preset' },
   { ariaLabel: 'Search command palette for benchmark and performance commands', label: 'Benchmark', query: 'benchmark' },
 ];
+
+function suggestedQueriesForMode(mode: ExperienceMode): readonly PaletteSuggestedQuery[] {
+  return mode === 'essentials' ? ESSENTIALS_SUGGESTED_QUERIES : PRO_SUGGESTED_QUERIES;
+}
 
 function pluralize(count: number, singular: string, plural = singular + 's'): string {
   return count.toString() + ' ' + (count === 1 ? singular : plural);
@@ -501,24 +515,18 @@ export function firstActiveResultIndex(matches: readonly PaletteCommandMatch[]):
   return matches.length > 0 ? 0 : -1;
 }
 
-/**
- * Next row that should become active while navigating. Mixed lists keep keyboard
- * navigation on runnable commands; disabled-only lists still move so users can
- * inspect each unavailable reason.
- */
+/** Next row to inspect while navigating, including unavailable results. */
 export function nextActiveResultIndex(
   matches: readonly PaletteCommandMatch[],
   from: number,
   direction: 1 | -1,
 ): number {
-  const nextSelectable = nextSelectableIndex(matches, from, direction);
-
-  if (nextSelectable >= 0 || matches.length === 0) {
-    return nextSelectable;
+  if (matches.length === 0) {
+    return -1;
   }
 
   const count = matches.length;
-  const normalizedFrom = from >= 0 && from < count ? from : 0;
+  const normalizedFrom = from >= 0 && from < count ? from : (direction === 1 ? -1 : 0);
   return (((normalizedFrom + direction) % count) + count) % count;
 }
 
@@ -529,18 +537,25 @@ export function canActivatePaletteResultByPointer(matches: readonly PaletteComma
     return false;
   }
 
-  if (match.command.enabled) {
-    return true;
-  }
-
-  return firstSelectableIndex(matches) === -1;
+  return true;
 }
 
-export function commandPaletteEmptyState(query: string): PaletteEmptyState | null {
+export function commandPaletteEmptyState(
+  query: string,
+  mode: ExperienceMode = 'pro',
+): PaletteEmptyState | null {
   const trimmed = query.trim();
 
   if (trimmed.length === 0) {
     return null;
+  }
+
+  if (mode === 'essentials') {
+    return {
+      actionLabel: 'Clear search',
+      body: 'No actions match "' + trimmed + '". Try “remove object”, “brighten photo”, or “export for web”.',
+      title: 'I couldn’t find that action',
+    };
   }
 
   return {
@@ -694,9 +709,23 @@ export function commandPaletteOptionAriaLabel(match: PaletteCommandMatch): strin
   return parts.join(', ');
 }
 
-export function commandPaletteLauncherMeta(totalCommands: number, shortcut: string): PaletteLauncherMeta {
+export function commandPaletteLauncherMeta(
+  totalCommands: number,
+  shortcut: string,
+  mode: ExperienceMode = 'pro',
+): PaletteLauncherMeta {
   const count = Math.max(0, Math.floor(Number.isFinite(totalCommands) ? totalCommands : 0));
   const countLabel = count > 0 ? pluralize(count, 'command') : 'commands';
+
+  if (mode === 'essentials') {
+    return {
+      ariaLabel: 'Open command center, ' + countLabel + ', shortcut ' + shortcut,
+      compactLabel: 'Actions',
+      label: 'What do you want to do?',
+      shortcut,
+      tooltip: 'Describe an outcome or search ' + countLabel + ', tools, filters, and menus (' + shortcut + ')',
+    };
+  }
 
   return {
     ariaLabel: 'Open command palette, ' + countLabel + ', shortcut ' + shortcut,
@@ -707,43 +736,58 @@ export function commandPaletteLauncherMeta(totalCommands: number, shortcut: stri
   };
 }
 
-export function commandPaletteCloseMeta(shortcut = 'Esc'): PaletteCloseMeta {
+export function commandPaletteCloseMeta(
+  mode: ExperienceMode = 'pro',
+  shortcut = 'Esc',
+): PaletteCloseMeta {
+  const surface = mode === 'essentials' ? 'command center' : 'command palette';
+
   return {
-    ariaLabel: 'Close command palette, shortcut ' + shortcut,
-    tooltip: 'Close command palette (' + shortcut + ')',
+    ariaLabel: 'Close ' + surface + ', shortcut ' + shortcut,
+    tooltip: 'Close ' + surface + ' (' + shortcut + ')',
   };
 }
 
-export function commandPaletteClearQueryMeta(query: string): PaletteClearQueryMeta {
+export function commandPaletteClearQueryMeta(
+  query: string,
+  mode: ExperienceMode = 'pro',
+): PaletteClearQueryMeta {
   const trimmed = query.trim();
+  const surface = mode === 'essentials' ? 'command center' : 'command palette';
 
   if (trimmed.length === 0) {
     return {
-      ariaLabel: 'Clear command palette search',
+      ariaLabel: 'Clear ' + surface + ' search',
       tooltip: 'Clear search',
     };
   }
 
   return {
-    ariaLabel: 'Clear command palette search "' + trimmed + '"',
+    ariaLabel: 'Clear ' + surface + ' search "' + trimmed + '"',
     tooltip: 'Clear search "' + trimmed + '"',
   };
 }
 
-export function commandPaletteSuggestedQueries(commandCount: number): PaletteSuggestedQuery[] {
+export function commandPaletteSuggestedQueries(
+  commandCount: number,
+  mode: ExperienceMode = 'pro',
+): PaletteSuggestedQuery[] {
   if (commandCount <= 0) {
     return [];
   }
 
-  return SUGGESTED_QUERIES.map((item) => ({ ...item }));
+  return suggestedQueriesForMode(mode).map((item) => ({ ...item }));
 }
 
-export function commandPaletteSuggestedQueryItems(commands: readonly PaletteCommand[]): PaletteSuggestedQueryItem[] {
+export function commandPaletteSuggestedQueryItems(
+  commands: readonly PaletteCommand[],
+  mode: ExperienceMode = 'pro',
+): PaletteSuggestedQueryItem[] {
   if (commands.length === 0) {
     return [];
   }
 
-  return SUGGESTED_QUERIES
+  return suggestedQueriesForMode(mode)
     .map((item) => {
       const resultCount = rankPaletteCommands(commands, item.query, commands.length).length;
       const resultLabel = pluralize(resultCount, 'command');

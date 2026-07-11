@@ -51,6 +51,10 @@ palette, and automation all use the same underlying engine in both workspaces. S
 the top-bar mode control, View menu, or Preferences without changing the open document. Essentials uses
 a compact **Focus Dock**—Layers, Adjust, History, and Color are always one click away while only the
 selected panel fills the dock—so opening a document does not bury everyday controls below a long scroll.
+Its top-bar **What do you want to do?** launcher turns `Cmd/Ctrl+K` into a contextual command center:
+with a document open it offers up to three enabled next actions for the current layer, selection, lock,
+and save state, while natural outcome searches such as `brighten photo`, `remove selected object`,
+`add headline`, and `export for web` still reach the complete shared command catalog.
 
 ## Why this is hard
 
@@ -127,8 +131,9 @@ estimated working-set size, so regressions are visible while you edit.
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
 - **Essentials / Pro workspaces** — Essentials keeps the core tools, a four-destination Focus Dock, guided
-  start choices, and a contextual next-step status line in view; Pro discloses the complete toolbar,
-  Automation, Scopes, Navigator, full diagnostics, and the top-bar handoff control. Fresh installs start
+  start choices, a contextual next-step status line, and an outcome-first command center in view; Pro
+  discloses the complete toolbar, dense command palette, Automation, Scopes, Navigator, full diagnostics,
+  and the top-bar handoff control. Fresh installs start
   in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
   workflows do not lose visible controls.
 - **Automation recipes** — repeatable designer loops for social variants, product cleanup, thumbnails,
@@ -213,9 +218,11 @@ estimated working-set size, so regressions are visible while you edit.
 - **Performance HUD** — an opt-in overlay with live frame timing plus a `gl.finish()`-synchronized
   benchmark, reachable from View or the command palette Benchmark chip, that measures true sustained composite
   throughput (see [Performance](#performance)).
-- **Command palette** — `Cmd/Ctrl+K` fuzzy launcher over every menu command, adjustment, filter, and
-  tool, with curated synonyms ("resize"→Image Size, "grayscale"→Desaturate), counted starter searches, clearable
-  recent actions with shortcut/group hints, and shortcut hints in results.
+- **Command center / palette** — `Cmd/Ctrl+K` reaches the same fuzzy launcher over every menu command,
+  adjustment, filter, preset, and tool. With a document open, Essentials can lead with up to three live
+  **Suggested next** cards and outcome-oriented starter searches; Pro preserves the dense command-browser taxonomy. Both include curated
+  synonyms ("resize"→Image Size, "grayscale"→Desaturate), clearable recent actions, favorites, disabled-state
+  guidance, and shortcut/group hints.
 - **Guided sample tour** — first-run cards plus File / command-palette sample variants open the bundled
   layered demo directly into editable type, live-stack, or text-handoff workflows.
 - **Import / export** — open/place/paste images, export PNG/JPEG/WebP with scale, background/matte and
