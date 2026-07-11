@@ -1,0 +1,56 @@
+# GIMPshop Web Automation Agent Playbook
+
+Use this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.
+
+## Choose the transport
+
+1. Prefer window.gimpshopAutomation when the page exposes it.
+2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.
+3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command="ready", then click Run Agent Command.
+
+## Required preflight
+
+- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.
+- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.
+- Validate every generated recipe before running it.
+- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.
+- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.
+- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.
+- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.
+- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.
+- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.
+
+## Visible fallback command shape
+
+- Schema: GIMPshop Visible Agent Command.
+- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.
+- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.
+- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.
+- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.
+- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.
+- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.
+- Use create-blank-document when the session only needs a known canvas size before later commands.
+- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.
+- Read-only commands write data-automation-agent-command-result="ready" with machine-readable text.
+
+## Report contract
+
+- Every successful panel, API, or event run should produce a Run Report.
+- The visible report card exposes data-automation-run-report="ready", data-automation-run-report-sources, and data-automation-run-report-exports.
+- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.
+- Copy or download the report before continuing a multi-step design handoff.
+
+## Built-in recipe ids
+
+- social-pack-starter: Social Pack Starter
+- product-cleanup-white-bg: Product Cleanup White BG
+- thumbnail-cover-system: Thumbnail Cover System
+- brand-watermark-export: Brand Watermark Export
+- proof-sheet-handoff: Proof Sheet Handoff
+
+## Designer loop task packs
+
+- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.
+- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.
+- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.
+- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name.

@@ -19,6 +19,11 @@ export interface SavedPaletteActionMeta {
   tooltip: string;
 }
 
+export interface SavedPaletteCssTokensMeta {
+  label: string;
+  tooltip: string;
+}
+
 export interface GeneratedPaletteSaveMeta {
   label: string;
   tooltip: string;
@@ -51,8 +56,8 @@ export function savedPaletteEmptyState(activeColor: string): SavedPaletteEmptySt
   const previewColor = normalizeHexColor(activeColor) ?? '#000000';
 
   return {
-    body: 'Save your active color or paste a copied palette to build a reusable set of up to ' + MAX_SAVED_COLORS.toString() + ' colors.',
-    pasteLabel: 'Paste palette',
+    body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to ' + MAX_SAVED_COLORS.toString() + ' colors.',
+    pasteLabel: 'Paste HEX/CSS palette',
     previewColor,
     saveLabel: 'Save ' + previewColor.toUpperCase(),
     title: 'No saved colors yet',
@@ -100,8 +105,8 @@ export function savedPaletteActionMeta(
 
   if (action === 'paste') {
     return {
-      label: 'Paste palette from clipboard',
-      tooltip: 'Paste copied HEX colors into saved colors; keeps newest ' + MAX_SAVED_COLORS.toString(),
+      label: 'Paste HEX/CSS palette from clipboard',
+      tooltip: 'Paste copied HEX colors or CSS color tokens into saved colors; keeps newest ' + MAX_SAVED_COLORS.toString(),
     };
   }
 
@@ -200,6 +205,39 @@ export function generatedPaletteCopyMeta(kind: GeneratedPaletteKind, colorCount:
   };
 }
 
+export function generatedPaletteCssTokensMeta(kind: GeneratedPaletteKind, colorCount: number): GeneratedPaletteSaveMeta {
+  const count = boundedSavedColorCount(colorCount);
+  const paletteLabel = kind === 'harmony' ? 'harmony' : 'tints and shades';
+
+  if (count <= 0) {
+    return {
+      label: 'No ' + paletteLabel + ' colors for CSS tokens',
+      tooltip: 'No ' + paletteLabel + ' colors for CSS tokens',
+    };
+  }
+
+  return {
+    label: 'Copy ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as CSS tokens',
+    tooltip: 'Copy all ' + count.toString() + ' ' + (count === 1 ? 'color' : 'colors') + ' from ' + paletteLabel + ' as numbered CSS variables',
+  };
+}
+
+export function savedPaletteCssTokensMeta(savedColorCount: number): SavedPaletteCssTokensMeta {
+  const count = boundedSavedColorCount(savedColorCount);
+
+  if (count <= 0) {
+    return {
+      label: 'No saved colors for CSS tokens',
+      tooltip: 'No saved colors for CSS tokens',
+    };
+  }
+
+  return {
+    label: 'Copy ' + savedColorCountLabel(count) + ' as CSS tokens',
+    tooltip: 'Copy ' + savedColorCountLabel(count) + ' as numbered CSS variables',
+  };
+}
+
 export function normalizeSavedColors(colors: readonly string[]): string[] {
   const normalizedColors: string[] = [];
 
@@ -211,6 +249,16 @@ export function normalizeSavedColors(colors: readonly string[]): string[] {
   }
 
   return normalizedColors.slice(0, MAX_SAVED_COLORS);
+}
+
+export function savedPaletteCssTokensText(colors: readonly string[]): string {
+  const normalizedColors = normalizeSavedColors(colors);
+  const lines = normalizedColors.map((color, index) => {
+    const tokenIndex = (index + 1).toString().padStart(2, '0');
+    return '  --gimpshop-palette-' + tokenIndex + ': ' + color.toUpperCase() + ';';
+  });
+
+  return [':root {', ...lines, '}'].join('\n');
 }
 
 export function savedColorsWith(colors: readonly string[], color: string): string[] {

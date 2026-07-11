@@ -1,4 +1,5 @@
-import { layerRowMetaText } from '@/lib/layerMeta';
+import { layerRowMetaText, layerRowMetaTooltip } from '@/lib/layerMeta';
+import { selectionBoundsFootprintPercent } from '@/lib/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
@@ -15,6 +16,10 @@ export interface PickerStatusBarMeta extends StatusBarMeta {
 }
 
 type PickerStatusOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
+interface PickerStatusColors {
+  backgroundColor: string;
+  foregroundColor: string;
+}
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -89,6 +94,19 @@ function pickerSampleSizeLongLabel(size: PickedColorReadout['sampleSize']): stri
   return size === 1 ? 'point sample' : size.toString() + ' by ' + size.toString() + ' average';
 }
 
+function normalizedStatusHex(color: string): string {
+  const trimmed = color.trim();
+  return trimmed.length > 0 ? trimmed.toUpperCase() : '#000000';
+}
+
+function pickerTargetStatusColor(target: PickedColorReadout['target'], colors?: PickerStatusColors): string | null {
+  if (!colors) {
+    return null;
+  }
+
+  return normalizedStatusHex(target === 'foreground' ? colors.foregroundColor : colors.backgroundColor);
+}
+
 export function statusBarToolMeta(activeTool: ToolId): StatusBarMeta {
   const label = TOOL_LABELS[activeTool];
   const shortcut = TOOL_SHORTCUTS[activeTool];
@@ -100,13 +118,15 @@ export function statusBarToolMeta(activeTool: ToolId): StatusBarMeta {
   };
 }
 
-export function statusBarZoomMeta(zoom: number): StatusBarMeta {
+export function statusBarZoomMeta(zoom: number, coverageLabel?: string | null): StatusBarMeta {
   const label = zoomPercentLabel(zoom);
+  const coverage = coverageLabel && coverageLabel !== 'No coverage' ? ', ' + coverageLabel : '';
+  const coverageTooltip = coverageLabel && coverageLabel !== 'No coverage' ? ' - ' + coverageLabel : '';
 
   return {
-    ariaLabel: 'Viewport zoom ' + label,
+    ariaLabel: 'Viewport zoom ' + label + coverage,
     label,
-    tooltip: 'Viewport zoom ' + label,
+    tooltip: 'Viewport zoom ' + label + coverageTooltip,
   };
 }
 
@@ -118,7 +138,7 @@ export function statusBarColorPipelineMeta(): StatusBarMeta {
   };
 }
 
-export function statusBarLayerMeta(layer: Layer | null): StatusBarMeta {
+export function statusBarLayerMeta(layer: Layer | null, groupChildCount?: number): StatusBarMeta {
   if (!layer) {
     return {
       ariaLabel: 'No active layer selected',
@@ -128,15 +148,18 @@ export function statusBarLayerMeta(layer: Layer | null): StatusBarMeta {
   }
 
   const kind = layerKindLabel(layer);
-  const rowMeta = layerRowMetaText(layer);
+  const rowMeta = layerRowMetaText(layer, groupChildCount);
+  const groupDetail = layer.type === 'group' ? layerRowMetaTooltip(layer, groupChildCount) : null;
   const visibility = layer.visible ? 'visible' : 'hidden';
   const lockState = layer.locked ? 'locked' : 'unlocked';
   const label = layer.name + ' · ' + kind + ' · ' + rowMeta;
+  const detailAriaSuffix = groupDetail ? ', ' + groupDetail : '';
+  const detailTooltipSuffix = groupDetail ? ' - ' + groupDetail : '';
 
   return {
-    ariaLabel: 'Active layer: ' + label + ', ' + visibility + ', ' + lockState,
+    ariaLabel: 'Active layer: ' + label + ', ' + visibility + ', ' + lockState + detailAriaSuffix,
     label,
-    tooltip: 'Active layer ' + layer.name + ' - ' + kind + ' - ' + rowMeta + ' - ' + visibility + ' - ' + lockState,
+    tooltip: 'Active layer ' + layer.name + ' - ' + kind + ' - ' + rowMeta + ' - ' + visibility + ' - ' + lockState + detailTooltipSuffix,
   };
 }
 
@@ -201,35 +224,43 @@ export function statusBarSelectionMeta(selection: Selection | null | undefined):
 
   const bounds = selection.bounds;
   const size = bounds.w.toString() + ' x ' + bounds.h.toString() + ' px';
+  const footprintPercent = selectionBoundsFootprintPercent(bounds, selection);
+  const footprint = footprintPercent + ' canvas';
   const feather = selection.feather > 0 ? ' · feather ' + rounded(selection.feather, 1) + ' px' : '';
-  const label = size + feather;
+  const label = size + ' · ' + footprint + feather;
   const origin = 'x ' + bounds.x.toString() + ', y ' + bounds.y.toString();
 
   return {
-    ariaLabel: 'Selection bounds: ' + label + ' at ' + origin,
+    ariaLabel: 'Selection bounds: ' + size + ', footprint ' + footprintPercent + ' of canvas' +
+      (selection.feather > 0 ? ', feather ' + rounded(selection.feather, 1) + ' px' : '') +
+      ' at ' + origin,
     label,
-    tooltip: 'Selection bounds ' + origin + ' - ' + label,
+    tooltip: 'Selection bounds ' + origin + ' - ' + size + ' - footprint ' + footprintPercent + ' of canvas' +
+      (selection.feather > 0 ? ' - feather ' + rounded(selection.feather, 1) + ' px' : ''),
   };
 }
 
 export function statusBarPickerMeta(
   lastPickedColor: PickedColorReadout | null,
   options: PickerStatusOptions,
+  colors?: PickerStatusColors,
 ): PickerStatusBarMeta {
   const configuredSource = options.pickerSampleMerged ? 'merged' : 'layer';
 
   if (!lastPickedColor) {
+    const targetColor = pickerTargetStatusColor(options.pickerTarget, colors);
+    const targetLongLabel = pickerTargetLongLabel(options.pickerTarget) + (targetColor ? ' ' + targetColor : '');
     const label = pickerTargetShortLabel(options.pickerTarget) +
       ' · ' + pickerSourceShortLabel(configuredSource) +
       ' · ' + pickerSampleSizeShortLabel(options.pickerSampleSize);
 
     return {
-      ariaLabel: 'Next pick samples into the ' + pickerTargetLongLabel(options.pickerTarget) +
+      ariaLabel: 'Next pick samples into the ' + targetLongLabel +
         ' from the ' + pickerSourceLongLabel(configuredSource) +
         ' using a ' + pickerSampleSizeLongLabel(options.pickerSampleSize),
       label,
-      swatchHex: null,
-      tooltip: 'Next pick: ' + pickerTargetLongLabel(options.pickerTarget) +
+      swatchHex: targetColor,
+      tooltip: 'Next pick: ' + targetLongLabel +
         ' - ' + pickerSourceLongLabel(configuredSource) +
         ' - ' + pickerSampleSizeLongLabel(options.pickerSampleSize),
     };

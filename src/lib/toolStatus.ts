@@ -1,4 +1,4 @@
-import type { ToolId, ToolOptionsState } from '@/state/editorStore';
+import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/state/editorStore';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
@@ -19,7 +19,7 @@ type GradientToolOptions = Pick<
   ToolOptionsState,
   'fillOpacity' | 'gradientBlendSpace' | 'gradientColorMode' | 'gradientDither' | 'gradientReverse' | 'gradientShape'
 >;
-type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLineHeight'>;
+type TextToolOptions = Pick<ToolOptionsState, 'textAlign' | 'textBold' | 'textFontFamily' | 'textFontSize' | 'textItalic' | 'textLetterSpacing' | 'textLineHeight'>;
 type CropToolOptions = Pick<ToolOptionsState, 'cropAspectRatio'>;
 type GeometryGuideLayer = {
   locked: boolean;
@@ -41,6 +41,7 @@ export type CompactToolNumberField =
   | 'paint-spacing'
   | 'selection-feather'
   | 'text-font-size'
+  | 'text-letter-spacing'
   | 'text-line-height'
   | 'wand-feather'
   | 'wand-threshold';
@@ -77,6 +78,46 @@ export interface ToolToggleOptionMeta {
   tooltip: string;
   value: string;
 }
+
+export interface PickerIntentSwatchMeta {
+  color: string;
+  gesture: 'Alt-click' | 'Click';
+  label: 'BG' | 'FG';
+  target: PickerToolOptions['pickerTarget'];
+}
+
+export interface PickerIntentMeta {
+  alternate: PickerIntentSwatchMeta;
+  ariaLabel: string;
+  primary: PickerIntentSwatchMeta;
+  tooltip: string;
+}
+
+export interface PickerLastPickMeta {
+  ariaLabel: string;
+  color: string;
+  copyAriaLabel: string;
+  copyTooltip: string;
+  detail: string;
+  label: string;
+  oppositeAriaLabel: string;
+  oppositeTarget: PickerToolOptions['pickerTarget'];
+  oppositeTooltip: string;
+  saveAriaLabel: string;
+  saveTooltip: string;
+  tooltip: string;
+}
+
+export interface PickerLayerSampleWarningMeta {
+  actionAriaLabel: string;
+  actionLabel: string;
+  actionTooltip: string;
+  ariaLabel: string;
+  label: string;
+  tooltip: string;
+}
+
+export type PickerLayerSampleAvailability = 'available' | 'locked' | 'missing';
 
 export type TextStyleToggleField = 'bold' | 'italic';
 
@@ -173,6 +214,11 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Text font size',
     label: 'Size',
     tooltip: 'Text font size sets the inserted text size in pixels.',
+  },
+  'text-letter-spacing': {
+    ariaLabel: 'Text tracking',
+    label: 'Track',
+    tooltip: 'Text tracking controls extra space between letters in pixels.',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
@@ -622,8 +668,30 @@ function pickerTargetGuideLabel(target: PickerToolOptions['pickerTarget']): stri
   return target === 'foreground' ? 'Foreground swatch' : 'Background swatch';
 }
 
+function pickerTargetShortGuideLabel(target: PickerToolOptions['pickerTarget']): 'BG' | 'FG' {
+  return target === 'foreground' ? 'FG' : 'BG';
+}
+
+function pickerTargetLowerGuideLabel(target: PickerToolOptions['pickerTarget']): string {
+  return target === 'foreground' ? 'foreground swatch' : 'background swatch';
+}
+
+function pickerTargetColor(
+  target: PickerToolOptions['pickerTarget'],
+  foregroundColor: string,
+  backgroundColor: string,
+): string {
+  const color = target === 'foreground' ? foregroundColor : backgroundColor;
+  const trimmed = color.trim();
+  return trimmed.length > 0 ? trimmed.toUpperCase() : '#000000';
+}
+
 function pickerSampleSizeGuideLabel(size: PickerToolOptions['pickerSampleSize']): string {
   return size === 1 ? 'Point sample' : size.toString() + 'x' + size.toString() + ' average';
+}
+
+function pickerSampleSizeCompactLabel(size: PickerToolOptions['pickerSampleSize']): string {
+  return size === 1 ? 'Point' : size.toString() + 'x' + size.toString();
 }
 
 function roundedInteger(value: number): string {
@@ -808,6 +876,101 @@ export function pickerToolGuideText(options: PickerToolOptions): string {
   return 'Click samples ' + primaryTarget + ' · Alt samples ' + alternateTarget + ' · ' + source + ' · ' + pickerSampleSizeGuideLabel(options.pickerSampleSize);
 }
 
+export function pickerIntentMeta(
+  options: PickerToolOptions,
+  foregroundColor: string,
+  backgroundColor: string,
+): PickerIntentMeta {
+  const alternateTarget = options.pickerTarget === 'foreground' ? 'background' : 'foreground';
+  const source = options.pickerSampleMerged ? 'merged composite' : 'active layer';
+  const sample = pickerSampleSizeGuideLabel(options.pickerSampleSize).toLowerCase();
+  const primary: PickerIntentSwatchMeta = {
+    color: pickerTargetColor(options.pickerTarget, foregroundColor, backgroundColor),
+    gesture: 'Click',
+    label: pickerTargetShortGuideLabel(options.pickerTarget),
+    target: options.pickerTarget,
+  };
+  const alternate: PickerIntentSwatchMeta = {
+    color: pickerTargetColor(alternateTarget, foregroundColor, backgroundColor),
+    gesture: 'Alt-click',
+    label: pickerTargetShortGuideLabel(alternateTarget),
+    target: alternateTarget,
+  };
+
+  return {
+    alternate,
+    ariaLabel: 'Color picker intent: Click samples into ' + pickerTargetGuideLabel(primary.target) +
+      ' ' + primary.color + '; Alt-click samples into ' + pickerTargetGuideLabel(alternate.target) +
+      ' ' + alternate.color + '; using ' + source + ' and ' + sample + '.',
+    primary,
+    tooltip: 'Click updates ' + pickerTargetGuideLabel(primary.target) + ' (' + primary.color +
+      '); Alt-click updates ' + pickerTargetGuideLabel(alternate.target) + ' (' + alternate.color +
+      ') using ' + source + ' and ' + sample + '.',
+  };
+}
+
+export function pickerLastPickMeta(readout: PickedColorReadout | null): PickerLastPickMeta | null {
+  if (!readout) {
+    return null;
+  }
+
+  const color = pickerTargetColor('foreground', readout.hex, '#000000');
+  const target = pickerTargetShortGuideLabel(readout.target);
+  const source = readout.source === 'merged' ? 'Merged' : 'Layer';
+  const sample = pickerSampleSizeCompactLabel(readout.sampleSize);
+  const position = 'x ' + readout.x.toString() + ', y ' + readout.y.toString();
+  const detail = target + ' · ' + source + ' · ' + sample + ' · ' + position;
+  const oppositeTarget = readout.target === 'foreground' ? 'background' : 'foreground';
+  const oppositeTargetLabel = pickerTargetLowerGuideLabel(oppositeTarget);
+
+  return {
+    ariaLabel: 'Last color picker sample: ' + color + ' into ' + pickerTargetGuideLabel(readout.target) +
+      ' from ' + (readout.source === 'merged' ? 'merged composite' : 'active layer') +
+      ' using ' + pickerSampleSizeGuideLabel(readout.sampleSize).toLowerCase() +
+      ' at ' + position,
+    color,
+    copyAriaLabel: 'Copy last picked color ' + color + ' to clipboard',
+    copyTooltip: 'Copy ' + color + ' to clipboard',
+    detail,
+    label: 'Last ' + color,
+    oppositeAriaLabel: 'Send last picked color ' + color + ' to the ' + oppositeTargetLabel,
+    oppositeTarget,
+    oppositeTooltip: 'Send ' + color + ' to the ' + oppositeTargetLabel,
+    saveAriaLabel: 'Save last picked color ' + color + ' to the saved palette',
+    saveTooltip: 'Save ' + color + ' to the saved palette',
+    tooltip: 'Last pick: ' + color + ' - ' + detail,
+  };
+}
+
+export function pickerLayerSampleWarningMeta(
+  options: PickerToolOptions,
+  availability: PickerLayerSampleAvailability,
+): PickerLayerSampleWarningMeta | null {
+  if (options.pickerSampleMerged || availability === 'available') {
+    return null;
+  }
+
+  if (availability === 'locked') {
+    return {
+      actionAriaLabel: 'Switch Color Picker source to Merged composite',
+      actionLabel: 'Use Merged',
+      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
+      label: 'Layer sample locked',
+      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged.',
+    };
+  }
+
+  return {
+    actionAriaLabel: 'Switch Color Picker source to Merged composite',
+    actionLabel: 'Use Merged',
+    actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+    ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
+    label: 'Layer sample unavailable',
+    tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged.',
+  };
+}
+
 export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
   if (activeTool === 'marquee') {
     return [
@@ -872,6 +1035,7 @@ export function textToolGuideText(options: TextToolOptions): string {
     textStyleLabel(options.textBold, options.textItalic),
     TEXT_ALIGN_STATUS_LABELS[options.textAlign],
     'Line ' + roundedDecimal(options.textLineHeight),
+    'Track ' + roundedDecimal(options.textLetterSpacing),
   ].join(' · ');
 }
 

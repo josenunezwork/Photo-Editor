@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "surface": "visible-agent-command",
+  "commandFile": "automation-agent-kit/examples/openai-mock-edit-agent-command.json",
+  "url": "http://127.0.0.1:5188/",
+  "status": "succeeded",
+  "mockVerification": "verified",
+  "liveVerification": "key-needed",
+  "model": "gpt-5-mini",
+  "sourceImageName": "openai-mock-source.png",
+  "sourceImage": "available",
+  "imageContext": "available",
+  "snapshot": "attached",
+  "instruction": "Remove haze from this foggy product photo and keep the result editable.",
+  "runSummary": "OpenAI AI Edit - Model: gpt-5-mini - Responses: resp_mock_openai_smoke_1, resp_mock_openai_smoke_2 - Rounds: 2 - Tool calls: 1 - Image context: included - Mutation proofs: 1/1 applied",
+  "mutationProof": "gimpshop_apply_photo_action -> run-recipe-json; Apply photo action: Dehaze; Proof: applied; steps ran 1/1; document openai-mock-source",
+  "notes": [
+    "Verified through the visible Automation panel Agent Command inbox against the local Vite preview.",
+    "This proof does not make a network request and does not require or expose an OpenAI API key.",
+    "Live provider verification remains key-gated and should report liveVerification=verified only after a session key-backed run succeeds."
+  ]
+}

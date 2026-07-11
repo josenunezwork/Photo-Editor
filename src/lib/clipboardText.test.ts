@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  clipboardErrorMessage,
   copyHexColorToClipboard,
   copyPaletteToClipboard,
+  copyTextToClipboard,
   hexColorClipboardText,
   paletteClipboardText,
   parsePaletteClipboardText,
@@ -13,6 +15,10 @@ import {
 } from './clipboardText';
 
 describe('clipboard text helpers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('normalizes HEX colors for clipboard display', () => {
     expect(hexColorClipboardText('#abc')).toBe('#AABBCC');
     expect(hexColorClipboardText('123456')).toBe('#123456');
@@ -24,6 +30,56 @@ describe('clipboard text helpers', () => {
 
     await expect(copyHexColorToClipboard('#abc', clipboard)).resolves.toBe('#AABBCC');
     expect(clipboard.writeText).toHaveBeenCalledWith('#AABBCC');
+  });
+
+  it('writes generic non-empty text to the clipboard', async () => {
+    const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+
+    await expect(copyTextToClipboard('.title { color: red; }', clipboard)).resolves.toBeUndefined();
+    expect(clipboard.writeText).toHaveBeenCalledWith('.title { color: red; }');
+  });
+
+  it('turns browser focus clipboard errors into an actionable message', () => {
+    expect(clipboardErrorMessage(
+      new Error("Failed to execute 'writeText' on 'Clipboard': Document is not focused."),
+      'Could not copy contrast summary.',
+    )).toBe('Could not copy contrast summary. Click inside the editor and try again.');
+    expect(clipboardErrorMessage(new Error('Color is not a valid HEX value.'), 'Could not copy color.')).toBe('Color is not a valid HEX value.');
+    expect(clipboardErrorMessage('nope', 'Could not copy color.')).toBe('Could not copy color.');
+  });
+
+  it('falls back to a textarea copy when modern clipboard write is denied', async () => {
+    const clipboard: TextClipboard = { writeText: vi.fn().mockRejectedValue(new Error('Write permission denied.')) };
+    const textarea = {
+      focus: vi.fn(),
+      select: vi.fn(),
+      setAttribute: vi.fn(),
+      style: {},
+      value: '',
+    };
+    const documentStub = {
+      body: {
+        appendChild: vi.fn(),
+        removeChild: vi.fn(),
+      },
+      createElement: vi.fn(() => textarea),
+      execCommand: vi.fn(() => true),
+    };
+    vi.stubGlobal('document', documentStub);
+
+    await expect(copyTextToClipboard('#AABBCC', clipboard)).resolves.toBeUndefined();
+    expect(clipboard.writeText).toHaveBeenCalledWith('#AABBCC');
+    expect(documentStub.createElement).toHaveBeenCalledWith('textarea');
+    expect(textarea.value).toBe('#AABBCC');
+    expect(documentStub.execCommand).toHaveBeenCalledWith('copy');
+    expect(documentStub.body.removeChild).toHaveBeenCalledWith(textarea);
+  });
+
+  it('rejects empty generic text before touching the clipboard', async () => {
+    const clipboard: TextClipboard = { writeText: vi.fn().mockResolvedValue(undefined) };
+
+    await expect(copyTextToClipboard('   ', clipboard)).rejects.toThrow('cannot be empty');
+    expect(clipboard.writeText).not.toHaveBeenCalled();
   });
 
   it('rejects invalid colors before touching the clipboard', async () => {

@@ -6,6 +6,26 @@ export interface LayerStylePreset {
   styles: Array<{ type: LayerStyleType; params: Record<string, number | string | boolean>; enabled?: boolean }>;
 }
 
+export interface LayerStylePresetButtonMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+function styleCountLabel(count: number): string {
+  return count.toString() + ' editable layer ' + (count === 1 ? 'effect' : 'effects');
+}
+
+export function layerStylePresetButtonMeta(
+  preset: Pick<LayerStylePreset, 'label' | 'styles'>,
+): LayerStylePresetButtonMeta {
+  const count = styleCountLabel(preset.styles.length);
+
+  return {
+    ariaLabel: 'Apply ' + preset.label + ' layer effects preset, ' + count,
+    tooltip: 'Apply ' + preset.label + ' - appends ' + count + ' to the active layer',
+  };
+}
+
 export const LAYER_STYLE_PRESETS: LayerStylePreset[] = [
   { id: 'soft-shadow', label: 'Soft Shadow', styles: [{ type: 'drop-shadow', params: { color: '#000000', opacity: 0.45, distance: 6, angle: 135, size: 18 } }] },
   { id: 'hard-shadow', label: 'Hard Shadow', styles: [{ type: 'drop-shadow', params: { color: '#000000', opacity: 0.7, distance: 10, angle: 135, size: 3 } }] },
@@ -49,6 +69,16 @@ export const LAYER_STYLE_PRESETS: LayerStylePreset[] = [
       { type: 'gradient-overlay', params: { color1: '#f4f7fb', color2: '#5b6473', angle: 90, opacity: 1 } },
       { type: 'inner-shadow', params: { color: '#000000', opacity: 0.35, distance: 4, angle: 90, size: 4 } },
       { type: 'stroke', params: { color: '#2a2f38', opacity: 1, width: 2, placement: 'outside' } },
+    ],
+  },
+  {
+    id: 'gold-foil',
+    label: 'Gold Foil',
+    styles: [
+      { type: 'gradient-overlay', params: { color1: '#fff1a8', color2: '#9f6b16', angle: 90, opacity: 1 } },
+      { type: 'bevel-emboss', params: { highlightColor: '#fff7c2', shadowColor: '#5a3509', angle: 135, size: 8, depth: 1.25, opacity: 0.85 } },
+      { type: 'inner-shadow', params: { color: '#6b440d', opacity: 0.35, distance: 3, angle: 225, size: 5 } },
+      { type: 'drop-shadow', params: { color: '#000000', opacity: 0.32, distance: 5, angle: 135, size: 10 } },
     ],
   },
   {

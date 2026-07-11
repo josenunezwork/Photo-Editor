@@ -1,5 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
+import { BLEND_MODES } from '@/engine/blendModes';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -13,6 +14,7 @@ import { validateProjectDimension } from '@/lib/dimensions';
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
+const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 
 export interface GimpshopLayerManifest extends Layer {
   rasterAsset: string | null;
@@ -244,14 +246,16 @@ function parseManifest(value: unknown): GimpshopManifest {
 
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
+  const type = parseLayerType(record.type);
+
   return {
     id: requiredString(record.id, 'layer.id'),
     name: requiredString(record.name, 'layer.name'),
-    type: parseLayerType(record.type),
+    type,
     visible: booleanValue(record.visible, true),
     locked: booleanValue(record.locked, false),
     opacity: Math.min(1, Math.max(0, numberValue(record.opacity, 1))),
-    blendMode: stringValue(record.blendMode, 'normal') as BlendMode,
+    blendMode: parseProjectBlendMode(type, record.blendMode),
     offset: parsePoint(record.offset),
     rotation: numberValue(record.rotation, 0),
     size: parseSize(record.size),
@@ -267,6 +271,16 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     rasterAsset: nullableString(record.rasterAsset),
     maskAsset: nullableString(record.maskAsset),
   };
+}
+
+export function parseProjectBlendMode(layerType: LayerType, value: unknown): BlendMode {
+  if (typeof value !== 'string' || !PROJECT_BLEND_MODE_IDS.has(value as BlendMode)) {
+    return 'normal';
+  }
+
+  const blendMode = value as BlendMode;
+
+  return blendMode === 'pass-through' && layerType !== 'group' ? 'normal' : blendMode;
 }
 
 function layerManifestToLayer(layer: GimpshopLayerManifest): Layer {
@@ -386,6 +400,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     align,
     bold: typeof value.bold === 'boolean' ? value.bold : false,
     italic: typeof value.italic === 'boolean' ? value.italic : false,
+    letterSpacing: typeof value.letterSpacing === 'number' ? value.letterSpacing : 0,
     lineHeight: typeof value.lineHeight === 'number' ? value.lineHeight : 1.25,
     x: typeof value.x === 'number' ? value.x : 0,
     y: typeof value.y === 'number' ? value.y : 0,

@@ -24,6 +24,9 @@ import {
   paintToolGuideText,
   paintToolStatusLabel,
   paintToolStatusText,
+  pickerIntentMeta,
+  pickerLayerSampleWarningMeta,
+  pickerLastPickMeta,
   pickerSampleSizeToggleItems,
   pickerSourceToggleItems,
   pickerToolGuideText,
@@ -92,6 +95,11 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Text line height',
       label: 'Line',
       tooltip: 'Text line height controls vertical spacing between text lines.',
+    });
+    expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
+      ariaLabel: 'Text tracking',
+      label: 'Track',
+      tooltip: 'Text tracking controls extra space between letters in pixels.',
     });
   });
 });
@@ -650,6 +658,143 @@ describe('pickerToolGuideText', () => {
   });
 });
 
+describe('pickerIntentMeta', () => {
+  it('shows click and Alt-click swatch targets with current colors', () => {
+    expect(pickerIntentMeta({
+      pickerSampleMerged: true,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, '#f2f2f4', '#17171a')).toEqual({
+      alternate: {
+        color: '#17171A',
+        gesture: 'Alt-click',
+        label: 'BG',
+        target: 'background',
+      },
+      ariaLabel: 'Color picker intent: Click samples into Foreground swatch #F2F2F4; Alt-click samples into Background swatch #17171A; using merged composite and point sample.',
+      primary: {
+        color: '#F2F2F4',
+        gesture: 'Click',
+        label: 'FG',
+        target: 'foreground',
+      },
+      tooltip: 'Click updates Foreground swatch (#F2F2F4); Alt-click updates Background swatch (#17171A) using merged composite and point sample.',
+    });
+  });
+
+  it('flips the visible intent when background is the primary target', () => {
+    expect(pickerIntentMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 5,
+      pickerTarget: 'background',
+    }, '#abcdef', '#123456')).toEqual({
+      alternate: {
+        color: '#ABCDEF',
+        gesture: 'Alt-click',
+        label: 'FG',
+        target: 'foreground',
+      },
+      ariaLabel: 'Color picker intent: Click samples into Background swatch #123456; Alt-click samples into Foreground swatch #ABCDEF; using active layer and 5x5 average.',
+      primary: {
+        color: '#123456',
+        gesture: 'Click',
+        label: 'BG',
+        target: 'background',
+      },
+      tooltip: 'Click updates Background swatch (#123456); Alt-click updates Foreground swatch (#ABCDEF) using active layer and 5x5 average.',
+    });
+  });
+});
+
+describe('pickerLastPickMeta', () => {
+  it('stays hidden until a color has been sampled', () => {
+    expect(pickerLastPickMeta(null)).toBeNull();
+  });
+
+  it('summarizes the last sampled color, target, source, footprint, and position', () => {
+    expect(pickerLastPickMeta({
+      hex: '#aabbcc',
+      sampleSize: 5,
+      source: 'layer',
+      target: 'background',
+      x: 42,
+      y: 17,
+    })).toEqual({
+      ariaLabel: 'Last color picker sample: #AABBCC into Background swatch from active layer using 5x5 average at x 42, y 17',
+      color: '#AABBCC',
+      copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
+      copyTooltip: 'Copy #AABBCC to clipboard',
+      detail: 'BG · Layer · 5x5 · x 42, y 17',
+      label: 'Last #AABBCC',
+      oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
+      oppositeTarget: 'foreground',
+      oppositeTooltip: 'Send #AABBCC to the foreground swatch',
+      saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
+      saveTooltip: 'Save #AABBCC to the saved palette',
+      tooltip: 'Last pick: #AABBCC - BG · Layer · 5x5 · x 42, y 17',
+    });
+  });
+
+  it('points the quick-transfer action at the opposite swatch', () => {
+    expect(pickerLastPickMeta({
+      hex: '#123abc',
+      sampleSize: 1,
+      source: 'merged',
+      target: 'foreground',
+      x: 8,
+      y: 9,
+    })?.oppositeAriaLabel).toBe('Send last picked color #123ABC to the background swatch');
+  });
+});
+
+describe('pickerLayerSampleWarningMeta', () => {
+  it('stays hidden while sampling the merged composite', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: true,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, 'missing')).toBeNull();
+  });
+
+  it('stays hidden when layer sampling has an active raster layer', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 3,
+      pickerTarget: 'foreground',
+    }, 'available')).toBeNull();
+  });
+
+  it('explains unavailable layer sampling without an active raster layer', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 5,
+      pickerTarget: 'background',
+    }, 'missing')).toEqual({
+      actionAriaLabel: 'Switch Color Picker source to Merged composite',
+      actionLabel: 'Use Merged',
+      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+      ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
+      label: 'Layer sample unavailable',
+      tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged.',
+    });
+  });
+
+  it('explains locked active raster layers separately', () => {
+    expect(pickerLayerSampleWarningMeta({
+      pickerSampleMerged: false,
+      pickerSampleSize: 1,
+      pickerTarget: 'foreground',
+    }, 'locked')).toEqual({
+      actionAriaLabel: 'Switch Color Picker source to Merged composite',
+      actionLabel: 'Use Merged',
+      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
+      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
+      label: 'Layer sample locked',
+      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged.',
+    });
+  });
+});
+
 describe('selectionToolGuideText', () => {
   it('summarizes marquee shape, aspect ratio, combine mode, and feathering', () => {
     expect(selectionToolGuideText('marquee', {
@@ -766,8 +911,9 @@ describe('textToolGuideText', () => {
       textFontFamily: 'Inter',
       textFontSize: 28,
       textItalic: false,
+      textLetterSpacing: 0,
       textLineHeight: 1.2,
-    })).toBe('Inter · 28 px · Regular · Left · Line 1.2');
+    })).toBe('Inter · 28 px · Regular · Left · Line 1.2 · Track 0');
   });
 
   it('summarizes styled text typography settings with rounded line height', () => {
@@ -777,8 +923,9 @@ describe('textToolGuideText', () => {
       textFontFamily: 'Source Serif 4',
       textFontSize: 47.6,
       textItalic: true,
+      textLetterSpacing: 1.25,
       textLineHeight: 1.255,
-    })).toBe('Source Serif 4 · 48 px · Bold Italic · Center · Line 1.25');
+    })).toBe('Source Serif 4 · 48 px · Bold Italic · Center · Line 1.25 · Track 1.25');
   });
 });
 

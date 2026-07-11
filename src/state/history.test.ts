@@ -5,6 +5,7 @@ import {
   clearHistory,
   createHistoryState,
   filterHistoryTimelineEntries,
+  historyKindFilterCount,
   historyEntryActionLabel,
   historyEntryPhase,
   historyIconForCommand,
@@ -93,6 +94,53 @@ describe('history timeline filtering', () => {
     ]);
   });
 
+  it('filters by semantic command family terms as well as labels', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Snap layer to canvas top left'));
+    h = pushCommand(h, cmd('Apply Gradient Map'));
+    h = pushCommand(h, cmd('Add mask from selection'));
+    h = pushCommand(h, cmd('Save Project'));
+
+    const entries = historyTimelineEntries(h);
+
+    expect(filterHistoryTimelineEntries(entries, 'transform').map((entry) => entry.label)).toEqual([
+      'Snap layer to canvas top left',
+    ]);
+    expect(filterHistoryTimelineEntries(entries, 'geometry').map((entry) => entry.label)).toEqual([
+      'Snap layer to canvas top left',
+    ]);
+    expect(filterHistoryTimelineEntries(entries, 'adjustment').map((entry) => entry.label)).toEqual(['Apply Gradient Map']);
+    expect(filterHistoryTimelineEntries(entries, 'file').map((entry) => entry.label)).toEqual([
+      'Opened document',
+      'Save Project',
+    ]);
+  });
+
+  it('combines semantic search with strict command kind filters and counts', () => {
+    let h = createHistoryState();
+    h = pushCommand(h, cmd('Snap layer to canvas top left'));
+    h = pushCommand(h, cmd('Add layer'));
+    h = pushCommand(h, cmd('Apply Gradient Map'));
+    h = pushCommand(h, cmd('Add mask from selection'));
+    h = pushCommand(h, cmd('Save Project'));
+    const entries = historyTimelineEntries(h);
+
+    expect(filterHistoryTimelineEntries(entries, '', 'transform').map((entry) => entry.label)).toEqual([
+      'Snap layer to canvas top left',
+    ]);
+    expect(filterHistoryTimelineEntries(entries, 'canvas', 'transform').map((entry) => entry.label)).toEqual([
+      'Snap layer to canvas top left',
+    ]);
+    expect(filterHistoryTimelineEntries(entries, 'project', 'transform')).toEqual([]);
+    expect(filterHistoryTimelineEntries(entries, '', 'file').map((entry) => entry.label)).toEqual([
+      'Opened document',
+      'Save Project',
+    ]);
+    expect(historyKindFilterCount(entries, 'transform')).toBe(1);
+    expect(historyKindFilterCount(entries, 'file')).toBe(2);
+    expect(historyKindFilterCount(entries, 'adjustment')).toBe(1);
+  });
+
   it('returns every entry for a blank query', () => {
     let h = createHistoryState();
     h = pushCommand(h, cmd('Add layer'));
@@ -122,7 +170,7 @@ describe('history panel empty state', () => {
 
   it('keeps a safe fallback when filtering is active without query text', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true })).toEqual({
-      body: 'Clear the history search to return to the full timeline.',
+      body: 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     });
@@ -151,7 +199,7 @@ describe('history panel search metadata', () => {
   it('describes enabled history search', () => {
     expect(historyPanelSearchMeta(true, 2)).toEqual({
       ariaLabel: 'Search history',
-      tooltip: 'Search undo and redo history states',
+      tooltip: 'Search undo and redo history states by label or kind',
     });
   });
 });
@@ -260,6 +308,13 @@ describe('history command icons', () => {
       ['Feather selection', 'selection'],
       ['Crop to Selection', 'transform'],
       ['Canvas size', 'transform'],
+      ['Align layer left', 'transform'],
+      ['Center layer in canvas', 'transform'],
+      ['Fit layer to canvas', 'transform'],
+      ['Fill layer to selection', 'transform'],
+      ['Crop layer to selection', 'transform'],
+      ['Nudge layer', 'transform'],
+      ['Snap layer to canvas top left', 'transform'],
       ['Save Project', 'file'],
       ['Paste / Place Image', 'file'],
       ['Change layer opacity', 'layer'],

@@ -429,14 +429,20 @@ describe('filterLayerTreeTopDown', () => {
   it('matches live effects and layer styles by readable names and fx terms', () => {
     const filtered = raster('Filtered look');
     filtered.effects = [effect('color-temperature')];
-    filtered.styles = [createLayerStyle('drop-shadow')];
+    filtered.styles = [createLayerStyle('drop-shadow'), createLayerStyle('outer-glow')];
+    const disabledStyles = raster('Paused style stack');
+    disabledStyles.styles = [createLayerStyle('outer-glow')];
+    disabledStyles.styles[0].enabled = false;
     const plain = raster('Background');
-    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [plain, filtered] });
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [plain, filtered, disabledStyles] });
 
     expect(filterLayerTreeTopDown(doc, 'color-temperature').matchingLayerIds).toEqual(new Set([filtered.id]));
     expect(filterLayerTreeTopDown(doc, 'color temperature').matchingLayerIds).toEqual(new Set([filtered.id]));
     expect(filterLayerTreeTopDown(doc, 'drop shadow').matchingLayerIds).toEqual(new Set([filtered.id]));
-    expect(filterLayerTreeTopDown(doc, 'fx').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, 'fx').matchingLayerIds).toEqual(new Set([filtered.id, disabledStyles.id]));
+    expect(filterLayerTreeTopDown(doc, '1 fx').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, '2 styles').matchingLayerIds).toEqual(new Set([filtered.id]));
+    expect(filterLayerTreeTopDown(doc, 'styles off').matchingLayerIds).toEqual(new Set([disabledStyles.id]));
   });
 
   it('matches text layer content and typography metadata', () => {
@@ -453,6 +459,39 @@ describe('filterLayerTreeTopDown', () => {
     expect(filterLayerTreeTopDown(doc, 'summer sale').matchingLayerIds).toEqual(new Set([textLayer.id]));
     expect(filterLayerTreeTopDown(doc, 'typography').matchingLayerIds).toEqual(new Set([textLayer.id]));
     expect(filterLayerTreeTopDown(doc, 'italic').matchingLayerIds).toEqual(new Set([textLayer.id]));
+  });
+
+  it('matches group compositing chips and behavior terms', () => {
+    const passThrough = createGroupLayer({ name: 'Backdrop group', width: 1, height: 1 });
+    const isolatedPassThrough = createGroupLayer({
+      name: 'Dimmed group',
+      opacity: 0.5,
+      width: 1,
+      height: 1,
+    });
+    const normalGroup = createGroupLayer({
+      blendMode: 'normal',
+      name: 'Normal group',
+      width: 1,
+      height: 1,
+    });
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [passThrough, isolatedPassThrough, normalGroup] });
+
+    expect(filterLayerTreeTopDown(doc, 'pass through').matchingLayerIds).toEqual(new Set([passThrough.id, isolatedPassThrough.id]));
+    expect(filterLayerTreeTopDown(doc, 'backdrop').matchingLayerIds).toEqual(new Set([passThrough.id]));
+    expect(filterLayerTreeTopDown(doc, 'isolated').matchingLayerIds).toEqual(new Set([normalGroup.id, isolatedPassThrough.id]));
+  });
+
+  it('matches group direct-child count chips', () => {
+    const outer = group('Design stack');
+    const hero = raster('Hero card', outer.id);
+    const inner = group('Badge group', outer.id);
+    const badge = raster('Badge shine', inner.id);
+    const background = raster('Background');
+    const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [background, outer, hero, inner, badge] });
+
+    expect(filterLayerTreeTopDown(doc, '2 children').matchingLayerIds).toEqual(new Set([outer.id]));
+    expect(filterLayerTreeTopDown(doc, '1 child').matchingLayerIds).toEqual(new Set([inner.id]));
   });
 });
 

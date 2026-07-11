@@ -1,6 +1,8 @@
 import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from './documentPresets';
 
 export type EmptyCanvasActionId = 'new' | 'open' | 'paste' | 'sample';
+export type EmptyCanvasSampleTourId = 'editable-type' | 'live-stack' | 'handoff';
+export type EmptyCanvasSampleTourTargetPanel = 'layers' | 'properties';
 
 export interface EmptyCanvasActionMeta {
   ariaLabel: string;
@@ -21,10 +23,54 @@ export interface EmptyCanvasDropOverlayMeta {
   label: string;
 }
 
+export interface EmptyCanvasSampleTourItem {
+  actionLabel: string;
+  ariaLabel: string;
+  body: string;
+  commandTitle: string;
+  id: EmptyCanvasSampleTourId;
+  label: string;
+  targetPanel: EmptyCanvasSampleTourTargetPanel;
+  tooltip: string;
+}
+
 const DEFAULT_WIDTH = 1600;
 const DEFAULT_HEIGHT = 1000;
 const DEFAULT_DPI = 72;
 const DEFAULT_FILL: DocumentSetupFill = 'transparent';
+
+const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
+  {
+    actionLabel: 'Open layered sample and focus editable text controls',
+    ariaLabel: 'Sample tour: editable type layer selected on open',
+    body: 'Text layer selected, styled, and ready to edit.',
+    commandTitle: 'Try Sample: Editable Type',
+    id: 'editable-type',
+    label: 'Editable type',
+    targetPanel: 'properties',
+    tooltip: 'Open the sample with the editable headline selected and Properties focused.',
+  },
+  {
+    actionLabel: 'Open layered sample and focus the live layer stack',
+    ariaLabel: 'Sample tour: masks, effects, and layer styles included',
+    body: 'Grouped layers, mask, live effects, and styles.',
+    commandTitle: 'Try Sample: Live Stack',
+    id: 'live-stack',
+    label: 'Live stack',
+    targetPanel: 'layers',
+    tooltip: 'Open the sample and focus Layers to inspect groups, masks, effects, and styles.',
+  },
+  {
+    actionLabel: 'Open layered sample and focus text handoff preview',
+    ariaLabel: 'Sample tour: export and text handoff workflow ready',
+    body: 'Try export, text CSS, HTML, and SVG handoff.',
+    commandTitle: 'Try Sample: Handoff',
+    id: 'handoff',
+    label: 'Handoff ready',
+    targetPanel: 'properties',
+    tooltip: 'Open the sample and focus Properties for CSS, HTML, and SVG text handoff.',
+  },
+];
 
 export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasActionMeta {
   if (action === 'new') {
@@ -62,6 +108,10 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
     subtitle: 'Layered demo document',
     tooltip: 'Load a layered demo with masks, effects, and editable pixels',
   };
+}
+
+export function emptyCanvasSampleTourItems(): EmptyCanvasSampleTourItem[] {
+  return SAMPLE_TOUR_ITEMS.map((item) => ({ ...item }));
 }
 
 export function emptyCanvasPresetMeta(

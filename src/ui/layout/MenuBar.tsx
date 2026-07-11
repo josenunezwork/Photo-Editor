@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { AlignCenter, AlignLeft, AlignRight, Bold, Box, FileUp, Italic, Search, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, X } from 'lucide-react';
+import { clsx } from 'clsx';
 
+import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
+import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
+import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { flattenImageSummary } from '@/lib/flattenImage';
+import { groupCollapseActionMeta } from '@/lib/groupCollapse';
+import { historySummaryPayload } from '@/lib/historySummary';
 import {
   KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
@@ -19,16 +25,31 @@ import {
 } from '@/lib/keymap';
 import { commandAliasKeywords, mergeCommandKeywords } from '@/lib/commandAliases';
 import { commandPaletteLauncherMeta, type PaletteCommand } from '@/lib/commandPalette';
-import { documentTopbarStatusMeta } from '@/lib/documentStats';
+import {
+  colorContrastCopyText,
+  colorContrastCssTokensText,
+  colorContrastSummary,
+  readableBackgroundSuggestionMeta,
+  readableForegroundSuggestionMeta,
+} from '@/lib/colorContrast';
+import { colorCssTokenText, type ToolbarColorTarget } from '@/lib/toolbarColors';
+import { documentStatusCopyText, documentTopbarStatusMeta } from '@/lib/documentStats';
+import { emptyCanvasSampleTourItems, type EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
+import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
-import { layerMergeDownSummary } from '@/lib/layerMerge';
+import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
+import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerge';
+import { layerStackSummaryPayload } from '@/lib/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
-import { duplicateLayerSetupSummary, newGroupSetupSummary, newLayerSetupSummary, renameLayerSetupSummary } from '@/lib/layerMeta';
+import { activeLayerStatusCopyText, duplicateLayerSetupSummary, newGroupSetupSummary, newLayerSetupSummary, renameLayerSetupSummary } from '@/lib/layerMeta';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
+import { ACCENT_PRESETS, appearanceSummary, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import {
   filterRecentFiles,
@@ -40,16 +61,23 @@ import {
   type RecentFileEntry,
   type RecentFilesEmptyState,
 } from '@/lib/recent';
+import { savedPaletteCssTokensText } from '@/lib/savedColors';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selectionAdjust';
+import { selectionStatusCopyText } from '@/lib/selectionHud';
+import { stampVisibleActionMeta } from '@/lib/stampVisible';
+import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY, TEXT_FONT_OPTIONS, textLayerSetupSummary } from '@/lib/textOptions';
-import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
+import { TEXT_STYLE_PRESETS } from '@/lib/textStylePresets';
+import { pickerLastPickMeta, textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
+import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/navigator';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { workspaceResetSummary } from '@/lib/workspaceReset';
+import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
 import { ConfirmDialog, Dialog, Dropdown, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
-import { useEditorStore, type CanvasAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
+import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -59,6 +87,20 @@ const panelLabels: Record<PanelId, string> = {
   scopes: 'Scopes',
   navigator: 'Navigator',
 };
+const panelIds = Object.keys(panelLabels) as PanelId[];
+
+function saveTextFile(fileName: string, text: string): void {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = globalThis.document.createElement('a');
+
+  link.href = url;
+  link.download = fileName;
+  globalThis.document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'top-left', label: 'Top left' },
@@ -70,6 +112,35 @@ const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'bottom-left', label: 'Bottom left' },
   { value: 'bottom', label: 'Bottom' },
   { value: 'bottom-right', label: 'Bottom right' },
+];
+
+const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
+  { kind: 'left', label: 'Align Layer Left' },
+  { kind: 'horizontal-center', label: 'Align Layer Horizontal Center' },
+  { kind: 'right', label: 'Align Layer Right' },
+  { kind: 'top', label: 'Align Layer Top' },
+  { kind: 'vertical-center', label: 'Align Layer Vertical Center' },
+  { kind: 'bottom', label: 'Align Layer Bottom' },
+];
+
+const layerSelectionAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
+  { kind: 'left', label: 'Align Layer to Selection Left' },
+  { kind: 'horizontal-center', label: 'Align Layer to Selection Horizontal Center' },
+  { kind: 'right', label: 'Align Layer to Selection Right' },
+  { kind: 'top', label: 'Align Layer to Selection Top' },
+  { kind: 'vertical-center', label: 'Align Layer to Selection Vertical Center' },
+  { kind: 'bottom', label: 'Align Layer to Selection Bottom' },
+];
+const layerAnchorItems: Array<{ anchor: LayerAnchor; label: string }> = [
+  { anchor: 'top-left', label: 'Top Left' },
+  { anchor: 'top-center', label: 'Top Center' },
+  { anchor: 'top-right', label: 'Top Right' },
+  { anchor: 'center-left', label: 'Center Left' },
+  { anchor: 'center', label: 'Center' },
+  { anchor: 'center-right', label: 'Center Right' },
+  { anchor: 'bottom-left', label: 'Bottom Left' },
+  { anchor: 'bottom-center', label: 'Bottom Center' },
+  { anchor: 'bottom-right', label: 'Bottom Right' },
 ];
 
 const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
@@ -105,6 +176,16 @@ const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
   { value: 'gray', label: 'Gray' },
 ];
 
+const pickerPaletteOptions = [
+  { id: 'target-foreground', title: 'Color Picker: Sample Foreground', options: { pickerTarget: 'foreground' } },
+  { id: 'target-background', title: 'Color Picker: Sample Background', options: { pickerTarget: 'background' } },
+  { id: 'source-merged', title: 'Color Picker: Source Merged', options: { pickerSampleMerged: true } },
+  { id: 'source-layer', title: 'Color Picker: Source Layer', options: { pickerSampleMerged: false } },
+  { id: 'sample-point', title: 'Color Picker: Point Sample', options: { pickerSampleSize: 1 } },
+  { id: 'sample-3x3', title: 'Color Picker: 3x3 Average', options: { pickerSampleSize: 3 } },
+  { id: 'sample-5x5', title: 'Color Picker: 5x5 Average', options: { pickerSampleSize: 5 } },
+] as const;
+
 function projectFileNameDraft(documentName: string): string {
   const trimmed = documentName.trim() || 'Untitled';
   return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
@@ -134,15 +215,19 @@ export function MenuBar() {
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const recentFiles = useEditorStore((state) => state.recentFiles);
+  const recentColors = useEditorStore((state) => state.recentColors);
+  const savedColors = useEditorStore((state) => state.savedColors);
   const viewport = useEditorStore((state) => state.viewport);
   const history = useEditorStore((state) => state.history);
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
+  const panelWidth = useEditorStore((state) => state.panelWidth);
   const showRulers = useEditorStore((state) => state.showRulers);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const showPanels = useEditorStore((state) => state.showPanels);
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const undo = useEditorStore((state) => state.undo);
   const redo = useEditorStore((state) => state.redo);
@@ -159,13 +244,17 @@ export function MenuBar() {
   const setLayerLocked = useEditorStore((state) => state.setLayerLocked);
   const setLayerName = useEditorStore((state) => state.setLayerName);
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
+  const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
+  const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addEffectToActiveLayer = useEditorStore((state) => state.addEffectToActiveLayer);
+  const applyPreset = useEditorStore((state) => state.applyPreset);
+  const customPresets = useEditorStore((state) => state.customPresets);
   const addAdjustmentLayer = useEditorStore((state) => state.addAdjustmentLayer);
   const applyAutoLevels = useEditorStore((state) => state.applyAutoLevels);
   const applyAutoColor = useEditorStore((state) => state.applyAutoColor);
@@ -173,8 +262,28 @@ export function MenuBar() {
   const applyAutoWhiteBalance = useEditorStore((state) => state.applyAutoWhiteBalance);
   const flipDocument = useEditorStore((state) => state.flipDocument);
   const rotateDocument = useEditorStore((state) => state.rotateDocument);
+  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
+  const customLayerStylePresets = useEditorStore((state) => state.customLayerStylePresets);
   const addTextLayer = useEditorStore((state) => state.addTextLayer);
+  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
+  const customTextStylePresets = useEditorStore((state) => state.customTextStylePresets);
+  const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
+  const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
+  const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
+  const fitTextLayerToBounds = useEditorStore((state) => state.fitTextLayerToBounds);
+  const layerBoundsToSelection = useEditorStore((state) => state.layerBoundsToSelection);
+  const alignLayer = useEditorStore((state) => state.alignLayer);
+  const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
+  const centerLayer = useEditorStore((state) => state.centerLayer);
+  const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
+  const flipLayer = useEditorStore((state) => state.flipLayer);
+  const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
+  const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
+  const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
+  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
+  const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const selectAll = useEditorStore((state) => state.selectAll);
   const selectNone = useEditorStore((state) => state.selectNone);
   const invertSelection = useEditorStore((state) => state.invertSelection);
@@ -184,6 +293,7 @@ export function MenuBar() {
   const borderSelection = useEditorStore((state) => state.borderActiveSelection);
   const clearHistory = useEditorStore((state) => state.clearHistory);
   const clearRecentFiles = useEditorStore((state) => state.clearRecentFiles);
+  const clearRecentColors = useEditorStore((state) => state.clearRecentColors);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const resetColors = useEditorStore((state) => state.resetColors);
@@ -192,7 +302,12 @@ export function MenuBar() {
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const resetWorkspace = useEditorStore((state) => state.resetWorkspace);
+  const setAllPanelsCollapsed = useEditorStore((state) => state.setAllPanelsCollapsed);
   const togglePanel = useEditorStore((state) => state.togglePanel);
+  const appearance = useEditorStore((state) => state.appearance);
+  const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
+  const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
+  const zenMode = useEditorStore((state) => state.zenMode);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
@@ -214,6 +329,7 @@ export function MenuBar() {
   const [cropToSelectionDialogOpen, setCropToSelectionDialogOpen] = useState(false);
   const [flattenImageDialogOpen, setFlattenImageDialogOpen] = useState(false);
   const [resetWorkspaceDialogOpen, setResetWorkspaceDialogOpen] = useState(false);
+  const [handoffFallbackText, setHandoffFallbackText] = useState<string | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
@@ -251,6 +367,7 @@ export function MenuBar() {
   const [textLayerFontFamily, setTextLayerFontFamily] = useState(DEFAULT_TEXT_FONT_FAMILY);
   const [textLayerFontSize, setTextLayerFontSize] = useState(48);
   const [textLayerItalic, setTextLayerItalic] = useState(false);
+  const [textLayerLetterSpacing, setTextLayerLetterSpacing] = useState(0);
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
   const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
@@ -261,17 +378,27 @@ export function MenuBar() {
   const hasDocument = document !== null;
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const activeLayerIndex = activeLayer && document ? document.layers.findIndex((layer) => layer.id === activeLayer.id) : -1;
-  const lowerLayer = activeLayer && document
-    ? document.layers
-        .slice(0, activeLayerIndex)
-        .map((layer, index) => ({ layer, index }))
-        .reverse()
-        .find((entry) => entry.layer.parentId === activeLayer.parentId)?.layer ?? null
-    : null;
   const hasActiveLayer = activeLayer !== null;
+  const activeGroup = activeLayer?.type === 'group' ? activeLayer : null;
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
-  const canMergeDown = activeLayer !== null && lowerLayer !== null && activeLayer.type !== 'group' && lowerLayer.type !== 'group';
+  const canApplyLookPreset = canAddEffect;
+  const canApplyLayerStylePreset = activeLayer !== null && activeLayer.type !== 'group';
+  const canApplyTextStylePreset = Boolean(activeLayer?.text);
+  const mergeDownMeta = layerMergeDownActionMeta(document, activeLayer);
+  const canMergeDown = !mergeDownMeta.disabled;
+  const stampVisibleMeta = stampVisibleActionMeta(document);
+  const canStampVisible = !stampVisibleMeta.disabled;
+  const canSetGroupPassThrough = activeGroup !== null && activeGroup.blendMode !== 'pass-through';
+  const canSetGroupNormal = activeGroup !== null && activeGroup.blendMode !== 'normal';
+  const collapseAllGroupsMeta = groupCollapseActionMeta(document, 'collapse');
+  const expandAllGroupsMeta = groupCollapseActionMeta(document, 'expand');
+  const canRasterizeText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canCopyText = Boolean(activeLayer?.text);
+  const canTextToSelection = Boolean(activeLayer?.text);
+  const canLayerBoundsToSelection = activeLayer !== null && activeLayer.type !== 'group';
+  const canCenterText = Boolean(activeLayer?.text) && activeLayer?.locked !== true;
+  const canFitText = canCenterText;
   const hasRasterBelow =
     activeLayer !== null && document !== null
       ? document.layers
@@ -281,13 +408,22 @@ export function MenuBar() {
   const canMatchColor = canCutPixels && hasRasterBelow;
   const canApplyMask = activeLayer !== null && activeLayer.hasMask && activeLayer.type === 'raster';
   const hasSelection = Boolean(document?.selection?.bounds);
+  const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
+  const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
+  const canFitViewToSelection = hasDocument && hasSelection;
+  const canFitViewToActiveLayer = activeLayer !== null && activeLayer.type !== 'group';
+  const canCombineTextWithSelection = canTextToSelection && hasSelection;
+  const canCombineLayerBoundsWithSelection = canLayerBoundsToSelection && hasSelection;
+  const canAlignLayerToSelection = canAlignLayer && hasSelection;
+  const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
+  const canFitTextToSelection = canFitText && hasSelection;
   const canAddLayerMask = activeLayer !== null && !activeLayer.hasMask;
   const canAddLayerMaskFromSelection = canAddLayerMask && hasSelection;
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ collapsedPanels, showPanels, showPixelGrid, showRulers }),
-    [collapsedPanels, showPanels, showPixelGrid, showRulers],
+    () => workspaceResetSummary({ collapsedPanels, panelWidth, showPanels, showPerfHud, showPixelGrid, showRulers }),
+    [collapsedPanels, panelWidth, showPanels, showPerfHud, showPixelGrid, showRulers],
   );
   const pendingResetWorkspace = resetWorkspaceDialogOpen ? currentWorkspaceResetSummary : null;
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
@@ -307,6 +443,8 @@ export function MenuBar() {
     () => (flattenImageDialogOpen ? flattenImageSummary(document) : null),
     [document, flattenImageDialogOpen],
   );
+  const allPanelsCollapsed = Object.values(collapsedPanels).every(Boolean);
+  const allPanelsExpanded = Object.values(collapsedPanels).every((collapsed) => !collapsed);
   const canvasSizeHint = document
     ? canvasResizeSummary({
         anchor: canvasAnchor,
@@ -470,7 +608,9 @@ export function MenuBar() {
 
     if (!workspaceResetSummary({
       collapsedPanels: state.collapsedPanels,
+      panelWidth: state.panelWidth,
       showPanels: state.showPanels,
+      showPerfHud: state.showPerfHud,
       showPixelGrid: state.showPixelGrid,
       showRulers: state.showRulers,
     })) {
@@ -573,6 +713,7 @@ export function MenuBar() {
     setTextLayerFontFamily(editorState.toolOptions.textFontFamily);
     setTextLayerFontSize(editorState.toolOptions.textFontSize);
     setTextLayerItalic(editorState.toolOptions.textItalic);
+    setTextLayerLetterSpacing(editorState.toolOptions.textLetterSpacing);
     setTextLayerLineHeight(editorState.toolOptions.textLineHeight);
     setTextLayerColor(editorState.foregroundColor);
     setTextLayerDialogOpen(true);
@@ -650,15 +791,519 @@ export function MenuBar() {
     setSelectionAdjustDialogOpen(true);
   }, []);
 
+  const copyActiveTextLayer = useCallback((format: TextLayerClipboardFormat) => {
+    const currentDocument = useEditorStore.getState().document;
+    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+
+    if (!layer?.text) {
+      actions?.showToast('Select an editable text layer first.', 'error');
+      return;
+    }
+
+    const payload = textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
+      });
+  }, [actions]);
+
+  const copyActiveLayerHandoff = useCallback((format: LayerClipboardFormat) => {
+    const currentDocument = useEditorStore.getState().document;
+    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId);
+
+    if (!layer) {
+      actions?.showToast('Select a layer before copying layer CSS.', 'error');
+      return;
+    }
+
+    const payload = layerClipboardPayload(format, layer);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
+      });
+  }, [actions]);
+
+  const copyLayerStackSummary = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!currentDocument) {
+      actions?.showToast('Open or create a document before copying layer stack summary', 'error');
+      return;
+    }
+
+    const payload = layerStackSummaryPayload(currentDocument);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy layer stack summary.'), 'error');
+      });
+  }, [actions]);
+
+  const lastPickDisabledReason = 'Sample a color with the Color Picker first';
+  const copyLastPickedColor = useCallback(() => {
+    const meta = pickerLastPickMeta(useEditorStore.getState().lastPickedColor);
+
+    if (!meta) {
+      actions?.showToast(lastPickDisabledReason, 'error');
+      return;
+    }
+
+    void copyTextToClipboard(meta.color)
+      .then(() => actions?.showToast('Copied ' + meta.color, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy color.'), 'error');
+      });
+  }, [actions]);
+  const saveLastPickedColor = useCallback(() => {
+    const state = useEditorStore.getState();
+    const meta = pickerLastPickMeta(state.lastPickedColor);
+
+    if (!meta) {
+      actions?.showToast(lastPickDisabledReason, 'error');
+      return;
+    }
+
+    const alreadySaved = state.savedColors.includes(meta.color.toLowerCase());
+    state.addSavedColor(meta.color);
+    actions?.showToast(alreadySaved ? 'Moved ' + meta.color + ' to top of palette' : 'Saved ' + meta.color + ' to palette', 'success');
+  }, [actions]);
+  const sendLastPickedColorToOppositeSwatch = useCallback(() => {
+    const state = useEditorStore.getState();
+    const meta = pickerLastPickMeta(state.lastPickedColor);
+
+    if (!meta) {
+      actions?.showToast(lastPickDisabledReason, 'error');
+      return;
+    }
+
+    if (meta.oppositeTarget === 'foreground') {
+      state.setForegroundColor(meta.color);
+    } else {
+      state.setBackgroundColor(meta.color);
+    }
+
+    actions?.showToast('Sent ' + meta.color + ' to ' + meta.oppositeTarget + ' swatch', 'success');
+  }, [actions]);
+  const setReadableForeground = useCallback(() => {
+    const state = useEditorStore.getState();
+    const suggestion = readableForegroundSuggestionMeta(state.backgroundColor);
+
+    state.setForegroundColor(suggestion.color);
+    actions?.showToast('Set foreground to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
+  }, [actions]);
+  const setReadableBackground = useCallback(() => {
+    const state = useEditorStore.getState();
+    const suggestion = readableBackgroundSuggestionMeta(state.foregroundColor);
+
+    state.setBackgroundColor(suggestion.color);
+    actions?.showToast('Set background to ' + suggestion.color + ' for ' + suggestion.ratioText + ' contrast', 'success');
+  }, [actions]);
+  const copyContrastSummary = useCallback(() => {
+    const state = useEditorStore.getState();
+    const contrast = colorContrastSummary(state.foregroundColor, state.backgroundColor);
+
+    void copyTextToClipboard(colorContrastCopyText(state.foregroundColor, state.backgroundColor, contrast.ratioText, contrast.rating))
+      .then(() => actions?.showToast('Copied contrast summary', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy contrast summary.'), 'error');
+      });
+  }, [actions]);
+  const copyColorCssTokens = useCallback(() => {
+    const state = useEditorStore.getState();
+    const contrast = colorContrastSummary(state.foregroundColor, state.backgroundColor);
+
+    void copyTextToClipboard(colorContrastCssTokensText(state.foregroundColor, state.backgroundColor, contrast.ratioText, contrast.rating))
+      .then(() => actions?.showToast('Copied color CSS tokens', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy color CSS tokens.'), 'error');
+      });
+  }, [actions]);
+  const copySingleColorCssToken = useCallback((target: ToolbarColorTarget) => {
+    const state = useEditorStore.getState();
+    const color = target === 'foreground' ? state.foregroundColor : state.backgroundColor;
+    const text = colorCssTokenText(target, color);
+
+    if (!text) {
+      actions?.showToast('Could not copy ' + target + ' CSS token.', 'error');
+      return;
+    }
+
+    void copyTextToClipboard(text)
+      .then(() => actions?.showToast('Copied ' + target + ' CSS token', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy ' + target + ' CSS token.'), 'error');
+      });
+  }, [actions]);
+  const saveContrastPair = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    state.addSavedColors([state.foregroundColor, state.backgroundColor]);
+    actions?.showToast('Saved contrast pair to palette', 'success');
+  }, [actions]);
+  const copySavedPaletteCssTokens = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.savedColors.length === 0) {
+      actions?.showToast('Save colors before copying palette CSS tokens', 'error');
+      return;
+    }
+
+    void copyTextToClipboard(savedPaletteCssTokensText(state.savedColors))
+      .then(() => actions?.showToast('Copied saved palette CSS tokens', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette CSS tokens.'), 'error');
+      });
+  }, [actions]);
+  const copySavedPalette = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.savedColors.length === 0) {
+      actions?.showToast('Save colors before copying the saved palette', 'error');
+      return;
+    }
+
+    void copyPaletteToClipboard(state.savedColors)
+      .then((count) => actions?.showToast('Copied ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette.'), 'error');
+      });
+  }, [actions]);
+  const pasteSavedPalette = useCallback(() => {
+    void readPaletteFromClipboard()
+      .then((colors) => {
+        useEditorStore.getState().addSavedColors(colors);
+        actions?.showToast('Pasted ' + colors.length.toString() + ' palette ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
+      })
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
+      });
+  }, [actions]);
+  const copyRecentColors = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.recentColors.length === 0) {
+      actions?.showToast('Pick, paste, or edit colors before copying recent colors', 'error');
+      return;
+    }
+
+    void copyPaletteToClipboard(state.recentColors)
+      .then((count) => actions?.showToast('Copied ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent colors.'), 'error');
+      });
+  }, [actions]);
+  const copyRecentColorCssTokens = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.recentColors.length === 0) {
+      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens', 'error');
+      return;
+    }
+
+    void copyTextToClipboard(savedPaletteCssTokensText(state.recentColors))
+      .then(() => actions?.showToast('Copied recent color CSS tokens', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent color CSS tokens.'), 'error');
+      });
+  }, [actions]);
+  const saveRecentColors = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.recentColors.length === 0) {
+      actions?.showToast('Pick, paste, or edit colors before saving recent colors', 'error');
+      return;
+    }
+
+    state.addSavedColors(state.recentColors);
+    actions?.showToast('Saved ' + state.recentColors.length.toString() + ' recent ' + (state.recentColors.length === 1 ? 'color' : 'colors') + ' to palette', 'success');
+  }, [actions]);
+  const clearRecentColorsFromMenu = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.recentColors.length === 0) {
+      actions?.showToast('No recent colors to clear', 'error');
+      return;
+    }
+
+    clearRecentColors();
+    actions?.showToast('Cleared recent colors', 'success');
+  }, [actions, clearRecentColors]);
+  const sortSavedPalette = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (state.savedColors.length <= 1) {
+      actions?.showToast('Save at least 2 colors before sorting the palette', 'error');
+      return;
+    }
+
+    state.sortSavedColorsByHue();
+    actions?.showToast('Sorted saved palette by hue', 'success');
+  }, [actions]);
+  const copyDocumentStatus = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (!state.document) {
+      actions?.showToast('Open or create a document before copying document status', 'error');
+      return;
+    }
+
+    void copyTextToClipboard(documentStatusCopyText(state.document, state.dirty, state.savedProjectName, state.viewport.zoom, state.history))
+      .then(() => actions?.showToast('Copied document status', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy document status.'), 'error');
+      });
+  }, [actions]);
+  const copyHistorySummary = useCallback(() => {
+    const state = useEditorStore.getState();
+
+    if (!state.document) {
+      actions?.showToast('Open or create a document before copying history summary', 'error');
+      return;
+    }
+
+    const payload = historySummaryPayload(state.history, { documentName: state.document.name });
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy history summary.'), 'error');
+      });
+  }, [actions]);
+  const copyEditorHandoffText = useCallback((text: string) => {
+    if (!text.trim()) {
+      return;
+    }
+
+    void copyTextToClipboard(text)
+      .then(() => {
+        setHandoffFallbackText(null);
+        actions?.showToast('Copied editor handoff pack.', 'success');
+      })
+      .catch((error: unknown) => {
+        setHandoffFallbackText(text);
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy editor handoff pack.'), 'error');
+      });
+  }, [actions]);
+  const saveEditorHandoffText = useCallback((text: string) => {
+    if (!text.trim()) {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    saveTextFile(editorHandoffDownloadFilename(state.document?.name ?? null), text);
+    actions?.showToast('Saved editor handoff text file', 'success');
+  }, [actions]);
+  const copyEditorHandoffPack = useCallback(() => {
+    const state = useEditorStore.getState();
+    const payload = editorHandoffPayload({
+      canvasSize: state.canvasSize,
+      dirty: state.dirty,
+      document: state.document,
+      history: state.history,
+      savedProjectName: state.savedProjectName,
+      viewport: state.viewport,
+      workspace: {
+        collapsedPanels: state.collapsedPanels,
+        panelWidth: state.panelWidth,
+        showPanels: state.showPanels,
+        showPixelGrid: state.showPixelGrid,
+        showRulers: state.showRulers,
+        showPerfHud: state.showPerfHud,
+      },
+    });
+
+    copyEditorHandoffText(payload.text);
+  }, [copyEditorHandoffText]);
+	  const automationRecipePackText = useCallback(() => JSON.stringify(
+	    {
+	      recipes: [...BUILT_IN_AUTOMATION_RECIPES, ...loadCustomAutomationRecipes()],
+	      toolManifest: AUTOMATION_LLM_TOOL_MANIFEST,
+	    },
+    null,
+    2,
+  ), []);
+  const copyAutomationRecipePack = useCallback(() => {
+    void copyTextToClipboard(automationRecipePackText())
+      .then(() => actions?.showToast('Copied automation recipe pack', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy automation recipe pack.'), 'error');
+      });
+  }, [actions, automationRecipePackText]);
+  const copyLlmAutomationPrompt = useCallback(() => {
+    void copyTextToClipboard(automationLlmPrompt() + '\n\n' + JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2))
+      .then(() => actions?.showToast('Copied LLM automation prompt', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy LLM automation prompt.'), 'error');
+      });
+  }, [actions]);
+  const downloadAutomationRecipePack = useCallback(() => {
+    saveTextFile('gimpshop-automation-recipes.json', automationRecipePackText());
+    actions?.showToast('Downloaded automation recipe pack', 'success');
+  }, [actions, automationRecipePackText]);
+  const copyActiveLayerStatus = useCallback(() => {
+    const state = useEditorStore.getState();
+    const currentDocument = state.document;
+    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+
+    if (!currentDocument || !layer) {
+      actions?.showToast('Select a layer before copying layer status', 'error');
+      return;
+    }
+
+    const groupChildCount = layer.type === 'group'
+      ? currentDocument.layers.filter((candidate) => candidate.parentId === layer.id).length
+      : undefined;
+
+    void copyTextToClipboard(activeLayerStatusCopyText(layer, groupChildCount))
+      .then(() => actions?.showToast('Copied active layer status', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy active layer status.'), 'error');
+      });
+  }, [actions]);
+  const copySelectionStatus = useCallback(() => {
+    const state = useEditorStore.getState();
+    const selection = state.document?.selection ?? null;
+
+    if (!selection?.bounds) {
+      actions?.showToast('Make a selection before copying selection status', 'error');
+      return;
+    }
+
+    void copyTextToClipboard(selectionStatusCopyText(selection))
+      .then(() => actions?.showToast('Copied selection status', 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy selection status.'), 'error');
+      });
+  }, [actions]);
+
+  const fitViewToTarget = useCallback((target: NavigatorRect | null) => {
+    if (!target) {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    const currentDocument = state.document;
+    if (!currentDocument) {
+      return;
+    }
+
+    const nextViewport = navigatorFitRectViewport(
+      target,
+      currentDocument.width,
+      currentDocument.height,
+      state.canvasSize.width,
+      state.canvasSize.height,
+    );
+    if (!nextViewport) {
+      return;
+    }
+
+    state.setViewport(nextViewport);
+  }, []);
+
+  const fitViewToSelection = useCallback(() => {
+    fitViewToTarget(useEditorStore.getState().document?.selection?.bounds ?? null);
+  }, [fitViewToTarget]);
+
+  const fitViewToActiveLayer = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+    const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+    if (!layer || layer.type === 'group') {
+      return;
+    }
+
+    fitViewToTarget({
+      x: layer.offset.x,
+      y: layer.offset.y,
+      w: layer.size.w,
+      h: layer.size.h,
+    });
+  }, [fitViewToTarget]);
+
+  const copyNavigatorViewSummary = useCallback(() => {
+    const state = useEditorStore.getState();
+    const currentDocument = state.document;
+
+    if (!currentDocument) {
+      actions?.showToast('Open a document before copying Navigator view summary', 'error');
+      return;
+    }
+
+    const payload = navigatorViewCopyPayload(
+      currentDocument.width,
+      currentDocument.height,
+      state.canvasSize.width,
+      state.canvasSize.height,
+      state.viewport,
+      { documentName: currentDocument.name },
+    );
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy Navigator view summary.'), 'error');
+      });
+  }, [actions]);
+
+  const copyWorkspaceSummary = useCallback(() => {
+    const state = useEditorStore.getState();
+    const payload = workspaceSummaryPayload({
+      collapsedPanels: state.collapsedPanels,
+      panelWidth: state.panelWidth,
+      showPanels: state.showPanels,
+      showPixelGrid: state.showPixelGrid,
+      showRulers: state.showRulers,
+      showPerfHud: state.showPerfHud,
+    });
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy workspace summary.'), 'error');
+      });
+  }, [actions]);
+
+  const sampleTourItems = useMemo(() => emptyCanvasSampleTourItems(), []);
+  const openSampleTourCommand = useCallback((item: EmptyCanvasSampleTourItem) => {
+    const createSample = actions?.createSample;
+
+    if (!createSample) {
+      return;
+    }
+
+    void createSample()
+      .then((opened) => {
+        if (!opened) {
+          return;
+        }
+
+        const state = useEditorStore.getState();
+        if (!state.showPanels) {
+          state.togglePanels();
+        }
+        state.focusPanel(item.targetPanel);
+      })
+      .catch((error: unknown) => {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not open the sample project.', 'error');
+      });
+  }, [actions]);
+
   const dialogActions = useMemo(
     () => ({
       toggleCommandPalette: () => setCommandPaletteOpen((open) => !open),
+      toggleShortcuts: () => setShortcutsDialogOpen((open) => !open),
       openNewDocument: openNewDialog,
       openNewLayer: openNewLayerDialog,
       openExport: openExportDialog,
       openMergeDown: openMergeDownDialog,
+      copyEditorHandoffPack,
     }),
-    [openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
+    [copyEditorHandoffPack, openExportDialog, openMergeDownDialog, openNewDialog, openNewLayerDialog],
   );
 
   useGlobalKeymap(actions, dialogActions);
@@ -708,9 +1353,66 @@ export function MenuBar() {
     },
   });
 
+  const layerAlignmentDisabledReason = !hasDocument
+    ? 'Open or create a document before aligning a layer'
+    : !activeLayer
+      ? 'Select a raster or text layer before aligning it'
+      : activeLayer.type !== 'raster'
+        ? 'Select a raster or text layer before aligning it'
+        : activeLayer.locked
+          ? 'Unlock the active layer before aligning it'
+          : undefined;
+  const selectionLayerAlignmentDisabledReason = !hasDocument
+    ? 'Open or create a document before aligning a layer to a selection'
+    : !hasSelection
+      ? 'Make a selection before aligning a layer to it'
+      : layerAlignmentDisabledReason;
+
+  const layerAlignItem = (
+    item: { kind: LayerAlignKind; label: string },
+    target: LayerAlignTarget,
+  ): DropdownItem => ({
+    label: item.label,
+    disabled: target === 'selection' ? !canAlignLayerToSelection : !canAlignLayer,
+    disabledReason: target === 'selection' ? selectionLayerAlignmentDisabledReason : layerAlignmentDisabledReason,
+    onSelect: () => activeLayer && alignLayer(activeLayer.id, item.kind, target),
+  });
+  const layerAnchorItem = (
+    item: { anchor: LayerAnchor; label: string },
+    target: LayerAlignTarget,
+  ): DropdownItem => {
+    const label = 'Snap Layer to ' + (target === 'selection' ? 'Selection ' : 'Canvas ') + item.label;
+
+    return {
+      label,
+      disabled: target === 'selection' ? !canAlignLayerToSelection : !canAlignLayer,
+      disabledReason: target === 'selection' ? selectionLayerAlignmentDisabledReason : layerAlignmentDisabledReason,
+      onSelect: () => activeLayer && snapLayerToAnchor(activeLayer.id, item.anchor, target),
+    };
+  };
+
   const panelItem = (panel: PanelId): DropdownItem => ({
     label: (collapsedPanels[panel] ? 'Show ' : 'Hide ') + panelLabels[panel] + ' Panel',
     onSelect: () => togglePanel(panel),
+  });
+
+  const panelIsFocused = (panel: PanelId): boolean =>
+    showPanels && !collapsedPanels[panel] && panelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
+
+  const focusDockPanel = (panel: PanelId): void => {
+    const state = useEditorStore.getState();
+
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+
+    state.focusPanel(panel);
+  };
+
+  const focusPanelItem = (panel: PanelId): DropdownItem => ({
+    label: 'Focus ' + panelLabels[panel] + ' Panel',
+    disabled: panelIsFocused(panel),
+    onSelect: () => focusDockPanel(panel),
   });
 
   const paletteDisabledReason = (menuLabel: string, title: string): string => {
@@ -735,6 +1437,18 @@ export function MenuBar() {
       return 'Workspace already matches the default layout';
     }
 
+    if (title === 'Collapse All Panels') {
+      return 'All panels are already collapsed';
+    }
+
+    if (title === 'Expand All Panels') {
+      return 'All panels are already expanded';
+    }
+
+    if (title.startsWith('Focus ') && title.endsWith(' Panel')) {
+      return title.replace(/^Focus /, '') + ' is already focused';
+    }
+
     if (title === 'Cut Pixels') {
       if (!activeLayer) {
         return 'Select an unlocked raster layer first';
@@ -752,11 +1466,117 @@ export function MenuBar() {
     }
 
     if (title === 'Merge Down') {
-      return 'Select a non-group layer above another non-group layer';
+      return mergeDownMeta.disabledReason ?? 'Select a non-group layer above another non-group layer';
     }
 
     if (title === 'Ungroup Layer') {
       return 'Select a group layer first';
+    }
+
+    if (title === 'Set Group Pass-through' || title === 'Set Group Normal') {
+      if (!activeGroup) {
+        return 'Select a group layer first';
+      }
+
+      return title === 'Set Group Pass-through' ? 'Group already uses Pass-through' : 'Group already uses Normal';
+    }
+
+    if (title === 'Rasterize Text Layer') {
+      if (!activeLayer) {
+        return 'Select an editable text layer first';
+      }
+
+      if (!activeLayer.text) {
+        return 'Select an editable text layer first';
+      }
+
+      if (activeLayer.locked) {
+        return 'Unlock the active text layer first';
+      }
+
+      return currentStateReason;
+    }
+
+    if (
+      title === 'Copy Text CSS' ||
+      title === 'Copy Text Content' ||
+      title === 'Copy Text HTML' ||
+      title === 'Copy Text HTML and CSS' ||
+      title === 'Copy Text SVG' ||
+      title === 'Text to Selection' ||
+      title === 'Add Text to Selection' ||
+      title === 'Subtract Text from Selection' ||
+      title === 'Intersect Text with Selection'
+    ) {
+      if (!activeLayer?.text) {
+        return 'Select an editable text layer first';
+      }
+
+      if ((title === 'Subtract Text from Selection' || title === 'Intersect Text with Selection') && !hasSelection) {
+        return selectionReason;
+      }
+
+      return currentStateReason;
+    }
+
+    if (
+      title === 'Center Text in Canvas' ||
+      title === 'Center Text Horizontally' ||
+      title === 'Center Text Vertically' ||
+      title === 'Fit Text to Canvas' ||
+      title === 'Fit Text to Selection' ||
+      title === 'Fit Text to Canvas Width' ||
+      title === 'Fit Text to Selection Width'
+    ) {
+      if (!activeLayer?.text) {
+        return 'Select an editable text layer first';
+      }
+
+      if (activeLayer.locked) {
+        return 'Unlock the active text layer first';
+      }
+
+      if ((title === 'Fit Text to Selection' || title === 'Fit Text to Selection Width') && !hasSelection) {
+        return selectionReason;
+      }
+
+      return currentStateReason;
+    }
+
+    if (
+      title === 'Fit Layer to Canvas' ||
+      title === 'Fit Layer to Selection' ||
+      title === 'Fill Layer to Canvas' ||
+      title === 'Fill Layer to Selection' ||
+      title === 'Crop Layer to Canvas' ||
+      title === 'Crop Layer to Selection'
+    ) {
+      if (!activeLayer || activeLayer.type !== 'raster') {
+        return 'Select a pixel layer first';
+      }
+
+      if (activeLayer.text) {
+        if (title.startsWith('Fit')) {
+          return 'Use Fit Text commands for editable text';
+        }
+
+        return title.startsWith('Fill') ? 'Use pixel layers for fill commands' : 'Use pixel layers for crop commands';
+      }
+
+      if (activeLayer.locked) {
+        return 'Unlock the active pixel layer first';
+      }
+
+      if (
+        (title === 'Fit Layer to Selection' ||
+          title === 'Fill Layer to Selection' ||
+          title === 'Crop Layer to Selection') &&
+        !hasSelection
+      ) {
+        return selectionReason;
+      }
+
+      return currentStateReason;
     }
 
     if (title.includes('Layer Mask') || title.includes('Mask from Selection')) {
@@ -869,6 +1689,7 @@ export function MenuBar() {
         { label: 'Open...', shortcut: SHORTCUTS.open, onSelect: () => void actions?.openFilePicker() },
         { label: 'Place as Layer...', disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
         { label: 'Try Sample', onSelect: () => void actions?.createSample() },
+        ...sampleTourItems.map((item) => ({ label: item.commandTitle, onSelect: () => openSampleTourCommand(item) })),
         { label: 'Open Recent...', onSelect: () => setRecentDialogOpen(true) },
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => void actions?.saveProject() },
@@ -892,6 +1713,67 @@ export function MenuBar() {
         { label: 'Cut Pixels', shortcut: SHORTCUTS.cut, disabled: !canCutPixels, onSelect: () => void actions?.cutPixelsToClipboard() },
         { label: 'Copy Composite', shortcut: SHORTCUTS.copy, disabled: !hasDocument, onSelect: () => void actions?.copyCompositeToClipboard() },
         { label: 'Paste / Place Image', shortcut: 'Cmd+V', onSelect: () => void actions?.pasteImageFromClipboard() },
+        { label: 'Copy Editor Handoff Pack', shortcut: SHORTCUTS.copyEditorHandoffPack, onSelect: copyEditorHandoffPack },
+        { label: 'Copy Automation Recipe Pack', onSelect: copyAutomationRecipePack },
+        { label: 'Copy LLM Automation Prompt', onSelect: copyLlmAutomationPrompt },
+        { label: 'Download Automation Recipe Pack', onSelect: downloadAutomationRecipePack },
+        { label: 'Copy Document Status', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
+        { label: 'Copy History Summary', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
+        { label: 'Copy Active Layer Status', disabled: !hasActiveLayer, disabledReason: 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
+        { label: 'Copy Selection Status', disabled: !hasSelection, disabledReason: 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+        { label: 'Set Readable Foreground', onSelect: setReadableForeground },
+        { label: 'Set Readable Background', onSelect: setReadableBackground },
+        { label: 'Copy Contrast Summary', onSelect: copyContrastSummary },
+        { label: 'Copy Color CSS Tokens', onSelect: copyColorCssTokens },
+        { label: 'Copy Foreground CSS Token', onSelect: () => copySingleColorCssToken('foreground') },
+        { label: 'Copy Background CSS Token', onSelect: () => copySingleColorCssToken('background') },
+        { label: 'Save Contrast Pair', onSelect: saveContrastPair },
+        { label: 'Paste Saved Palette', onSelect: pasteSavedPalette },
+        {
+          label: 'Copy Saved Palette',
+          disabled: savedColors.length === 0,
+          disabledReason: 'Save colors before copying the saved palette',
+          onSelect: copySavedPalette,
+        },
+        {
+          label: 'Copy Saved Palette CSS Tokens',
+          disabled: savedColors.length === 0,
+          disabledReason: 'Save colors before copying palette CSS tokens',
+          onSelect: copySavedPaletteCssTokens,
+        },
+        {
+          label: 'Sort Saved Palette by Hue',
+          disabled: savedColors.length <= 1,
+          disabledReason: 'Save at least 2 colors before sorting the palette',
+          onSelect: sortSavedPalette,
+        },
+        {
+          label: 'Copy Recent Colors',
+          disabled: recentColors.length === 0,
+          disabledReason: 'Pick, paste, or edit colors before copying recent colors',
+          onSelect: copyRecentColors,
+        },
+        {
+          label: 'Copy Recent Colors CSS Tokens',
+          disabled: recentColors.length === 0,
+          disabledReason: 'Pick, paste, or edit colors before copying recent color CSS tokens',
+          onSelect: copyRecentColorCssTokens,
+        },
+        {
+          label: 'Save Recent Colors to Palette',
+          disabled: recentColors.length === 0,
+          disabledReason: 'Pick, paste, or edit colors before saving recent colors',
+          onSelect: saveRecentColors,
+        },
+        {
+          label: 'Clear Recent Colors',
+          disabled: recentColors.length === 0,
+          disabledReason: 'No recent colors to clear',
+          onSelect: clearRecentColorsFromMenu,
+        },
+        { label: 'Copy Last Picked Color', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: copyLastPickedColor },
+        { label: 'Save Last Picked Color', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: saveLastPickedColor },
+        { label: 'Send Last Pick to Opposite Swatch', disabled: !lastPickedColor, disabledReason: lastPickDisabledReason, onSelect: sendLastPickedColorToOppositeSwatch },
         { label: '-' },
         { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
         { label: 'Smooth Fill (Poisson)', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.smoothFill() },
@@ -963,6 +1845,7 @@ export function MenuBar() {
         },
         { label: 'Show Only This Layer', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
         { label: 'Show All Layers', disabled: !hasDocument, onSelect: showAllLayers },
+        { label: 'Copy Layer Stack Summary', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
         {
           label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
           disabled: !hasActiveLayer,
@@ -975,9 +1858,195 @@ export function MenuBar() {
         { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
         { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
         { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+        { label: '-' },
+        {
+          label: 'Center Layer in Canvas',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && centerLayer(activeLayer.id),
+        },
+        {
+          label: 'Fit Layer to Canvas',
+          disabled: !canFitPixelLayer,
+          disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
+          onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id),
+        },
+        {
+          label: 'Fit Layer to Selection',
+          disabled: !canFitPixelLayerToSelection,
+          disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
+          onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id, 'selection'),
+        },
+        {
+          label: 'Fill Layer to Canvas',
+          disabled: !canFitPixelLayer,
+          disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
+          onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id),
+        },
+        {
+          label: 'Fill Layer to Selection',
+          disabled: !canFitPixelLayerToSelection,
+          disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Selection'),
+          onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id, 'selection'),
+        },
+        {
+          label: 'Crop Layer to Canvas',
+          disabled: !canFitPixelLayer,
+          disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
+          onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id),
+        },
+        {
+          label: 'Crop Layer to Selection',
+          disabled: !canFitPixelLayerToSelection,
+          disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
+          onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id, 'selection'),
+        },
+        {
+          label: 'Reset Layer Transform',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && resetLayerTransform(activeLayer.id),
+        },
+        {
+          label: 'Flip Layer Horizontal',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && flipLayer(activeLayer.id, 'horizontal'),
+        },
+        {
+          label: 'Flip Layer Vertical',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && flipLayer(activeLayer.id, 'vertical'),
+        },
+        {
+          label: 'Rotate Layer 90° CCW',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, -90),
+        },
+        {
+          label: 'Rotate Layer 90° CW',
+          disabled: !canAlignLayer,
+          disabledReason: layerAlignmentDisabledReason,
+          onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, 90),
+        },
+        ...layerCanvasAlignItems.map((item) => layerAlignItem(item, 'canvas')),
+        ...layerAnchorItems.map((item) => layerAnchorItem(item, 'canvas')),
+        { label: '-' },
+        {
+          label: 'Center Layer in Selection',
+          disabled: !canAlignLayerToSelection,
+          disabledReason: selectionLayerAlignmentDisabledReason,
+          onSelect: () => activeLayer && centerLayer(activeLayer.id, 'selection'),
+        },
+        ...layerSelectionAlignItems.map((item) => layerAlignItem(item, 'selection')),
+        ...layerAnchorItems.map((item) => layerAnchorItem(item, 'selection')),
+        { label: '-' },
         { label: 'Group Layer', shortcut: SHORTCUTS.groupLayer, disabled: !hasActiveLayer, onSelect: groupActiveLayer },
         { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
-        { label: 'Merge Down', shortcut: SHORTCUTS.mergeDown, disabled: !canMergeDown, onSelect: openMergeDownDialog },
+        {
+          label: collapseAllGroupsMeta.label,
+          disabled: collapseAllGroupsMeta.disabled,
+          disabledReason: collapseAllGroupsMeta.disabledReason,
+          onSelect: () => setAllGroupsCollapsed(true),
+        },
+        {
+          label: expandAllGroupsMeta.label,
+          disabled: expandAllGroupsMeta.disabled,
+          disabledReason: expandAllGroupsMeta.disabledReason,
+          onSelect: () => setAllGroupsCollapsed(false),
+        },
+        {
+          label: 'Set Group Pass-through',
+          disabled: !canSetGroupPassThrough,
+          onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through'),
+        },
+        {
+          label: 'Set Group Normal',
+          disabled: !canSetGroupNormal,
+          onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal'),
+        },
+        {
+          label: 'Layer Bounds to Selection',
+          disabled: !canLayerBoundsToSelection,
+          disabledReason: !hasDocument ? 'Open or create a document before selecting layer bounds' : 'Select a non-group layer before selecting its bounds',
+          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id),
+        },
+        {
+          label: 'Add Layer Bounds to Selection',
+          disabled: !canLayerBoundsToSelection,
+          disabledReason: !hasDocument ? 'Open or create a document before adding layer bounds to a selection' : 'Select a non-group layer before adding its bounds to the selection',
+          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'add'),
+        },
+        {
+          label: 'Subtract Layer Bounds from Selection',
+          disabled: !canCombineLayerBoundsWithSelection,
+          disabledReason: !hasDocument
+            ? 'Open or create a document before subtracting layer bounds from a selection'
+            : !hasSelection
+              ? 'Make a selection before subtracting layer bounds from it'
+              : 'Select a non-group layer before subtracting its bounds from the selection',
+          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'subtract'),
+        },
+        {
+          label: 'Intersect Layer Bounds with Selection',
+          disabled: !canCombineLayerBoundsWithSelection,
+          disabledReason: !hasDocument
+            ? 'Open or create a document before intersecting layer bounds with a selection'
+            : !hasSelection
+              ? 'Make a selection before intersecting layer bounds with it'
+              : 'Select a non-group layer before intersecting its bounds with the selection',
+          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'intersect'),
+        },
+        { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
+        { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
+        { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
+        { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
+        { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
+        { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
+        { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
+        { label: 'Fit Text to Canvas', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
+        { label: 'Fit Text to Selection', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
+        { label: 'Fit Text to Canvas Width', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
+        { label: 'Fit Text to Selection Width', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
+        { label: 'Copy Text Content', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
+        { label: 'Copy Text CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('css') },
+        { label: 'Copy Text HTML', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html') },
+        { label: 'Copy Text HTML and CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html-css') },
+        { label: 'Copy Text SVG', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('svg') },
+        {
+          label: 'Copy Layer Position CSS',
+          disabled: !hasActiveLayer,
+          disabledReason: 'Select a layer before copying layer CSS',
+          onSelect: () => copyActiveLayerHandoff('css'),
+        },
+        {
+          label: 'Copy Layer Position HTML',
+          disabled: !hasActiveLayer,
+          disabledReason: 'Select a layer before copying layer HTML',
+          onSelect: () => copyActiveLayerHandoff('html'),
+        },
+        {
+          label: 'Copy Layer Position HTML and CSS',
+          disabled: !hasActiveLayer,
+          disabledReason: 'Select a layer before copying layer HTML and CSS',
+          onSelect: () => copyActiveLayerHandoff('html-css'),
+        },
+        { label: 'Rasterize Text Layer', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
+        {
+          label: 'Merge Down',
+          shortcut: SHORTCUTS.mergeDown,
+          disabled: !canMergeDown,
+          disabledReason: mergeDownMeta.disabledReason,
+          onSelect: openMergeDownDialog,
+        },
+        {
+          label: 'Stamp Visible',
+          disabled: !canStampVisible,
+          disabledReason: stampVisibleMeta.disabledReason,
+          onSelect: () => actions?.stampVisible(),
+        },
         { label: '-' },
         maskItem('Add White Layer Mask', 'white'),
         maskItem('Add Black Layer Mask', 'black'),
@@ -1015,11 +2084,30 @@ export function MenuBar() {
         { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(nextZoomPercent(viewport.zoom, 'out') / 100) },
         { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
         { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
+        { label: 'Copy Navigator View Summary', disabled: !hasDocument, disabledReason: 'Open a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
+        {
+          label: 'Fit Selection',
+          disabled: !canFitViewToSelection,
+          disabledReason: !hasDocument ? 'Open or create a document before fitting the view to a selection' : 'Make a selection before fitting the view to it',
+          onSelect: fitViewToSelection,
+        },
+        {
+          label: 'Fit Active Layer',
+          disabled: !canFitViewToActiveLayer,
+          disabledReason: !hasDocument ? 'Open or create a document before fitting the view to a layer' : 'Select a non-group layer before fitting the view to it',
+          onSelect: fitViewToActiveLayer,
+        },
         { label: '-' },
         { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
         { label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
         { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
         { label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
+        { label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
+        { label: '-' },
+        {
+          label: appearance.theme === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
+          onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
+        },
       ],
     },
     {
@@ -1032,13 +2120,19 @@ export function MenuBar() {
         panelItem('scopes'),
         panelItem('navigator'),
         { label: '-' },
+        ...panelIds.map(focusPanelItem),
+        { label: '-' },
+        { label: 'Collapse All Panels', disabled: allPanelsCollapsed, onSelect: () => setAllPanelsCollapsed(true) },
+        { label: 'Expand All Panels', disabled: allPanelsExpanded, onSelect: () => setAllPanelsCollapsed(false) },
+        { label: 'Copy Workspace Summary', onSelect: copyWorkspaceSummary },
+        { label: '-' },
         { label: 'Reset Workspace', disabled: !canResetWorkspace, onSelect: openResetWorkspaceDialog },
       ],
     },
     {
       label: 'Help',
       items: [
-        { label: 'Keyboard Shortcuts', onSelect: () => setShortcutsDialogOpen(true) },
+        { label: 'Keyboard Shortcuts', shortcut: SHORTCUTS.keyboardShortcuts, onSelect: () => setShortcutsDialogOpen(true) },
         { label: 'About GIMPshop Web', onSelect: () => setAboutDialogOpen(true) },
       ],
     },
@@ -1095,8 +2189,50 @@ export function MenuBar() {
     });
   }
 
+  for (const option of pickerPaletteOptions) {
+    paletteCommands.push({
+      id: `tool-options:picker:${option.id}`,
+      title: option.title,
+      group: 'Tool Options',
+      keywords: commandAliasKeywords(option.title),
+      enabled: true,
+      run: () => {
+        setActiveTool('picker');
+        updateToolOptions(option.options);
+      },
+    });
+  }
+
+  for (const preset of [...OP_PRESETS, ...customPresets]) {
+    const meta = lookPresetPaletteCommandMeta(preset, canApplyLookPreset);
+
+    paletteCommands.push({
+      ...meta,
+      run: () => applyPreset(preset.id),
+    });
+  }
+
+  for (const preset of [...LAYER_STYLE_PRESETS, ...customLayerStylePresets]) {
+    const meta = layerStylePresetPaletteCommandMeta(preset, canApplyLayerStylePreset);
+
+    paletteCommands.push({
+      ...meta,
+      run: () => applyLayerStylePreset(preset.id),
+    });
+  }
+
+  for (const preset of [...TEXT_STYLE_PRESETS, ...customTextStylePresets]) {
+    const meta = textStylePresetPaletteCommandMeta(preset, canApplyTextStylePreset);
+
+    paletteCommands.push({
+      ...meta,
+      run: () => applyTextStylePreset(preset.id),
+    });
+  }
+
   const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette);
   const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
+  const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
 
   const submitNewDocument = () => {
     void actions?.createNewDocument({ width: newWidth, height: newHeight, dpi: newDpi, fill });
@@ -1147,6 +2283,17 @@ export function MenuBar() {
   return (
     <>
       <CommandPalette commands={paletteCommands} onOpenChange={setCommandPaletteOpen} open={commandPaletteOpen} />
+      <EditorHandoffFallbackDialog
+        onDownload={() => saveEditorHandoffText(handoffFallbackText ?? '')}
+        onCopyAgain={() => copyEditorHandoffText(handoffFallbackText ?? '')}
+        onOpenChange={(open) => {
+          if (!open) {
+            setHandoffFallbackText(null);
+          }
+        }}
+        open={handoffFallbackText !== null}
+        text={handoffFallbackText ?? ''}
+      />
       <header className="flex h-topbar items-center border-b border-strong bg-app">
         <div className="flex h-full w-[172px] items-center gap-2 border-r border-border px-3">
           <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
@@ -1173,6 +2320,16 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full items-center">
+          <Tooltip content={handoffLauncher.tooltip} side="bottom">
+            <button
+              aria-label={handoffLauncher.ariaLabel}
+              className="focus-ring mr-2 grid h-7 w-7 shrink-0 place-items-center rounded border border-border bg-input text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={copyEditorHandoffPack}
+              type="button"
+            >
+              <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
           <Tooltip content={paletteLauncher.tooltip} side="bottom">
             <button
               aria-label={paletteLauncher.ariaLabel}
@@ -1287,6 +2444,7 @@ export function MenuBar() {
         fontFamily={textLayerFontFamily}
         fontSize={textLayerFontSize}
         italic={textLayerItalic}
+        letterSpacing={textLayerLetterSpacing}
         lineHeight={textLayerLineHeight}
         name={textLayerName}
         onAlignChange={setTextLayerAlign}
@@ -1296,6 +2454,7 @@ export function MenuBar() {
         onFontFamilyChange={setTextLayerFontFamily}
         onFontSizeChange={setTextLayerFontSize}
         onItalicChange={setTextLayerItalic}
+        onLetterSpacingChange={setTextLayerLetterSpacing}
         onLineHeightChange={setTextLayerLineHeight}
         onNameChange={setTextLayerName}
         onOpenChange={setTextLayerDialogOpen}
@@ -1308,6 +2467,7 @@ export function MenuBar() {
             fontFamily: textLayerFontFamily,
             fontSize: textLayerFontSize,
             italic: textLayerItalic,
+            letterSpacing: textLayerLetterSpacing,
             lineHeight: textLayerLineHeight,
             name: textLayerName,
           });
@@ -1516,12 +2676,15 @@ export function MenuBar() {
         open={saveAsDialogOpen}
       />
       <PreferencesDialog
+        appearance={appearance}
         backgroundColor={backgroundColor}
         foregroundColor={foregroundColor}
         canResetWorkspace={canResetWorkspace}
+        onAccentChange={setAppearanceAccent}
         onBackgroundChange={setBackgroundColor}
         onForegroundChange={setForegroundColor}
         onOpenChange={setPreferencesDialogOpen}
+        onThemeChange={setAppearanceTheme}
         onResetColors={resetColors}
         onResetWorkspace={openResetWorkspaceDialog}
         onTogglePanels={togglePanels}
@@ -1549,6 +2712,66 @@ export function MenuBar() {
       <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
       <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
     </>
+  );
+}
+
+function EditorHandoffFallbackDialog({
+  onCopyAgain,
+  onDownload,
+  onOpenChange,
+  open,
+  text,
+}: {
+  onCopyAgain: () => void;
+  onDownload: () => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  text: string;
+}) {
+  const meta = editorHandoffFallbackMeta(text);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="Editor Handoff Pack">
+      <div className="grid gap-3">
+        <p className="text-[12px] leading-5 text-secondary">{meta.description}</p>
+        <textarea
+          aria-label="Editor handoff pack text"
+          className="focus-ring h-72 w-full resize-none rounded border border-border bg-input p-2 font-mono text-[11px] leading-4 text-secondary"
+          onFocus={(event) => event.currentTarget.select()}
+          readOnly
+          spellCheck={false}
+          value={text}
+        />
+      </div>
+      <div className={DIALOG_SPLIT_FOOTER_CLASS}>
+        <span className="numeric self-center text-[11px] text-muted">{meta.statsLabel}</span>
+        <div className="flex justify-end gap-2">
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            Close
+          </button>
+          <button
+            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={onDownload}
+            type="button"
+          >
+            <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
+            Save Text
+          </button>
+          <button
+            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+            onClick={onCopyAgain}
+            type="button"
+          >
+            <ClipboardList aria-hidden="true" className="h-3.5 w-3.5" />
+            Copy Again
+          </button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -1887,6 +3110,7 @@ function TextLayerDialog({
   fontFamily,
   fontSize,
   italic,
+  letterSpacing,
   lineHeight,
   name,
   onAlignChange,
@@ -1896,6 +3120,7 @@ function TextLayerDialog({
   onFontFamilyChange,
   onFontSizeChange,
   onItalicChange,
+  onLetterSpacingChange,
   onLineHeightChange,
   onNameChange,
   onOpenChange,
@@ -1909,6 +3134,7 @@ function TextLayerDialog({
   fontFamily: string;
   fontSize: number;
   italic: boolean;
+  letterSpacing: number;
   lineHeight: number;
   name: string;
   onAlignChange: (align: TextContent['align']) => void;
@@ -1918,6 +3144,7 @@ function TextLayerDialog({
   onFontFamilyChange: (fontFamily: string) => void;
   onFontSizeChange: (fontSize: number) => void;
   onItalicChange: (italic: boolean) => void;
+  onLetterSpacingChange: (letterSpacing: number) => void;
   onLineHeightChange: (lineHeight: number) => void;
   onNameChange: (name: string) => void;
   onOpenChange: (open: boolean) => void;
@@ -1935,6 +3162,7 @@ function TextLayerDialog({
     fontFamily,
     fontSize,
     italic,
+    letterSpacing,
     lineHeight,
     name,
   });
@@ -2046,6 +3274,23 @@ function TextLayerDialog({
             }}
             step={0.05}
             value={Math.round(lineHeight * 100) / 100}
+          />
+        </div>
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Track</span>
+          <NumberInput
+            label="Px"
+            max={80}
+            min={-20}
+            onChange={(event) => {
+              const nextLetterSpacing = event.currentTarget.valueAsNumber;
+
+              if (Number.isFinite(nextLetterSpacing)) {
+                onLetterSpacingChange(nextLetterSpacing);
+              }
+            }}
+            step={0.5}
+            value={Math.round(letterSpacing * 10) / 10}
           />
         </div>
         <div className="grid grid-cols-[72px_1fr] items-center gap-2">
@@ -2487,14 +3732,17 @@ function SaveProjectAsDialog({
 }
 
 function PreferencesDialog({
+  appearance,
   backgroundColor,
   canResetWorkspace,
   foregroundColor,
+  onAccentChange,
   onBackgroundChange,
   onForegroundChange,
   onOpenChange,
   onResetColors,
   onResetWorkspace,
+  onThemeChange,
   onTogglePanels,
   onTogglePixelGrid,
   onToggleRulers,
@@ -2503,14 +3751,17 @@ function PreferencesDialog({
   showPixelGrid,
   showRulers,
 }: {
+  appearance: AppearanceState;
   backgroundColor: string;
   canResetWorkspace: boolean;
   foregroundColor: string;
+  onAccentChange: (accent: string) => void;
   onBackgroundChange: (color: string) => void;
   onForegroundChange: (color: string) => void;
   onOpenChange: (open: boolean) => void;
   onResetColors: () => void;
   onResetWorkspace: () => void;
+  onThemeChange: (theme: ThemeMode) => void;
   onTogglePanels: () => void;
   onTogglePixelGrid: () => void;
   onToggleRulers: () => void;
@@ -2536,6 +3787,69 @@ function PreferencesDialog({
           <div className="numeric break-words text-primary">{summary}</div>
         </div>
         <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-[10px] uppercase tracking-normal text-muted">Appearance</div>
+            <div className="numeric text-[10px] text-muted">{appearanceSummary(appearance)}</div>
+          </div>
+          <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
+            <span>Theme</span>
+            <div className="inline-flex overflow-hidden rounded border border-border bg-input">
+              {(['dark', 'light'] as const).map((mode) => (
+                <button
+                  aria-pressed={appearance.theme === mode}
+                  className={clsx(
+                    'focus-ring h-7 flex-1 px-3 text-[12px] capitalize transition-colors duration-150 ease-pro',
+                    appearance.theme === mode
+                      ? 'bg-active text-primary'
+                      : 'text-secondary hover:bg-hover hover:text-primary',
+                  )}
+                  key={mode}
+                  onClick={() => onThemeChange(mode)}
+                  type="button"
+                >
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-[88px_1fr] items-start gap-2 text-[12px] text-secondary">
+            <span className="pt-1">Accent</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {ACCENT_PRESETS.map((preset) => {
+                const active = appearance.accent.toLowerCase() === preset.value.toLowerCase();
+
+                return (
+                  <Tooltip content={preset.name} key={preset.id} side="top">
+                    <button
+                      aria-label={'Accent ' + preset.name}
+                      aria-pressed={active}
+                      className={clsx(
+                        'focus-ring grid h-6 w-6 place-items-center rounded-full border transition-transform duration-150 ease-pro hover:scale-110',
+                        active ? 'border-primary' : 'border-border',
+                      )}
+                      onClick={() => onAccentChange(preset.value)}
+                      style={{ backgroundColor: preset.value }}
+                      type="button"
+                    >
+                      {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 text-white drop-shadow" /> : null}
+                    </button>
+                  </Tooltip>
+                );
+              })}
+              <label className="ml-1 flex h-6 cursor-pointer items-center gap-1.5 rounded border border-border bg-input px-1.5">
+                <input
+                  aria-label="Custom accent color"
+                  className="h-4 w-5 cursor-pointer rounded border border-border bg-transparent p-0"
+                  onChange={(event) => onAccentChange(event.currentTarget.value)}
+                  type="color"
+                  value={appearance.accent}
+                />
+                <span className="font-mono text-[10px] uppercase text-muted">{appearance.accent}</span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div className="space-y-2 border-t border-border pt-3">
           <div className="text-[10px] uppercase tracking-normal text-muted">Workspace</div>
           <PreferenceCheck checked={showRulers} label="Show rulers" onChange={onToggleRulers} />
           <PreferenceCheck

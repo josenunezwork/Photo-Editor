@@ -40,6 +40,7 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.redoAlt).toBe('Ctrl+Y');
     expect(SHORTCUTS.save).toBe('Cmd+S');
     expect(SHORTCUTS.export).toBe('Shift+Cmd+E');
+    expect(SHORTCUTS.copyEditorHandoffPack).toBe('Shift+Cmd+H');
     expect(SHORTCUTS.showRulers).toBe('Cmd+R');
     expect(SHORTCUTS.showPixelGrid).toBe("Cmd+'");
     expect(SHORTCUTS.swapColors).toBe('X');
@@ -175,6 +176,10 @@ describe('shortcut search helpers', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'pixel grid').flatMap((section) => section.rows)).toEqual([
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
     ]);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([
+      { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
+    ]);
   });
 
   it('counts visible shortcut rows', () => {
@@ -214,6 +219,7 @@ describe('shortcut accessibility helpers', () => {
   it('preserves shifted tool shortcuts while normalizing command chords', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
     expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E');
+    expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H');
   });
 
   it('builds toolbar labels that include the visible shortcut text', () => {

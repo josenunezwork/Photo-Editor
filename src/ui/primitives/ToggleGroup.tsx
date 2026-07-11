@@ -11,6 +11,7 @@ export interface ToggleGroupItem {
   ariaLabel?: string;
   icon?: ReactNode;
   tooltip?: string;
+  disabled?: boolean;
 }
 
 interface ToggleGroupProps {
@@ -38,8 +39,9 @@ export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupP
           <ToggleGroupPrimitive.Item
             aria-label={item.ariaLabel ?? item.label}
             className={clsx(
-              'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+              'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[disabled]:hover:bg-transparent data-[disabled]:hover:text-secondary',
             )}
+            disabled={item.disabled}
             value={item.value}
           >
             {item.icon}

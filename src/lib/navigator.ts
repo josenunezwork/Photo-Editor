@@ -8,6 +8,10 @@
 
 import type { Viewport } from '@/state/editorStore';
 
+const MIN_ZOOM = 0.02;
+const MAX_ZOOM = 64;
+const FIT_MARGIN = 32;
+
 export interface NavigatorThumb {
   /** Thumbnail placement inside the minimap box, in minimap pixels. */
   x: number;
@@ -23,6 +27,29 @@ export interface NavigatorRect {
   y: number;
   w: number;
   h: number;
+}
+
+export interface NavigatorViewSummary {
+  ariaLabel: string;
+  coverageLabel: string;
+  documentLabel: string;
+  positionLabel: string;
+  visibleLabel: string;
+  zoomLabel: string;
+}
+
+export interface NavigatorViewCopyOptions {
+  documentName?: string;
+}
+
+export interface NavigatorViewCopyPayload {
+  successMessage: string;
+  text: string;
+}
+
+export interface NavigatorViewCopyMeta {
+  ariaLabel: string;
+  tooltip: string;
 }
 
 /** Fit the document into the minimap box, preserving aspect ratio and centering it. */
@@ -41,6 +68,28 @@ function clampSpan(start: number, length: number, min: number, max: number): { s
   const end = Math.min(max, start + length);
   const clampedStart = Math.max(min, start);
   return { start: clampedStart, length: Math.max(0, end - clampedStart) };
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function clampZoom(zoom: number): number {
+  return clampNumber(zoom, MIN_ZOOM, MAX_ZOOM);
+}
+
+function navigatorCoverageLabel(visibleArea: number, documentArea: number): string {
+  if (visibleArea <= 0 || documentArea <= 0) {
+    return '0% visible';
+  }
+
+  const percent = clampNumber((visibleArea / documentArea) * 100, 0, 100);
+
+  if (percent > 0 && percent < 0.1) {
+    return '<0.1% visible';
+  }
+
+  return (percent < 10 ? percent.toFixed(1) : Math.round(percent).toString()) + '% visible';
 }
 
 /**
@@ -92,5 +141,162 @@ export function navigatorRecenterPan(
   return {
     panX: Math.round(canvasWidth / 2 - documentX * viewport.zoom),
     panY: Math.round(canvasHeight / 2 - documentY * viewport.zoom),
+  };
+}
+
+/**
+ * The visible document span in document pixels. Values are rounded outwards so
+ * partially visible pixels count as visible, matching the user's mental model.
+ */
+export function navigatorVisibleDocumentRect(
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  viewport: Viewport,
+): NavigatorRect {
+  if (documentWidth <= 0 || documentHeight <= 0 || canvasWidth <= 0 || canvasHeight <= 0 || viewport.zoom <= 0) {
+    return { x: 0, y: 0, w: 0, h: 0 };
+  }
+
+  const left = clampNumber(-viewport.panX / viewport.zoom, 0, documentWidth);
+  const top = clampNumber(-viewport.panY / viewport.zoom, 0, documentHeight);
+  const right = clampNumber((canvasWidth - viewport.panX) / viewport.zoom, 0, documentWidth);
+  const bottom = clampNumber((canvasHeight - viewport.panY) / viewport.zoom, 0, documentHeight);
+  const x = Math.floor(Math.min(left, right));
+  const y = Math.floor(Math.min(top, bottom));
+  const w = Math.ceil(Math.max(left, right)) - x;
+  const h = Math.ceil(Math.max(top, bottom)) - y;
+
+  return { x, y, w, h };
+}
+
+export function navigatorViewSummary(
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  viewport: Viewport,
+): NavigatorViewSummary {
+  if (documentWidth <= 0 || documentHeight <= 0) {
+    return {
+      ariaLabel: 'Open a document to use Navigator view details',
+      coverageLabel: 'No coverage',
+      documentLabel: 'No document',
+      positionLabel: 'No visible document range',
+      visibleLabel: 'View unavailable',
+      zoomLabel: 'No zoom',
+    };
+  }
+
+  const visible = navigatorVisibleDocumentRect(documentWidth, documentHeight, canvasWidth, canvasHeight, viewport);
+  const zoomPercent = Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? Math.round(viewport.zoom * 100) : 100;
+  const zoomLabel = zoomPercent.toString() + '%';
+  const documentLabel = documentWidth.toString() + ' x ' + documentHeight.toString() + ' px';
+  const visibleLabel = 'View ' + visible.w.toString() + ' x ' + visible.h.toString() + ' px';
+  const coverageLabel = navigatorCoverageLabel(visible.w * visible.h, documentWidth * documentHeight);
+  const positionLabel = 'x ' + visible.x.toString() + '-' + (visible.x + visible.w).toString() +
+    ', y ' + visible.y.toString() + '-' + (visible.y + visible.h).toString();
+
+  return {
+    ariaLabel: 'Navigator view at ' + zoomLabel + '; ' + visibleLabel + '; ' + coverageLabel + '; ' + positionLabel + '; document ' + documentLabel,
+    coverageLabel,
+    documentLabel,
+    positionLabel,
+    visibleLabel,
+    zoomLabel,
+  };
+}
+
+export function navigatorViewCopyMeta(hasDocument: boolean): NavigatorViewCopyMeta {
+  if (!hasDocument) {
+    return {
+      ariaLabel: 'Open a document to copy Navigator view summary',
+      tooltip: 'Open a document to copy Navigator view summary',
+    };
+  }
+
+  return {
+    ariaLabel: 'Copy Navigator view summary',
+    tooltip: 'Copy Navigator view summary for handoff notes',
+  };
+}
+
+export function navigatorViewCopyPayload(
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  viewport: Viewport,
+  options: NavigatorViewCopyOptions = {},
+): NavigatorViewCopyPayload {
+  const summary = navigatorViewSummary(documentWidth, documentHeight, canvasWidth, canvasHeight, viewport);
+  const visible = navigatorVisibleDocumentRect(documentWidth, documentHeight, canvasWidth, canvasHeight, viewport);
+  const documentName = options.documentName?.trim();
+
+  return {
+    successMessage: 'Copied Navigator view summary.',
+    text: [
+      'Navigator view summary',
+      ...(documentName ? ['Document: ' + documentName] : []),
+      'Document size: ' + summary.documentLabel,
+      'Canvas viewport: ' + Math.max(0, Math.round(canvasWidth)).toString() + ' x ' + Math.max(0, Math.round(canvasHeight)).toString() + ' px',
+      'Zoom: ' + summary.zoomLabel,
+      'Visible document: ' + summary.visibleLabel.replace(/^View /, ''),
+      'Visible coverage: ' + summary.coverageLabel,
+      'Visible range: ' + summary.positionLabel,
+      'Visible origin: x ' + visible.x.toString() + ', y ' + visible.y.toString(),
+      'Viewport pan: x ' + Math.round(viewport.panX).toString() + ', y ' + Math.round(viewport.panY).toString(),
+    ].join('\n'),
+  };
+}
+
+/**
+ * Viewport that fits an arbitrary document-space target rect with a small
+ * margin. Returns null for invalid or fully off-document targets.
+ */
+export function navigatorFitRectViewport(
+  target: NavigatorRect,
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  margin = FIT_MARGIN,
+): Viewport | null {
+  if (
+    documentWidth <= 0 ||
+    documentHeight <= 0 ||
+    canvasWidth <= 0 ||
+    canvasHeight <= 0 ||
+    target.w <= 0 ||
+    target.h <= 0
+  ) {
+    return null;
+  }
+
+  const left = clampNumber(target.x, 0, documentWidth);
+  const top = clampNumber(target.y, 0, documentHeight);
+  const right = clampNumber(target.x + target.w, 0, documentWidth);
+  const bottom = clampNumber(target.y + target.h, 0, documentHeight);
+  const x = Math.min(left, right);
+  const y = Math.min(top, bottom);
+  const w = Math.max(left, right) - x;
+  const h = Math.max(top, bottom) - y;
+
+  if (w <= 0 || h <= 0) {
+    return null;
+  }
+
+  const safeMargin = Number.isFinite(margin) ? Math.max(0, margin) : FIT_MARGIN;
+  const availableWidth = Math.max(1, canvasWidth - safeMargin * 2);
+  const availableHeight = Math.max(1, canvasHeight - safeMargin * 2);
+  const zoom = clampZoom(Math.min(availableWidth / w, availableHeight / h));
+  const centerX = x + w / 2;
+  const centerY = y + h / 2;
+
+  return {
+    zoom,
+    panX: Math.round(canvasWidth / 2 - centerX * zoom),
+    panY: Math.round(canvasHeight / 2 - centerY * zoom),
   };
 }

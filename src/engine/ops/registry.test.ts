@@ -6,8 +6,10 @@ import {
   getOpDefinition,
   hasOp,
   opDefinitionsByCategory,
+  opUsesSeed,
 } from './registry';
-import { OP_PRESETS } from './presets';
+import type { OpDefinition } from './registry';
+import { getPreset, opPresetButtonMeta, OP_PRESETS } from './presets';
 
 const SEEDED_OPS = new Set(['noise-rgb', 'noise-hsv', 'film-grain', 'clouds', 'glitch']);
 
@@ -77,9 +79,11 @@ describe('createAdjustmentNode', () => {
       for (const spec of def.params) {
         expect(node.params[spec.name], `${def.type} missing default for ${spec.name}`).toBeDefined();
       }
-      // seeded ops get a numeric seed; others do not
+      // seeded ops get a numeric seed; others must not gain a spurious one
       if (SEEDED_OPS.has(def.type)) {
         expect(typeof node.params.seed, `${def.type} should have a seed`).toBe('number');
+      } else {
+        expect(node.params.seed, `${def.type} should not have a seed`).toBeUndefined();
       }
     }
   });
@@ -88,6 +92,30 @@ describe('createAdjustmentNode', () => {
     const a = createAdjustmentNode('levels');
     const b = createAdjustmentNode('levels');
     expect(a.id).not.toBe(b.id);
+  });
+
+  it('randomizes the seed per instance for seeded ops', () => {
+    // With 10000 possible seeds, a few draws being identical is astronomically unlikely.
+    const seeds = new Set(Array.from({ length: 8 }, () => createAdjustmentNode('film-grain').params.seed));
+    expect(seeds.size).toBeGreaterThan(1);
+  });
+});
+
+describe('opUsesSeed', () => {
+  it('flags exactly the ops that spawn with a random seed', () => {
+    for (const def of OP_DEFINITIONS) {
+      expect(opUsesSeed(def), `${def.type}`).toBe(SEEDED_OPS.has(def.type));
+    }
+  });
+
+  it('auto-detects a newly added op that declares a seed param (future-proofing)', () => {
+    const hypothetical = {
+      type: 'brightness-contrast',
+      label: 'Test',
+      category: 'Noise',
+      params: [{ name: 'seed', label: 'Seed', kind: 'slider', min: 0, max: 100, step: 1, defaultValue: 0 }],
+    } as unknown as OpDefinition;
+    expect(opUsesSeed(hypothetical)).toBe(true);
   });
 });
 
@@ -125,6 +153,43 @@ describe('OP_PRESETS integrity', () => {
   it('has unique preset ids', () => {
     const ids = OP_PRESETS.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('includes the Portra Soft portrait preset as an editable node stack', () => {
+    const preset = getPreset('portra-soft');
+    expect(preset?.label).toBe('Portra Soft');
+    expect(preset?.nodes.map((node) => node.type)).toEqual([
+      'exposure',
+      'color-temperature',
+      'vibrance',
+      'clarity',
+      'film-grain',
+      'vignette',
+    ]);
+  });
+
+  it('describes built-in preset buttons with editable node counts', () => {
+    const preset = getPreset('portra-soft');
+    if (!preset) {
+      throw new Error('Expected Portra Soft preset');
+    }
+
+    expect(opPresetButtonMeta(preset, true)).toEqual({
+      ariaLabel: 'Apply Portra Soft look preset, 6 editable adjustment nodes',
+      tooltip: 'Apply Portra Soft - appends 6 editable adjustment nodes to the active layer',
+    });
+  });
+
+  it('explains why preset buttons are disabled without a compatible layer', () => {
+    const preset = getPreset('vivid');
+    if (!preset) {
+      throw new Error('Expected Vivid preset');
+    }
+
+    expect(opPresetButtonMeta(preset, false)).toEqual({
+      ariaLabel: 'Select a raster or adjustment layer to apply Vivid',
+      tooltip: 'Select a raster or adjustment layer to apply Vivid as editable layer effects',
+    });
   });
 
   it('every preset node references a real op with valid param keys and opacity', () => {

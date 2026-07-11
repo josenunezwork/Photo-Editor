@@ -113,3 +113,20 @@ export function formatBenchmark(result: BenchmarkResult): string {
     ' fps'
   );
 }
+
+export function formatBenchmarkDetail(result: BenchmarkResult): string {
+  return (
+    result.iterations.toString() +
+    (result.iterations === 1 ? ' frame · ' : ' frames · ') +
+    formatMs(result.totalMs) +
+    ' ms total'
+  );
+}
+
+export function formatBenchmarkSummaryText(result: BenchmarkResult): string {
+  return [
+    'Performance benchmark',
+    formatBenchmark(result),
+    formatBenchmarkDetail(result),
+  ].join('\n');
+}

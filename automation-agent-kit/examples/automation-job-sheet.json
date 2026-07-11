@@ -1,0 +1,36 @@
+{
+  "title": "Weekly launch creative queue",
+  "description": "One compact queue for recurring campaign proofs across social, thumbnail, and client handoff loops.",
+  "outputDir": "./automation-handoff-queue",
+  "jobs": [
+    {
+      "id": "social-launch",
+      "label": "Launch social variants",
+      "taskPackId": "social-launch-variant-pack",
+      "variables": {
+        "accent": "#14b8a6"
+      },
+      "jobs": [
+        {
+          "index": 1,
+          "variables": {
+            "headline": "Try It Today",
+            "suffix": "try-it-today-teal"
+          }
+        }
+      ],
+      "notes": [
+        "Paste agent-command.json into the visible Automation agent command inbox."
+      ]
+    },
+    {
+      "id": "thumbnail-ab",
+      "label": "Course thumbnail A/B",
+      "taskPackId": "thumbnail-ab-test-pack",
+      "variables": {
+        "title": "Design Faster",
+        "accent": "#facc15"
+      }
+    }
+  ]
+}

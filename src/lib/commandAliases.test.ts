@@ -20,6 +20,9 @@ describe('commandAliasKeywords', () => {
     expect(commandAliasKeywords('Image Size')).toContain('resize');
     expect(commandAliasKeywords('Desaturate')).toContain('grayscale');
     expect(commandAliasKeywords('Gaussian Blur')).toContain('soften');
+    expect(commandAliasKeywords('Hide Performance HUD')).toContain('benchmark');
+    expect(commandAliasKeywords('Copy LLM Automation Prompt')).toContain('agent');
+    expect(commandAliasKeywords('Copy LLM Automation Prompt')).toContain('bridge');
   });
 
   it('normalizes case and surrounding whitespace', () => {
@@ -64,14 +67,101 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Unsharp Mask', 'Sharpen', commandAliasKeywords('Unsharp Mask')),
     makeCommand('Color Picker', 'Tools', mergeCommandKeywords('Color Picker', 'tool select')),
     makeCommand('Keyboard Shortcuts', 'Help', commandAliasKeywords('Keyboard Shortcuts')),
+    makeCommand('Fit Selection', 'View', commandAliasKeywords('Fit Selection')),
+    makeCommand('Fit Active Layer', 'View', commandAliasKeywords('Fit Active Layer')),
+    makeCommand('Copy Navigator View Summary', 'View', commandAliasKeywords('Copy Navigator View Summary')),
+    makeCommand('Show Performance HUD', 'View', commandAliasKeywords('Show Performance HUD')),
     makeCommand('New Layer', 'Layer', commandAliasKeywords('New Layer')),
     makeCommand('New Group', 'Layer', commandAliasKeywords('New Group')),
+    makeCommand('Try Sample', 'File', commandAliasKeywords('Try Sample')),
+    makeCommand('Try Sample: Editable Type', 'File', commandAliasKeywords('Try Sample: Editable Type')),
+    makeCommand('Try Sample: Live Stack', 'File', commandAliasKeywords('Try Sample: Live Stack')),
+    makeCommand('Try Sample: Handoff', 'File', commandAliasKeywords('Try Sample: Handoff')),
     makeCommand('Add Text Layer', 'Layer', commandAliasKeywords('Add Text Layer')),
     makeCommand('New Curves Adjustment Layer', 'Layer', commandAliasKeywords('New Curves Adjustment Layer')),
     makeCommand('New Levels Adjustment Layer', 'Layer', commandAliasKeywords('New Levels Adjustment Layer')),
     makeCommand('Show Only This Layer', 'Layer', commandAliasKeywords('Show Only This Layer')),
     makeCommand('Add Mask from Selection', 'Layer', commandAliasKeywords('Add Mask from Selection')),
+    makeCommand('Layer Bounds to Selection', 'Layer', commandAliasKeywords('Layer Bounds to Selection')),
+    makeCommand('Add Layer Bounds to Selection', 'Layer', commandAliasKeywords('Add Layer Bounds to Selection')),
+    makeCommand('Subtract Layer Bounds from Selection', 'Layer', commandAliasKeywords('Subtract Layer Bounds from Selection')),
+    makeCommand('Intersect Layer Bounds with Selection', 'Layer', commandAliasKeywords('Intersect Layer Bounds with Selection')),
+    makeCommand('Center Layer in Canvas', 'Layer', commandAliasKeywords('Center Layer in Canvas')),
+    makeCommand('Center Layer in Selection', 'Layer', commandAliasKeywords('Center Layer in Selection')),
+    makeCommand('Fit Layer to Canvas', 'Layer', commandAliasKeywords('Fit Layer to Canvas')),
+    makeCommand('Fit Layer to Selection', 'Layer', commandAliasKeywords('Fit Layer to Selection')),
+    makeCommand('Fill Layer to Canvas', 'Layer', commandAliasKeywords('Fill Layer to Canvas')),
+    makeCommand('Fill Layer to Selection', 'Layer', commandAliasKeywords('Fill Layer to Selection')),
+    makeCommand('Crop Layer to Canvas', 'Layer', commandAliasKeywords('Crop Layer to Canvas')),
+    makeCommand('Crop Layer to Selection', 'Layer', commandAliasKeywords('Crop Layer to Selection')),
+    makeCommand('Reset Layer Transform', 'Layer', commandAliasKeywords('Reset Layer Transform')),
+    makeCommand('Rotate Layer 90° CCW', 'Layer', commandAliasKeywords('Rotate Layer 90° CCW')),
+    makeCommand('Rotate Layer 90° CW', 'Layer', commandAliasKeywords('Rotate Layer 90° CW')),
+    makeCommand('Flip Layer Horizontal', 'Layer', commandAliasKeywords('Flip Layer Horizontal')),
+    makeCommand('Flip Layer Vertical', 'Layer', commandAliasKeywords('Flip Layer Vertical')),
+    makeCommand('Align Layer Left', 'Layer', commandAliasKeywords('Align Layer Left')),
+    makeCommand('Align Layer Horizontal Center', 'Layer', commandAliasKeywords('Align Layer Horizontal Center')),
+    makeCommand('Align Layer Right', 'Layer', commandAliasKeywords('Align Layer Right')),
+    makeCommand('Align Layer Top', 'Layer', commandAliasKeywords('Align Layer Top')),
+    makeCommand('Align Layer Vertical Center', 'Layer', commandAliasKeywords('Align Layer Vertical Center')),
+    makeCommand('Align Layer Bottom', 'Layer', commandAliasKeywords('Align Layer Bottom')),
+    makeCommand('Align Layer to Selection Left', 'Layer', commandAliasKeywords('Align Layer to Selection Left')),
+    makeCommand('Align Layer to Selection Horizontal Center', 'Layer', commandAliasKeywords('Align Layer to Selection Horizontal Center')),
+    makeCommand('Align Layer to Selection Right', 'Layer', commandAliasKeywords('Align Layer to Selection Right')),
+    makeCommand('Align Layer to Selection Top', 'Layer', commandAliasKeywords('Align Layer to Selection Top')),
+    makeCommand('Align Layer to Selection Vertical Center', 'Layer', commandAliasKeywords('Align Layer to Selection Vertical Center')),
+    makeCommand('Align Layer to Selection Bottom', 'Layer', commandAliasKeywords('Align Layer to Selection Bottom')),
+    makeCommand('Snap Layer to Canvas Top Left', 'Layer', commandAliasKeywords('Snap Layer to Canvas Top Left')),
+    makeCommand('Snap Layer to Canvas Center', 'Layer', commandAliasKeywords('Snap Layer to Canvas Center')),
+    makeCommand('Snap Layer to Selection Bottom Right', 'Layer', commandAliasKeywords('Snap Layer to Selection Bottom Right')),
+    makeCommand('Set Group Pass-through', 'Layer', commandAliasKeywords('Set Group Pass-through')),
+    makeCommand('Set Group Normal', 'Layer', commandAliasKeywords('Set Group Normal')),
+    makeCommand('Copy Text CSS', 'Layer', commandAliasKeywords('Copy Text CSS')),
+    makeCommand('Copy Text Content', 'Layer', commandAliasKeywords('Copy Text Content')),
+    makeCommand('Copy Text HTML', 'Layer', commandAliasKeywords('Copy Text HTML')),
+    makeCommand('Copy Text HTML and CSS', 'Layer', commandAliasKeywords('Copy Text HTML and CSS')),
+    makeCommand('Copy Text SVG', 'Layer', commandAliasKeywords('Copy Text SVG')),
+    makeCommand('Copy Layer Position CSS', 'Layer', commandAliasKeywords('Copy Layer Position CSS')),
+    makeCommand('Copy Layer Position HTML', 'Layer', commandAliasKeywords('Copy Layer Position HTML')),
+    makeCommand('Copy Layer Position HTML and CSS', 'Layer', commandAliasKeywords('Copy Layer Position HTML and CSS')),
+    makeCommand('Copy Layer Stack Summary', 'Layer', commandAliasKeywords('Copy Layer Stack Summary')),
     makeCommand('Merge Down', 'Layer', commandAliasKeywords('Merge Down')),
+    makeCommand('Color Picker: Sample Foreground', 'Tool Options', commandAliasKeywords('Color Picker: Sample Foreground')),
+    makeCommand('Color Picker: Sample Background', 'Tool Options', commandAliasKeywords('Color Picker: Sample Background')),
+    makeCommand('Color Picker: Source Merged', 'Tool Options', commandAliasKeywords('Color Picker: Source Merged')),
+    makeCommand('Color Picker: Source Layer', 'Tool Options', commandAliasKeywords('Color Picker: Source Layer')),
+    makeCommand('Color Picker: Point Sample', 'Tool Options', commandAliasKeywords('Color Picker: Point Sample')),
+    makeCommand('Color Picker: 3x3 Average', 'Tool Options', commandAliasKeywords('Color Picker: 3x3 Average')),
+    makeCommand('Color Picker: 5x5 Average', 'Tool Options', commandAliasKeywords('Color Picker: 5x5 Average')),
+    makeCommand('Copy Last Picked Color', 'Edit', commandAliasKeywords('Copy Last Picked Color')),
+    makeCommand('Save Last Picked Color', 'Edit', commandAliasKeywords('Save Last Picked Color')),
+    makeCommand('Send Last Pick to Opposite Swatch', 'Edit', commandAliasKeywords('Send Last Pick to Opposite Swatch')),
+    makeCommand('Copy Editor Handoff Pack', 'Edit', commandAliasKeywords('Copy Editor Handoff Pack')),
+    makeCommand('Copy Document Status', 'Edit', commandAliasKeywords('Copy Document Status')),
+    makeCommand('Copy History Summary', 'Edit', commandAliasKeywords('Copy History Summary')),
+    makeCommand('Copy Active Layer Status', 'Edit', commandAliasKeywords('Copy Active Layer Status')),
+    makeCommand('Copy Selection Status', 'Edit', commandAliasKeywords('Copy Selection Status')),
+    makeCommand('Set Readable Foreground', 'Edit', commandAliasKeywords('Set Readable Foreground')),
+    makeCommand('Set Readable Background', 'Edit', commandAliasKeywords('Set Readable Background')),
+    makeCommand('Copy Contrast Summary', 'Edit', commandAliasKeywords('Copy Contrast Summary')),
+    makeCommand('Copy Color CSS Tokens', 'Edit', commandAliasKeywords('Copy Color CSS Tokens')),
+    makeCommand('Copy Foreground CSS Token', 'Edit', commandAliasKeywords('Copy Foreground CSS Token')),
+    makeCommand('Copy Background CSS Token', 'Edit', commandAliasKeywords('Copy Background CSS Token')),
+    makeCommand('Save Contrast Pair', 'Edit', commandAliasKeywords('Save Contrast Pair')),
+    makeCommand('Paste Saved Palette', 'Edit', commandAliasKeywords('Paste Saved Palette')),
+    makeCommand('Copy Saved Palette', 'Edit', commandAliasKeywords('Copy Saved Palette')),
+    makeCommand('Copy Saved Palette CSS Tokens', 'Edit', commandAliasKeywords('Copy Saved Palette CSS Tokens')),
+    makeCommand('Sort Saved Palette by Hue', 'Edit', commandAliasKeywords('Sort Saved Palette by Hue')),
+    makeCommand('Copy Recent Colors', 'Edit', commandAliasKeywords('Copy Recent Colors')),
+    makeCommand('Copy Recent Colors CSS Tokens', 'Edit', commandAliasKeywords('Copy Recent Colors CSS Tokens')),
+    makeCommand('Save Recent Colors to Palette', 'Edit', commandAliasKeywords('Save Recent Colors to Palette')),
+    makeCommand('Clear Recent Colors', 'Edit', commandAliasKeywords('Clear Recent Colors')),
+    makeCommand('Focus Layers Panel', 'Window', commandAliasKeywords('Focus Layers Panel')),
+    makeCommand('Focus Properties Panel', 'Window', commandAliasKeywords('Focus Properties Panel')),
+    makeCommand('Focus Scopes Panel', 'Window', commandAliasKeywords('Focus Scopes Panel')),
+    makeCommand('Focus Navigator Panel', 'Window', commandAliasKeywords('Focus Navigator Panel')),
+    makeCommand('Copy Workspace Summary', 'Window', commandAliasKeywords('Copy Workspace Summary')),
+    makeCommand('Reset Workspace', 'Window', commandAliasKeywords('Reset Workspace')),
   ];
 
   function titlesFor(query: string): string[] {
@@ -101,14 +191,127 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('eyedropper')).toContain('Color Picker');
   });
 
+  it('surfaces Color Picker option commands by sampling intent', () => {
+    expect(titlesFor('sample background')[0]).toBe('Color Picker: Sample Background');
+    expect(titlesFor('picker merged')[0]).toBe('Color Picker: Source Merged');
+    expect(titlesFor('active layer sample')[0]).toBe('Color Picker: Source Layer');
+    expect(titlesFor('5x5 average')[0]).toBe('Color Picker: 5x5 Average');
+  });
+
+  it('surfaces last-picked color commands by sampled-color intent', () => {
+    expect(titlesFor('copy sampled hex')[0]).toBe('Copy Last Picked Color');
+    expect(titlesFor('save picked color')[0]).toBe('Save Last Picked Color');
+    expect(titlesFor('send sample to background swatch')[0]).toBe('Send Last Pick to Opposite Swatch');
+  });
+
+  it('surfaces readable foreground by contrast accessibility intent', () => {
+    expect(titlesFor('wcag contrast fix')[0]).toBe('Set Readable Foreground');
+    expect(titlesFor('readable text color')[0]).toBe('Set Readable Foreground');
+  });
+
+  it('surfaces readable background by contrast accessibility intent', () => {
+    expect(titlesFor('readable background color')[0]).toBe('Set Readable Background');
+    expect(titlesFor('wcag background fix')[0]).toBe('Set Readable Background');
+  });
+
+  it('surfaces contrast copy by accessibility handoff intent', () => {
+    expect(titlesFor('copy wcag contrast')[0]).toBe('Copy Contrast Summary');
+    expect(titlesFor('ratio handoff')[0]).toBe('Copy Contrast Summary');
+  });
+
+  it('surfaces color CSS tokens by prototype handoff intent', () => {
+    expect(titlesFor('css color tokens')[0]).toBe('Copy Color CSS Tokens');
+    expect(titlesFor('theme handoff')[0]).toBe('Copy Color CSS Tokens');
+    expect(titlesFor('copy fg css token')[0]).toBe('Copy Foreground CSS Token');
+    expect(titlesFor('background variable')[0]).toBe('Copy Background CSS Token');
+  });
+
+  it('surfaces saving the contrast pair by palette intent', () => {
+    expect(titlesFor('save wcag pair')[0]).toBe('Save Contrast Pair');
+    expect(titlesFor('save palette contrast')[0]).toBe('Save Contrast Pair');
+  });
+
+  it('surfaces saved palette CSS tokens by design-token intent', () => {
+    expect(titlesFor('saved palette css')[0]).toBe('Copy Saved Palette CSS Tokens');
+    expect(titlesFor('swatches theme tokens')[0]).toBe('Copy Saved Palette CSS Tokens');
+  });
+
+  it('surfaces saved palette copy and sort commands by palette intent', () => {
+    expect(titlesFor('paste saved palette')[0]).toBe('Paste Saved Palette');
+    expect(titlesFor('paste palette css')[0]).toBe('Paste Saved Palette');
+    expect(titlesFor('copy saved hex')[0]).toBe('Copy Saved Palette');
+    expect(titlesFor('sort saved hue')[0]).toBe('Sort Saved Palette by Hue');
+  });
+
+  it('surfaces recent color commands by history and palette intent', () => {
+    expect(titlesFor('copy recent hex')[0]).toBe('Copy Recent Colors');
+    expect(titlesFor('recent css tokens')[0]).toBe('Copy Recent Colors CSS Tokens');
+    expect(titlesFor('save recent palette')[0]).toBe('Save Recent Colors to Palette');
+    expect(titlesFor('clear recent swatches')[0]).toBe('Clear Recent Colors');
+  });
+
+  it('surfaces document status copy by handoff intent', () => {
+    expect(titlesFor('doc stats handoff')[0]).toBe('Copy Document Status');
+    expect(titlesFor('copy document memory')[0]).toBe('Copy Document Status');
+  });
+
+  it('surfaces the editor handoff pack by review-summary intent', () => {
+    expect(titlesFor('editor handoff pack')[0]).toBe('Copy Editor Handoff Pack');
+    expect(titlesFor('review workspace document')[0]).toBe('Copy Editor Handoff Pack');
+    expect(titlesFor('copy full status summary')[0]).toBe('Copy Editor Handoff Pack');
+  });
+
+  it('surfaces history summary copy by timeline handoff intent', () => {
+    expect(titlesFor('history handoff')[0]).toBe('Copy History Summary');
+    expect(titlesFor('undo timeline')[0]).toBe('Copy History Summary');
+    expect(titlesFor('copy redo states')[0]).toBe('Copy History Summary');
+  });
+
+  it('surfaces active layer status copy by handoff intent', () => {
+    expect(titlesFor('layer status handoff')[0]).toBe('Copy Active Layer Status');
+    expect(titlesFor('copy layer state')[0]).toBe('Copy Active Layer Status');
+    expect(rankPaletteCommands(commands, 'layer status handoff', 60, ['Edit:Copy Document Status'])[0].command.title).toBe('Copy Active Layer Status');
+  });
+
+  it('surfaces selection status copy by mask handoff intent', () => {
+    expect(titlesFor('selection bounds handoff')[0]).toBe('Copy Selection Status');
+    expect(titlesFor('copy selection coverage')[0]).toBe('Copy Selection Status');
+  });
+
   it('surfaces Keyboard Shortcuts for "hotkeys"', () => {
     expect(titlesFor('hotkeys')).toContain('Keyboard Shortcuts');
+  });
+
+  it('surfaces view target-fit commands by selection and layer intent', () => {
+    expect(titlesFor('zoom to selection')[0]).toBe('Fit Selection');
+    expect(titlesFor('selection bounds view')[0]).toBe('Fit Selection');
+    expect(titlesFor('zoom active layer')[0]).toBe('Fit Active Layer');
+    expect(titlesFor('fit layer bounds')[0]).toBe('Fit Active Layer');
+  });
+
+  it('surfaces Navigator view summary copy by viewport handoff intent', () => {
+    expect(titlesFor('navigator handoff')[0]).toBe('Copy Navigator View Summary');
+    expect(titlesFor('copy viewport zoom')[0]).toBe('Copy Navigator View Summary');
+    expect(titlesFor('visible range pan')[0]).toBe('Copy Navigator View Summary');
+    expect(titlesFor('viewport coverage')[0]).toBe('Copy Navigator View Summary');
+  });
+
+  it('surfaces the Performance HUD by benchmark intent', () => {
+    expect(titlesFor('run benchmark')[0]).toBe('Show Performance HUD');
+    expect(titlesFor('fps overlay')[0]).toBe('Show Performance HUD');
   });
 
   it('surfaces layer creation commands for natural creation phrases', () => {
     expect(titlesFor('create raster layer')[0]).toBe('New Layer');
     expect(titlesFor('create group')[0]).toBe('New Group');
     expect(titlesFor('create text')[0]).toBe('Add Text Layer');
+  });
+
+  it('surfaces guided sample commands by demo workflow intent', () => {
+    expect(titlesFor('layered sample showcase')[0]).toBe('Try Sample');
+    expect(titlesFor('editable type demo')[0]).toBe('Try Sample: Editable Type');
+    expect(titlesFor('live stack mask')[0]).toBe('Try Sample: Live Stack');
+    expect(titlesFor('handoff css sample')[0]).toBe('Try Sample: Handoff');
   });
 
   it('surfaces adjustment-layer creation by workflow intent', () => {
@@ -119,10 +322,92 @@ describe('alias-driven palette ranking', () => {
   it('surfaces mask and visibility workflow phrases', () => {
     expect(titlesFor('mask selection')[0]).toBe('Add Mask from Selection');
     expect(titlesFor('solo layer')[0]).toBe('Show Only This Layer');
+    expect(titlesFor('select layer bounds')[0]).toBe('Layer Bounds to Selection');
+    expect(titlesFor('layer footprint ants')[0]).toBe('Layer Bounds to Selection');
+    expect(titlesFor('add layer footprint')[0]).toBe('Add Layer Bounds to Selection');
+    expect(titlesFor('subtract layer footprint')[0]).toBe('Subtract Layer Bounds from Selection');
+    expect(titlesFor('intersect layer footprint')[0]).toBe('Intersect Layer Bounds with Selection');
+  });
+
+  it('surfaces layer alignment commands by canvas and selection intent', () => {
+    expect(titlesFor('center layer canvas')[0]).toBe('Center Layer in Canvas');
+    expect(titlesFor('center layer selection')[0]).toBe('Center Layer in Selection');
+    expect(titlesFor('fit pixel layer canvas')[0]).toBe('Fit Layer to Canvas');
+    expect(titlesFor('scale layer to selection bounds')[0]).toBe('Fit Layer to Selection');
+    expect(titlesFor('cover pixel layer canvas')[0]).toBe('Fill Layer to Canvas');
+    expect(titlesFor('fill layer selection crop')[0]).toBe('Fill Layer to Selection');
+    expect(titlesFor('trim pixel layer canvas')[0]).toBe('Crop Layer to Canvas');
+    expect(titlesFor('trim pixel layer selection')[0]).toBe('Crop Layer to Selection');
+    expect(titlesFor('reset layer position')[0]).toBe('Reset Layer Transform');
+    expect(titlesFor('clear layer rotation')[0]).toBe('Reset Layer Transform');
+    expect(titlesFor('rotate layer clockwise')[0]).toBe('Rotate Layer 90° CW');
+    expect(titlesFor('rotate layer counterclockwise')[0]).toBe('Rotate Layer 90° CCW');
+    expect(titlesFor('mirror layer left right')[0]).toBe('Flip Layer Horizontal');
+    expect(titlesFor('reflect layer top bottom')[0]).toBe('Flip Layer Vertical');
+    expect(titlesFor('center layer canvas horizontal')[0]).toBe('Align Layer Horizontal Center');
+    expect(titlesFor('align layer right edge')[0]).toBe('Align Layer Right');
+    expect(titlesFor('align layer bottom')[0]).toBe('Align Layer Bottom');
+    expect(titlesFor('center layer selection horizontal')[0]).toBe('Align Layer to Selection Horizontal Center');
+    expect(titlesFor('align selection right')[0]).toBe('Align Layer to Selection Right');
+    expect(titlesFor('align selection bottom edge')[0]).toBe('Align Layer to Selection Bottom');
+    expect(titlesFor('pin layer canvas top left corner')[0]).toBe('Snap Layer to Canvas Top Left');
+    expect(titlesFor('anchor layer canvas middle center')[0]).toBe('Snap Layer to Canvas Center');
+    expect(titlesFor('pin layer selection bottom right')[0]).toBe('Snap Layer to Selection Bottom Right');
   });
 
   it('surfaces merge-down for flattening layer intent', () => {
     expect(titlesFor('combine layer below')[0]).toBe('Merge Down');
+  });
+
+  it('surfaces group compositing mode commands by mode intent', () => {
+    expect(titlesFor('passthrough group')[0]).toBe('Set Group Pass-through');
+    expect(titlesFor('isolated group mode')[0]).toBe('Set Group Normal');
+  });
+
+  it('surfaces text handoff copy commands from web export intent', () => {
+    expect(titlesFor('copy plain text')[0]).toBe('Copy Text Content');
+    expect(titlesFor('text content clipboard')[0]).toBe('Copy Text Content');
+    expect(titlesFor('css handoff')[0]).toBe('Copy Text CSS');
+    expect(titlesFor('markup export')).toContain('Copy Text HTML');
+    expect(titlesFor('snippet embed')).toContain('Copy Text HTML and CSS');
+    expect(titlesFor('vector type export')[0]).toBe('Copy Text SVG');
+  });
+
+  it('surfaces layer CSS handoff copy commands from geometry intent', () => {
+    expect(titlesFor('layer css handoff')[0]).toBe('Copy Layer Position CSS');
+    expect(titlesFor('position css')[0]).toBe('Copy Layer Position CSS');
+    expect(titlesFor('absolute layer style export')[0]).toBe('Copy Layer Position CSS');
+    expect(titlesFor('layer html handoff')[0]).toBe('Copy Layer Position HTML');
+    expect(titlesFor('layer position snippet')).toContain('Copy Layer Position HTML and CSS');
+    expect(titlesFor('geometry html css')[0]).toBe('Copy Layer Position HTML and CSS');
+  });
+
+  it('surfaces layer stack summary copy from hierarchy handoff intent', () => {
+    expect(titlesFor('layer stack handoff')[0]).toBe('Copy Layer Stack Summary');
+    expect(titlesFor('copy layer hierarchy')[0]).toBe('Copy Layer Stack Summary');
+    expect(titlesFor('visible hidden locked layers')[0]).toBe('Copy Layer Stack Summary');
+  });
+
+  it('surfaces panel focus commands from dock workflow intent', () => {
+    expect(titlesFor('dock layer stack')[0]).toBe('Focus Layers Panel');
+    expect(titlesFor('dock text handoff')[0]).toBe('Focus Properties Panel');
+    expect(titlesFor('vectorscope panel')[0]).toBe('Focus Scopes Panel');
+    expect(titlesFor('overview preview panel')[0]).toBe('Focus Navigator Panel');
+    expect(titlesFor('minimap panel')[0]).toBe('Focus Navigator Panel');
+  });
+
+  it('surfaces workspace summary copy from layout handoff intent', () => {
+    expect(titlesFor('workspace handoff')[0]).toBe('Copy Workspace Summary');
+    expect(titlesFor('copy panel layout')[0]).toBe('Copy Workspace Summary');
+    expect(titlesFor('dock collapsed summary')[0]).toBe('Copy Workspace Summary');
+    expect(titlesFor('focused panel handoff')[0]).toBe('Copy Workspace Summary');
+    expect(titlesFor('reset drift handoff')[0]).toBe('Copy Workspace Summary');
+  });
+
+  it('surfaces workspace reset from dock-default cleanup intent', () => {
+    expect(titlesFor('restore panel defaults')[0]).toBe('Reset Workspace');
+    expect(titlesFor('collapse scopes navigator')[0]).toBe('Reset Workspace');
+    expect(titlesFor('reset performance hud')[0]).toBe('Reset Workspace');
   });
 
   it('still ranks a direct title match above a synonym-only match', () => {

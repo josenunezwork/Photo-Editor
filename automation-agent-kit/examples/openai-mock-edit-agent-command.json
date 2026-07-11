@@ -1,0 +1,13 @@
+{
+  "command": "run-openai-mock-edit",
+  "payload": {
+    "instruction": "Remove haze from this foggy product photo and keep the result editable.",
+    "includeImageContext": true,
+    "maxRounds": 4,
+    "sourceImage": {
+      "dataUrl": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAG0lEQVR42mP47+Dw36Hh/38Gh/8L/v9/4PAfAF6tCzmOBOTtAAAAAElFTkSuQmCC",
+      "mode": "open",
+      "name": "openai-mock-source.png"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "gimpshop_apply_photo_action",
+  "arguments": {
+    "action": "denoise"
+  }
+}

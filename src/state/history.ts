@@ -14,6 +14,11 @@ export interface Command {
 }
 
 export type HistoryIcon = 'brush' | 'fill' | 'layer' | 'mask' | 'adjustment' | 'selection' | 'transform' | 'file' | 'generic';
+export interface HistoryKindFilter {
+  icon: HistoryIcon;
+  label: string;
+  query: string;
+}
 
 const ADJUSTMENT_LABEL_TERMS = [
   'effect',
@@ -66,7 +71,44 @@ const LAYER_LABEL_TERMS = ['layer', 'group', 'blend mode', 'text'] as const;
 const MASK_LABEL_TERMS = ['mask'] as const;
 const PAINT_LABEL_TERMS = ['brush', 'pencil', 'paint', 'erase', 'eraser', 'clone'] as const;
 const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border'] as const;
-const TRANSFORM_LABEL_TERMS = ['transform', 'move', 'rotate', 'crop', 'resize', 'scale', 'flip', 'canvas size', 'image size'] as const;
+const TRANSFORM_LABEL_TERMS = [
+  'transform',
+  'move',
+  'rotate',
+  'crop',
+  'resize',
+  'scale',
+  'flip',
+  'canvas size',
+  'image size',
+  'align layer',
+  'center layer',
+  'fit layer',
+  'fill layer',
+  'nudge layer',
+  'snap layer',
+] as const;
+const HISTORY_ICON_SEARCH_TERMS: Record<HistoryIcon, string> = {
+  adjustment: 'adjustment effect filter color tone style look',
+  brush: 'brush paint stroke',
+  file: 'file document',
+  fill: 'fill',
+  generic: 'history command edit',
+  layer: 'layer stack',
+  mask: 'mask alpha',
+  selection: 'selection select marching ants',
+  transform: 'transform geometry position placement',
+};
+export const HISTORY_KIND_FILTERS: readonly HistoryKindFilter[] = [
+  { icon: 'transform', label: 'Transform', query: 'transform' },
+  { icon: 'layer', label: 'Layer', query: 'layer' },
+  { icon: 'selection', label: 'Selection', query: 'selection' },
+  { icon: 'mask', label: 'Mask', query: 'mask' },
+  { icon: 'brush', label: 'Brush', query: 'brush' },
+  { icon: 'fill', label: 'Fill', query: 'fill' },
+  { icon: 'adjustment', label: 'Adjust', query: 'adjustment' },
+  { icon: 'file', label: 'File', query: 'file' },
+];
 
 export interface HistoryState {
   undoStack: Command[];
@@ -374,14 +416,29 @@ export function historyTimelineEntries(history: HistoryState): HistoryTimelineEn
   ];
 }
 
-export function filterHistoryTimelineEntries(entries: readonly HistoryTimelineEntry[], query: string): HistoryTimelineEntry[] {
+export function filterHistoryTimelineEntries(
+  entries: readonly HistoryTimelineEntry[],
+  query: string,
+  kind: HistoryIcon | null = null,
+): HistoryTimelineEntry[] {
   const normalizedQuery = query.trim().toLowerCase();
+  const kindFilteredEntries = kind
+    ? entries.filter((entry) => historyIconForCommand(entry.command) === kind)
+    : entries;
 
   if (!normalizedQuery) {
-    return [...entries];
+    return [...kindFilteredEntries];
   }
 
-  return entries.filter((entry) => entry.label.toLowerCase().includes(normalizedQuery));
+  return kindFilteredEntries.filter((entry) => {
+    const icon = historyIconForCommand(entry.command);
+    const searchText = entry.label + ' ' + icon + ' ' + HISTORY_ICON_SEARCH_TERMS[icon];
+    return searchText.toLowerCase().includes(normalizedQuery);
+  });
+}
+
+export function historyKindFilterCount(entries: readonly HistoryTimelineEntry[], kind: HistoryIcon): number {
+  return entries.filter((entry) => historyIconForCommand(entry.command) === kind).length;
 }
 
 export function historyPanelEmptyState({
@@ -405,9 +462,9 @@ export function historyPanelEmptyState({
     const trimmedQuery = query.trim();
 
     return {
-      body: trimmedQuery
-        ? 'No history states match "' + trimmedQuery + '". Clear search to return to the full timeline.'
-        : 'Clear the history search to return to the full timeline.',
+	      body: trimmedQuery
+	        ? 'No history states match "' + trimmedQuery + '". Clear search to return to the full timeline.'
+	        : 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     };
@@ -433,7 +490,7 @@ export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount:
 
   return {
     ariaLabel: 'Search history',
-    tooltip: 'Search undo and redo history states',
+    tooltip: 'Search undo and redo history states by label or kind',
   };
 }
 

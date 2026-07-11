@@ -64,6 +64,7 @@ describe('createSampleDocumentModel', () => {
         content: 'GIMPshop Web\nEditable text layer',
         color: '#ffffff',
         fontSize: 54,
+        letterSpacing: -0.5,
         x: 226,
         y: 220,
       },

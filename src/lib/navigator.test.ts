@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { navigatorRecenterPan, navigatorThumb, navigatorViewRect } from './navigator';
+import {
+  navigatorFitRectViewport,
+  navigatorRecenterPan,
+  navigatorThumb,
+  navigatorViewCopyMeta,
+  navigatorViewCopyPayload,
+  navigatorViewRect,
+  navigatorViewSummary,
+  navigatorVisibleDocumentRect,
+} from './navigator';
 
 describe('navigatorThumb', () => {
   it('fits a landscape document into the minimap, centered, preserving aspect', () => {
@@ -54,5 +63,147 @@ describe('navigatorRecenterPan', () => {
   it('keeps the prior pan for a degenerate thumb', () => {
     const pan = navigatorRecenterPan({ x: 0, y: 0, w: 0, h: 0, scale: 0 }, 10, 10, 500, 500, { zoom: 1, panX: 7, panY: 9 });
     expect(pan).toEqual({ panX: 7, panY: 9 });
+  });
+});
+
+describe('navigatorVisibleDocumentRect', () => {
+  it('rounds partially visible document pixels outwards', () => {
+    const rect = navigatorVisibleDocumentRect(1600, 1000, 800, 500, {
+      zoom: 2,
+      panX: -101.2,
+      panY: -50.4,
+    });
+
+    expect(rect).toEqual({ x: 50, y: 25, w: 401, h: 251 });
+  });
+
+  it('clamps the visible span to the document bounds', () => {
+    const rect = navigatorVisibleDocumentRect(1600, 1000, 800, 500, {
+      zoom: 1,
+      panX: 100,
+      panY: -900,
+    });
+
+    expect(rect).toEqual({ x: 0, y: 900, w: 700, h: 100 });
+  });
+
+  it('returns an empty visible span for invalid inputs', () => {
+    expect(navigatorVisibleDocumentRect(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 })).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+    expect(navigatorVisibleDocumentRect(1600, 1000, 800, 500, { zoom: 0, panX: 0, panY: 0 })).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+  });
+});
+
+describe('navigatorViewSummary', () => {
+  it('formats zoom, document, visible span, and coordinate labels', () => {
+    expect(navigatorViewSummary(1600, 1000, 800, 500, {
+      zoom: 2,
+      panX: -200,
+      panY: -100,
+    })).toEqual({
+      ariaLabel: 'Navigator view at 200%; View 400 x 250 px; 6.3% visible; x 100-500, y 50-300; document 1600 x 1000 px',
+      coverageLabel: '6.3% visible',
+      documentLabel: '1600 x 1000 px',
+      positionLabel: 'x 100-500, y 50-300',
+      visibleLabel: 'View 400 x 250 px',
+      zoomLabel: '200%',
+    });
+  });
+
+  it('explains the no-document state', () => {
+    expect(navigatorViewSummary(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 })).toEqual({
+      ariaLabel: 'Open a document to use Navigator view details',
+      coverageLabel: 'No coverage',
+      documentLabel: 'No document',
+      positionLabel: 'No visible document range',
+      visibleLabel: 'View unavailable',
+      zoomLabel: 'No zoom',
+    });
+  });
+
+  it('formats full and tiny visible coverage', () => {
+    expect(navigatorViewSummary(1000, 1000, 1000, 1000, {
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+    }).coverageLabel).toBe('100% visible');
+    expect(navigatorViewSummary(1000, 1000, 1, 1, {
+      zoom: 2,
+      panX: 0,
+      panY: 0,
+    }).coverageLabel).toBe('<0.1% visible');
+  });
+});
+
+describe('navigator view copy helpers', () => {
+  it('describes disabled and enabled copy states', () => {
+    expect(navigatorViewCopyMeta(false)).toEqual({
+      ariaLabel: 'Open a document to copy Navigator view summary',
+      tooltip: 'Open a document to copy Navigator view summary',
+    });
+    expect(navigatorViewCopyMeta(true)).toEqual({
+      ariaLabel: 'Copy Navigator view summary',
+      tooltip: 'Copy Navigator view summary for handoff notes',
+    });
+  });
+
+  it('formats a copyable view handoff block with document identity', () => {
+    const payload = navigatorViewCopyPayload(1600, 1000, 800, 500, {
+      zoom: 2,
+      panX: -200,
+      panY: -100,
+    }, { documentName: 'Campaign poster.gimpshop' });
+
+    expect(payload.successMessage).toBe('Copied Navigator view summary.');
+    expect(payload.text).toBe([
+      'Navigator view summary',
+      'Document: Campaign poster.gimpshop',
+      'Document size: 1600 x 1000 px',
+      'Canvas viewport: 800 x 500 px',
+      'Zoom: 200%',
+      'Visible document: 400 x 250 px',
+      'Visible coverage: 6.3% visible',
+      'Visible range: x 100-500, y 50-300',
+      'Visible origin: x 100, y 50',
+      'Viewport pan: x -200, y -100',
+    ].join('\n'));
+  });
+
+  it('keeps invalid document summaries explicit', () => {
+    expect(navigatorViewCopyPayload(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 }).text).toBe([
+      'Navigator view summary',
+      'Document size: No document',
+      'Canvas viewport: 800 x 500 px',
+      'Zoom: No zoom',
+      'Visible document: unavailable',
+      'Visible coverage: No coverage',
+      'Visible range: No visible document range',
+      'Visible origin: x 0, y 0',
+      'Viewport pan: x 0, y 0',
+    ].join('\n'));
+  });
+});
+
+describe('navigatorFitRectViewport', () => {
+  it('fits a target rectangle with the default margin and centers it', () => {
+    const viewport = navigatorFitRectViewport({ x: 400, y: 200, w: 200, h: 100 }, 1600, 1000, 800, 500);
+
+    expect(viewport).toEqual({ zoom: 3.68, panX: -1440, panY: -670 });
+  });
+
+  it('clamps targets that extend outside the document before fitting', () => {
+    const viewport = navigatorFitRectViewport({ x: -100, y: 900, w: 300, h: 300 }, 1600, 1000, 800, 500, 0);
+
+    expect(viewport).toEqual({ zoom: 4, panX: 0, panY: -3550 });
+  });
+
+  it('returns null for invalid or fully off-document targets', () => {
+    expect(navigatorFitRectViewport({ x: 0, y: 0, w: 0, h: 20 }, 1600, 1000, 800, 500)).toBeNull();
+    expect(navigatorFitRectViewport({ x: 1700, y: 0, w: 10, h: 10 }, 1600, 1000, 800, 500)).toBeNull();
+  });
+
+  it('clamps tiny target zoom to the editor maximum', () => {
+    const viewport = navigatorFitRectViewport({ x: 10, y: 10, w: 1, h: 1 }, 1600, 1000, 800, 500);
+
+    expect(viewport?.zoom).toBe(64);
   });
 });

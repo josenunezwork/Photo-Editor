@@ -22,33 +22,50 @@ import {
   Search,
   SquareDashed,
   Trash2,
+  Type,
   Unlock,
+  X,
 } from 'lucide-react';
 
-import { BLEND_MODE_GROUPS, LEGACY_BLEND_MODE_GROUPS } from '@/engine/blendModes';
+import { blendModeOptionGroupsForLayerType } from '@/lib/blendModeOptions';
+import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { groupCollapseActionMeta } from '@/lib/groupCollapse';
+import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
 import { layerMaskCreateOptions } from '@/lib/layerMaskActions';
+import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerge';
+import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layerStackSummary';
+import { navigatorFitRectViewport } from '@/lib/navigator';
+import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
+  layerColorFilterOptionMeta,
+  layerFilterCountMeta,
+  layerGroupCompositingContextActionMeta,
   layerListEmptyState,
   layerMaskActionMeta,
+  layerPanelClearFiltersMeta,
   layerPanelFooterActionMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
   layerRowMetaText,
+  layerRowMetaTooltip,
   layerTargetActionMeta,
   layerVisibilityActionMeta,
 } from '@/lib/layerMeta';
 import {
   filterLayerTreeTopDown,
+  getLayerChildren,
   getLayerDepth,
   type Document,
   type LayerColorFilter,
 } from '@/model/Document';
 import type { Layer, LayerColorLabel } from '@/model/Layer';
+import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import type { BlendMode } from '@/model/types';
-import { useEditorStore, type LayerDropPosition } from '@/state/editorStore';
-import { ConfirmDialog, Dropdown, IconButton, NumberInput, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
+import { useEditorStore, type LayerAnchor, type LayerDropPosition } from '@/state/editorStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { ConfirmDialog, Dropdown, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 
 interface DropIndicator {
@@ -70,8 +87,25 @@ const layerColorFilterOptions: Array<{ value: LayerColorFilter; label: string; c
   { value: 'all', label: 'All labels', color: null },
   ...layerColorOptions,
 ];
+const layerAnchorOptions: Array<{ anchor: LayerAnchor; label: string }> = [
+  { anchor: 'top-left', label: 'top left' },
+  { anchor: 'top-center', label: 'top center' },
+  { anchor: 'top-right', label: 'top right' },
+  { anchor: 'center-left', label: 'center left' },
+  { anchor: 'center', label: 'center' },
+  { anchor: 'center-right', label: 'center right' },
+  { anchor: 'bottom-left', label: 'bottom left' },
+  { anchor: 'bottom-center', label: 'bottom center' },
+  { anchor: 'bottom-right', label: 'bottom right' },
+];
 
 const layerColorByValue = new Map(layerColorOptions.map((option) => [option.value, option]));
+const layerStackStatusIcons: Record<LayerStackStatusChipId, typeof Eye> = {
+  groups: Folder,
+  hidden: EyeOff,
+  text: Type,
+  visible: Eye,
+};
 
 function layerColorAction(colorLabel: LayerColorLabel): string {
   return 'label:' + colorLabel;
@@ -86,25 +120,26 @@ function layerColorFromAction(action: string): LayerColorLabel | null {
   return layerColorOptions.some((option) => option.value === value) ? value as LayerColorLabel : null;
 }
 
-function layerColorFilterLabel(option: { value: LayerColorFilter; label: string }): string {
-  if (option.value === 'all') {
-    return 'Show all layer labels';
-  }
-
-  if (option.value === 'none') {
-    return 'Filter unlabeled layers';
-  }
-
-  return 'Filter ' + option.label.toLowerCase() + ' labeled layers';
+function layerAnchorAction(target: 'canvas' | 'selection', anchor: LayerAnchor): string {
+  return 'snap-layer-' + target + ':' + anchor;
 }
 
-function buildBlendGroups(): SelectOptionGroup[] {
-  return [...BLEND_MODE_GROUPS, ...LEGACY_BLEND_MODE_GROUPS]
-    .filter((group) => group.modes.length > 0)
-    .map((group) => ({
-      label: group.label,
-      options: group.modes.map((mode) => ({ value: mode.id, label: mode.label })),
-    }));
+function layerAnchorFromAction(action: string): { anchor: LayerAnchor; target: 'canvas' | 'selection' } | null {
+  const canvasPrefix = 'snap-layer-canvas:';
+  const selectionPrefix = 'snap-layer-selection:';
+  const target = action.startsWith(canvasPrefix)
+    ? 'canvas'
+    : action.startsWith(selectionPrefix)
+      ? 'selection'
+      : null;
+
+  if (!target) {
+    return null;
+  }
+
+  const value = action.slice(target === 'canvas' ? canvasPrefix.length : selectionPrefix.length);
+  const option = layerAnchorOptions.find((candidate) => candidate.anchor === value);
+  return option ? { anchor: option.anchor, target } : null;
 }
 
 function opacityPercent(layer: Layer | null): number {
@@ -122,18 +157,391 @@ function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPos
   return y < rect.height / 2 ? 'above' : 'below';
 }
 
-function contextMenuItems(layer: Layer, hasSelection: boolean) {
+function contextMenuItems(document: Document, layer: Layer, hasSelection: boolean) {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
+  const mergeDownMeta = layerMergeDownActionMeta(document, layer);
+  const stampVisibleMeta = stampVisibleActionMeta(document);
+  const setGroupPassThroughMeta = layerGroupCompositingContextActionMeta('pass-through', layer);
+  const setGroupNormalMeta = layerGroupCompositingContextActionMeta('normal', layer);
+  const collapseAllGroupsMeta = groupCollapseActionMeta(document, 'collapse');
+  const expandAllGroupsMeta = groupCollapseActionMeta(document, 'expand');
+  const layerAnchorDisabledReason = layer.type !== 'raster'
+    ? 'Select a raster or text layer first'
+    : layer.locked
+      ? 'Unlock the layer first'
+      : undefined;
+  const selectionLayerAnchorDisabledReason = !hasSelection
+    ? 'Make a selection first'
+    : layerAnchorDisabledReason;
 
   return [
     { label: 'Rename', action: 'rename' },
     { label: 'Duplicate', action: 'duplicate' },
+    {
+      action: 'merge-down',
+      disabled: mergeDownMeta.disabled,
+      disabledReason: mergeDownMeta.disabledReason,
+      label: mergeDownMeta.label,
+    },
+    {
+      action: 'stamp-visible',
+      disabled: stampVisibleMeta.disabled,
+      disabledReason: stampVisibleMeta.disabledReason,
+      label: stampVisibleMeta.label,
+    },
     { label: 'Delete', action: 'delete' },
     { label: '-' },
     { label: layer.locked ? 'Unlock' : 'Lock', action: 'lock' },
     { label: layer.visible ? 'Hide' : 'Show', action: 'visibility' },
     { label: 'Show only this layer', action: 'solo' },
     { label: 'Show all layers', action: 'show-all' },
+    { label: '-' },
+    { label: 'Group layer', action: 'group' },
+    {
+      label: 'Ungroup',
+      action: 'ungroup',
+      disabled: layer.type !== 'group',
+      disabledReason: layer.type !== 'group' ? 'Select a group layer first' : undefined,
+    },
+    {
+      action: 'collapse-all-groups',
+      disabled: collapseAllGroupsMeta.disabled,
+      disabledReason: collapseAllGroupsMeta.disabledReason,
+      label: collapseAllGroupsMeta.label,
+    },
+    {
+      action: 'expand-all-groups',
+      disabled: expandAllGroupsMeta.disabled,
+      disabledReason: expandAllGroupsMeta.disabledReason,
+      label: expandAllGroupsMeta.label,
+    },
+    {
+      action: 'group-pass-through',
+      disabled: setGroupPassThroughMeta.disabled,
+      disabledReason: setGroupPassThroughMeta.disabledReason,
+      label: setGroupPassThroughMeta.label,
+    },
+    {
+      action: 'group-normal',
+      disabled: setGroupNormalMeta.disabled,
+      disabledReason: setGroupNormalMeta.disabledReason,
+      label: setGroupNormalMeta.label,
+    },
+    { label: '-' },
+    {
+      label: 'Rasterize text',
+      action: 'rasterize-text',
+      disabled: !layer.text || layer.locked,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : layer.locked
+          ? 'Unlock the text layer first'
+          : undefined,
+    },
+    {
+      label: 'Text to selection',
+      action: 'text-to-selection',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Add text to selection',
+      action: 'text-to-selection-add',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Subtract text from selection',
+      action: 'text-to-selection-subtract',
+      disabled: !layer.text || !hasSelection,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : !hasSelection
+          ? 'Make a selection first'
+          : undefined,
+    },
+    {
+      label: 'Intersect text with selection',
+      action: 'text-to-selection-intersect',
+      disabled: !layer.text || !hasSelection,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : !hasSelection
+          ? 'Make a selection first'
+          : undefined,
+    },
+    {
+      label: 'Layer bounds to selection',
+      action: 'layer-bounds-selection',
+      disabled: layer.type === 'group',
+      disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
+    },
+    {
+      label: 'Add layer bounds to selection',
+      action: 'layer-bounds-selection-add',
+      disabled: layer.type === 'group',
+      disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
+    },
+    {
+      label: 'Subtract layer bounds from selection',
+      action: 'layer-bounds-selection-subtract',
+      disabled: layer.type === 'group' || !hasSelection,
+      disabledReason: layer.type === 'group'
+        ? 'Select a non-group layer first'
+        : !hasSelection
+          ? 'Make a selection first'
+          : undefined,
+    },
+    {
+      label: 'Intersect layer bounds with selection',
+      action: 'layer-bounds-selection-intersect',
+      disabled: layer.type === 'group' || !hasSelection,
+      disabledReason: layer.type === 'group'
+        ? 'Select a non-group layer first'
+        : !hasSelection
+          ? 'Make a selection first'
+          : undefined,
+    },
+    {
+      label: 'Fit layer in view',
+      action: 'fit-layer-view',
+      disabled: layer.type === 'group',
+      disabledReason: layer.type === 'group' ? 'Select a non-group layer first' : undefined,
+    },
+    {
+      label: 'Fit layer to canvas',
+      action: 'fit-layer-canvas',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Use Fit text to canvas for editable text'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : undefined,
+    },
+    {
+      label: 'Fit layer to selection',
+      action: 'fit-layer-selection',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Use Fit text to selection for editable text'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : !hasSelection
+              ? 'Make a selection first'
+              : undefined,
+    },
+    {
+      label: 'Fill layer to canvas',
+      action: 'fill-layer-canvas',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Select a pixel layer first'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : undefined,
+    },
+    {
+      label: 'Fill layer to selection',
+      action: 'fill-layer-selection',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Select a pixel layer first'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : !hasSelection
+              ? 'Make a selection first'
+              : undefined,
+    },
+    {
+      label: 'Crop layer to canvas',
+      action: 'crop-layer-canvas',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Select a pixel layer first'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : undefined,
+    },
+    {
+      label: 'Crop layer to selection',
+      action: 'crop-layer-selection',
+      disabled: layer.type !== 'raster' || Boolean(layer.text) || layer.locked || !hasSelection,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a pixel layer first'
+        : layer.text
+          ? 'Select a pixel layer first'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : !hasSelection
+              ? 'Make a selection first'
+              : undefined,
+    },
+    {
+      label: 'Copy layer position CSS',
+      action: 'copy-layer-css',
+    },
+    {
+      label: 'Copy layer position HTML',
+      action: 'copy-layer-html',
+    },
+    {
+      label: 'Copy layer position HTML and CSS',
+      action: 'copy-layer-html-css',
+    },
+    {
+      label: 'Center layer in canvas',
+      action: 'center-layer-canvas',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    ...layerAnchorOptions.map((option) => ({
+      action: layerAnchorAction('canvas', option.anchor),
+      disabled: Boolean(layerAnchorDisabledReason),
+      disabledReason: layerAnchorDisabledReason,
+      label: 'Snap layer to canvas ' + option.label,
+    })),
+    {
+      label: 'Reset layer transform',
+      action: 'reset-layer-transform',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    {
+      label: 'Rotate layer 90° CCW',
+      action: 'rotate-layer-90-ccw',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    {
+      label: 'Rotate layer 90° CW',
+      action: 'rotate-layer-90-cw',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    {
+      label: 'Flip layer horizontal',
+      action: 'flip-layer-horizontal',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    {
+      label: 'Flip layer vertical',
+      action: 'flip-layer-vertical',
+      disabled: layer.type !== 'raster' || layer.locked,
+      disabledReason: layer.type !== 'raster'
+        ? 'Select a raster or text layer first'
+        : layer.locked
+          ? 'Unlock the layer first'
+          : undefined,
+    },
+    {
+      label: 'Center layer in selection',
+      action: 'center-layer-selection',
+      disabled: layer.type !== 'raster' || layer.locked || !hasSelection,
+      disabledReason: !hasSelection
+        ? 'Make a selection first'
+        : layer.type !== 'raster'
+          ? 'Select a raster or text layer first'
+          : layer.locked
+            ? 'Unlock the layer first'
+            : undefined,
+    },
+    ...layerAnchorOptions.map((option) => ({
+      action: layerAnchorAction('selection', option.anchor),
+      disabled: Boolean(selectionLayerAnchorDisabledReason),
+      disabledReason: selectionLayerAnchorDisabledReason,
+      label: 'Snap layer to selection ' + option.label,
+    })),
+    {
+      label: 'Center text in canvas',
+      action: 'center-text',
+      disabled: !layer.text || layer.locked,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : layer.locked
+          ? 'Unlock the text layer first'
+          : undefined,
+    },
+    {
+      label: 'Fit text to canvas width',
+      action: 'fit-text-canvas',
+      disabled: !layer.text || layer.locked,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : layer.locked
+          ? 'Unlock the text layer first'
+          : undefined,
+    },
+    {
+      label: 'Fit text to canvas',
+      action: 'fit-text-bounds',
+      disabled: !layer.text || layer.locked,
+      disabledReason: !layer.text
+        ? 'Select an editable text layer first'
+        : layer.locked
+          ? 'Unlock the text layer first'
+          : undefined,
+    },
+    {
+      label: 'Copy text content',
+      action: 'copy-text-content',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Copy text CSS',
+      action: 'copy-text-css',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Copy text HTML',
+      action: 'copy-text-html',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Copy text HTML and CSS',
+      action: 'copy-text-html-css',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
+    {
+      label: 'Copy text SVG',
+      action: 'copy-text-svg',
+      disabled: !layer.text,
+      disabledReason: !layer.text ? 'Select an editable text layer first' : undefined,
+    },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
       label: (layer.colorLabel === option.value ? '✓ ' : '') + 'Label: ' + option.label,
@@ -180,13 +588,11 @@ function contextMenuItems(layer: Layer, hasSelection: boolean) {
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
     },
-    { label: '-' },
-    { label: 'Group layer', action: 'group' },
-    { label: 'Ungroup', action: 'ungroup', disabled: layer.type !== 'group' },
   ] as const;
 }
 
 export function LayersPanel() {
+  const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
@@ -212,10 +618,25 @@ export function LayersPanel() {
   const commitLayerOpacityChange = useEditorStore((state) => state.commitLayerOpacityChange);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
   const toggleGroupCollapsed = useEditorStore((state) => state.toggleGroupCollapsed);
+  const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
   const deleteLayerMask = useEditorStore((state) => state.deleteLayerMask);
   const toggleLayerMaskEnabled = useEditorStore((state) => state.toggleLayerMaskEnabled);
   const applyLayerMask = useEditorStore((state) => state.applyLayerMask);
+  const rasterizeTextLayer = useEditorStore((state) => state.rasterizeTextLayer);
+  const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const layerBoundsToSelection = useEditorStore((state) => state.layerBoundsToSelection);
+  const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
+  const fitTextLayerToWidth = useEditorStore((state) => state.fitTextLayerToWidth);
+  const fitTextLayerToBounds = useEditorStore((state) => state.fitTextLayerToBounds);
+  const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
+  const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
+  const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
+  const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
+  const centerLayer = useEditorStore((state) => state.centerLayer);
+  const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
+  const flipLayer = useEditorStore((state) => state.flipLayer);
+  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const ungroupLayer = useEditorStore((state) => state.ungroupLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
@@ -224,12 +645,16 @@ export function LayersPanel() {
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
   const [applyMaskLayerId, setApplyMaskLayerId] = useState<string | null>(null);
+  const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
-  const blendGroups = useMemo(buildBlendGroups, []);
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
+  const blendGroups = useMemo<SelectOptionGroup[]>(
+    () => blendModeOptionGroupsForLayerType(activeLayer?.type ?? null),
+    [activeLayer?.type],
+  );
   const hasSelection = Boolean(document?.selection?.bounds);
   const layerSearchResult = useMemo(
     () => (
@@ -242,6 +667,32 @@ export function LayersPanel() {
   const layers = layerSearchResult.layers;
   const layerFilterActive = layerSearchResult.query.length > 0 || layerSearchResult.colorLabel !== 'all';
   const matchedLayerCount = layerSearchResult.matchingLayerIds.size;
+  const layerFilterCount = layerFilterActive
+    ? layerFilterCountMeta(matchedLayerCount, layers.length, document?.layers.length ?? 0)
+    : null;
+  const layerStackStatus = useMemo(
+    () => document ? layerStackStatusMeta(document.layers) : null,
+    [document],
+  );
+  const layerColorFilterCounts = useMemo((): Record<LayerColorFilter, number> => {
+    const counts: Record<LayerColorFilter, number> = {
+      all: document?.layers.length ?? 0,
+      blue: 0,
+      gray: 0,
+      green: 0,
+      none: 0,
+      orange: 0,
+      purple: 0,
+      red: 0,
+      yellow: 0,
+    };
+
+    for (const layer of document?.layers ?? []) {
+      counts[layer.colorLabel] += 1;
+    }
+
+    return counts;
+  }, [document]);
   const emptyState = layerListEmptyState({
     colorLabel: layerSearchResult.colorLabel,
     hasDocument: Boolean(document),
@@ -257,11 +708,14 @@ export function LayersPanel() {
   const pendingDelete = useMemo(() => layerDeleteSummary(document, deleteLayerId), [deleteLayerId, document]);
   const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
+  const pendingMergeDown = useMemo(() => layerMergeDownSummary(document, mergeDownLayerId), [document, mergeDownLayerId]);
   const footerActionContext = { activeLayer, hasDocument: Boolean(document) };
   const blendControlMeta = layerPanelHeaderControlMeta('blend-mode', activeLayer);
   const opacityControlMeta = layerPanelHeaderControlMeta('opacity', activeLayer);
   const lockActionMeta = layerPanelLockActionMeta(activeLayer);
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
+  const clearFiltersMeta = layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
+  const layerStackCopyMeta = layerStackSummaryCopyMeta(Boolean(document), layerFilterActive);
   const addLayerMeta = layerPanelFooterActionMeta('add-layer', footerActionContext);
   const addGroupMeta = layerPanelFooterActionMeta('add-group', footerActionContext);
   const addMaskMeta = layerPanelFooterActionMeta('add-mask', footerActionContext);
@@ -275,6 +729,27 @@ export function LayersPanel() {
   const clearLayerFilters = () => {
     setLayerSearch('');
     setLayerColorFilter('all');
+  };
+
+  const copyLayerStackSummary = () => {
+    if (!document) {
+      actions?.showToast('Open or create a document before copying layer stack summary', 'error');
+      return;
+    }
+
+    const summaryOptions = layerFilterActive ? {
+      scope: {
+        label: 'Filtered layers (' + layers.length.toString() + '/' + document.layers.length.toString() + ' rows)',
+        layers,
+      },
+    } : undefined;
+    const payload = layerStackSummaryPayload(document, summaryOptions);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, 'Could not copy layer stack summary.'), 'error');
+      });
   };
 
   const startRename = (layer: Layer) => {
@@ -307,19 +782,35 @@ export function LayersPanel() {
     setActiveLayer(layer.id);
     setDeleteMaskLayerId(null);
     setApplyMaskLayerId(null);
+    setMergeDownLayerId(null);
     setDeleteLayerId(layer.id);
   };
   const requestDeleteMask = (layer: Layer) => {
     setActiveLayer(layer.id);
     setDeleteLayerId(null);
     setApplyMaskLayerId(null);
+    setMergeDownLayerId(null);
     setDeleteMaskLayerId(layer.id);
   };
   const requestApplyMask = (layer: Layer) => {
     setActiveLayer(layer.id);
     setDeleteLayerId(null);
     setDeleteMaskLayerId(null);
+    setMergeDownLayerId(null);
     setApplyMaskLayerId(layer.id);
+  };
+  const requestMergeDown = (layer: Layer) => {
+    setActiveLayer(layer.id);
+    setDeleteLayerId(null);
+    setDeleteMaskLayerId(null);
+    setApplyMaskLayerId(null);
+
+    if (!layerMergeDownSummary(document, layer.id)) {
+      actions?.mergeDown();
+      return;
+    }
+
+    setMergeDownLayerId(layer.id);
   };
   const confirmDeleteLayer = () => {
     if (!pendingDelete) {
@@ -348,17 +839,117 @@ export function LayersPanel() {
     applyLayerMask(pendingMaskApply.layerId);
     setApplyMaskLayerId(null);
   };
+  const confirmMergeDown = () => {
+    if (!pendingMergeDown) {
+      return;
+    }
+
+    setActiveLayer(pendingMergeDown.activeLayerId);
+    actions?.mergeDown();
+    setMergeDownLayerId(null);
+  };
+
+  const copyTextLayer = (layer: Layer, format: TextLayerClipboardFormat) => {
+    if (!layer.text) {
+      actions?.showToast('Select an editable text layer first.', 'error');
+      return;
+    }
+
+    const payload = textLayerClipboardPayload(format, layer.text, layer.name, layer.size.w, layer.size.h);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
+      });
+  };
+
+  const copyLayerHandoff = (layer: Layer, format: LayerClipboardFormat) => {
+    const payload = layerClipboardPayload(format, layer);
+
+    void copyTextToClipboard(payload.text)
+      .then(() => actions?.showToast(payload.successMessage, 'success'))
+      .catch((error: unknown) => {
+        actions?.showToast(clipboardErrorMessage(error, payload.errorMessage), 'error');
+      });
+  };
+
+  const fitLayerInView = (layer: Layer) => {
+    if (layer.type === 'group') {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    const currentDocument = state.document;
+    if (!currentDocument) {
+      return;
+    }
+
+    const nextViewport = navigatorFitRectViewport(
+      {
+        x: layer.offset.x,
+        y: layer.offset.y,
+        w: layer.size.w,
+        h: layer.size.h,
+      },
+      currentDocument.width,
+      currentDocument.height,
+      state.canvasSize.width,
+      state.canvasSize.height,
+    );
+    if (nextViewport) {
+      state.setViewport(nextViewport);
+    }
+  };
 
   const runContextAction = (layer: Layer, action: string) => {
     setActiveLayer(layer.id);
 
     if (action === 'rename') startRename(layer);
     if (action === 'duplicate') duplicateActiveLayer();
+    if (action === 'merge-down') requestMergeDown(layer);
+    if (action === 'stamp-visible') actions?.stampVisible();
     if (action === 'delete') requestDeleteLayer(layer);
     if (action === 'lock') setLayerLocked(layer.id, !layer.locked);
     if (action === 'visibility') setLayerVisibility(layer.id, !layer.visible);
     if (action === 'solo') isolateLayerVisibility(layer.id);
     if (action === 'show-all') showAllLayers();
+    if (action === 'rasterize-text') rasterizeTextLayer(layer.id);
+    if (action === 'text-to-selection') textLayerToSelection(layer.id);
+    if (action === 'text-to-selection-add') textLayerToSelection(layer.id, 'add');
+    if (action === 'text-to-selection-subtract') textLayerToSelection(layer.id, 'subtract');
+    if (action === 'text-to-selection-intersect') textLayerToSelection(layer.id, 'intersect');
+    if (action === 'layer-bounds-selection') layerBoundsToSelection(layer.id);
+    if (action === 'layer-bounds-selection-add') layerBoundsToSelection(layer.id, 'add');
+    if (action === 'layer-bounds-selection-subtract') layerBoundsToSelection(layer.id, 'subtract');
+    if (action === 'layer-bounds-selection-intersect') layerBoundsToSelection(layer.id, 'intersect');
+    if (action === 'fit-layer-view') fitLayerInView(layer);
+    if (action === 'fit-layer-canvas') fitLayerToBounds(layer.id);
+    if (action === 'fit-layer-selection') fitLayerToBounds(layer.id, 'selection');
+    if (action === 'fill-layer-canvas') fillLayerToBounds(layer.id);
+    if (action === 'fill-layer-selection') fillLayerToBounds(layer.id, 'selection');
+    if (action === 'crop-layer-canvas') cropLayerToBounds(layer.id);
+    if (action === 'crop-layer-selection') cropLayerToBounds(layer.id, 'selection');
+    if (action === 'copy-layer-css') copyLayerHandoff(layer, 'css');
+    if (action === 'copy-layer-html') copyLayerHandoff(layer, 'html');
+    if (action === 'copy-layer-html-css') copyLayerHandoff(layer, 'html-css');
+    if (action === 'center-layer-canvas') centerLayer(layer.id);
+    const layerAnchorTarget = layerAnchorFromAction(action);
+    if (layerAnchorTarget) snapLayerToAnchor(layer.id, layerAnchorTarget.anchor, layerAnchorTarget.target);
+    if (action === 'reset-layer-transform') resetLayerTransform(layer.id);
+    if (action === 'rotate-layer-90-ccw') rotateLayerByDegrees(layer.id, -90);
+    if (action === 'rotate-layer-90-cw') rotateLayerByDegrees(layer.id, 90);
+    if (action === 'flip-layer-horizontal') flipLayer(layer.id, 'horizontal');
+    if (action === 'flip-layer-vertical') flipLayer(layer.id, 'vertical');
+    if (action === 'center-layer-selection') centerLayer(layer.id, 'selection');
+    if (action === 'center-text') centerTextLayer(layer.id);
+    if (action === 'fit-text-canvas') fitTextLayerToWidth(layer.id);
+    if (action === 'fit-text-bounds') fitTextLayerToBounds(layer.id);
+    if (action === 'copy-text-content') copyTextLayer(layer, 'text');
+    if (action === 'copy-text-css') copyTextLayer(layer, 'css');
+    if (action === 'copy-text-html') copyTextLayer(layer, 'html');
+    if (action === 'copy-text-html-css') copyTextLayer(layer, 'html-css');
+    if (action === 'copy-text-svg') copyTextLayer(layer, 'svg');
     const colorLabel = layerColorFromAction(action);
     if (colorLabel) setLayerColorLabel(layer.id, colorLabel);
     if (action === 'mask-white') addLayerMask('white');
@@ -369,6 +960,10 @@ export function LayersPanel() {
     if (action === 'mask-delete') requestDeleteMask(layer);
     if (action === 'group') groupActiveLayer();
     if (action === 'ungroup') ungroupLayer(layer.id);
+    if (action === 'collapse-all-groups') setAllGroupsCollapsed(true);
+    if (action === 'expand-all-groups') setAllGroupsCollapsed(false);
+    if (action === 'group-pass-through') setLayerBlendMode(layer.id, 'pass-through');
+    if (action === 'group-normal') setLayerBlendMode(layer.id, 'normal');
   };
 
   return (
@@ -419,7 +1014,21 @@ export function LayersPanel() {
             value={opacity}
             valueText={opacityDisplay}
           />
-          <span className="numeric w-8 text-right text-[11px] text-secondary">{opacityDisplay}</span>
+          <ScrubValue
+            begin={() => activeLayer && beginLayerOpacityChange(activeLayer.id)}
+            className="w-10 text-right text-[11px]"
+            commit={() => activeLayer && commitLayerOpacityChange(activeLayer.id)}
+            defaultValue={100}
+            disabled={!activeLayer}
+            format={(next) => (activeLayer ? Math.round(next).toString() : '--')}
+            label="Layer opacity"
+            max={100}
+            min={0}
+            preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
+            step={1}
+            suffix={activeLayer ? '%' : ''}
+            value={opacity}
+          />
         </div>
       </div>
 
@@ -453,28 +1062,68 @@ export function LayersPanel() {
         />
       </div>
 
-      <SearchInput
-        clearLabel="Clear layer search"
-        countLabel={layerFilterActive ? matchedLayerCount.toString() + '/' + (document?.layers.length ?? 0).toString() : undefined}
-        disabled={!document}
-        disabledLabel={layerSearchMeta.ariaLabel}
-        disabledTooltip={layerSearchMeta.tooltip}
-        label={layerSearchMeta.ariaLabel}
-        onChange={setLayerSearch}
-        onClear={() => setLayerSearch('')}
-        placeholder="Search layers"
-        value={layerSearch}
-      />
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+        <SearchInput
+          clearLabel="Clear layer search"
+          countLabel={layerFilterCount?.label}
+          countTooltip={layerFilterCount?.tooltip}
+          disabled={!document}
+          disabledLabel={layerSearchMeta.ariaLabel}
+          disabledTooltip={layerSearchMeta.tooltip}
+          label={layerSearchMeta.ariaLabel}
+          onChange={setLayerSearch}
+          onClear={() => setLayerSearch('')}
+          placeholder="Search layers"
+          value={layerSearch}
+        />
+        <TooltipIconButton
+          disabled={!document}
+          label={layerStackCopyMeta.ariaLabel}
+          onClick={copyLayerStackSummary}
+          side="bottom"
+          size="sm"
+          tooltip={layerStackCopyMeta.tooltip}
+        >
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+      </div>
+
+      {layerStackStatus ? (
+        <Tooltip content={layerStackStatus.tooltip} side="bottom">
+          <div
+            aria-label={layerStackStatus.ariaLabel}
+            className="focus-ring grid grid-cols-2 gap-1 rounded border border-border bg-input p-1"
+            tabIndex={0}
+          >
+            {layerStackStatus.chips.map((chip) => {
+              const Icon = layerStackStatusIcons[chip.id];
+
+              return (
+                <div
+                  aria-label={chip.tooltip}
+                  className="flex min-w-0 items-center gap-1.5 rounded bg-panel px-1.5 py-1 text-[11px] text-secondary"
+                  key={chip.id}
+                >
+                  <Icon aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+                  <span className="truncate">{chip.label}</span>
+                  <span className="numeric ml-auto text-primary">{chip.value}</span>
+                </div>
+              );
+            })}
+          </div>
+        </Tooltip>
+      ) : null}
 
       <div className="flex h-8 items-center gap-1 rounded border border-border bg-input px-2">
         {layerColorFilterOptions.map((option) => {
           const active = layerColorFilter === option.value;
-          const label = layerColorFilterLabel(option);
+          const meta = layerColorFilterOptionMeta(option.value, layerColorFilterCounts[option.value], active);
 
           return (
-            <Tooltip content={label} key={option.value} side="bottom">
+            <Tooltip content={meta.tooltip} key={option.value} side="bottom">
               <button
-                aria-label={label}
+                aria-label={meta.ariaLabel}
+                aria-pressed={active}
                 className={clsx(
                   'focus-ring grid h-6 w-6 place-items-center rounded border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
                   active ? 'border-accent bg-active' : 'border-border hover:border-accent hover:bg-hover',
@@ -498,6 +1147,18 @@ export function LayersPanel() {
             </Tooltip>
           );
         })}
+        <span aria-hidden="true" className="mx-1 h-4 w-px bg-border" />
+        <TooltipIconButton
+          className="h-6 w-6"
+          disabled={!document || !layerFilterActive}
+          label={clearFiltersMeta.ariaLabel}
+          onClick={clearLayerFilters}
+          side="bottom"
+          size="sm"
+          tooltip={clearFiltersMeta.tooltip}
+        >
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden rounded border border-border bg-input">
@@ -712,6 +1373,20 @@ export function LayersPanel() {
           title={pendingMaskApply.title}
         />
       ) : null}
+      {pendingMergeDown ? (
+        <ConfirmDialog
+          body={pendingMergeDown.body}
+          confirmLabel={pendingMergeDown.confirmLabel}
+          onConfirm={confirmMergeDown}
+          onOpenChange={(open) => {
+            if (!open) {
+              setMergeDownLayerId(null);
+            }
+          }}
+          open={true}
+          title={pendingMergeDown.title}
+        />
+      ) : null}
     </div>
   );
 }
@@ -785,7 +1460,9 @@ function LayerRow({
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
-  const rowMeta = layerRowMetaText(layer);
+  const groupChildCount = layer.type === 'group' ? getLayerChildren(document, layer.id).length : undefined;
+  const rowMeta = layerRowMetaText(layer, groupChildCount);
+  const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount);
   const visibilityMeta = layerVisibilityActionMeta(layer);
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
@@ -808,6 +1485,7 @@ function LayerRow({
           onDragStart={onDragStart}
           onDrop={onDrop}
           style={{ paddingLeft: 8 + depth * 14 }}
+          title={canDrag ? undefined : 'Clear filters to reorder layers'}
         >
           {colorLabel?.color ? (
             <span
@@ -930,7 +1608,9 @@ function LayerRow({
                 </Tooltip>
               </div>
             )}
-            <div className="mt-0.5 truncate px-1 text-[10px] text-muted">{rowMeta}</div>
+            <Tooltip content={rowMetaTooltip} side="left">
+              <div className="mt-0.5 truncate px-1 text-[10px] text-muted">{rowMeta}</div>
+            </Tooltip>
           </div>
           {layer.hasMask ? (
             <Tooltip content={maskMeta.tooltip} side="left">
@@ -963,8 +1643,8 @@ function LayerRow({
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="z-50 min-w-[190px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
-          {contextMenuItems(layer, hasSelection).map((item, index) => {
+        <ContextMenu.Content className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
+          {contextMenuItems(document, layer, hasSelection).map((item, index) => {
             if (item.label === '-') {
               return <ContextMenu.Separator className="my-1 h-px bg-border" key={'separator-' + index.toString()} />;
             }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildLumaWaveform, buildRgbParade, buildVectorscope, type ScopeSource } from './scopes';
+import { buildLumaWaveform, buildRgbParade, buildVectorscope, scopeSampleMeta, type ScopeSource } from './scopes';
 
 function solid(width: number, height: number, r: number, g: number, b: number): ScopeSource {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -26,6 +26,31 @@ function rowHasTrace(image: { width: number; height: number; data: Uint8ClampedA
 
   return false;
 }
+
+describe('scopeSampleMeta', () => {
+  it('describes the sampled composite and rendered scope sizes', () => {
+    expect(scopeSampleMeta('waveform', 256, 144, 256, 168)).toEqual({
+      ariaLabel: 'Luma waveform built from a 256 x 144 composite sample into a 256 x 168 scope output',
+      detailLabel: 'Scope 256 x 168',
+      label: 'Sample 256 x 144',
+      summaryText: [
+        'Scope sample summary',
+        'Mode: Luma waveform',
+        'Composite sample: 256 x 144',
+        'Scope output: 256 x 168',
+      ].join('\n'),
+      tooltip: 'Luma waveform uses a 256 x 144 composite sample and renders a 256 x 168 scope image.',
+    });
+    expect(scopeSampleMeta('vectorscope', 200, 160, 200, 200).label).toBe('Sample 200 x 160');
+  });
+
+  it('clamps invalid dimensions for defensive UI copy', () => {
+    expect(scopeSampleMeta('parade', Number.NaN, -1, 256.9, 168.7)).toMatchObject({
+      detailLabel: 'Scope 256 x 168',
+      label: 'Sample 0 x 0',
+    });
+  });
+});
 
 describe('buildLumaWaveform', () => {
   it('puts a white image at the top of the waveform', () => {

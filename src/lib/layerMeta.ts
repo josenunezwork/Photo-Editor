@@ -1,4 +1,9 @@
 import { getBlendModeDefinition } from '@/engine/blendModes';
+import {
+  passThroughGroupEligibility,
+  passThroughGroupIsolationReasons,
+  type PassThroughGroupIsolationReason,
+} from '@/engine/groupCompositing';
 import type { Layer, LayerColorLabel } from '@/model/Layer';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
@@ -11,8 +16,19 @@ const colorLabelNames: Record<LayerColorLabel, string> = {
   purple: 'Purple',
   gray: 'Gray',
 };
+const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, string> = {
+  'has-effects': 'enabled effects',
+  'has-mask': 'an enabled mask',
+  'has-opacity': 'opacity below 100%',
+  'has-styles': 'enabled layer styles',
+  'has-transform': 'a group transform',
+};
 
-type LayerMeta = Pick<Layer, 'blendMode' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'opacity' | 'type'>;
+type LayerMeta = Pick<Layer, 'blendMode' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
+type LayerStatusMeta = Pick<
+  Layer,
+  'blendMode' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'visible' | 'locked'
+>;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
@@ -35,6 +51,13 @@ export type LayerPanelFooterAction =
   | 'move-top'
   | 'move-up';
 export type LayerPanelHeaderControl = 'blend-mode' | 'opacity';
+export type LayerGroupCompositingContextMode = 'normal' | 'pass-through';
+
+export interface LayerContextMenuActionMeta {
+  disabled: boolean;
+  disabledReason?: string;
+  label: string;
+}
 
 export interface LayerListEmptyState {
   body: string;
@@ -47,8 +70,76 @@ export interface LayerRowActionMeta {
   tooltip: string;
 }
 
+export interface LayerFilterCountMeta {
+  label: string;
+  tooltip: string;
+}
+
 export function layerColorLabelName(colorLabel: LayerColorLabel): string {
   return colorLabelNames[colorLabel];
+}
+
+function safeWholeCount(count: number): number {
+  return Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+}
+
+function layerCountLabel(count: number): string {
+  const rounded = safeWholeCount(count);
+  return rounded.toString() + ' ' + (rounded === 1 ? 'layer' : 'layers');
+}
+
+export function layerColorFilterOptionMeta(
+  colorLabel: LayerListColorFilter,
+  count: number,
+  active: boolean,
+): LayerRowActionMeta {
+  const action = active ? 'Showing' : 'Filter';
+  const countText = ', ' + layerCountLabel(count);
+
+  if (colorLabel === 'all') {
+    const label = active ? 'Showing all layer labels' : 'Show all layer labels';
+    return {
+      ariaLabel: label + countText,
+      tooltip: label + countText,
+    };
+  }
+
+  if (colorLabel === 'none') {
+    const label = action + ' unlabeled layers';
+    return {
+      ariaLabel: label + countText,
+      tooltip: label + countText,
+    };
+  }
+
+  const label = action + ' ' + colorLabel.toLowerCase() + ' labeled layers';
+  return {
+    ariaLabel: label + countText,
+    tooltip: label + countText,
+  };
+}
+
+export function layerFilterCountMeta(
+  matchingLayerCount: number,
+  shownLayerCount: number,
+  totalLayerCount: number,
+): LayerFilterCountMeta {
+  const matches = safeWholeCount(matchingLayerCount);
+  const shown = Math.max(matches, safeWholeCount(shownLayerCount));
+  const total = Math.max(shown, safeWholeCount(totalLayerCount));
+  const label = matches.toString() + '/' + total.toString();
+
+  if (shown > matches) {
+    return {
+      label,
+      tooltip: 'Showing ' + layerCountLabel(shown) + ' with context for ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+    };
+  }
+
+  return {
+    label,
+    tooltip: 'Showing ' + layerCountLabel(matches) + ' matching out of ' + layerCountLabel(total) + ' total.',
+  };
 }
 
 export function layerListEmptyState({
@@ -96,7 +187,28 @@ export function layerPanelSearchMeta(hasDocument: boolean): LayerRowActionMeta {
 
   return {
     ariaLabel: 'Search layers',
-    tooltip: 'Search the layer stack by name',
+    tooltip: 'Search the layer stack by name, masks, effects, styles, labels, or state',
+  };
+}
+
+export function layerPanelClearFiltersMeta(hasDocument: boolean, filterActive: boolean): LayerRowActionMeta {
+  if (!hasDocument) {
+    return {
+      ariaLabel: 'Open or create a document to clear layer filters',
+      tooltip: 'Open or create a document to clear layer filters',
+    };
+  }
+
+  if (!filterActive) {
+    return {
+      ariaLabel: 'No active layer filters to clear',
+      tooltip: 'No active layer filters to clear',
+    };
+  }
+
+  return {
+    ariaLabel: 'Clear layer search and label filters',
+    tooltip: 'Clear layer search and label filters',
   };
 }
 
@@ -150,6 +262,18 @@ function requiredName(name: string): string {
   return name.trim() || 'Name required';
 }
 
+function readableList(parts: string[]): string {
+  if (parts.length <= 1) {
+    return parts[0] ?? '';
+  }
+
+  if (parts.length === 2) {
+    return parts[0] + ' and ' + parts[1];
+  }
+
+  return parts.slice(0, -1).join(', ') + ', and ' + parts[parts.length - 1];
+}
+
 export function newLayerSetupSummary(name: string, fill: NewLayerSetupFill, width: number | null, height: number | null): string {
   const displayName = name.trim() || 'Automatic name';
 
@@ -166,6 +290,7 @@ export function newGroupSetupSummary(name: string, width: number | null, height:
     requiredName(name),
     'Group layer',
     'Empty stack container',
+    'Pass-through default',
     roundedSizePart(width, height),
   ].join(' · ');
 }
@@ -216,18 +341,51 @@ function effectsText(layer: Pick<LayerMeta, 'effects'>): string | null {
   return enabledCount === 1 ? '1 fx' : enabledCount.toString() + ' fx';
 }
 
-export function layerRowMetaText(layer: LayerMeta): string {
+function stylesText(layer: Pick<LayerMeta, 'styles'>): string | null {
+  if (layer.styles.length === 0) {
+    return null;
+  }
+
+  const enabledCount = layer.styles.filter((style) => style.enabled).length;
+
+  if (enabledCount === 0) {
+    return 'styles off';
+  }
+
+  return enabledCount === 1 ? '1 style' : enabledCount.toString() + ' styles';
+}
+
+function groupChildCountText(count: number): string {
+  return count.toString() + ' ' + (count === 1 ? 'child' : 'children');
+}
+
+function groupChildCountTooltipPrefix(groupChildCount?: number): string {
+  if (typeof groupChildCount !== 'number') {
+    return '';
+  }
+
+  const count = Math.max(0, Math.floor(groupChildCount));
+  return 'Contains ' + count.toString() + ' direct ' + (count === 1 ? 'child' : 'children') + '. ';
+}
+
+export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): string {
   const parts: string[] = [];
 
   if (layer.type === 'group') {
     parts.push('Group');
 
+    if (typeof groupChildCount === 'number') {
+      parts.push(groupChildCountText(Math.max(0, Math.floor(groupChildCount))));
+    }
+
     if (Math.round(layer.opacity * 100) !== 100) {
       parts.push(opacityPercent(layer.opacity));
     }
 
-    if (layer.blendMode !== 'normal') {
+    if (layer.blendMode !== 'pass-through') {
       parts.push(getBlendModeDefinition(layer.blendMode).label);
+    } else if (!passThroughGroupEligibility(layer).eligible) {
+      parts.push('Isolated');
     }
   } else {
     if (layer.type === 'adjustment') {
@@ -246,11 +404,77 @@ export function layerRowMetaText(layer: LayerMeta): string {
     parts.push(effectSummary);
   }
 
+  const styleSummary = stylesText(layer);
+  if (styleSummary) {
+    parts.push(styleSummary);
+  }
+
   if (layer.colorLabel !== 'none') {
     parts.push(layerColorLabelName(layer.colorLabel));
   }
 
   return parts.join(' · ');
+}
+
+function layerTypeLabel(layer: Pick<LayerStatusMeta, 'text' | 'type'>): string {
+  if (layer.text) {
+    return 'Text layer';
+  }
+
+  if (layer.type === 'group') {
+    return 'Group layer';
+  }
+
+  if (layer.type === 'adjustment') {
+    return 'Adjustment layer';
+  }
+
+  return 'Raster layer';
+}
+
+export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupChildCount?: number): string {
+  if (!layer) {
+    return 'No active layer';
+  }
+
+  return [
+    'Layer: ' + layer.name,
+    'Type: ' + layerTypeLabel(layer),
+    'State: ' + (layer.visible ? 'Visible' : 'Hidden') + ', ' + (layer.locked ? 'Locked' : 'Unlocked'),
+    'Size: ' + layer.size.w.toString() + ' x ' + layer.size.h.toString() + ' px',
+    'Position: x ' + Math.round(layer.offset.x).toString() + ', y ' + Math.round(layer.offset.y).toString(),
+    'Rotation: ' + Math.round(layer.rotation).toString() + ' deg',
+    'Opacity: ' + opacityPercent(layer.opacity),
+    'Blend: ' + getBlendModeDefinition(layer.blendMode).label,
+    'Details: ' + layerRowMetaText(layer, groupChildCount),
+  ].join('\n');
+}
+
+export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number): string {
+  if (layer.type === 'group') {
+    const prefix = groupChildCountTooltipPrefix(groupChildCount);
+
+    if (layer.blendMode !== 'pass-through') {
+      return prefix + 'Group uses ' + getBlendModeDefinition(layer.blendMode).label + ' mode, so children render as an isolated stack before compositing.';
+    }
+
+    const isolationReasons = passThroughGroupIsolationReasons(layer);
+
+    if (isolationReasons.length === 0) {
+      return prefix + 'Pass-through group: child blend modes see the layers below the group.';
+    }
+
+    return [
+      prefix + 'Pass-through group is isolated by ' + readableList(isolationReasons.map((reason) => passThroughIsolationReasonText[reason])) + '.',
+      isolationReasons.length === 1 ? 'Reset that modifier to let child blend modes see the backdrop.' : 'Reset those modifiers to let child blend modes see the backdrop.',
+    ].join(' ');
+  }
+
+  if (layer.type === 'adjustment') {
+    return 'Adjustment layer: ' + layerRowMetaText(layer) + '.';
+  }
+
+  return 'Raster layer: ' + layerRowMetaText(layer) + '.';
 }
 
 export function layerVisibilityActionMeta(layer: LayerVisibilityMeta): LayerRowActionMeta {
@@ -334,6 +558,34 @@ export function layerPanelLockActionMeta(activeLayer: LayerLockTargetMeta | null
   };
 }
 
+export function layerGroupCompositingContextActionMeta(
+  targetMode: LayerGroupCompositingContextMode,
+  layer: Pick<Layer, 'blendMode' | 'type'>,
+): LayerContextMenuActionMeta {
+  const modeLabel = targetMode === 'pass-through' ? 'Pass-through' : 'Normal';
+
+  if (layer.type !== 'group') {
+    return {
+      disabled: true,
+      disabledReason: 'Select a group layer first',
+      label: 'Set group ' + modeLabel,
+    };
+  }
+
+  if (layer.blendMode === targetMode) {
+    return {
+      disabled: true,
+      disabledReason: 'Group already uses ' + modeLabel,
+      label: 'Set group ' + modeLabel,
+    };
+  }
+
+  return {
+    disabled: false,
+    label: 'Set group ' + modeLabel,
+  };
+}
+
 export function layerPanelFooterActionMeta(
   action: LayerPanelFooterAction,
   {
@@ -352,7 +604,7 @@ export function layerPanelFooterActionMeta(
 
   if (action === 'add-group') {
     return hasDocument
-      ? { ariaLabel: 'Add layer group', tooltip: 'Add a new group to organize layers' }
+      ? { ariaLabel: 'Add pass-through layer group', tooltip: 'Add a new pass-through group to organize layers' }
       : { ariaLabel: 'Create or open a document to add a group', tooltip: 'Create or open a document to add a group' };
   }
 

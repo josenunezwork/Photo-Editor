@@ -38,12 +38,22 @@ export function documentStructureStatusText(document: Document | null): string {
   }
 
   const layerCount = document.layers.length;
+  const groupCount = document.layers.filter((layer) => layer.type === 'group').length;
+  const collapsedGroupCount = document.layers.filter((layer) => layer.type === 'group' && layer.collapsed).length;
   const visibleCount = document.layers.filter((layer) => layer.visible).length;
   const hiddenCount = layerCount - visibleCount;
   const maskCount = document.layers.filter((layer) => layer.hasMask).length;
   const effectCount = document.layers.reduce((total, layer) => total + layer.effects.length, 0);
   const styleCount = document.layers.reduce((total, layer) => total + layer.styles.length, 0);
   const parts = [countLabel(layerCount, 'layer')];
+
+  if (groupCount > 0) {
+    parts.push(countLabel(groupCount, 'group'));
+  }
+
+  if (collapsedGroupCount > 0) {
+    parts.push(countLabel(collapsedGroupCount, 'collapsed group'));
+  }
 
   if (layerCount > 0) {
     parts.push(hiddenCount === 0 ? 'all visible' : visibleCount.toString() + ' visible');
@@ -125,6 +135,27 @@ export function documentTopbarStatusMeta(
     label: document.name + (dirty ? '*' : '') + ' @ ' + zoomLabel,
     tooltip: document.name + ' - ' + saveStatus + ' - ' + sizeLabel + ' - ' + dpiLabel + ' - zoom ' + zoomLabel,
   };
+}
+
+export function documentStatusCopyText(
+  document: Document | null,
+  dirty: boolean,
+  savedProjectName: string | null,
+  zoom: number,
+  history?: HistoryState,
+): string {
+  if (!document) {
+    return 'No document open';
+  }
+
+  return [
+    'Document: ' + document.name,
+    'Status: ' + documentSaveStatusText(document, dirty, savedProjectName),
+    'Size: ' + document.width.toString() + ' x ' + document.height.toString() + ' px @ ' + document.dpi.toString() + ' dpi',
+    'Zoom: ' + zoomPercentLabel(zoom),
+    'Structure: ' + documentStructureStatusText(document),
+    'Memory: ' + formatBytes(estimateDocumentMemoryBytes(document, history)),
+  ].join('\n');
 }
 
 export function documentSaveStatusMeta(

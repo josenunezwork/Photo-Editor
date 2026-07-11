@@ -14,6 +14,7 @@ import {
 } from '@/lib/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
+import { passThroughGroupEligibility } from './groupCompositing';
 import { ResourceManager } from './ResourceManager';
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
@@ -656,6 +657,8 @@ export class Compositor {
   private syncedSelectionId: string | null = null;
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
+  // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
+  private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
   constructor(canvas: HTMLCanvasElement) {
     const context = createGL(canvas);
@@ -903,10 +906,15 @@ export class Compositor {
     return read;
   }
 
+  /** Set the sRGB backdrop color drawn around the document (theme-aware). */
+  setBackdrop(color: readonly [number, number, number]): void {
+    this.backdrop = color;
+  }
+
   present(accumulator: Framebuffer, viewport: Viewport, canvasSize: CanvasSize, document: Document): void {
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
-    this.gl.clearColor(0.094, 0.094, 0.094, 1);
+    this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
     accumulator.texture.setFilter(viewport.zoom >= 1 ? this.gl.NEAREST : this.gl.LINEAR);
@@ -924,7 +932,7 @@ export class Compositor {
   clear(canvasSize: CanvasSize): void {
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
-    this.gl.clearColor(0.094, 0.094, 0.094, 1);
+    this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
   }
 
@@ -1452,6 +1460,17 @@ export class Compositor {
       return false;
     }
 
+    if (passThroughGroupEligibility(group).eligible) {
+      const groupRead = this.pool.acquire(document.width, document.height);
+      const groupWrite = this.pool.acquire(document.width, document.height);
+      this.copyTexture(base.texture, groupRead.texture);
+      const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
+      this.copyTexture(result.texture, target.texture);
+      this.pool.release(groupRead);
+      this.pool.release(groupWrite);
+      return true;
+    }
+
     const groupRead = this.pool.acquire(document.width, document.height);
     const groupWrite = this.pool.acquire(document.width, document.height);
     groupRead.bind();
@@ -1744,7 +1763,6 @@ export class Compositor {
     layerIsDocument: boolean,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
-    // TODO pass-through groups should blend children directly against the outer backdrop.
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();

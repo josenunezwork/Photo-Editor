@@ -4,7 +4,52 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
 
-import { layerMergeDownSummary } from './layerMerge';
+import { layerMergeDownActionMeta, layerMergeDownSummary } from './layerMerge';
+
+describe('layerMergeDownActionMeta', () => {
+  it('explains when a layer can or cannot merge down from contextual UI', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
+    const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 10, height: 10 });
+    const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, group, child, upper] });
+
+    expect(layerMergeDownActionMeta(null, upper)).toEqual({
+      disabled: true,
+      disabledReason: 'Open a document and select a layer first',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, createRasterLayer({ id: 'missing', name: 'Missing', width: 10, height: 10 }))).toEqual({
+      disabled: true,
+      disabledReason: 'Layer is not in the current document',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, base)).toEqual({
+      disabled: true,
+      disabledReason: 'No same-level layer below',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, group)).toEqual({
+      disabled: true,
+      disabledReason: 'Group layers cannot merge down directly',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, child)).toEqual({
+      disabled: true,
+      disabledReason: 'No same-level layer below',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(doc, upper)).toEqual({
+      disabled: true,
+      disabledReason: 'Layer below is a group',
+      label: 'Merge Down',
+    });
+    expect(layerMergeDownActionMeta(createDocument({ name: 'Pair', width: 10, height: 10, layers: [base, upper] }), upper)).toEqual({
+      disabled: false,
+      label: 'Merge Down',
+    });
+  });
+});
 
 describe('layerMergeDownSummary', () => {
   it('returns null without a valid mergeable active/lower layer pair', () => {

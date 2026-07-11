@@ -3,6 +3,7 @@ import {
   documentMemoryStatusMeta,
   documentSaveStatusMeta,
   documentSaveStatusText,
+  documentStatusCopyText,
   documentStructureStatusMeta,
   documentStructureStatusText,
   documentTopbarStatusMeta,
@@ -191,7 +192,15 @@ describe('documentStructureStatusText', () => {
       createGroupLayer({ name: 'Group', width: 10, height: 10 }),
       retouch,
       look,
-    ]))).toBe('3 layers · 2 visible · 1 hidden · 1 mask · 2 effects · 2 styles');
+    ]))).toBe('3 layers · 1 group · 2 visible · 1 hidden · 1 mask · 2 effects · 2 styles');
+  });
+
+  it('includes collapsed group counts when stacks are folded', () => {
+    expect(documentStructureStatusText(makeDoc([
+      createGroupLayer({ collapsed: true, name: 'Closed', width: 10, height: 10 }),
+      createGroupLayer({ name: 'Open', width: 10, height: 10 }),
+      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+    ]))).toBe('3 layers · 2 groups · 1 collapsed group · all visible');
   });
 });
 
@@ -245,6 +254,29 @@ describe('documentTopbarStatusMeta', () => {
   it('falls back to 100% for invalid zoom values', () => {
     expect(documentTopbarStatusMeta(makeDoc([]), false, null, Number.NaN).label).toBe('Test @ 100%');
     expect(documentTopbarStatusMeta(makeDoc([]), false, null, -1).tooltip).toContain('zoom 100%');
+  });
+});
+
+describe('documentStatusCopyText', () => {
+  it('returns a compact no-document handoff string', () => {
+    expect(documentStatusCopyText(null, false, null, 1)).toBe('No document open');
+  });
+
+  it('formats document status, structure, zoom, and memory for handoff', () => {
+    const retouch = createRasterLayer({ name: 'Retouch', width: 10, height: 10, hasMask: true });
+    retouch.effects = [fakeEffect('fx-1')];
+    const doc = makeDoc([createGroupLayer({ name: 'Group', width: 10, height: 10 }), retouch]);
+
+    expect(documentStatusCopyText(doc, true, 'Test.gimpshop', 1.5, fakeHistory(123))).toBe(
+      [
+        'Document: Test',
+        'Status: Unsaved changes',
+        'Size: 100 x 100 px @ 72 dpi',
+        'Zoom: 150%',
+        'Structure: 2 layers · 1 group · all visible · 1 mask · 1 effect',
+        'Memory: 1023 B',
+      ].join('\n'),
+    );
   });
 });
 

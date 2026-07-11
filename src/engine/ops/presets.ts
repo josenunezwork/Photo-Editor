@@ -15,6 +15,31 @@ export interface OpPreset {
   nodes: OpPresetNode[];
 }
 
+export interface OpPresetButtonMeta {
+  ariaLabel: string;
+  tooltip: string;
+}
+
+function editableNodeCountLabel(count: number): string {
+  return count.toString() + ' editable adjustment ' + (count === 1 ? 'node' : 'nodes');
+}
+
+export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, canApplyToLayer: boolean): OpPresetButtonMeta {
+  if (!canApplyToLayer) {
+    return {
+      ariaLabel: 'Select a raster or adjustment layer to apply ' + preset.label,
+      tooltip: 'Select a raster or adjustment layer to apply ' + preset.label + ' as editable layer effects',
+    };
+  }
+
+  const nodeCount = editableNodeCountLabel(preset.nodes.length);
+
+  return {
+    ariaLabel: 'Apply ' + preset.label + ' look preset, ' + nodeCount,
+    tooltip: 'Apply ' + preset.label + ' - appends ' + nodeCount + ' to the active layer',
+  };
+}
+
 /**
  * One-click looks built entirely from the non-destructive op graph. Each preset appends a configured
  * stack of adjustment nodes to the active layer (as a single undoable command).
@@ -76,6 +101,18 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'brightness-contrast', params: { contrast: -0.12, brightness: 0.05 } },
       { type: 'vibrance', params: { saturation: -0.18 } },
       { type: 'color-temperature', params: { temperature: 0.1, tint: 0.05 } },
+    ],
+  },
+  {
+    id: 'portra-soft',
+    label: 'Portra Soft',
+    nodes: [
+      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0.01 }, opacity: 0.85 },
+      { type: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } },
+      { type: 'vibrance', params: { vibrance: 0.22, saturation: -0.04 } },
+      { type: 'clarity', params: { amount: -0.18, radius: 42 }, opacity: 0.75 },
+      { type: 'film-grain', params: { intensity: 0.08, size: 1.1, monochrome: true }, opacity: 0.7 },
+      { type: 'vignette', params: { amount: -0.18, midpoint: 0.58, roundness: 0.45, feather: 0.65 } },
     ],
   },
   {
@@ -203,6 +240,32 @@ export const OP_PRESETS: OpPreset[] = [
       { type: 'brightness-contrast', params: { contrast: 0.12 } },
       { type: 'vibrance', params: { vibrance: 0.2 } },
       { type: 'dither', params: { levels: 4 } },
+    ],
+  },
+  {
+    id: 'vintage-sepia',
+    label: 'Vintage Sepia',
+    nodes: [
+      { type: 'sepia', params: { amount: 0.9 } },
+      { type: 'brightness-contrast', params: { contrast: 0.08 } },
+      { type: 'vignette', params: { amount: -0.35, midpoint: 0.55, roundness: 0.5, feather: 0.55 } },
+    ],
+  },
+  {
+    id: 'cyanotype',
+    label: 'Cyanotype',
+    nodes: [
+      { type: 'tritone', params: { shadow: '#04233f', midtone: '#2f6f9e', highlight: '#d6ebf5', amount: 1 } },
+      { type: 'brightness-contrast', params: { contrast: 0.12 } },
+    ],
+  },
+  {
+    id: 'risograph',
+    label: 'Risograph',
+    nodes: [
+      { type: 'vibrance', params: { vibrance: 0.3 } },
+      { type: 'tritone', params: { shadow: '#1a1246', midtone: '#e0457b', highlight: '#f7e06a', amount: 0.82 } },
+      { type: 'brightness-contrast', params: { contrast: 0.18 } },
     ],
   },
 ];

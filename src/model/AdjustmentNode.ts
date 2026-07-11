@@ -33,6 +33,8 @@ export type AdjustmentOpType =
   | 'pinch'
   | 'polar-coords'
   | 'gradient-map'
+  | 'tritone'
+  | 'sepia'
   | 'photo-filter'
   | 'color-fill'
   | 'clarity'

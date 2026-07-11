@@ -8,6 +8,7 @@ interface SearchInputProps {
   className?: string;
   clearLabel?: string;
   countLabel?: string;
+  countTooltip?: ReactNode;
   disabled?: boolean;
   disabledLabel?: string;
   disabledTooltip?: ReactNode;
@@ -19,12 +20,14 @@ interface SearchInputProps {
   value: string;
 }
 
-const searchInputFrameClassName = 'flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary';
+const searchInputFrameClassName =
+  'focus-ring-within flex h-7 items-center gap-2 rounded border border-border bg-input px-2 text-secondary transition-[background,border,box-shadow] duration-150 ease-pro';
 
 export function SearchInput({
   className,
   clearLabel = 'Clear search',
   countLabel,
+  countTooltip,
   disabled = false,
   disabledLabel,
   disabledTooltip,
@@ -59,7 +62,7 @@ export function SearchInput({
       <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
       <input
         aria-label={label}
-        className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
+        className="h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary outline-none placeholder:text-muted"
         onChange={(event) => onChange(event.currentTarget.value)}
         placeholder={placeholder}
         type="search"
@@ -75,10 +78,14 @@ export function SearchInput({
           <X aria-hidden="true" className="h-3.5 w-3.5" />
         </button>
       ) : null}
-      {countLabel ? (
-        <span className="numeric min-w-10 text-right text-[10px] text-muted">
-          {countLabel}
-        </span>
+      {countLabel && countTooltip ? (
+        <Tooltip content={countTooltip} side={tooltipSide}>
+          <span className="numeric min-w-10 rounded text-right text-[10px] text-muted">
+            {countLabel}
+          </span>
+        </Tooltip>
+      ) : countLabel ? (
+        <span className="numeric min-w-10 text-right text-[10px] text-muted">{countLabel}</span>
       ) : null}
     </div>
   );

@@ -1,4 +1,11 @@
+import type { Layer } from '@/model/Layer';
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
 export type PropertiesPanelEmptyStateKind = 'open-document' | 'create-selection-target';
+export type LayerPositionTarget = 'canvas' | 'selection';
+type PixelLayerBoundsAction = 'fit' | 'fill' | 'crop';
 
 export interface PropertiesPanelEmptyAction {
   kind: 'open-file' | 'try-sample' | 'add-layer' | 'add-curves';
@@ -34,4 +41,69 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
     kind: 'create-selection-target',
     title: 'Select a layer or adjustment',
   };
+}
+
+export function layerPositionDisabledReason(
+  layer: Pick<Layer, 'locked' | 'type'> | null,
+  target: LayerPositionTarget,
+  hasSelection: boolean,
+): string | null {
+  if (!layer) {
+    return 'Select a layer first';
+  }
+
+  if (layer.type !== 'raster') {
+    return 'Select a raster or text layer first';
+  }
+
+  if (layer.locked) {
+    return 'Unlock the layer to move it';
+  }
+
+  if (target === 'selection' && !hasSelection) {
+    return 'Make a selection first';
+  }
+
+  return null;
+}
+
+export function pixelLayerFitDisabledReason(
+  layer: Pick<Layer, 'locked' | 'text' | 'type'> | null,
+  target: LayerPositionTarget,
+  hasSelection: boolean,
+  action: PixelLayerBoundsAction = 'fit',
+): string | null {
+  if (!layer) {
+    return 'Select a layer first';
+  }
+
+  if (layer.type !== 'raster') {
+    return 'Select a pixel layer first';
+  }
+
+  if (layer.text) {
+    return action === 'fit' ? 'Use the Text fit controls for editable text' : 'Select a pixel layer first';
+  }
+
+  if (layer.locked) {
+    return 'Unlock the layer to ' + action + ' it';
+  }
+
+  if (target === 'selection' && !hasSelection) {
+    return 'Make a selection first';
+  }
+
+  return null;
+}
+
+export function layerRotationDegrees(rotation: number): number {
+  if (!Number.isFinite(rotation)) {
+    return 0;
+  }
+
+  return Math.round(rotation * RAD_TO_DEG * 10) / 10;
+}
+
+export function layerRotationRadians(degrees: number): number {
+  return degrees * DEG_TO_RAD;
 }

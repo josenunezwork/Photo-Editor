@@ -61,7 +61,7 @@ export function Dropdown({
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align={align}
-          className="z-50 max-w-[min(420px,calc(100vw-24px))] min-w-[230px] rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+          className="z-50 max-h-[calc(100vh-24px)] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           sideOffset={4}
         >
           {items.map((item, index) => {

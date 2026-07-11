@@ -9,11 +9,36 @@ Use the File menu to:
 - Create a new document with size, DPI, and fill options.
 - Open an image file.
 - Place another image as a layer in the current document.
-- Try the bundled sample.
+- Try the bundled sample, including guided sample variants for editable type, live layer stacks, and text handoff.
 - Save a native .gimpshop project.
 - Export PNG, JPEG, or WebP.
 
 Browser security means recent files can be remembered by name, but real file handles may need to be picked again.
+
+When no document is open, the start panel includes a Sample tour strip. Each tour card opens the layered sample and
+focuses the relevant panel: Editable type and Handoff open Properties, while Live stack opens Layers. The same guided
+paths are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff,
+and from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or
+`handoff css sample`.
+
+## AI Edit And Automation
+
+The Automation panel includes an AI Edit block for OpenAI-backed image edits. Paste an OpenAI API key for the current
+browser session, choose a model, write an instruction, optionally choose a PNG/JPEG/WebP source image, and run the edit.
+The key stays in `sessionStorage`; there is no backend. Source images are opened through the same image-import path as
+File > Open before the harness sends the instruction and visible canvas snapshot to OpenAI.
+
+AI Edit writes a compact run summary plus a Markdown report that records the model, mock/live verification state,
+snapshot label, source image name, response ids, tool calls, and mutation proofs. Use Mock Run to send the current
+typed instruction through the no-key browser harness and deterministic instruction router. Use Mock Smoke to verify
+the local browser bridge without a provider key, or Mock Image to open a tiny embedded PNG and prove the source-image
+edit path without a provider key. Use Live Smoke after pasting a key to prove the real OpenAI Responses API path.
+Agents can run the OpenAI preflight command first; its readiness object includes capabilities and a recommended next
+action, so a missing key stays visibly different from a verified live provider run.
+Browser agents can call `window.gimpshopAutomation.runOpenAiMockEdit(...)`, paste
+`automation-agent-kit/examples/openai-mock-edit-agent-command.json`, or run another visible
+`run-openai-mock-edit` Agent Command for arbitrary no-key proof, then call
+`window.gimpshopAutomation.runOpenAiEdit(...)` or run a visible `run-openai-edit` payload for live provider edits.
 
 ## Canvas Navigation
 
@@ -23,7 +48,11 @@ Use the center canvas to inspect and edit the document.
 - Space-drag or middle-drag pans.
 - Cmd+0 fits the document to the viewport.
 - Cmd+1 returns to 100 percent.
-- The status bar shows zoom, dimensions, cursor position, document memory, and active tool context.
+- The Navigator panel includes a log-scaled zoom slider spanning 2 to 6400 percent for fast, precise zoom.
+- Long-running CPU filters (seam carve, content-aware fill, dehaze, equalize, and similar) show a busy indicator on the canvas while they work.
+- The status bar shows zoom, dimensions, cursor position, document memory, selection footprint, and active tool context.
+- The on-canvas selection HUD also includes that footprint percentage beside bounds and feather radius.
+- The same HUD has Fit and Copy actions for selection navigation and selection-status handoff without opening a menu.
 
 The canvas renders through WebGL2 with a dark viewport backdrop and linear-to-sRGB display conversion.
 
@@ -40,16 +69,51 @@ Layer controls include:
 - Text layers.
 - Layer styles such as shadows, glows, strokes, color overlays, and gradient overlays.
 
-Raster layers hold pixels. Group layers organize layers. Adjustment layers apply non-destructive effects in the stack. Text layers store editable text metadata and rasterize into a texture for compositing.
+Raster layers hold pixels. Group layers organize layers. New groups default to Pass-through compositing, so child
+blend modes interact with the visible layers beneath the group just like a desktop editor's default group mode. Change
+the group blend mode to Normal or another blend mode when you want the group to render as its own isolated stack before
+compositing. Groups with opacity, masks, enabled effects or styles, or transforms are isolated until those aggregate
+modifiers can be applied to pass-through output; hover the layer row metadata to see which modifier is isolating the
+group. Use Layer > Set Group Pass-through or Layer > Set Group Normal to
+switch the selected group quickly; right-click a group in the Layers panel for the same switches. The same commands are searchable from Cmd+K with phrases such as `passthrough group`
+or `isolated group mode`. Adjustment layers apply non-destructive effects in the stack. Text
+layers store editable text metadata and rasterize into a texture for compositing.
+Layer rows summarize important stack state such as opacity, blend mode, masks, live effects, layer styles, and color
+labels so styled or filtered layers are recognizable while scanning the stack. Group rows also show their direct child
+count, and their metadata tooltip repeats that count alongside compositing behavior, which helps collapsed stacks stay legible. Right-click a mergeable raster,
+adjustment, or text layer and choose Merge Down to open the same guarded rasterization summary used by the Layer menu
+and Cmd+E shortcut; unavailable rows, Layer menu entries, and command-palette results explain whether a group, missing
+lower layer, or lower group is blocking it. Use Layer > Stamp Visible, or Stamp Visible from a layer-row context menu,
+to create a new raster layer from the current visible composite while keeping every source layer, live effect, mask,
+style, and hidden layer intact.
+Layer > Collapse All Groups and Layer > Expand All Groups, also available from layer-row context menus, fold or reveal
+every group in the stack without changing visibility or compositing.
+The layer search field matches those metadata chips too, including terms like 4 children, 2 styles, styles off,
+isolated, blend modes, masks, labels, and text-layer content. The clear-filters button beside the label swatches clears
+both the search text and the active color-label filter. Label swatch tooltips include how many layers currently use
+each label, and the search result count tooltip explains when extra ancestor or child rows are shown as context.
+The compact stack readout below search shows visible, hidden, group, and text-layer counts, with a tooltip that also
+summarizes locked, collapsed-group, and adjustment-layer counts.
+The Layers dock badge keeps the total layer count visible and reports the visible/hidden split in its tooltip.
+The Copy button beside layer search exports the document name, canvas size, stack counts, active layer, and visible
+layer rows for handoff notes, including collapsed-group counts and expanded/collapsed state on group rows. When layer search or a label filter is active, it copies the filtered rows and marks
+that scope in the copied text. Layer > Copy Layer Stack Summary and command-palette searches such as layer stack
+handoff or copy layer hierarchy copy the full current stack view.
+The bottom status bar's document structure readout also reports group and collapsed-group counts.
+When a group layer is active, the Layer section of the status bar includes that group's direct child count too.
+
+Text layers include Type Styles in the Properties panel and in the Text tool options bar. Built-in styles cover headline, poster, editorial, caption, annotation, and mono-label treatments, and custom Type Styles save the selected text layer's typography locally for reuse. The Properties Type Styles row is searchable by style name and typography traits such as Display, italic, center, Track 1, size, line height, and color. Type Style buttons also summarize the typography they apply, including font family, size, weight, alignment, line height, tracking, and color. Size, line height, alignment, and tracking remain editable after creation. Choosing a Type Style before clicking the canvas makes the new text layer start with that typography. The Properties text section includes quick actions for center, fit to canvas, fit to width, text-to-selection, and rasterize. Its Handoff preview shows literal content for Text format or the generated class name for CSS/HTML/SVG formats before copying. The header can also copy plain text content, matching HTML, CSS, a combined HTML+CSS snippet, or SVG text. The same Copy Text Content, Copy Text CSS, Copy Text HTML, Copy Text HTML and CSS, and Copy Text SVG commands are available from the Layer menu, command palette, and text-layer context menu in the Layers panel. Use Layer > Center Text in Canvas, or Center text in canvas from the Layers panel context menu, to center rendered editable type without rasterizing it; horizontal and vertical variants are also available from the Layer menu. Use Layer > Fit Text to Canvas, or Fit text to canvas from the Layers panel context menu, to scale editable type into the document bounds while keeping it editable. Layer > Fit Text to Canvas Width scales only to the document width. Layer > Fit Text to Selection and Layer > Fit Text to Selection Width do the same against the active selection when one exists. Layer > Center Layer in Canvas and Center Layer in Selection center an unlocked raster or text layer on both axes; Layer > Align Layer commands snap it to canvas edges or centers, and the matching Align Layer to Selection commands snap it to the active selection bounds. Layer > Snap Layer to Canvas and Layer > Snap Layer to Selection commands place the layer on a 3x3 anchor such as top left, center, or bottom right in one undoable step. Layer > Fit Layer to Canvas and Layer > Fit Layer to Selection resample an unlocked pixel layer and its mask proportionally into the canvas or active selection while leaving editable text to the text-fit commands. Layer > Fill Layer to Canvas and Layer > Fill Layer to Selection cover those targets and crop the layer as needed. Layer > Crop Layer to Canvas and Layer > Crop Layer to Selection trim pixel layers and masks to the overlapping target bounds without scaling. Layer > Rotate Layer 90° CW and Layer > Rotate Layer 90° CCW apply undoable quarter-turn rotation deltas; Layer > Flip Layer Horizontal and Layer > Flip Layer Vertical mirror the selected raster or text layer's pixels and mask without flipping the whole document; Layer > Reset Layer Transform restores an unlocked raster or text layer to x 0, y 0, and rotation 0 in one undoable step. The Properties panel's Layer Position section exposes the same X/Y, degrees rotation, nudge, fit, fill, crop, anchor, quick 90-degree rotate, flip, reset, center, and align controls beside the selected layer's live geometry, with 1 px and 10 px nudge steps; its Handoff preview exports CSS, HTML, or HTML+CSS snippets for that layer's geometry. The same Copy Layer Position CSS, Copy Layer Position HTML, and Copy Layer Position HTML and CSS actions are available from the Layer menu, command palette, and layer-row context menu. Use Layer > Layer Bounds to Selection, or Layer bounds to selection from the Layers panel context menu, to turn the selected non-group layer's document footprint into an active rectangular selection. The Layer menu and layer-row context menu also include add, subtract, and intersect variants for combining layer bounds with the current selection. Use Layer > Text to Selection, or Text to selection from the Layers panel context menu, to turn rendered type alpha into an active selection for masks, fills, and effects. The Layer menu and text-layer context menu also include add, subtract, and intersect variants for combining editable type with the current selection. Use Layer > Rasterize Text Layer, or Rasterize text from the Layers panel context menu, when you want to keep the rendered pixels but stop treating the layer as editable type.
 
 ## Adjustments And Filters
 
-The Properties panel edits the selected layer's effect stack. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the layer without baking the result into pixels.
+The Properties panel edits the selected layer's effect stack. Its dock badge summarizes the selected layer's live
+effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
+layer without baking the result into pixels.
 
-There are 52 operations across eight categories:
+There are 54 operations across eight categories:
 
 - Tone (11): Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Linear Invert, Desaturate, Posterize, Solarize, Clarity.
-- Color (10): Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black & White, Channel Mixer, Gradient Map, Photo Filter, Color Fill, Split Toning.
+- Color (12): Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black & White, Channel Mixer, Gradient Map, Tritone, Sepia, Photo Filter, Color Fill, Split Toning.
 - Blur (4): Gaussian Blur, Box Blur, Motion Blur, Tilt-Shift.
 - Sharpen (3): Unsharp Mask, Sharpen, High Pass.
 - Noise (3): RGB Noise, HSV Noise, Film Grain.
@@ -59,11 +123,42 @@ There are 52 operations across eight categories:
 
 Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
 
+Every numeric parameter readout is a scrubby control: drag it left/right to change the value (hold Shift for ×10 coarse steps, Alt for ×0.1 fine steps), double-click to reset to the parameter default, or focus it and use the arrow keys. The Layers-panel opacity value works the same way.
+
+Each effect node's header has a Reset button that returns every parameter (and its Effect Opacity) to the operation's defaults in one undoable step. The Properties histogram can isolate a single channel (RGB, R, G, or B) and switch between linear and log scale so detail hidden beneath tall spikes stays readable.
+
 ## Presets And Auto Enhance
 
-The Properties panel includes 20 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, and Retro Dither.
+The Properties panel includes 24 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype, and Risograph.
 
-Custom presets can save the active layer's current effect stack and persist locally. Applying a preset creates real effect nodes that remain editable.
+Preset buttons describe how many editable adjustment nodes they append. The effect-stack bypass button also names how
+many nodes it will bypass or re-enable. Custom presets can save the active layer's current effect stack and persist
+locally. The look preset search box can find presets by name, node count, nested adjustment type, or category, so queries
+like Portra, grain, Stylize, or 3 nodes narrow the chip row quickly. Applying a preset creates real effect nodes that
+remain editable. Layer effects preset buttons use the same count-aware tooltip pattern for editable layer-style stacks.
+The save-preset buttons also say how many adjustment nodes or layer effects will be saved.
+Layer effects stack toggles likewise name how many style effects they bypass or re-enable.
+The built-in layer effects presets include Gold Foil for editable metallic title/card treatments, and the FX preset
+search can find presets by names, style counts, and nested style types such as bevel, shadow, or outer-glow.
+The command palette also exposes look presets, layer FX presets, and Type Styles as runnable commands, so searches like
+Portra Soft Look, grain, Gold Foil FX, bevel, Poster Type Style, or Display can apply the right preset without visiting
+the chip row first. Hidden keyword matching is token-aware, so precise multi-word searches avoid unrelated scattered
+matches while still recognizing curated phrases such as css handoff or isolated group mode. Active searches show a
+compact best-match strip with the top command, match source, runnable count, and count-prioritized group chips for
+scoping the current results. When the palette first opens, recent command chips provide quick reruns with shortcut or
+group hints plus a Clear control for resetting that local history, and counted starter chips seed common searches such
+as Handoff, Text, Layers, Panels, View, Color, Effects, and Benchmark. Color Picker setup is searchable too: phrases such as sample background, picker merged,
+active layer sample, and 5x5 average switch the picker target, source, or sample footprint directly; after sampling,
+copy sampled hex, save picked color, and send sample to background swatch surface the Last pick actions. Edit > Copy
+Editor Handoff Pack, the clipboard-list button in the top bar, Shift+Cmd+H, or searches such as editor handoff pack
+or review workspace document, copies workspace, document, Navigator, layer stack, active layer, selection, and history context
+in one report with a section index at the top. If the browser blocks clipboard access, the generated pack opens in a read-only fallback dialog with
+Save Text, Copy Again, and selectable text. Edit > Copy Document Status, or
+searches such as doc stats handoff, copies the active document's name, save state, size, zoom,
+layer structure, and memory estimate for bug reports or project handoff notes. Edit > Copy Active Layer Status, or
+searches such as active layer status, copies the selected layer's type, state, geometry, opacity/blend mode, and stack
+details. Edit > Copy Selection Status, or searches such as selection bounds handoff, copies the active selection's
+canvas size, bounds, feather radius, and weighted coverage.
 
 The Image menu includes histogram-driven one-click corrections:
 
@@ -98,7 +193,16 @@ Paint tools operate on the active raster layer or mask edit target.
 - Clone stamp paints sampled pixels (Alt-click to set the source).
 - Liquify warps the active raster layer with Push, Grow, Shrink, and Twirl modes plus size and
   force controls (Shift+L); the whole drag is a single undo step.
-- Color picker samples colors for foreground/background workflows.
+- Color picker samples colors for foreground/background workflows; the options bar shows Click and Alt-click swatch
+  targets with the live foreground/background colors, while the status bar previews the next target swatch before the
+  first pick. After sampling, the options bar keeps a Last pick chip with the sampled swatch, target, source, sample
+  size, document position, plus copy, save, and send-to-opposite-swatch buttons for the sampled HEX value. The same
+  Last pick actions are also available from the Edit menu and command palette after a sample exists. Merged/layer
+  source and sample-size controls stay beside the picker target controls, and Layer sampling shows a warning when no
+  active raster layer is available or the active raster layer is locked. Use the warning's Use Merged action to return
+  to merged-composite sampling immediately.
+- The Color panel's Saved section has an Extract palette from image button that median-cut quantizes the current
+  composite into eight representative swatches, saved (and persisted) alongside your other saved colors.
 
 Brush size shortcuts:
 
@@ -111,6 +215,28 @@ Color shortcuts:
 
 - X: swap foreground/background colors.
 - D: restore default colors.
+
+The Color panel shows the live foreground/background contrast ratio. Its copy action exports the foreground/background
+pair, ratio, and rating for handoff notes. In browsers that support the native EyeDropper API (Chromium), a pipette
+button beside the active HEX row samples any pixel on the screen straight into the active foreground/background color. The same copy path is available from Edit > Copy Contrast Summary and
+command-palette searches such as copy wcag contrast or ratio handoff. The code action beside it copies CSS variables
+and a sample class for the same pair; the active HEX row's code action copies the current foreground/background as a
+single CSS custom property, and its paste action accepts copied HEX or CSS-token snippets. Edit > Copy Color CSS Tokens,
+Edit > Copy Foreground CSS Token, Edit > Copy Background CSS Token, and command-palette searches such as css color
+tokens expose the same handoff path. The save action stores both foreground and background in Saved colors; Edit > Save
+Contrast Pair and searches such as save wcag pair use the same palette path. The Saved palette can copy either a HEX
+list or numbered CSS variables such as --gimpshop-palette-01 for design-token handoff, and its paste action accepts
+copied HEX lists or CSS color-token snippets. Edit > Paste Saved Palette, Edit > Copy Saved Palette,
+Edit > Copy Saved Palette CSS Tokens, Edit > Sort Saved Palette by Hue, and searches such as paste palette css,
+copy saved hex, saved palette css, or sort saved hue expose the same saved-palette actions. Harmony and Tints & Shades
+rows can also copy their colors as numbered CSS tokens before saving them. Recent colors add Edit > Copy Recent Colors,
+Edit > Copy Recent Colors CSS Tokens, Edit > Save Recent Colors to Palette, and Edit > Clear Recent Colors, with
+searches such as recent css tokens or save recent palette; the Recent header count shows how many session colors are
+available out of the 12-color history cap, and the Color dock badge shows saved/recent palette counts at a glance.
+Its readable-foreground action
+chooses black or white for the foreground, whichever gives stronger contrast against the current background. Edit > Set
+Readable Foreground and Edit > Set Readable Background can fix either side of the pair, and command-palette searches
+such as wcag contrast fix, readable text color, and readable background color route to the matching action.
 
 ## Transform, Crop, And Image Operations
 
@@ -184,11 +310,50 @@ Available transform/image operations include:
 
 Destructive operations should appear in history so they can be undone.
 
+## Workspace And Panels
+
+The right dock contains Layers, Properties, History, Color, Scopes, and Navigator panels. Drag the divider beside the
+dock to resize it, double-click the divider to reset its width, or use arrow keys on the divider for keyboard resizing.
+Panel width and collapsed/expanded state persist locally as workspace preferences.
+
+Use Window > Collapse All Panels or Window > Expand All Panels for quick cleanup. Use Window > Focus Layers Panel,
+Focus Properties Panel, and the other Focus commands to expand one panel and collapse the rest; these commands are
+also searchable from Cmd+K. Window > Copy Workspace Summary exports panel dock visibility, width, expanded/collapsed
+panels, any single-panel focus state, reset drift from the persisted defaults, rulers, pixel grid, and performance HUD
+state for handoff notes. Option-clicking a panel header performs the
+same focus gesture directly in the dock, and searches such as `focused panel handoff` or `reset drift handoff`
+surface the workspace summary.
+Window > Reset Workspace restores the persisted dock defaults, including collapsed Scopes and Navigator panels, and
+hides the Performance HUD; searches such as `restore panel defaults` or `reset performance hud` route to the same
+command.
+
+**Appearance (theme and accent).** Edit > Preferences has an Appearance section to switch between the Dark and Light
+themes and to pick an accent color (eight curated presets plus a custom color picker). View > Switch to Light/Dark
+Theme toggles the theme directly. Your choice is saved locally and applied before the app paints, so there is no flash
+on reload; the canvas backdrop follows the theme too.
+
+**Zen mode.** Press F (or use View > Zen Mode) to hide all chrome — menu bar, tool options, toolbar, panels, and
+status bar — for a full-bleed, distraction-free canvas. A brief hint shows how to leave; press F again, press Esc, or
+click the exit button in the top-right corner to restore the workspace.
+
+History search matches both command labels and command kinds. Use the counted quick filters for Transform, Layer,
+Selection, Mask, Brush, Fill, Adjust, and File to narrow long edit timelines without typing; Clear resets the active
+search and kind filter together. The Memory stat includes a retained-history usage bar and percent-of-limit tooltip,
+and the History dock badge repeats that percentage in its tooltip so large snapshot-heavy edits show their undo budget pressure at a glance. The Copy action exports the current undo/redo counts, retained history memory with the same percent-of-limit readout, next
+undo/redo targets, source document name, and semantic timeline rows for bug reports or project handoff notes. When search or a kind filter
+is active, the panel Copy action exports the visible filtered rows and marks the scope in the copied text. The full
+timeline copy path is available from Edit > Copy History Summary and command-palette searches such as
+`history handoff` or `undo timeline`.
+
 ## Shortcuts
 
 General:
 
-- Cmd+K: open the command palette to fuzzy-search and run any menu command, adjustment, filter, or tool.
+- Cmd+K: open the command palette to fuzzy-search and run any menu command, adjustment, filter, preset, or tool.
+- ? or F1: open the searchable keyboard-shortcuts cheat-sheet from anywhere.
+- Shift while dragging with the Move tool constrains movement to a single axis.
+
+In the command palette, click the star on any row to pin it; pinned commands appear in a Favorites row when the search box is empty.
 
 File and edit:
 
@@ -212,6 +377,7 @@ Layer:
 - Cmd+J: duplicate layer.
 - Cmd+G: group layer.
 - Cmd+E: merge down.
+- 1 through 9 set the active layer's opacity to 10-90 percent; 0 sets 100 percent.
 
 View:
 
@@ -219,6 +385,7 @@ View:
 - Cmd+1: actual size.
 - Cmd++: zoom in.
 - Cmd+-: zoom out.
+- F: toggle zen (distraction-free) mode; Esc exits it.
 
 Tools:
 
@@ -242,21 +409,35 @@ Shortcuts intentionally do not fire while typing in text fields, number inputs, 
 
 ## Scopes And Performance
 
-The Scopes panel (right dock) reads the composited image live and offers three views:
+The Scopes panel (right dock) reads the composited image live and offers three views; its dock badge shows that
+three live scopes are available when a document is open:
 
 - Waveform: luminance per image column, for exposure and contrast.
 - RGB Parade: red, green, and blue waveforms side by side, for color casts and white balance.
 - Vectorscope: chroma plotted as hue (angle) and saturation (radius), with primary/secondary targets.
 
-The panel starts collapsed and only samples the GPU while it is open.
+The panel starts collapsed and only samples the GPU while it is open. When a scope is drawn, the readout below it
+shows the composite sample size and rendered scope resolution used for that view, and the copy action exports the
+same scope sample summary for handoff notes. Command-palette searches such as vectorscope panel focus the Scopes
+panel.
 
-The Navigator panel shows a minimap of the composite with a rectangle marking the visible area.
-Click or drag inside it to recenter the view — useful when zoomed in on a large document. Like
-Scopes, it samples the GPU only while open.
+The Navigator panel shows a minimap of the composite with a rectangle marking the visible area, and its dock badge
+shows the current visible-coverage percentage when a document is open.
+Click or drag inside it to recenter the view — useful when zoomed in on a large document. It also
+includes zoom out, zoom in, Fit, 100%, Fit Selection, Fit Layer, and compact document/visible-span
+readouts, including visible coverage percentage, so navigation work can stay in the dock. Its Copy action exports the
+document name, document size, canvas viewport, zoom, visible document range, visible coverage, and pan for handoff notes. View > Copy Navigator View Summary,
+View > Fit Selection, View > Fit Active Layer,
+command-palette searches such as zoom to selection, fit layer bounds, or viewport coverage, and Fit layer in view from
+the Layers panel context menu use the same target-fit behavior. Like Scopes, it samples the GPU only
+while open. Command-palette searches such as minimap panel focus the Navigator panel. The status-bar zoom tooltip
+also includes the same visible coverage percentage when a document is open.
 
 View ▸ Show Performance HUD opens an opt-in overlay with live frame timing, document size, layer
 count, and estimated memory. Its Run benchmark button measures true sustained composite throughput
-(a `gl.finish()`-synchronized loop) and reports average milliseconds per frame and the implied FPS.
+(a `gl.finish()`-synchronized loop) and reports average milliseconds per frame, implied FPS, measured frame count,
+and total benchmark duration. Command-palette searches such as `run benchmark` or `fps overlay` open the HUD. After a
+benchmark runs, the copy action exports the same result block for review notes.
 
 ## Saving And Exporting
 
@@ -270,3 +451,8 @@ Use Export for flattened output formats:
 
 Use Quick Export PNG when you want the fastest flattened PNG output.
 
+**Automatic session recovery.** While you have unsaved changes, the editor autosaves a private snapshot of the whole
+project to your browser's local storage a couple of seconds after you pause editing. If a tab crashes or is closed by
+accident, the next time you open the editor it offers to Restore your previous session (or Discard it). Saving a
+project clears the recovery snapshot; it is never uploaded anywhere and stays on your device. This is a safety net, not
+a replacement for Save Project — export or save your work to keep it permanently.

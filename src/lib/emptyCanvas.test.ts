@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta } from './emptyCanvas';
+import { emptyCanvasActionMeta, emptyCanvasDropOverlayMeta, emptyCanvasPresetMeta, emptyCanvasSampleTourItems } from './emptyCanvas';
 import type { DocumentSizePreset } from './documentPresets';
 
 const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };
@@ -37,6 +37,37 @@ describe('emptyCanvasActionMeta', () => {
       subtitle: 'Layered demo document',
       tooltip: 'Load a layered demo with masks, effects, and editable pixels',
     });
+  });
+});
+
+describe('emptyCanvasSampleTourItems', () => {
+  it('summarizes the strongest sample workflows without duplicating ids', () => {
+    const items = emptyCanvasSampleTourItems();
+
+    expect(items.map((item) => item.id)).toEqual(['editable-type', 'live-stack', 'handoff']);
+    expect(new Set(items.map((item) => item.id)).size).toBe(items.length);
+    expect(items.map((item) => item.label)).toEqual(['Editable type', 'Live stack', 'Handoff ready']);
+    expect(items.map((item) => item.commandTitle)).toEqual([
+      'Try Sample: Editable Type',
+      'Try Sample: Live Stack',
+      'Try Sample: Handoff',
+    ]);
+    expect(items.map((item) => item.actionLabel)).toEqual([
+      'Open layered sample and focus editable text controls',
+      'Open layered sample and focus the live layer stack',
+      'Open layered sample and focus text handoff preview',
+    ]);
+    expect(items.map((item) => item.targetPanel)).toEqual(['properties', 'layers', 'properties']);
+    expect(items[0]?.body).toBe('Text layer selected, styled, and ready to edit.');
+    expect(items[1]?.tooltip).toContain('focus Layers');
+    expect(items[2]?.ariaLabel).toBe('Sample tour: export and text handoff workflow ready');
+  });
+
+  it('returns copies so callers cannot mutate shared tour metadata', () => {
+    const first = emptyCanvasSampleTourItems();
+    first[0]!.label = 'Changed';
+
+    expect(emptyCanvasSampleTourItems()[0]?.label).toBe('Editable type');
   });
 });
 

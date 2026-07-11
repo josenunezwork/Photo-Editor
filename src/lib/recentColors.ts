@@ -1,5 +1,7 @@
 import { normalizeHexColor } from './color';
 
+export const MAX_RECENT_COLORS = 12;
+
 export type RecentColorTarget = 'background' | 'foreground';
 
 export interface RecentColorsEmptyState {
@@ -15,9 +17,14 @@ export interface RecentColorSwatchMeta {
   tooltip: string;
 }
 
-export type RecentColorsAction = 'clear' | 'copy' | 'save';
+export type RecentColorsAction = 'clear' | 'copy' | 'css' | 'save';
 
 export interface RecentColorsActionMeta {
+  label: string;
+  tooltip: string;
+}
+
+export interface RecentColorsCountMeta {
   label: string;
   tooltip: string;
 }
@@ -43,6 +50,31 @@ function recentColorCountLabel(count: number): string {
   const boundedCount = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
 
   return boundedCount.toString() + ' recent ' + (boundedCount === 1 ? 'color' : 'colors');
+}
+
+export function recentColorsCountMeta(colorCount: number): RecentColorsCountMeta {
+  const count = Math.min(MAX_RECENT_COLORS, Math.max(0, Math.floor(Number.isFinite(colorCount) ? colorCount : 0)));
+  const remaining = MAX_RECENT_COLORS - count;
+  const label = count.toString() + '/' + MAX_RECENT_COLORS.toString();
+
+  if (count <= 0) {
+    return {
+      label,
+      tooltip: 'No recent colors yet this session. Recent colors keep the newest ' + MAX_RECENT_COLORS.toString() + ' colors.',
+    };
+  }
+
+  if (remaining <= 0) {
+    return {
+      label,
+      tooltip: 'Recent colors full; new picks replace the oldest session colors.',
+    };
+  }
+
+  return {
+    label,
+    tooltip: recentColorCountLabel(count) + ' available this session; ' + remaining.toString() + ' ' + (remaining === 1 ? 'slot' : 'slots') + ' remaining.',
+  };
 }
 
 export function recentColorsEmptyState(activeColor: string, target: RecentColorTarget = 'foreground'): RecentColorsEmptyState {
@@ -96,6 +128,18 @@ export function recentColorsActionMeta(action: RecentColorsAction, colorCount: n
       : {
           label: 'No recent colors to save',
           tooltip: 'No recent colors to save',
+        };
+  }
+
+  if (action === 'css') {
+    return count > 0
+      ? {
+          label: 'Copy ' + countLabel + ' as CSS tokens',
+          tooltip: 'Copy ' + countLabel + ' as numbered CSS variables',
+        }
+      : {
+          label: 'No recent colors for CSS tokens',
+          tooltip: 'No recent colors for CSS tokens',
         };
   }
 

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary } from './selectionHud';
+import { createSelectionFromMask } from '@/model/Selection';
+
+import {
+  selectionBoundsFootprintPercent,
+  selectionHudActionLabel,
+  selectionHudActionTooltip,
+  selectionHudSummary,
+  selectionStatusCopyText,
+} from './selectionHud';
 
 describe('selection HUD helpers', () => {
   it('summarizes selection bounds compactly', () => {
@@ -11,10 +19,42 @@ describe('selection HUD helpers', () => {
     expect(selectionHudSummary({ x: 0, y: 0, w: 12, h: 18 }, 2.6)).toBe('12 x 18 px · feather 3 px');
   });
 
+  it('can include the selection bounds canvas footprint', () => {
+    expect(selectionHudSummary({ x: 4, y: 8, w: 80, h: 40 }, 2.6, { width: 100, height: 100 })).toBe(
+      '80 x 40 px · 32% canvas · feather 3 px',
+    );
+  });
+
+  it('formats tiny selection footprints without rounding them to zero', () => {
+    expect(selectionBoundsFootprintPercent({ x: 0, y: 0, w: 1, h: 1 }, { width: 200, height: 200 })).toBe('<0.1%');
+  });
+
   it('labels quick actions and includes shortcuts in tooltips', () => {
+    expect(selectionHudActionLabel('copy')).toBe('Copy selection status');
     expect(selectionHudActionLabel('deselect')).toBe('Deselect');
+    expect(selectionHudActionLabel('fit')).toBe('Fit selection in view');
     expect(selectionHudActionLabel('invert')).toBe('Invert selection');
+    expect(selectionHudActionTooltip('copy')).toBe('Copy selection status');
+    expect(selectionHudActionTooltip('fit')).toBe('Fit selection in view');
     expect(selectionHudActionTooltip('deselect', 'Cmd+D')).toBe('Deselect (Cmd+D)');
     expect(selectionHudActionTooltip('invert', 'Shift+Cmd+I')).toBe('Invert selection (Shift+Cmd+I)');
+  });
+
+  it('formats no-selection status for handoff copy', () => {
+    expect(selectionStatusCopyText(null)).toBe('No active selection');
+  });
+
+  it('formats selection bounds, feather, and weighted coverage for handoff copy', () => {
+    const selection = createSelectionFromMask(2, 2, new Float32Array([1, 0.5, 0, 1]), 2.6);
+
+    expect(selectionStatusCopyText(selection)).toBe(
+      [
+        'Selection: active',
+        'Canvas: 2 x 2 px',
+        'Bounds: x 0, y 0, 2 x 2 px',
+        'Feather: 3 px',
+        'Coverage: 2.5 px weighted (62.5%)',
+      ].join('\n'),
+    );
   });
 });

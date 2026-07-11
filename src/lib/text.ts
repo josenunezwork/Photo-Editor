@@ -23,12 +23,51 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.font = `${style} ${weight} ${Math.max(1, text.fontSize)}px ${text.fontFamily}`;
 
   const lineHeight = text.fontSize * (text.lineHeight || 1.25);
+  const letterSpacing = Number.isFinite(text.letterSpacing) ? text.letterSpacing : 0;
   const lines = text.content.split('\n');
 
   lines.forEach((line, index) => {
-    ctx.fillText(line, text.x, text.y + index * lineHeight);
+    drawTextLine(ctx, line, text.x, text.y + index * lineHeight, text.align, letterSpacing);
   });
 
   const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   return new Uint8Array(data.buffer.slice(0));
+}
+
+function lineWidth(ctx: CanvasRenderingContext2D, line: string, letterSpacing: number): number {
+  const glyphs = Array.from(line);
+
+  if (glyphs.length === 0) {
+    return 0;
+  }
+
+  return glyphs.reduce((total, glyph) => total + ctx.measureText(glyph).width, 0) + Math.max(0, glyphs.length - 1) * letterSpacing;
+}
+
+function drawTextLine(
+  ctx: CanvasRenderingContext2D,
+  line: string,
+  x: number,
+  y: number,
+  align: TextContent['align'],
+  letterSpacing: number,
+): void {
+  if (letterSpacing === 0) {
+    ctx.fillText(line, x, y);
+    return;
+  }
+
+  const glyphs = Array.from(line);
+
+  if (glyphs.length === 0) {
+    return;
+  }
+
+  const width = lineWidth(ctx, line, letterSpacing);
+  let cursor = align === 'center' ? x - width / 2 : align === 'right' ? x - width : x;
+
+  for (const glyph of glyphs) {
+    ctx.fillText(glyph, cursor, y);
+    cursor += ctx.measureText(glyph).width + letterSpacing;
+  }
 }

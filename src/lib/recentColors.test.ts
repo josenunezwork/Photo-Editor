@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { recentColorsActionMeta, recentColorsEmptyState, recentColorSwatchMeta } from './recentColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from './recentColors';
 
 describe('recentColorsEmptyState', () => {
   it('builds recent-color empty-state copy around the active color', () => {
@@ -23,6 +23,25 @@ describe('recentColorsEmptyState', () => {
 
   it('falls back to black for invalid active colors', () => {
     expect(recentColorsEmptyState('not-a-color').previewColor).toBe('#000000');
+  });
+
+  it('summarizes the recent-color count for the panel header', () => {
+    expect(recentColorsCountMeta(3)).toEqual({
+      label: '3/12',
+      tooltip: '3 recent colors available this session; 9 slots remaining.',
+    });
+    expect(recentColorsCountMeta(1)).toEqual({
+      label: '1/12',
+      tooltip: '1 recent color available this session; 11 slots remaining.',
+    });
+    expect(recentColorsCountMeta(12)).toEqual({
+      label: '12/12',
+      tooltip: 'Recent colors full; new picks replace the oldest session colors.',
+    });
+    expect(recentColorsCountMeta(Number.NaN)).toEqual({
+      label: '0/12',
+      tooltip: 'No recent colors yet this session. Recent colors keep the newest 12 colors.',
+    });
   });
 
   it('builds target-aware recent swatch metadata', () => {
@@ -56,6 +75,10 @@ describe('recentColorsEmptyState', () => {
       label: 'Clear 2 recent colors',
       tooltip: 'Clear 2 recent colors from this session',
     });
+    expect(recentColorsActionMeta('css', 4)).toEqual({
+      label: 'Copy 4 recent colors as CSS tokens',
+      tooltip: 'Copy 4 recent colors as numbered CSS variables',
+    });
   });
 
   it('explains unavailable recent-color actions', () => {
@@ -70,6 +93,10 @@ describe('recentColorsEmptyState', () => {
     expect(recentColorsActionMeta('clear', -2)).toEqual({
       label: 'No recent colors to clear',
       tooltip: 'No recent colors to clear',
+    });
+    expect(recentColorsActionMeta('css', 0)).toEqual({
+      label: 'No recent colors for CSS tokens',
+      tooltip: 'No recent colors for CSS tokens',
     });
   });
 });

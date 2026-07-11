@@ -1,0 +1,187 @@
+import { documentSaveStatusText, documentStructureStatusText, estimateDocumentMemoryBytes, formatBytes } from '@/lib/documentStats';
+import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
+import type { SelectionBounds } from '@/model/Selection';
+import type { HistoryState } from '@/state/history';
+
+export interface AutomationStatusViewport {
+  panX: number;
+  panY: number;
+  zoom: number;
+}
+
+export interface AutomationStatusLayer {
+  blendMode: string;
+  effectCount: number;
+  hasMask: boolean;
+  id: string;
+  locked: boolean;
+  name: string;
+  opacity: number;
+  parentId: string | null;
+  styleCount: number;
+  type: string;
+  visible: boolean;
+}
+
+export interface AutomationStatusSelection {
+  active: boolean;
+  bounds: SelectionBounds | null;
+  feather: number;
+  height: number;
+  width: number;
+}
+
+export interface AutomationEditorStatusInput {
+  activeTool: string;
+  backgroundColor: string;
+  builtInRecipeCount: number;
+  customRecipeCount: number;
+  dirty: boolean;
+  document: Document | null;
+  foregroundColor: string;
+  history: HistoryState;
+  savedProjectName: string | null;
+  viewport: AutomationStatusViewport;
+}
+
+export interface AutomationEditorStatus {
+  activeLayer: AutomationStatusLayer | null;
+  activeTool: string;
+  canRunRecipes: boolean;
+  colors: {
+    background: string;
+    foreground: string;
+  };
+  document: {
+    dpi: number;
+    height: number;
+    id: string;
+    name: string;
+    revision: number;
+    width: number;
+  } | null;
+  hasDocument: boolean;
+  history: {
+    redoCount: number;
+    undoCount: number;
+  };
+  memory: {
+    bytes: number;
+    label: string;
+  };
+  recipes: {
+    builtIn: number;
+    custom: number;
+    total: number;
+  };
+  saveStatus: string;
+  selection: AutomationStatusSelection | null;
+  structure: {
+    effectCount: number;
+    groupCount: number;
+    hiddenLayerCount: number;
+    layerCount: number;
+    lockedLayerCount: number;
+    maskCount: number;
+    statusText: string;
+    styleCount: number;
+    visibleLayerCount: number;
+  };
+  viewport: AutomationStatusViewport;
+}
+
+function layerStatus(layer: Layer | null): AutomationStatusLayer | null {
+  if (!layer) {
+    return null;
+  }
+
+  return {
+    blendMode: layer.blendMode,
+    effectCount: layer.effects.length,
+    hasMask: layer.hasMask,
+    id: layer.id,
+    locked: layer.locked,
+    name: layer.name,
+    opacity: layer.opacity,
+    parentId: layer.parentId,
+    styleCount: layer.styles.length,
+    type: layer.type,
+    visible: layer.visible,
+  };
+}
+
+function selectionStatus(document: Document | null): AutomationStatusSelection | null {
+  if (!document?.selection) {
+    return null;
+  }
+
+  return {
+    active: document.selection.bounds !== null,
+    bounds: document.selection.bounds,
+    feather: document.selection.feather,
+    height: document.selection.height,
+    width: document.selection.width,
+  };
+}
+
+export function automationEditorStatus(input: AutomationEditorStatusInput): AutomationEditorStatus {
+  const document = input.document;
+  const layers = document?.layers ?? [];
+  const activeLayer = document ? layers.find((layer) => layer.id === document.activeLayerId) ?? null : null;
+  const memoryBytes = estimateDocumentMemoryBytes(document, input.history);
+  const visibleLayerCount = layers.filter((layer) => layer.visible).length;
+  const recipeTotal = input.builtInRecipeCount + input.customRecipeCount;
+
+  return {
+    activeLayer: layerStatus(activeLayer),
+    activeTool: input.activeTool,
+    canRunRecipes: document !== null,
+    colors: {
+      background: input.backgroundColor,
+      foreground: input.foregroundColor,
+    },
+    document: document
+      ? {
+          dpi: document.dpi,
+          height: document.height,
+          id: document.id,
+          name: document.name,
+          revision: document.revision,
+          width: document.width,
+        }
+      : null,
+    hasDocument: document !== null,
+    history: {
+      redoCount: input.history.redoStack.length,
+      undoCount: input.history.undoStack.length,
+    },
+    memory: {
+      bytes: memoryBytes,
+      label: formatBytes(memoryBytes),
+    },
+    recipes: {
+      builtIn: input.builtInRecipeCount,
+      custom: input.customRecipeCount,
+      total: recipeTotal,
+    },
+    saveStatus: documentSaveStatusText(document, input.dirty, input.savedProjectName),
+    selection: selectionStatus(document),
+    structure: {
+      effectCount: layers.reduce((total, layer) => total + layer.effects.length, 0),
+      groupCount: layers.filter((layer) => layer.type === 'group').length,
+      hiddenLayerCount: layers.length - visibleLayerCount,
+      layerCount: layers.length,
+      lockedLayerCount: layers.filter((layer) => layer.locked).length,
+      maskCount: layers.filter((layer) => layer.hasMask).length,
+      statusText: documentStructureStatusText(document),
+      styleCount: layers.reduce((total, layer) => total + layer.styles.length, 0),
+      visibleLayerCount,
+    },
+    viewport: {
+      panX: input.viewport.panX,
+      panY: input.viewport.panY,
+      zoom: input.viewport.zoom,
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type MouseEvent, type ReactNode } from 'react';
 
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
@@ -8,15 +8,25 @@ interface PanelProps {
   title: string;
   badge?: PanelHeaderBadge;
   collapsed: boolean;
-  onToggle: () => void;
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }
 
 export function Panel({ title, badge, collapsed, onToggle, children }: PanelProps) {
+  const contentId = useId();
+
   return (
     <section className="min-h-0 border-b border-strong bg-panel">
-      <PanelHeader badge={badge} collapsed={collapsed} onToggle={onToggle} title={title} />
-      {!collapsed ? <div className="min-h-0">{children}</div> : null}
+      <PanelHeader
+        badge={badge}
+        collapsed={collapsed}
+        contentId={contentId}
+        onToggle={onToggle}
+        title={title}
+      />
+      <div className="min-h-0" hidden={collapsed} id={contentId}>
+        {collapsed ? null : children}
+      </div>
     </section>
   );
 }
@@ -24,6 +34,14 @@ export function Panel({ title, badge, collapsed, onToggle, children }: PanelProp
 export interface PanelHeaderBadge {
   ariaLabel: string;
   label: string;
+  tone?: PanelHeaderBadgeTone;
+  tooltip: string;
+}
+
+export type PanelHeaderBadgeTone = 'active' | 'muted' | 'neutral';
+
+export interface PanelHeaderToggleMeta {
+  ariaLabel: string;
   tooltip: string;
 }
 
@@ -31,14 +49,18 @@ interface PanelHeaderProps {
   title: string;
   badge?: PanelHeaderBadge;
   collapsed: boolean;
-  onToggle: () => void;
+  contentId: string;
+  onToggle: (event: MouseEvent<HTMLButtonElement>) => void;
 }
 
-export function PanelHeader({ title, badge, collapsed, onToggle }: PanelHeaderProps) {
+export function PanelHeader({ title, badge, collapsed, contentId, onToggle }: PanelHeaderProps) {
   const Chevron = collapsed ? ChevronRight : ChevronDown;
+  const toggleMeta = panelHeaderToggleMeta(title, collapsed, badge);
   const button = (
     <button
-      aria-label={badge ? title + ' panel. ' + badge.ariaLabel : title + ' panel'}
+      aria-controls={contentId}
+      aria-expanded={!collapsed}
+      aria-label={toggleMeta.ariaLabel}
       className="focus-ring flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 text-left text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
       onClick={onToggle}
       type="button"
@@ -48,7 +70,7 @@ export function PanelHeader({ title, badge, collapsed, onToggle }: PanelHeaderPr
       {badge ? (
         <span
           aria-hidden="true"
-          className="numeric ml-auto shrink-0 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted"
+          className={panelHeaderBadgeClassName(badge.tone)}
         >
           {badge.label}
         </span>
@@ -58,11 +80,45 @@ export function PanelHeader({ title, badge, collapsed, onToggle }: PanelHeaderPr
 
   return (
     <header className="flex h-9 items-center justify-between border-b border-border bg-panel-raised px-2">
-      {badge ? (
-        <Tooltip content={badge.tooltip} side="left">
-          {button}
-        </Tooltip>
-      ) : button}
+      <Tooltip content={toggleMeta.tooltip} side="left">
+        {button}
+      </Tooltip>
     </header>
   );
+}
+
+export function panelHeaderToggleMeta(
+  title: string,
+  collapsed: boolean,
+  badge?: Pick<PanelHeaderBadge, 'ariaLabel' | 'tooltip'>,
+): PanelHeaderToggleMeta {
+  const action = collapsed ? 'Expand' : 'Collapse';
+  const base = action + ' ' + title + ' panel';
+  const gesture = 'Option-click to focus this panel';
+
+  if (!badge) {
+    return {
+      ariaLabel: base,
+      tooltip: base + '. ' + gesture,
+    };
+  }
+
+  return {
+    ariaLabel: base + '. ' + badge.ariaLabel,
+    tooltip: base + '. ' + badge.tooltip + '. ' + gesture,
+  };
+}
+
+export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'): string {
+  const base = 'numeric ml-auto inline-block max-w-[72px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
+
+  if (tone === 'active') {
+    return base + ' border-accent-muted bg-accent-muted/60 text-primary';
+  }
+
+  if (tone === 'muted') {
+    return base + ' border-border bg-input text-muted';
+  }
+
+  return base + ' border-border bg-input text-secondary';
 }

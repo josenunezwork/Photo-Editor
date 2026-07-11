@@ -124,6 +124,7 @@ export function createSampleDocumentModel(): SampleDocumentModel {
     align: 'left',
     bold: true,
     italic: false,
+    letterSpacing: -0.5,
     lineHeight: 1.12,
     x: 226,
     y: 220,

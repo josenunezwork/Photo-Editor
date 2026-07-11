@@ -1,0 +1,85 @@
+{
+  "briefValidation": {
+    "bundleCount": 4,
+    "errors": [],
+    "jobCount": 4,
+    "ok": true,
+    "summary": "Automation creative brief is valid and plans into a runnable job sheet.",
+    "warningCount": 0
+  },
+  "browserSnippetValidation": {
+    "errors": [],
+    "ok": true,
+    "snippetCount": 10
+  },
+  "creativeBriefCommandValidation": {
+    "bundleCount": 4,
+    "command": "plan-creative-brief",
+    "errors": [],
+    "jobCount": 4,
+    "ok": true,
+    "summary": "Agent command creative brief is valid and plans into a runnable job sheet.",
+    "warningCount": 0
+  },
+  "jobSheetValidation": {
+    "bundleCount": 2,
+    "errors": [],
+    "jobCount": 2,
+    "ok": true,
+    "summary": "Automation job sheet is valid and all generated bundle commands passed validation."
+  },
+  "manifestValidation": {
+    "errors": [],
+    "ok": true,
+    "summary": "Automation manifest contract is valid."
+  },
+  "openAiEditCommandValidation": {
+    "command": "run-openai-edit",
+    "errors": [],
+    "ok": true,
+    "summary": "OpenAI AI edit command is valid; browser runtime requires a session API key."
+  },
+  "openAiMockEditCommandValidation": {
+    "command": "run-openai-mock-edit",
+    "errors": [],
+    "ok": true,
+    "summary": "OpenAI mock AI edit command is valid and can run without a provider key."
+  },
+  "photoActionAgentCommandValidation": {
+    "errors": [],
+    "ok": true,
+    "recipeId": "openai-harness-browser-smoke",
+    "recipeName": "OpenAI Harness Browser Smoke",
+    "stepCount": 3,
+    "summary": "Agent command is valid. Embedded recipe is valid.",
+    "command": "create-and-run-recipe-json"
+  },
+  "photoActionToolCallConversionValidation": {
+    "errors": [],
+    "ok": true,
+    "recipeId": "openai-photo-action-denoise",
+    "recipeName": "OpenAI Denoise",
+    "stepCount": 1,
+    "summary": "Agent command is valid. Embedded recipe is valid.",
+    "command": "run-recipe-json"
+  },
+  "socialCommandValidation": {
+    "errors": [],
+    "ok": true,
+    "recipeId": "agent-social-launch-variants",
+    "recipeName": "Agent Social Launch Variants",
+    "stepCount": 7,
+    "summary": "Agent command is valid. Embedded recipe is valid.",
+    "command": "create-and-run-recipe-json-variants",
+    "variantCount": 3
+  },
+  "toolCallConversionValidation": {
+    "bundleCount": 4,
+    "command": "plan-creative-brief",
+    "errors": [],
+    "jobCount": 4,
+    "ok": true,
+    "summary": "Agent command creative brief is valid and plans into a runnable job sheet.",
+    "warningCount": 0
+  }
+}

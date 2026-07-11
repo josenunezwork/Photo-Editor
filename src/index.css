@@ -55,6 +55,17 @@
     color: var(--text-primary);
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -80,6 +91,17 @@
     user-select: none;
   }
 
+  /*
+   * Radix ScrollArea sets `display: table; min-width: 100%` on the viewport's inner
+   * wrapper, which lets content size to its min-content width and overflow the dock
+   * horizontally (clipping panel row actions/values, since only a vertical scrollbar
+   * exists). Force block layout so children are constrained to the viewport width and
+   * only scroll vertically.
+   */
+  [data-radix-scroll-area-viewport] > div {
+    display: block !important;
+  }
+
   .numeric {
     font-variant-numeric: tabular-nums;
   }
@@ -87,10 +109,10 @@
   .checkerboard {
     background-color: var(--bg-canvas);
     background-image:
-      linear-gradient(45deg, rgba(255, 255, 255, 0.045) 25%, transparent 25%),
-      linear-gradient(-45deg, rgba(255, 255, 255, 0.045) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.045) 75%),
-      linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.045) 75%);
+      linear-gradient(45deg, var(--checker-tint) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-tint) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-tint) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-tint) 75%);
     background-position: 0 0, 0 8px, 8px -8px, -8px 0;
     background-size: 16px 16px;
   }
@@ -99,8 +121,44 @@
     outline: none;
   }
 
+	  /*
+	   * Inset ring is drawn inside the box so it is never clipped by an ancestor's
+	   * overflow:hidden (e.g. segmented ToggleGroup / picker pills); the brighter
+	   * --accent-hover clears the 3:1 non-text contrast minimum on hover/active
+	   * surfaces. Outer glow is a soft halo where there is room, harmless where clipped.
+	   */
 	  .focus-ring:focus-visible {
-	    box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent);
+	    box-shadow:
+	      inset 0 0 0 2px var(--accent-hover),
+	      0 0 0 3px color-mix(in srgb, var(--accent-hover) 45%, transparent);
+	  }
+
+	  /*
+	   * Danger variant: a blue accent ring on a saturated-red destructive fill
+	   * reads as a color clash and is low-contrast. Use a bright inset ring
+	   * (legible on red) plus a danger-tinted outer halo so the destructive
+	   * semantics carry through to the focus state.
+	   */
+	  .focus-ring-danger {
+	    outline: none;
+	  }
+
+	  .focus-ring-danger:focus-visible {
+	    box-shadow:
+	      inset 0 0 0 2px rgba(255, 255, 255, 0.92),
+	      0 0 0 3px color-mix(in srgb, var(--danger) 55%, transparent);
+	  }
+
+	  /*
+	   * Container focus: light up a bordered frame (e.g. SearchInput) when the
+	   * real focus lands on a transparent inner <input>. Uses the same box-shadow
+	   * mechanism as .focus-ring so it is immune to border-color cascade order.
+	   */
+	  .focus-ring-within:focus-within {
+	    border-color: var(--accent);
+	    box-shadow:
+	      inset 0 0 0 1px var(--accent),
+	      0 0 0 3px color-mix(in srgb, var(--accent-hover) 30%, transparent);
 	  }
 
 	  .cursor-zoom-tool {

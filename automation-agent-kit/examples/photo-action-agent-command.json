@@ -1,0 +1,34 @@
+{
+  "command": "create-and-run-recipe-json",
+  "payload": {
+    "document": {
+      "width": 128,
+      "height": 128,
+      "name": "OpenAI harness browser smoke",
+      "dpi": 72
+    },
+    "json": {
+      "id": "openai-harness-browser-smoke",
+      "name": "OpenAI Harness Browser Smoke",
+      "description": "Exercise the visible Agent Command bridge for an AI image-edit photo action.",
+      "loop": "product-cleanup",
+      "tags": [
+        "openai",
+        "browser-smoke"
+      ],
+      "steps": [
+        {
+          "type": "apply-photo-action",
+          "action": "denoise"
+        },
+        {
+          "type": "operator-note",
+          "note": "Browser smoke confirmed the OpenAI image-action runtime path."
+        },
+        {
+          "type": "fit-to-window"
+        }
+      ]
+    }
+  }
+}

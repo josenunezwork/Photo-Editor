@@ -1,12 +1,23 @@
 import { forwardRef, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Copy, History, Palette, Plus, RotateCcw, Shuffle, Trash2, X } from 'lucide-react';
+import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pipette, Plus, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
-import { copyHexColorToClipboard, copyPaletteToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
-import { colorContrastReadoutMeta, colorContrastSummary, type ColorContrastRating } from '@/lib/colorContrast';
+import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
+import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/eyeDropper';
+import {
+  colorContrastCopyMeta,
+  colorContrastCopyText,
+  colorContrastCssTokensMeta,
+  colorContrastCssTokensText,
+  colorContrastReadoutMeta,
+  colorContrastSavePairMeta,
+  colorContrastSummary,
+  readableForegroundSuggestionMeta,
+  type ColorContrastRating,
+} from '@/lib/colorContrast';
 import { colorHarmonySwatches, type ColorHarmonySwatch } from '@/lib/colorHarmony';
 import {
   hueControlMeta,
@@ -19,10 +30,21 @@ import {
 } from '@/lib/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/colorTones';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
-import { recentColorsActionMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recentColors';
-import { generatedPaletteCopyMeta, generatedPaletteSaveMeta, savedPaletteActionMeta, savedPaletteCapacityMeta, savedPaletteEmptyState } from '@/lib/savedColors';
+import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recentColors';
+import {
+  generatedPaletteCopyMeta,
+  generatedPaletteCssTokensMeta,
+  generatedPaletteSaveMeta,
+  savedPaletteActionMeta,
+  savedPaletteCapacityMeta,
+  savedPaletteCssTokensMeta,
+  savedPaletteCssTokensText,
+  savedPaletteEmptyState,
+} from '@/lib/savedColors';
 import {
   colorChannelInputMeta,
+  colorCssTokenCopyLabel,
+  colorCssTokenText,
   colorHexCopyLabel,
   colorHexInputMeta,
   colorHexPasteLabel,
@@ -80,6 +102,7 @@ export function ColorPanel() {
   const [hexDraft, setHexDraft] = useState('');
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
@@ -110,10 +133,12 @@ export function ColorPanel() {
     v: Math.round(hsv.v * 100),
   };
   const hexInputMeta = colorHexInputMeta(activeColorTarget, activeColor);
+  const copyCssTokenLabel = colorCssTokenCopyLabel(activeColorTarget, activeColor);
   const copyHexLabel = colorHexCopyLabel(activeColorTarget, activeColor);
   const pasteHexLabel = colorHexPasteLabel(activeColorTarget);
   const hexErrorId = 'color-panel-active-hex-error';
   const contrast = useMemo(() => colorContrastSummary(foregroundColor, backgroundColor), [backgroundColor, foregroundColor]);
+  const readableForegroundSuggestion = useMemo(() => readableForegroundSuggestionMeta(backgroundColor), [backgroundColor]);
   const harmonySwatches = useMemo(() => colorHarmonySwatches(activeColor), [activeColor]);
   const toneSwatches = useMemo(() => colorToneSwatches(activeColor), [activeColor]);
 
@@ -130,6 +155,31 @@ export function ColorPanel() {
     }
   };
 
+  const supportsEyeDropper = eyeDropperSupported();
+  const pickHexLabel = 'Pick ' + activeColorTarget + ' color from screen';
+
+  const pickActiveColorFromScreen = async () => {
+    try {
+      const picked = await pickScreenColor();
+
+      if (!picked) {
+        return;
+      }
+
+      const hex = normalizeHexColor(picked);
+
+      if (hex) {
+        setActiveColor(hex);
+        setHexDraft(hex);
+        actions?.showToast('Picked ' + hex, 'success');
+      }
+    } catch (error) {
+      if (!isEyeDropperAbort(error)) {
+        actions?.showToast('Could not pick a screen color.', 'error');
+      }
+    }
+  };
+
   const updateHexDraft = (value: string) => {
     setHexDraft(value);
   };
@@ -139,8 +189,47 @@ export function ColorPanel() {
       const copied = await copyHexColorToClipboard(activeColor);
       actions?.showToast('Copied ' + copied, 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not copy HEX color.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy HEX color.'), 'error');
     }
+  };
+
+  const copyActiveCssToken = async () => {
+    const text = colorCssTokenText(activeColorTarget, activeColor);
+
+    if (!text) {
+      actions?.showToast('Active color is not a valid HEX value.', 'error');
+      return;
+    }
+
+    try {
+      await copyTextToClipboard(text);
+      actions?.showToast('Copied ' + activeColorTarget + ' CSS token', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy color CSS token.'), 'error');
+    }
+  };
+
+  const copyContrastSummary = async () => {
+    try {
+      await copyTextToClipboard(colorContrastCopyText(foregroundColor, backgroundColor, contrast.ratioText, contrast.rating));
+      actions?.showToast('Copied contrast summary', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy contrast summary.'), 'error');
+    }
+  };
+
+  const copyContrastCssTokens = async () => {
+    try {
+      await copyTextToClipboard(colorContrastCssTokensText(foregroundColor, backgroundColor, contrast.ratioText, contrast.rating));
+      actions?.showToast('Copied color CSS tokens', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy color CSS tokens.'), 'error');
+    }
+  };
+
+  const saveContrastPair = () => {
+    addSavedColors([foregroundColor, backgroundColor]);
+    actions?.showToast('Saved contrast pair to palette', 'success');
   };
 
   const pasteActiveHex = async () => {
@@ -150,7 +239,7 @@ export function ColorPanel() {
       setHexDraft(pasted);
       actions?.showToast('Pasted ' + pasted.toUpperCase() + ' to ' + activeColorName.toLowerCase(), 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not paste HEX color.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
     }
   };
 
@@ -159,7 +248,16 @@ export function ColorPanel() {
       const count = await copyPaletteToClipboard(savedColors);
       actions?.showToast('Copied ' + count.toString() + ' saved ' + (count === 1 ? 'color' : 'colors'), 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not copy saved palette.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette.'), 'error');
+    }
+  };
+
+  const copySavedPaletteCssTokens = async () => {
+    try {
+      await copyTextToClipboard(savedPaletteCssTokensText(savedColors));
+      actions?.showToast('Copied saved palette CSS tokens', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy saved palette CSS tokens.'), 'error');
     }
   };
 
@@ -169,7 +267,7 @@ export function ColorPanel() {
       addSavedColors(colors);
       actions?.showToast('Pasted ' + colors.length.toString() + ' palette ' + (colors.length === 1 ? 'color' : 'colors'), 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not paste saved palette.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX/CSS palette.'), 'error');
     }
   };
 
@@ -206,7 +304,16 @@ export function ColorPanel() {
       const count = await copyPaletteToClipboard(colors);
       actions?.showToast('Copied ' + count.toString() + ' ' + label + ' ' + (count === 1 ? 'color' : 'colors'), 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not copy generated palette.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy generated palette.'), 'error');
+    }
+  };
+
+  const copyGeneratedPaletteCssTokens = async (label: string, colors: readonly string[]) => {
+    try {
+      await copyTextToClipboard(savedPaletteCssTokensText(colors));
+      actions?.showToast('Copied ' + label + ' CSS tokens', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy generated palette CSS tokens.'), 'error');
     }
   };
 
@@ -215,7 +322,16 @@ export function ColorPanel() {
       const count = await copyPaletteToClipboard(recentColors);
       actions?.showToast('Copied ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Could not copy recent colors.', 'error');
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent colors.'), 'error');
+    }
+  };
+
+  const copyRecentPaletteCssTokens = async () => {
+    try {
+      await copyTextToClipboard(savedPaletteCssTokensText(recentColors));
+      actions?.showToast('Copied recent color CSS tokens', 'success');
+    } catch (error) {
+      actions?.showToast(clipboardErrorMessage(error, 'Could not copy recent color CSS tokens.'), 'error');
     }
   };
 
@@ -322,8 +438,13 @@ export function ColorPanel() {
       <ContrastReadout
         backgroundColor={backgroundColor}
         foregroundColor={foregroundColor}
+        onCopyContrast={() => void copyContrastSummary()}
+        onCopyCssTokens={() => void copyContrastCssTokens()}
+        onSavePair={saveContrastPair}
+        onSetReadableForeground={setForegroundColor}
         rating={contrast.rating}
         ratioText={contrast.ratioText}
+        readableForegroundSuggestion={readableForegroundSuggestion}
       />
 
       <ColorSwatchGrid
@@ -336,11 +457,14 @@ export function ColorPanel() {
 
       <SavedColorGrid
         activeColor={activeColor}
+        canExtract={hasDocument}
         colors={savedColors}
         onAdd={() => addSavedColor(activeColor)}
         onClear={() => setClearSavedColorsOpen(true)}
         onCopy={() => void copySavedPalette()}
+        onCopyCssTokens={() => void copySavedPaletteCssTokens()}
         onDelete={deleteSavedColor}
+        onExtract={() => actions?.extractImagePalette()}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedColorsByHue}
@@ -350,6 +474,7 @@ export function ColorPanel() {
       <ColorHarmonyGrid
         activeColor={activeColor}
         onCopyAll={(colors) => void copyGeneratedPalette('harmony', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('harmony', colors)}
         onSaveAll={(colors) => saveGeneratedPalette('harmony', colors)}
         onSelect={setActiveColor}
         swatches={harmonySwatches}
@@ -359,6 +484,7 @@ export function ColorPanel() {
       <ColorToneGrid
         activeColor={activeColor}
         onCopyAll={(colors) => void copyGeneratedPalette('tone', colors)}
+        onCopyCssTokens={(colors) => void copyGeneratedPaletteCssTokens('tone', colors)}
         onSaveAll={(colors) => saveGeneratedPalette('tone', colors)}
         onSelect={setActiveColor}
         swatches={toneSwatches}
@@ -370,6 +496,7 @@ export function ColorPanel() {
         colors={recentColors}
         onClear={() => clearRecentPalette()}
         onCopy={() => void copyRecentPalette()}
+        onCopyCssTokens={() => void copyRecentPaletteCssTokens()}
         onSaveActive={() => addSavedColor(activeColor)}
         onSaveAll={saveRecentPalette}
         onSelect={setActiveColor}
@@ -377,7 +504,12 @@ export function ColorPanel() {
       />
 
       <div className="text-[10px] uppercase tracking-normal text-muted">{activeColorName}</div>
-      <div className="grid grid-cols-[42px_1fr_auto_auto] items-center gap-2 text-[11px] text-secondary">
+      <div
+        className={clsx(
+          'grid items-center gap-2 text-[11px] text-secondary',
+          supportsEyeDropper ? 'grid-cols-[42px_1fr_auto_auto_auto_auto]' : 'grid-cols-[42px_1fr_auto_auto_auto]',
+        )}
+      >
         <label className="text-muted" htmlFor="color-panel-active-hex">{hexInputMeta.label}</label>
         <Tooltip content={hexInputMeta.tooltip} side="bottom">
           <input
@@ -406,6 +538,13 @@ export function ColorPanel() {
             value={hexDraft}
           />
         </Tooltip>
+        {supportsEyeDropper ? (
+          <Tooltip content={pickHexLabel} side="bottom">
+            <IconButton label={pickHexLabel} onClick={() => void pickActiveColorFromScreen()} size="sm">
+              <Pipette aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        ) : null}
         <Tooltip content={pasteHexLabel} side="bottom">
           <IconButton label={pasteHexLabel} onClick={() => void pasteActiveHex()} size="sm">
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
@@ -416,8 +555,13 @@ export function ColorPanel() {
             <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
           </IconButton>
         </Tooltip>
+        <Tooltip content={copyCssTokenLabel} side="bottom">
+          <IconButton label={copyCssTokenLabel} onClick={() => void copyActiveCssToken()} size="sm">
+            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </IconButton>
+        </Tooltip>
         {hexInvalid ? (
-          <div className="col-span-4 -mt-1 text-[10px] leading-4 text-danger" id={hexErrorId}>
+          <div className="col-span-5 -mt-1 text-[10px] leading-4 text-danger" id={hexErrorId}>
             {hexInputMeta.error}
           </div>
         ) : null}
@@ -702,19 +846,32 @@ function contrastRatingClass(rating: ColorContrastRating): string {
 function ContrastReadout({
   backgroundColor,
   foregroundColor,
+  onCopyContrast,
+  onCopyCssTokens,
+  onSavePair,
+  onSetReadableForeground,
   rating,
   ratioText,
+  readableForegroundSuggestion,
 }: {
   backgroundColor: string;
   foregroundColor: string;
+  onCopyContrast: () => void;
+  onCopyCssTokens: () => void;
+  onSavePair: () => void;
+  onSetReadableForeground: (color: string) => void;
   rating: ColorContrastRating;
   ratioText: string;
+  readableForegroundSuggestion: ReturnType<typeof readableForegroundSuggestionMeta>;
 }) {
   const meta = colorContrastReadoutMeta(foregroundColor, backgroundColor, ratioText, rating);
+  const copyMeta = colorContrastCopyMeta(foregroundColor, backgroundColor, ratioText, rating);
+  const cssTokensMeta = colorContrastCssTokensMeta(foregroundColor, backgroundColor, ratioText, rating);
+  const savePairMeta = colorContrastSavePairMeta(foregroundColor, backgroundColor);
 
   return (
-    <Tooltip content={meta.tooltip} side="bottom">
-      <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]">
+    <div aria-label={meta.ariaLabel} className="flex h-8 items-center justify-between rounded border border-border bg-input px-2 text-[11px]">
+      <Tooltip content={meta.tooltip} side="bottom">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted">Contrast</span>
           <span aria-hidden="true" className="inline-flex overflow-hidden rounded border border-border">
@@ -722,12 +879,52 @@ function ContrastReadout({
             <span className="h-3 w-3" style={{ backgroundColor }} />
           </span>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="numeric text-primary">{ratioText}</span>
-          <span className={clsx('rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
-        </div>
+      </Tooltip>
+      <div className="flex items-center gap-1.5">
+        <TooltipIconButton
+          className="border-border bg-panel hover:bg-hover"
+          label={copyMeta.ariaLabel}
+          onClick={onCopyContrast}
+          side="bottom"
+          size="sm"
+          tooltip={copyMeta.tooltip}
+        >
+          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton
+          className="border-border bg-panel hover:bg-hover"
+          label={cssTokensMeta.ariaLabel}
+          onClick={onCopyCssTokens}
+          side="bottom"
+          size="sm"
+          tooltip={cssTokensMeta.tooltip}
+        >
+          <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton
+          className="border-border bg-panel hover:bg-hover"
+          label={savePairMeta.ariaLabel}
+          onClick={onSavePair}
+          side="bottom"
+          size="sm"
+          tooltip={savePairMeta.tooltip}
+        >
+          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <TooltipIconButton
+          className="border-border bg-panel hover:bg-hover"
+          label={readableForegroundSuggestion.ariaLabel}
+          onClick={() => onSetReadableForeground(readableForegroundSuggestion.color)}
+          side="bottom"
+          size="sm"
+          tooltip={readableForegroundSuggestion.tooltip}
+        >
+          <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
+        <span className="numeric text-primary">{ratioText}</span>
+        <span className={clsx('rounded border px-1.5 py-0.5 text-[10px]', contrastRatingClass(rating))}>{rating}</span>
       </div>
-    </Tooltip>
+    </div>
   );
 }
 
@@ -780,6 +977,7 @@ function RecentColorGrid({
   colors,
   onClear,
   onCopy,
+  onCopyCssTokens,
   onSaveActive,
   onSaveAll,
   onSelect,
@@ -789,6 +987,7 @@ function RecentColorGrid({
   colors: string[];
   onClear: () => void;
   onCopy: () => void;
+  onCopyCssTokens: () => void;
   onSaveActive: () => void;
   onSaveAll: () => void;
   onSelect: (color: string) => void;
@@ -797,16 +996,31 @@ function RecentColorGrid({
   const emptyState = recentColorsEmptyState(activeColor, target);
   const canUseRecentColors = colors.length > 0;
   const copyMeta = recentColorsActionMeta('copy', colors.length);
+  const copyCssTokensMeta = recentColorsActionMeta('css', colors.length);
   const saveMeta = recentColorsActionMeta('save', colors.length);
   const clearMeta = recentColorsActionMeta('clear', colors.length);
+  const countMeta = recentColorsCountMeta(colors.length);
 
   return (
     <div className="rounded border border-border bg-input p-2">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="text-[10px] uppercase tracking-normal text-muted">Recent</div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="text-[10px] uppercase tracking-normal text-muted">Recent</div>
+          <Tooltip content={countMeta.tooltip} side="bottom">
+            <span
+              aria-label={countMeta.tooltip}
+              className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted"
+            >
+              {countMeta.label}
+            </span>
+          </Tooltip>
+        </div>
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={!canUseRecentColors} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canUseRecentColors} label={copyCssTokensMeta.label} onClick={onCopyCssTokens} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
+            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={!canUseRecentColors} label={saveMeta.label} onClick={onSaveAll} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -857,22 +1071,28 @@ function RecentColorGrid({
 
 function SavedColorGrid({
   activeColor,
+  canExtract,
   colors,
   onAdd,
   onClear,
   onCopy,
+  onCopyCssTokens,
   onDelete,
+  onExtract,
   onPaste,
   onSelect,
   onSort,
   target,
 }: {
   activeColor: string;
+  canExtract: boolean;
   colors: string[];
   onAdd: () => void;
   onClear: () => void;
   onCopy: () => void;
+  onCopyCssTokens: () => void;
   onDelete: (color: string) => void;
+  onExtract: () => void;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -887,6 +1107,7 @@ function SavedColorGrid({
   const pasteMeta = savedPaletteActionMeta('paste', colors.length, activeColor, activeSaved);
   const clearMeta = savedPaletteActionMeta('clear', colors.length, activeColor, activeSaved);
   const copyMeta = savedPaletteActionMeta('copy', colors.length, activeColor, activeSaved);
+  const copyCssTokensMeta = savedPaletteCssTokensMeta(colors.length);
   const sortMeta = savedPaletteActionMeta('sort', colors.length, activeColor, activeSaved);
   const saveMeta = savedPaletteActionMeta('save', colors.length, activeColor, activeSaved);
 
@@ -908,6 +1129,16 @@ function SavedColorGrid({
           </Tooltip>
         </div>
         <div className="flex items-center gap-1">
+          <TooltipIconButton
+            disabled={!canExtract}
+            label="Extract palette from image"
+            onClick={onExtract}
+            side="bottom"
+            size="sm"
+            tooltip="Extract a color palette from the current image into swatches"
+          >
+            <Palette aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
           <TooltipIconButton label={pasteMeta.label} onClick={onPaste} side="bottom" size="sm" tooltip={pasteMeta.tooltip}>
             <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
@@ -916,6 +1147,9 @@ function SavedColorGrid({
           </TooltipIconButton>
           <TooltipIconButton disabled={!canCopy} label={copyMeta.label} onClick={onCopy} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={!canCopy} label={copyCssTokensMeta.label} onClick={onCopyCssTokens} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
+            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={!canSort} label={sortMeta.label} onClick={onSort} side="bottom" size="sm" tooltip={sortMeta.tooltip}>
             <ArrowDownWideNarrow aria-hidden="true" className="h-3.5 w-3.5" />
@@ -984,6 +1218,7 @@ function SavedColorGrid({
 function ColorHarmonyGrid({
   activeColor,
   onCopyAll,
+  onCopyCssTokens,
   onSaveAll,
   onSelect,
   swatches,
@@ -991,12 +1226,14 @@ function ColorHarmonyGrid({
 }: {
   activeColor: string;
   onCopyAll: (colors: string[]) => void;
+  onCopyCssTokens: (colors: string[]) => void;
   onSaveAll: (colors: string[]) => void;
   onSelect: (color: string) => void;
   swatches: ColorHarmonySwatch[];
   target: ColorTarget;
 }) {
   const copyMeta = generatedPaletteCopyMeta('harmony', swatches.length);
+  const copyCssTokensMeta = generatedPaletteCssTokensMeta('harmony', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('harmony', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
 
@@ -1007,6 +1244,9 @@ function ColorHarmonyGrid({
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={swatches.length === 0} label={copyCssTokensMeta.label} onClick={() => onCopyCssTokens(swatchColors)} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
+            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1036,6 +1276,7 @@ function ColorHarmonyGrid({
 function ColorToneGrid({
   activeColor,
   onCopyAll,
+  onCopyCssTokens,
   onSaveAll,
   onSelect,
   swatches,
@@ -1043,12 +1284,14 @@ function ColorToneGrid({
 }: {
   activeColor: string;
   onCopyAll: (colors: string[]) => void;
+  onCopyCssTokens: (colors: string[]) => void;
   onSaveAll: (colors: string[]) => void;
   onSelect: (color: string) => void;
   swatches: ColorToneSwatch[];
   target: ColorTarget;
 }) {
   const copyMeta = generatedPaletteCopyMeta('tones', swatches.length);
+  const copyCssTokensMeta = generatedPaletteCssTokensMeta('tones', swatches.length);
   const saveMeta = generatedPaletteSaveMeta('tones', swatches.length);
   const swatchColors = swatches.map((swatch) => swatch.color);
 
@@ -1059,6 +1302,9 @@ function ColorToneGrid({
         <div className="flex items-center gap-1">
           <TooltipIconButton disabled={swatches.length === 0} label={copyMeta.label} onClick={() => onCopyAll(swatchColors)} side="bottom" size="sm" tooltip={copyMeta.tooltip}>
             <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton disabled={swatches.length === 0} label={copyCssTokensMeta.label} onClick={() => onCopyCssTokens(swatchColors)} side="bottom" size="sm" tooltip={copyCssTokensMeta.tooltip}>
+            <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
           </TooltipIconButton>
           <TooltipIconButton disabled={swatches.length === 0} label={saveMeta.label} onClick={() => onSaveAll(swatchColors)} side="bottom" size="sm" tooltip={saveMeta.tooltip}>
             <Plus aria-hidden="true" className="h-3.5 w-3.5" />

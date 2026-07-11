@@ -1,0 +1,20 @@
+{
+  "command": "run-recipe-json",
+  "payload": {
+    "id": "openai-photo-action-denoise",
+    "name": "OpenAI Denoise",
+    "description": "Apply the Denoise photo action from an OpenAI tool call.",
+    "loop": "product-cleanup",
+    "tags": [
+      "openai",
+      "photo-action",
+      "denoise"
+    ],
+    "steps": [
+      {
+        "type": "apply-photo-action",
+        "action": "denoise"
+      }
+    ]
+  }
+}

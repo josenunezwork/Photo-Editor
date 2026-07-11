@@ -78,3 +78,17 @@ export function persistRecentCommands(ids: readonly string[]): void {
     // Best effort only: command execution should never fail because command history could not persist.
   }
 }
+
+export function clearRecentCommands(): void {
+  const storage = browserStorage();
+
+  if (!storage) {
+    return;
+  }
+
+  try {
+    storage.removeItem(RECENT_COMMANDS_STORAGE_KEY);
+  } catch {
+    // Best effort only: clearing recents should never interrupt palette use.
+  }
+}

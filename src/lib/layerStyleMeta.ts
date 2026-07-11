@@ -19,6 +19,30 @@ export interface LayerStyleSearchEmptyState {
   title: string;
 }
 
+export interface LayerStylePresetSaveMeta {
+  ariaLabel: string;
+  disabled: boolean;
+  tooltip: string;
+}
+
+export interface LayerStylePresetSearchEmptyState {
+  actionLabel: string;
+  body: string;
+  title: string;
+}
+
+export interface LayerStylePresetSearchPreset {
+  label: string;
+  styles: readonly { type: LayerStyleType }[];
+}
+
+export interface LayerStyleStackToggleMeta {
+  active: boolean;
+  ariaLabel: string;
+  nextEnabled: boolean;
+  tooltip: string;
+}
+
 export const LAYER_STYLE_LABELS: Record<LayerStyleType, string> = {
   'drop-shadow': 'Drop Shadow',
   'inner-shadow': 'Inner Shadow',
@@ -133,6 +157,32 @@ function matchesStyleOption(option: LayerStyleAddOption, normalizedQuery: string
   return option.keywords.some((keyword) => keyword.toLowerCase().includes(normalizedQuery));
 }
 
+function matchesLayerStylePreset(preset: LayerStylePresetSearchPreset, normalizedQuery: string): boolean {
+  if (preset.label.toLowerCase().includes(normalizedQuery)) {
+    return true;
+  }
+
+  const styleCount = Math.max(0, Math.floor(preset.styles.length));
+  const countTerms = [
+    styleCount.toString(),
+    styleCount.toString() + ' effect',
+    styleCount.toString() + ' effects',
+    'fx',
+    'preset',
+  ];
+
+  if (countTerms.some((term) => term.includes(normalizedQuery))) {
+    return true;
+  }
+
+  return preset.styles.some((style) => {
+    const label = LAYER_STYLE_LABELS[style.type];
+    const terms = [style.type, label];
+
+    return terms.some((term) => term.toLowerCase().includes(normalizedQuery));
+  });
+}
+
 export function layerStyleOpacityPercent(style: LayerStyle): number {
   return Math.round(numberParam(style, 'opacity', 1) * 100);
 }
@@ -207,6 +257,103 @@ export function layerStyleSearchEmptyState(query: string): LayerStyleSearchEmpty
     actionLabel: 'Clear search',
     body: 'No layer effects match "' + trimmed + '". Clear search to show every style effect.',
     title: 'No matching effects',
+  };
+}
+
+function layerStyleCountLabel(count: number): string {
+  return count.toString() + ' layer ' + (count === 1 ? 'effect' : 'effects');
+}
+
+export function layerStylePresetSaveMeta(styleCount: number): LayerStylePresetSaveMeta {
+  const total = Math.max(0, Math.floor(styleCount));
+
+  if (total === 0) {
+    return {
+      ariaLabel: 'Add a layer effect before saving an FX preset',
+      disabled: true,
+      tooltip: 'Add a layer effect before saving a reusable FX preset',
+    };
+  }
+
+  const count = layerStyleCountLabel(total);
+
+  return {
+    ariaLabel: 'Save ' + count + ' as an FX preset',
+    disabled: false,
+    tooltip: 'Save ' + count + ' from this layer as a reusable FX preset',
+  };
+}
+
+export function filterLayerStylePresets<TPreset extends LayerStylePresetSearchPreset>(
+  presets: readonly TPreset[],
+  query: string,
+): TPreset[] {
+  const normalizedQuery = query.trim().toLowerCase();
+
+  if (!normalizedQuery) {
+    return [...presets];
+  }
+
+  return presets.filter((preset) => matchesLayerStylePreset(preset, normalizedQuery));
+}
+
+export function layerStylePresetSearchEmptyState(query: string): LayerStylePresetSearchEmptyState | null {
+  const trimmed = query.trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  return {
+    actionLabel: 'Clear search',
+    body: 'No layer effects presets match "' + trimmed + '". Clear search to show every FX preset.',
+    title: 'No matching FX presets',
+  };
+}
+
+export function layerStyleStackToggleMeta(layerName: string, styleCount: number, enabledStyleCount: number): LayerStyleStackToggleMeta {
+  const total = Math.max(0, Math.floor(styleCount));
+  const enabled = Math.min(total, Math.max(0, Math.floor(enabledStyleCount)));
+  const disabled = total - enabled;
+
+  if (total === 0) {
+    return {
+      active: false,
+      ariaLabel: 'No layer effects to bypass on ' + layerName,
+      nextEnabled: true,
+      tooltip: 'No layer effects to bypass on ' + layerName,
+    };
+  }
+
+  if (enabled === total) {
+    const count = layerStyleCountLabel(total);
+
+    return {
+      active: false,
+      ariaLabel: 'Bypass ' + count + ' on ' + layerName,
+      nextEnabled: false,
+      tooltip: 'Bypass all ' + count + ' on ' + layerName,
+    };
+  }
+
+  if (enabled === 0) {
+    const count = layerStyleCountLabel(total);
+
+    return {
+      active: true,
+      ariaLabel: 'Enable ' + count + ' on ' + layerName,
+      nextEnabled: true,
+      tooltip: 'Enable all ' + count + ' on ' + layerName,
+    };
+  }
+
+  const count = layerStyleCountLabel(disabled);
+
+  return {
+    active: true,
+    ariaLabel: 'Enable ' + count + ' on ' + layerName,
+    nextEnabled: true,
+    tooltip: 'Enable ' + count + ' on ' + layerName,
   };
 }
 

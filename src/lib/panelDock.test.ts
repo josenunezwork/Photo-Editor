@@ -1,11 +1,164 @@
 import { describe, expect, it } from 'vitest';
 
-import { panelDockBadgeMeta, panelDockRestoreLabel, panelDockRestoreTooltip, type PanelDockBadgeInput } from './panelDock';
+import {
+  PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_MAX_WIDTH,
+  PANEL_DOCK_MIN_WIDTH,
+  DEFAULT_PANEL_DOCK_LAYOUT,
+  clampPanelDockWidth,
+  loadPanelDockLayoutPrefs,
+  loadPanelDockWidth,
+  panelDockBadgeMeta,
+  panelDockRestoreLabel,
+  panelDockRestoreTooltip,
+  persistPanelDockLayoutPrefs,
+  persistPanelDockWidth,
+  type PanelDockBadgeInput,
+} from './panelDock';
+
+function createStorageMock(getItem: (key: string) => string | null, setItem: (key: string, value: string) => void): Storage {
+  return {
+    clear: () => undefined,
+    getItem,
+    key: () => null,
+    length: 0,
+    removeItem: () => undefined,
+    setItem,
+  };
+}
+
+function withStorageMock(storage: Storage, run: () => void): void {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: storage,
+  });
+
+  try {
+    run();
+  } finally {
+    if (previous) {
+      Object.defineProperty(globalThis, 'localStorage', previous);
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  }
+}
 
 describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
-    expect(panelDockRestoreTooltip()).toBe('Show Layers, Properties, History, and Color panels');
+    expect(panelDockRestoreTooltip()).toBe('Show Layers, Properties, History, Color, Scopes, and Navigator panels');
+  });
+});
+
+describe('clampPanelDockWidth', () => {
+  it('keeps panel dock widths inside the usable workspace range', () => {
+    expect(clampPanelDockWidth(PANEL_DOCK_MIN_WIDTH - 100)).toBe(PANEL_DOCK_MIN_WIDTH);
+    expect(clampPanelDockWidth(PANEL_DOCK_MAX_WIDTH + 100)).toBe(PANEL_DOCK_MAX_WIDTH);
+    expect(clampPanelDockWidth(319.6)).toBe(320);
+    expect(clampPanelDockWidth(Number.NaN)).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+  });
+});
+
+describe('panel dock width storage', () => {
+  it('loads a clamped saved panel width and falls back safely', () => {
+    withStorageMock(createStorageMock(() => '360', () => undefined), () => {
+      expect(loadPanelDockWidth()).toBe(360);
+    });
+    withStorageMock(createStorageMock(() => '900', () => undefined), () => {
+      expect(loadPanelDockWidth()).toBe(PANEL_DOCK_MAX_WIDTH);
+    });
+    withStorageMock(createStorageMock(() => 'not a number', () => undefined), () => {
+      expect(loadPanelDockWidth()).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+    });
+  });
+
+  it('persists the clamped panel width when storage is available', () => {
+    const writes: string[] = [];
+
+    withStorageMock(
+      createStorageMock(
+        () => null,
+        (_key: string, value: string) => {
+          writes.push(value);
+        },
+      ),
+      () => persistPanelDockWidth(999),
+    );
+
+    expect(writes).toEqual([PANEL_DOCK_MAX_WIDTH.toString()]);
+  });
+});
+
+describe('panel dock layout storage', () => {
+  it('loads saved panel visibility and collapse state with defaults for missing panels', () => {
+    const stored = {
+      collapsedPanels: {
+        color: true,
+        layers: true,
+        navigator: false,
+      },
+      showPanels: false,
+    };
+
+    withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs()).toEqual({
+        collapsedPanels: {
+          ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels,
+          color: true,
+          layers: true,
+          navigator: false,
+        },
+        showPanels: false,
+      });
+    });
+  });
+
+  it('falls back to the default layout for malformed saved layout data', () => {
+    withStorageMock(createStorageMock(() => '{bad json', () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs()).toEqual(DEFAULT_PANEL_DOCK_LAYOUT);
+    });
+    withStorageMock(createStorageMock(() => JSON.stringify({ collapsedPanels: { layers: 'yes' }, showPanels: 'no' }), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs()).toEqual(DEFAULT_PANEL_DOCK_LAYOUT);
+    });
+  });
+
+  it('persists sanitized panel layout preferences', () => {
+    const writes: string[] = [];
+
+    withStorageMock(
+      createStorageMock(
+        () => null,
+        (_key: string, value: string) => {
+          writes.push(value);
+        },
+      ),
+      () => persistPanelDockLayoutPrefs({
+        collapsedPanels: {
+          color: true,
+          history: false,
+          layers: true,
+          navigator: false,
+          properties: true,
+          scopes: false,
+        },
+        showPanels: false,
+      }),
+    );
+
+    expect(JSON.parse(writes[0] ?? '{}')).toEqual({
+      collapsedPanels: {
+        color: true,
+        history: false,
+        layers: true,
+        navigator: false,
+        properties: true,
+        scopes: false,
+      },
+      showPanels: false,
+    });
   });
 });
 
@@ -14,74 +167,107 @@ describe('panelDockBadgeMeta', () => {
     activeLayerName: 'Retouch',
     effectCount: 2,
     hasDocument: true,
+    historyMemoryPercentLabel: '38%',
     historyRedoCount: 1,
     historyUndoCount: 3,
+    hiddenLayerCount: 1,
     layerCount: 5,
+    navigatorCoverageLabel: '42%',
     recentColorCount: 4,
     savedColorCount: 8,
+    styleCount: 1,
+    visibleLayerCount: 4,
   };
 
   it('summarizes layer count and no-document state', () => {
     expect(panelDockBadgeMeta('layers', baseInput)).toEqual({
-      ariaLabel: '5 layers in the document',
+      ariaLabel: '5 layers in the document; 4 visible layers, 1 hidden layer',
       label: '5',
-      tooltip: '5 layers in the document',
+      tone: 'active',
+      tooltip: '5 layers in the document; 4 visible layers, 1 hidden layer',
     });
-    expect(panelDockBadgeMeta('layers', { ...baseInput, hasDocument: false, layerCount: 0 })).toEqual({
+    expect(panelDockBadgeMeta('layers', { ...baseInput, hasDocument: false, hiddenLayerCount: 0, layerCount: 0, visibleLayerCount: 0 })).toEqual({
       ariaLabel: 'No document open',
       label: '0',
+      tone: 'muted',
       tooltip: 'No document open',
     });
   });
 
   it('summarizes the active layer effect stack', () => {
     expect(panelDockBadgeMeta('properties', baseInput)).toEqual({
+      ariaLabel: '2 live effects and 1 layer style on Retouch',
+      label: '3 fx',
+      tone: 'active',
+      tooltip: '2 live effects and 1 layer style on Retouch',
+    });
+    expect(panelDockBadgeMeta('properties', { ...baseInput, styleCount: 0 })).toEqual({
       ariaLabel: '2 live effects on Retouch',
       label: '2 fx',
+      tone: 'active',
       tooltip: '2 live effects on Retouch',
     });
-    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerName: null, effectCount: 0 })).toEqual({
+    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerName: null, effectCount: 0, styleCount: 0 })).toEqual({
       ariaLabel: 'No active layer',
       label: '0 fx',
+      tone: 'muted',
       tooltip: 'No active layer selected',
     });
   });
 
   it('summarizes history and color panel counts', () => {
     expect(panelDockBadgeMeta('history', baseInput)).toEqual({
+      ariaLabel: '3 undo states and 1 redo state, history memory 38%',
+      label: '3/1',
+      tone: 'active',
+      tooltip: '3 undo states and 1 redo state; history memory 38%',
+    });
+    expect(panelDockBadgeMeta('history', { ...baseInput, historyMemoryPercentLabel: null })).toEqual({
       ariaLabel: '3 undo states and 1 redo state',
       label: '3/1',
+      tone: 'active',
       tooltip: '3 undo states and 1 redo state',
     });
     expect(panelDockBadgeMeta('color', baseInput)).toEqual({
       ariaLabel: '8 saved colors and 4 recent colors',
-      label: '8',
+      label: '8/4',
+      tone: 'active',
       tooltip: '8 saved colors and 4 recent colors',
     });
   });
 
   it('summarizes the scopes panel availability', () => {
     expect(panelDockBadgeMeta('scopes', baseInput)).toEqual({
-      ariaLabel: 'Live scopes for the composite',
-      label: 'RGB',
-      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+      ariaLabel: '3 live scopes for the composite',
+      label: '3',
+      tone: 'neutral',
+      tooltip: '3 live scopes: waveform, RGB parade, and vectorscope',
     });
     expect(panelDockBadgeMeta('scopes', { ...baseInput, hasDocument: false })).toEqual({
       ariaLabel: 'No document open',
       label: '—',
-      tooltip: 'Waveform, RGB parade, and vectorscope of the composite',
+      tone: 'muted',
+      tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
     });
   });
 
   it('summarizes the navigator panel availability', () => {
     expect(panelDockBadgeMeta('navigator', baseInput)).toEqual({
+      ariaLabel: 'Navigate the document from a minimap, visible coverage 42%',
+      label: '42%',
+      tone: 'neutral',
+      tooltip: 'Minimap of the composite; visible coverage 42%; click or drag to recenter the view',
+    });
+    expect(panelDockBadgeMeta('navigator', { ...baseInput, navigatorCoverageLabel: 'No coverage' })).toEqual({
       ariaLabel: 'Navigate the document from a minimap',
       label: 'Map',
+      tone: 'neutral',
       tooltip: 'Minimap of the composite; click or drag to recenter the view',
     });
     expect(panelDockBadgeMeta('navigator', { ...baseInput, hasDocument: false })).toEqual({
       ariaLabel: 'No document open',
       label: '—',
+      tone: 'muted',
       tooltip: 'Minimap of the composite; click or drag to recenter the view',
     });
   });

@@ -21,7 +21,7 @@ export function iconButtonClassName({
   size?: IconButtonSize;
 }): string {
   return clsx(
-    'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow] duration-150 ease-pro hover:bg-hover hover:text-primary active:bg-active disabled:cursor-not-allowed disabled:opacity-40',
+    'focus-ring inline-grid shrink-0 place-items-center rounded border border-transparent text-secondary transition-[background,border,color,box-shadow,transform] duration-150 ease-pro hover:bg-hover hover:text-primary active:scale-95 active:bg-active disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100',
     active && 'border-accent-muted bg-active text-primary shadow-[inset_2px_0_0_var(--accent)]',
     size === 'sm' ? 'h-7 w-7' : 'h-9 w-9',
     className,

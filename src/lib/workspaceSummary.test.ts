@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+
+import { PANEL_DOCK_DEFAULT_WIDTH, type PanelDockPanelId } from './panelDock';
+import { workspaceSummaryPayload, type WorkspaceSummaryInput } from './workspaceSummary';
+
+const defaultCollapsedPanels: Record<PanelDockPanelId, boolean> = {
+  layers: false,
+  properties: false,
+  history: false,
+  color: false,
+  scopes: true,
+  navigator: true,
+};
+
+function makeInput(overrides: Partial<WorkspaceSummaryInput> = {}): WorkspaceSummaryInput {
+  return {
+    collapsedPanels: defaultCollapsedPanels,
+    panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
+    showPanels: true,
+    showPixelGrid: false,
+    showRulers: true,
+    showPerfHud: false,
+    ...overrides,
+  };
+}
+
+describe('workspaceSummaryPayload', () => {
+  it('formats the default workspace layout for handoff notes', () => {
+    expect(workspaceSummaryPayload(makeInput())).toEqual({
+      successMessage: 'Copied workspace summary.',
+      text: [
+        'Workspace summary',
+        'Panel dock: Shown',
+        'Panel width: 288 px',
+        'Expanded panels: Layers, Properties, History, Color',
+        'Collapsed panels: Scopes, Navigator',
+        'Focused panel: None',
+        'Reset drift: None',
+        'Rulers: On',
+        'Pixel grid: Off',
+        'Performance HUD: Hidden',
+      ].join('\n'),
+    });
+  });
+
+  it('calls out customized workspace chrome and panel width', () => {
+    const payload = workspaceSummaryPayload(makeInput({
+      collapsedPanels: {
+        layers: true,
+        properties: true,
+        history: true,
+        color: true,
+        scopes: false,
+        navigator: false,
+      },
+      panelWidth: 352,
+      showPanels: false,
+      showPixelGrid: true,
+      showRulers: false,
+      showPerfHud: true,
+    }));
+
+    expect(payload.text).toBe([
+      'Workspace summary',
+      'Panel dock: Hidden',
+      'Panel width: 352 px (default 288 px)',
+      'Expanded panels: Scopes, Navigator',
+      'Collapsed panels: Layers, Properties, History, Color',
+      'Focused panel: None',
+      'Reset drift: show dock; restore width; expand Layers, Properties, History, Color; collapse Scopes, Navigator; show rulers; hide pixel grid; hide performance HUD',
+      'Rulers: Off',
+      'Pixel grid: On',
+      'Performance HUD: Shown',
+    ].join('\n'));
+  });
+
+  it('keeps all-expanded and all-collapsed panel lists explicit', () => {
+    expect(workspaceSummaryPayload(makeInput({
+      collapsedPanels: {
+        layers: false,
+        properties: false,
+        history: false,
+        color: false,
+        scopes: false,
+        navigator: false,
+      },
+    })).text).toContain('Collapsed panels: None');
+
+    expect(workspaceSummaryPayload(makeInput({
+      collapsedPanels: {
+        layers: true,
+        properties: true,
+        history: true,
+        color: true,
+        scopes: true,
+        navigator: true,
+      },
+    })).text).toContain('Expanded panels: None');
+  });
+
+  it('calls out the single focused dock panel when visible', () => {
+    const payload = workspaceSummaryPayload(makeInput({
+      collapsedPanels: {
+        layers: true,
+        properties: false,
+        history: true,
+        color: true,
+        scopes: true,
+        navigator: true,
+      },
+    }));
+
+    expect(payload.text).toContain('Expanded panels: Properties');
+    expect(payload.text).toContain('Focused panel: Properties');
+    expect(workspaceSummaryPayload(makeInput({ showPanels: false })).text).toContain('Focused panel: None');
+  });
+});

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   colorChannelInputMeta,
+  colorCssTokenCopyLabel,
+  colorCssTokenText,
   colorHexCopyLabel,
   colorHexInputMeta,
   colorHexPasteLabel,
@@ -126,7 +128,15 @@ describe('toolbar color labels', () => {
   it('builds target-aware HEX copy and paste labels', () => {
     expect(colorHexCopyLabel('foreground', '#abc')).toBe('Copy foreground HEX #AABBCC');
     expect(colorHexCopyLabel('background', 'not-a-color')).toBe('Copy background HEX color');
-    expect(colorHexPasteLabel('background')).toBe('Paste HEX color to background');
+    expect(colorHexPasteLabel('background')).toBe('Paste HEX/CSS color to background');
+  });
+
+  it('builds target-aware CSS token copy labels and text', () => {
+    expect(colorCssTokenCopyLabel('foreground', '#abc')).toBe('Copy foreground CSS token --gimpshop-foreground: #AABBCC');
+    expect(colorCssTokenCopyLabel('background', 'not-a-color')).toBe('Copy background CSS token');
+    expect(colorCssTokenText('foreground', '#abc')).toBe('--gimpshop-foreground: #AABBCC;');
+    expect(colorCssTokenText('background', '123456')).toBe('--gimpshop-background: #123456;');
+    expect(colorCssTokenText('background', 'not-a-color')).toBeNull();
   });
 
   it('summarizes swap and reset shortcuts with current HEX context', () => {
