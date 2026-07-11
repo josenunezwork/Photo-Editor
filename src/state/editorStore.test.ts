@@ -1084,14 +1084,17 @@ describe('editorStore experience mode', () => {
 
   it('toggles modes and keeps Reset Workspace mode-neutral', () => {
     useEditorStore.getState().setExperienceMode('essentials');
+    useEditorStore.getState().setActiveEssentialPanel('color');
     useEditorStore.getState().toggleExperienceMode();
     expect(useEditorStore.getState().experienceMode).toBe('pro');
 
     useEditorStore.getState().resetWorkspace();
     expect(useEditorStore.getState().experienceMode).toBe('pro');
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('color');
 
     useEditorStore.getState().toggleExperienceMode();
     expect(useEditorStore.getState().experienceMode).toBe('essentials');
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('color');
   });
 });
 
@@ -1136,39 +1139,29 @@ describe('editorStore.setAllPanelsCollapsed', () => {
     });
   });
 
-  it('changes only visible core panels in Essentials', () => {
+  it('leaves the preserved Pro accordion snapshot untouched in Essentials', () => {
     useEditorStore.setState({
+      activeEssentialPanel: 'color',
       collapsedPanels: {
         layers: false,
-        properties: false,
+        properties: true,
         history: false,
-        color: false,
+        color: true,
         scopes: false,
-        navigator: false,
+        navigator: true,
       },
     });
     useEditorStore.getState().setExperienceMode('essentials');
+    const proAccordionSnapshot = useEditorStore.getState().collapsedPanels;
 
     useEditorStore.getState().setAllPanelsCollapsed(true);
 
-    expect(useEditorStore.getState().collapsedPanels).toEqual({
-      layers: true,
-      properties: true,
-      history: true,
-      color: true,
-      scopes: false,
-      navigator: false,
-    });
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('color');
 
     useEditorStore.getState().resetWorkspace();
-    expect(useEditorStore.getState().collapsedPanels).toEqual({
-      layers: false,
-      properties: false,
-      history: false,
-      color: false,
-      scopes: false,
-      navigator: false,
-    });
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('layers');
   });
 });
 
@@ -1189,34 +1182,50 @@ describe('editorStore.focusPanel', () => {
     });
   });
 
-  it('focuses among visible panels without mutating hidden Pro panels', () => {
+  it('selects an Essentials tab without mutating the Pro accordion snapshot', () => {
     useEditorStore.setState({
+      activeEssentialPanel: 'layers',
       collapsedPanels: {
         layers: false,
-        properties: false,
+        properties: true,
         history: false,
-        color: false,
+        color: true,
         scopes: false,
         navigator: true,
       },
     });
     useEditorStore.getState().setExperienceMode('essentials');
+    const proAccordionSnapshot = useEditorStore.getState().collapsedPanels;
 
     useEditorStore.getState().focusPanel('history');
 
-    expect(useEditorStore.getState().collapsedPanels).toEqual({
-      layers: true,
-      properties: true,
-      history: false,
-      color: true,
-      scopes: false,
-      navigator: true,
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('history');
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
+    expect(JSON.parse(localStorage.getItem('gimpshop:panelDockLayout') ?? '{}')).toMatchObject({
+      activeEssentialPanel: 'history',
+      collapsedPanels: proAccordionSnapshot,
     });
 
-    const focusedCoreState = useEditorStore.getState().collapsedPanels;
     useEditorStore.getState().focusPanel('scopes');
     useEditorStore.getState().togglePanel('navigator');
-    expect(useEditorStore.getState().collapsedPanels).toBe(focusedCoreState);
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('history');
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
+  });
+
+  it('uses core panel toggle commands as Focus Dock selection in Essentials', () => {
+    useEditorStore.setState({ activeEssentialPanel: 'layers' });
+    useEditorStore.getState().setExperienceMode('essentials');
+    const proAccordionSnapshot = useEditorStore.getState().collapsedPanels;
+
+    useEditorStore.getState().togglePanel('properties');
+
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
+
+    const selectedState = useEditorStore.getState();
+    selectedState.togglePanel('properties');
+    expect(useEditorStore.getState().activeEssentialPanel).toBe('properties');
+    expect(useEditorStore.getState().collapsedPanels).toBe(proAccordionSnapshot);
   });
 });
 

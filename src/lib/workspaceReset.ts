@@ -1,7 +1,9 @@
 import type { ExperienceMode } from './experienceMode';
 import {
+  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   PANEL_DOCK_DEFAULT_WIDTH,
+  type EssentialPanelDockPanelId,
   visiblePanelDockPanelIds,
   type PanelDockPanelId,
 } from './panelDock';
@@ -9,6 +11,7 @@ import {
 export type WorkspacePanelId = PanelDockPanelId;
 
 export interface WorkspaceResetState {
+  activeEssentialPanel?: EssentialPanelDockPanelId;
   collapsedPanels: Record<WorkspacePanelId, boolean>;
   experienceMode?: ExperienceMode;
   panelWidth: number;
@@ -34,6 +37,7 @@ export interface WorkspaceResetSummary {
   restoresRulers: boolean;
   restoresGuides: boolean;
   restoresGuideSnapping: boolean;
+  restoresEssentialPanel: boolean;
   title: string;
 }
 
@@ -69,17 +73,22 @@ function panelCountLabel(count: number): string {
 }
 
 export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceResetSummary | null {
+  const isEssentials = state.experienceMode === 'essentials';
   const visiblePanels = new Set(
     state.experienceMode ? visiblePanelDockPanelIds(state.experienceMode) : PANEL_ORDER,
   );
-  const collapsedPanelLabels = PANEL_ORDER
-    .filter((panel) => visiblePanels.has(panel))
-    .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
-    .map((panel) => PANEL_LABELS[panel]);
-  const expandedPanelLabels = PANEL_ORDER
-    .filter((panel) => visiblePanels.has(panel))
-    .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
-    .map((panel) => PANEL_LABELS[panel]);
+  const collapsedPanelLabels = isEssentials
+    ? []
+    : PANEL_ORDER
+      .filter((panel) => visiblePanels.has(panel))
+      .filter((panel) => state.collapsedPanels[panel] && !DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
+      .map((panel) => PANEL_LABELS[panel]);
+  const expandedPanelLabels = isEssentials
+    ? []
+    : PANEL_ORDER
+      .filter((panel) => visiblePanels.has(panel))
+      .filter((panel) => !state.collapsedPanels[panel] && DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels[panel])
+      .map((panel) => PANEL_LABELS[panel]);
   const restoresPanelDock = !state.showPanels;
   const restoresPanelWidth = state.panelWidth !== PANEL_DOCK_DEFAULT_WIDTH;
   const restoresRulers = !state.showRulers;
@@ -87,6 +96,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const restoresGuideSnapping = state.snapToGuides === false;
   const restoresPixelGrid = state.showPixelGrid;
   const restoresPerfHud = state.showPerfHud;
+  const restoresEssentialPanel = isEssentials &&
+    (state.activeEssentialPanel ?? DEFAULT_ACTIVE_ESSENTIAL_PANEL) !== DEFAULT_ACTIVE_ESSENTIAL_PANEL;
 
   if (
     collapsedPanelLabels.length === 0 &&
@@ -97,7 +108,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     !restoresGuides &&
     !restoresGuideSnapping &&
     !restoresPixelGrid &&
-    !restoresPerfHud
+    !restoresPerfHud &&
+    !restoresEssentialPanel
   ) {
     return null;
   }
@@ -107,6 +119,7 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresPanelWidth ? 'restore panel width to ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px' : null,
     collapsedPanelLabels.length > 0 ? 'expand ' + panelCountLabel(collapsedPanelLabels.length) + ' (' + formatList(collapsedPanelLabels) + ')' : null,
     expandedPanelLabels.length > 0 ? 'collapse ' + panelCountLabel(expandedPanelLabels.length) + ' (' + formatList(expandedPanelLabels) + ')' : null,
+    restoresEssentialPanel ? 'open Layers in the Essentials dock' : null,
     restoresRulers ? 'show rulers' : null,
     restoresGuides ? 'show guides' : null,
     restoresGuideSnapping ? 'enable guide snapping' : null,
@@ -131,6 +144,7 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresRulers,
     restoresGuides,
     restoresGuideSnapping,
+    restoresEssentialPanel,
     title: 'Reset Workspace',
   };
 }

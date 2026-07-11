@@ -1,8 +1,16 @@
-import { PANEL_DOCK_DEFAULT_WIDTH, visiblePanelDockPanelIds, type PanelDockPanelId } from './panelDock';
+import {
+  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
+  PANEL_DOCK_DEFAULT_WIDTH,
+  essentialPanelDockPanelLabel,
+  visiblePanelDockPanelIds,
+  type EssentialPanelDockPanelId,
+  type PanelDockPanelId,
+} from './panelDock';
 import { experienceModeOption, type ExperienceMode } from './experienceMode';
 import { workspaceResetSummary } from './workspaceReset';
 
 export interface WorkspaceSummaryInput {
+  activeEssentialPanel?: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
   experienceMode: ExperienceMode;
   panelWidth: number;
@@ -64,6 +72,7 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
     resetSummary.restoresPanelWidth ? 'restore width' : null,
     resetSummary.collapsedPanelLabels.length > 0 ? 'expand ' + formatPanelList(resetSummary.collapsedPanelLabels) : null,
     resetSummary.expandedPanelLabels.length > 0 ? 'collapse ' + formatPanelList(resetSummary.expandedPanelLabels) : null,
+    resetSummary.restoresEssentialPanel ? 'open Layers in Focus Dock' : null,
     resetSummary.restoresRulers ? 'show rulers' : null,
     resetSummary.restoresGuides ? 'show guides' : null,
     resetSummary.restoresGuideSnapping ? 'enable guide snapping' : null,
@@ -84,6 +93,18 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
     .map((panel) => PANEL_LABELS[panel]);
   const focusedPanel = input.showPanels && expandedPanels.length === 1 ? expandedPanels[0] : null;
 
+  const panelStateLines = input.experienceMode === 'essentials'
+    ? [
+      'Focus Dock panel: ' + essentialPanelDockPanelLabel(
+        input.activeEssentialPanel ?? DEFAULT_ACTIVE_ESSENTIAL_PANEL,
+      ),
+    ]
+    : [
+      'Expanded panels: ' + formatPanelList(expandedPanels),
+      'Collapsed panels: ' + formatPanelList(collapsedPanels),
+      'Focused panel: ' + (focusedPanel ?? 'None'),
+    ];
+
   return {
     successMessage: 'Copied workspace summary.',
     text: [
@@ -91,9 +112,7 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
       'Experience: ' + experienceModeOption(input.experienceMode).label,
       'Panel dock: ' + visibilityLabel(input.showPanels),
       'Panel width: ' + formatPanelWidth(input.panelWidth),
-      'Expanded panels: ' + formatPanelList(expandedPanels),
-      'Collapsed panels: ' + formatPanelList(collapsedPanels),
-      'Focused panel: ' + (focusedPanel ?? 'None'),
+      ...panelStateLines,
       'Reset drift: ' + resetDriftLabel(input),
       'Rulers: ' + toggleLabel(input.showRulers),
       'Guides: ' + toggleLabel(input.showGuides ?? true),

@@ -4,10 +4,13 @@ import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
+  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_IDS,
   clampPanelDockWidth,
+  essentialPanelDockPanelLabel,
+  isEssentialPanelDockPanelId,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
   panelDockBadgeMeta,
@@ -53,7 +56,7 @@ describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
     expect(panelDockRestoreTooltip()).toBe('Show Layers, Properties, History, Color, Scopes, and Navigator panels');
-    expect(panelDockRestoreTooltip('essentials')).toBe('Show Layers, Properties, History, and Color panels');
+    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Adjust, History, and Color');
   });
 });
 
@@ -71,6 +74,28 @@ describe('mode-visible panel ids', () => {
       'navigator',
     ]);
   });
+
+  it('recognizes only the four Essentials panel ids', () => {
+    for (const panel of ESSENTIAL_PANEL_DOCK_PANEL_IDS) {
+      expect(isEssentialPanelDockPanelId(panel)).toBe(true);
+    }
+
+    expect(isEssentialPanelDockPanelId('scopes')).toBe(false);
+    expect(isEssentialPanelDockPanelId('navigator')).toBe(false);
+    expect(isEssentialPanelDockPanelId(null)).toBe(false);
+  });
+});
+
+describe('Essentials panel context', () => {
+  it('provides compact, stable labels for the focused dock selector', () => {
+    expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
+      'Layers',
+      'Adjust',
+      'History',
+      'Color',
+    ]);
+  });
+
 });
 
 describe('clampPanelDockWidth', () => {
@@ -125,6 +150,7 @@ describe('panel dock layout storage', () => {
 
     withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
       expect(loadPanelDockLayoutPrefs()).toEqual({
+        activeEssentialPanel: DEFAULT_ACTIVE_ESSENTIAL_PANEL,
         collapsedPanels: {
           ...DEFAULT_PANEL_DOCK_LAYOUT.collapsedPanels,
           color: true,
@@ -145,6 +171,53 @@ describe('panel dock layout storage', () => {
     });
   });
 
+  it('loads a valid active Essentials panel independently from Pro collapse state', () => {
+    const stored = {
+      activeEssentialPanel: 'color',
+      collapsedPanels: {
+        color: true,
+        history: false,
+        layers: false,
+        navigator: false,
+        properties: false,
+        scopes: false,
+      },
+      showPanels: true,
+    };
+
+    withStorageMock(createStorageMock(() => JSON.stringify(stored), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs()).toEqual(stored);
+    });
+  });
+
+  it('migrates a legacy single-focused core panel and defaults ambiguous or invalid values safely', () => {
+    const legacyFocused = {
+      collapsedPanels: {
+        color: true,
+        history: false,
+        layers: true,
+        properties: true,
+      },
+      showPanels: true,
+    };
+
+    withStorageMock(createStorageMock(() => JSON.stringify(legacyFocused), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs().activeEssentialPanel).toBe('history');
+    });
+    withStorageMock(createStorageMock(() => JSON.stringify({
+      ...legacyFocused,
+      collapsedPanels: { ...legacyFocused.collapsedPanels, layers: false },
+    }), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs().activeEssentialPanel).toBe(DEFAULT_ACTIVE_ESSENTIAL_PANEL);
+    });
+    withStorageMock(createStorageMock(() => JSON.stringify({
+      ...legacyFocused,
+      activeEssentialPanel: 'scopes',
+    }), () => undefined), () => {
+      expect(loadPanelDockLayoutPrefs().activeEssentialPanel).toBe(DEFAULT_ACTIVE_ESSENTIAL_PANEL);
+    });
+  });
+
   it('persists sanitized panel layout preferences', () => {
     const writes: string[] = [];
 
@@ -156,6 +229,7 @@ describe('panel dock layout storage', () => {
         },
       ),
       () => persistPanelDockLayoutPrefs({
+        activeEssentialPanel: 'properties',
         collapsedPanels: {
           color: true,
           history: false,
@@ -169,6 +243,7 @@ describe('panel dock layout storage', () => {
     );
 
     expect(JSON.parse(writes[0] ?? '{}')).toEqual({
+      activeEssentialPanel: 'properties',
       collapsedPanels: {
         color: true,
         history: false,

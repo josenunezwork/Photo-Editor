@@ -49,6 +49,16 @@ describe('workspaceSummaryPayload', () => {
     });
   });
 
+  it('keeps Pro panel reporting independent from the remembered Essentials tab', () => {
+    const payload = workspaceSummaryPayload(makeInput({ activeEssentialPanel: 'color' }));
+
+    expect(payload.text).toContain('Expanded panels: Layers, Properties, History, Color');
+    expect(payload.text).toContain('Collapsed panels: Scopes, Navigator');
+    expect(payload.text).toContain('Focused panel: None');
+    expect(payload.text).not.toContain('Focus Dock panel:');
+    expect(payload.text).toContain('Reset drift: None');
+  });
+
   it('calls out customized workspace chrome and panel width', () => {
     const payload = workspaceSummaryPayload(makeInput({
       collapsedPanels: {
@@ -91,8 +101,9 @@ describe('workspaceSummaryPayload', () => {
     expect(payload.text).toContain('Guide snapping: Off');
   });
 
-  it('reports only disclosed panel state in Essentials', () => {
+  it('reports the selected Essentials Focus Dock panel without exposing preserved Pro accordion state', () => {
     const payload = workspaceSummaryPayload(makeInput({
+      activeEssentialPanel: 'history',
       experienceMode: 'essentials',
       collapsedPanels: {
         layers: false,
@@ -105,11 +116,20 @@ describe('workspaceSummaryPayload', () => {
     }));
 
     expect(payload.text).toContain('Experience: Essentials');
-    expect(payload.text).toContain('Expanded panels: Layers, History, Color');
-    expect(payload.text).toContain('Collapsed panels: Properties');
-    expect(payload.text).toContain('Reset drift: expand Properties');
+    expect(payload.text).toContain('Focus Dock panel: History');
+    expect(payload.text).toContain('Reset drift: open Layers in Focus Dock');
+    expect(payload.text).not.toContain('Expanded panels:');
+    expect(payload.text).not.toContain('Collapsed panels:');
+    expect(payload.text).not.toContain('Focused panel:');
     expect(payload.text).not.toContain('Scopes');
     expect(payload.text).not.toContain('Navigator');
+  });
+
+  it('defaults legacy Essentials summaries to the Layers Focus Dock tab', () => {
+    const payload = workspaceSummaryPayload(makeInput({ experienceMode: 'essentials' }));
+
+    expect(payload.text).toContain('Focus Dock panel: Layers');
+    expect(payload.text).toContain('Reset drift: None');
   });
 
   it('keeps all-expanded and all-collapsed panel lists explicit', () => {

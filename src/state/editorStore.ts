@@ -19,14 +19,17 @@ import {
 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import {
+  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
   PANEL_DOCK_DEFAULT_WIDTH,
   clampPanelDockWidth,
+  isEssentialPanelDockPanelId,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
   visiblePanelDockPanelIds,
+  type EssentialPanelDockPanelId,
   type PanelDockPanelId,
 } from '@/lib/panelDock';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -473,8 +476,12 @@ function focusedPanelState(
   return next;
 }
 
-function persistPanelLayout(collapsedPanels: Record<PanelId, boolean>, showPanels: boolean): void {
-  persistPanelDockLayoutPrefs({ collapsedPanels, showPanels });
+function persistPanelLayout(
+  activeEssentialPanel: EssentialPanelDockPanelId,
+  collapsedPanels: Record<PanelId, boolean>,
+  showPanels: boolean,
+): void {
+  persistPanelDockLayoutPrefs({ activeEssentialPanel, collapsedPanels, showPanels });
 }
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
@@ -1304,6 +1311,7 @@ interface EditorState {
   recentColors: string[];
   savedColors: string[];
   toolOptions: ToolOptionsState;
+  activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
   panelWidth: number;
   showRulers: boolean;
@@ -1348,6 +1356,7 @@ interface EditorState {
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
+  setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;
   setPanelWidth: (width: number) => void;
@@ -1640,6 +1649,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     recentColors: [],
     savedColors: loadSavedColors(),
     toolOptions: DEFAULT_TOOL_OPTIONS,
+    activeEssentialPanel: panelDockLayout.activeEssentialPanel,
     collapsedPanels: { ...panelDockLayout.collapsedPanels },
     panelWidth: loadPanelDockWidth(),
     showRulers: true,
@@ -1806,16 +1816,44 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...options,
         },
       })),
+    setActiveEssentialPanel: (panel) =>
+      set((state) => {
+        if (panel === state.activeEssentialPanel) {
+          return {};
+        }
+
+        persistPanelLayout(panel, state.collapsedPanels, state.showPanels);
+        return { activeEssentialPanel: panel };
+      }),
     setAllPanelsCollapsed: (collapsed) =>
       set((state) => {
+        if (state.experienceMode === 'essentials') {
+          return {};
+        }
+
         const collapsedPanels = panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed);
-        persistPanelLayout(collapsedPanels, state.showPanels);
+        persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
 
         return { collapsedPanels };
       }),
     focusPanel: (panel) => set((state) => {
+      if (state.experienceMode === 'essentials') {
+        if (!isEssentialPanelDockPanelId(panel)) {
+          return {};
+        }
+
+        const activeEssentialPanel = panel;
+
+        if (activeEssentialPanel === state.activeEssentialPanel) {
+          return {};
+        }
+
+        persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels);
+        return { activeEssentialPanel };
+      }
+
       const collapsedPanels = focusedPanelState(state.collapsedPanels, state.experienceMode, panel);
-      persistPanelLayout(collapsedPanels, state.showPanels);
+      persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
 
       return { collapsedPanels };
     }),
@@ -1836,11 +1874,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return {};
         }
 
+        if (state.experienceMode === 'essentials') {
+          if (!isEssentialPanelDockPanelId(panel)) {
+            return {};
+          }
+
+          const activeEssentialPanel = panel;
+
+          if (activeEssentialPanel === state.activeEssentialPanel) {
+            return {};
+          }
+
+          persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels);
+          return { activeEssentialPanel };
+        }
+
         const collapsedPanels = {
           ...state.collapsedPanels,
           [panel]: !state.collapsedPanels[panel],
         };
-        persistPanelLayout(collapsedPanels, state.showPanels);
+        persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
 
         return { collapsedPanels };
       }),
@@ -1850,7 +1903,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
     togglePanels: () => set((state) => {
       const showPanels = !state.showPanels;
-      persistPanelLayout(state.collapsedPanels, showPanels);
+      persistPanelLayout(state.activeEssentialPanel, state.collapsedPanels, showPanels);
 
       return { showPanels };
     }),
@@ -1858,16 +1911,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
     toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
     setZenMode: (zenMode) => set({ zenMode }),
     resetWorkspace: () => set((state) => {
-      const collapsedPanels = { ...state.collapsedPanels };
+      const collapsedPanels = state.experienceMode === 'pro'
+        ? { ...state.collapsedPanels }
+        : state.collapsedPanels;
+      const activeEssentialPanel = state.experienceMode === 'essentials'
+        ? DEFAULT_ACTIVE_ESSENTIAL_PANEL
+        : state.activeEssentialPanel;
 
-      for (const panel of visiblePanelDockPanelIds(state.experienceMode)) {
-        collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel];
+      if (state.experienceMode === 'pro') {
+        for (const panel of visiblePanelDockPanelIds(state.experienceMode)) {
+          collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel];
+        }
       }
 
       persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH);
-      persistPanelLayout(collapsedPanels, true);
+      persistPanelLayout(activeEssentialPanel, collapsedPanels, true);
 
       return {
+        activeEssentialPanel,
         collapsedPanels,
         panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
         showRulers: true,

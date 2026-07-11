@@ -177,7 +177,7 @@ function PropertiesEmptyActionIcon({ kind }: { kind: PropertiesPanelEmptyAction[
   return <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />;
 }
 
-export function PropertiesPanel() {
+export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
@@ -274,7 +274,7 @@ export function PropertiesPanel() {
   }, [activeOpType, addPopoverOpen]);
 
   useEffect(() => {
-    if (!activeLayer || !bridge) {
+    if (!active || !activeLayer || !bridge) {
       setHistogram(null);
       return;
     }
@@ -284,7 +284,7 @@ export function PropertiesPanel() {
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [activeLayer, bridge, document?.revision]);
+  }, [active, activeLayer, bridge, document?.revision]);
 
   const runEmptyStateAction = (kind: PropertiesPanelEmptyAction['kind']) => {
     if (kind === 'open-file') {
