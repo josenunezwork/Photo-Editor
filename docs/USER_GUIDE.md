@@ -22,12 +22,13 @@ marks the document dirty, or converts a file. Controls that are not directly sho
 reachable through their shortcuts, menus, the command palette, or automation. Asking Essentials to show
 or focus Scopes or Navigator switches to Pro and opens the requested panel.
 
-Use the labeled **Essentials** or **Pro** control in the top bar to switch immediately. The same choices
-appear under View as **Use Essentials Workspace** and **Use Pro Workspace**, and under Edit > Preferences
-in **Workspace experience**. The choice is saved locally on this device and is not embedded in project
-files. A browser profile with confidently empty GIMPshop storage starts in Essentials; an existing profile
-without a saved workspace choice starts in Pro so its previously visible surface is preserved. Invalid or
-inaccessible browser storage also falls back to Pro.
+Use the **Essentials** or **Pro** control in the top bar to switch immediately. Its current mode stays labeled
+at normal desktop widths; on narrower workspaces it compacts to the same sparkle or sliders icon with an
+explicit tooltip and accessible name. The same choices appear under View as **Use Essentials Workspace** and
+**Use Pro Workspace**, and under Edit > Preferences in **Workspace experience**. The choice is saved locally
+on this device and is not embedded in project files. A browser profile with confidently empty GIMPshop
+storage starts in Essentials; an existing profile without a saved workspace choice starts in Pro so its
+previously visible surface is preserved. Invalid or inaccessible browser storage also falls back to Pro.
 
 ## Starting A Document
 

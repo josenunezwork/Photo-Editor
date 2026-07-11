@@ -4499,6 +4499,19 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   transitions, command-center/Pro/Crop/Zen gating, selection/zoom-HUD geometry, collapse/context-change/command-center
   focus continuity, canonical history execution, clean console, and documentation/diff hygiene.
 
+## PT64 — Workspace-mode toggle discoverability  ✅
+
+- Kept the existing persisted **Essentials / Pro** experience model instead of introducing a duplicate Normal/Pro
+  preference. Both choices remain presentation modes over the same document, renderer, history, shortcuts, command
+  catalog, automation bridge, and project format; searches for normal, simple, beginner, and easy still resolve to
+  **Use Essentials Workspace**.
+- Made the current mode label visible in the top bar from 1120 px upward, including the standard 1200 px desktop
+  workspace where the previous `xl` breakpoint left only an easy-to-miss icon. Narrow and mobile layouts retain the
+  compact icon, tooltip, and explicit accessible name without spending scarce header width.
+- Verified the existing persisted setting and mode-neutral document contract with focused tests, plus responsive
+  browser checks at 1200×760, 820×700, and 360×640 for label disclosure, compact fallback, switching, and control
+  reachability without body-level horizontal scrolling.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
