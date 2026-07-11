@@ -3013,9 +3013,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     setLayerBlendMode: (layerId, blendMode) => {
-      runDocumentCommand('Change blend mode', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, blendMode })),
-      );
+      runDocumentCommand('Change blend mode', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (
+          !layer
+          || layer.type === 'adjustment'
+          || layer.blendMode === blendMode
+          || (blendMode === 'pass-through' && layer.type !== 'group')
+        ) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, blendMode }));
+      });
     },
     selectEffect: (nodeId) => set({ selectedEffectId: nodeId }),
     addEffectToActiveLayer: (type) => {

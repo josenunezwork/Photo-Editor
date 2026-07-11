@@ -2590,7 +2590,7 @@ export function MenuBar() {
         open={handoffFallbackText !== null}
         text={handoffFallbackText ?? ''}
       />
-      <header className="flex h-topbar items-center border-b border-strong bg-app">
+      <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
         <div className="flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3">
           <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-4 w-4" />
@@ -2599,7 +2599,10 @@ export function MenuBar() {
             <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
         </div>
-        <nav className="flex h-full items-center px-1" aria-label="Application menus">
+        <nav
+          aria-label="Application menus"
+          className="flex h-full min-w-0 flex-1 items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {menusWithDisabledReasons.map((menu) => (
             <Dropdown
               items={menu.items}
@@ -2615,7 +2618,7 @@ export function MenuBar() {
             />
           ))}
         </nav>
-        <div className="ml-auto flex h-full items-center">
+        <div className="ml-auto flex h-full shrink-0 items-center">
           <Tooltip
             content={(
               <span className="block max-w-[230px]">

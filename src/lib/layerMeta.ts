@@ -34,7 +34,7 @@ type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerVisibilityMeta = Pick<Layer, 'name' | 'visible'>;
 type LayerMaskTargetMeta = Pick<Layer, 'maskEnabled' | 'name'>;
 type LayerFooterTargetMeta = Pick<Layer, 'hasMask' | 'name'>;
-type LayerHeaderControlTargetMeta = Pick<Layer, 'name'>;
+type LayerHeaderControlTargetMeta = Pick<Layer, 'name' | 'type'>;
 type LayerLockTargetMeta = Pick<Layer, 'locked' | 'name'>;
 
 export type LayerListEmptyStateKind = 'create-stack' | 'clear-filters' | 'no-document';
@@ -530,9 +530,16 @@ export function layerPanelHeaderControlMeta(
   }
 
   if (control === 'blend-mode') {
+    if (activeLayer.type === 'adjustment') {
+      return {
+        ariaLabel: 'Blend mode unavailable for adjustment layer ' + activeLayer.name,
+        tooltip: 'Adjustment layers use Normal blending. Use layer or effect opacity to control intensity.',
+      };
+    }
+
     return {
       ariaLabel: 'Blend mode for layer ' + activeLayer.name,
-      tooltip: 'Set blend mode for ' + activeLayer.name,
+      tooltip: 'Preview blend modes for ' + activeLayer.name + ' (hover or arrow keys · Enter/Space applies · Esc cancels)',
     };
   }
 

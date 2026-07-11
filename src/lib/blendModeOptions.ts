@@ -12,6 +12,12 @@ export interface BlendModeOptionGroup {
 }
 
 function includeModeForLayerType(modeId: string, layerType: LayerType | null): boolean {
+  if (layerType === 'adjustment') {
+    // Adjustment layers currently mix their effected backdrop at layer
+    // opacity; the compositor does not apply raster/group blend math here.
+    return modeId === 'normal';
+  }
+
   return layerType === 'group' || modeId !== 'pass-through';
 }
 

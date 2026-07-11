@@ -972,14 +972,24 @@ export function LayersPanel() {
         <div className="min-w-0">
           <Select
             className="w-full"
-            disabled={!activeLayer}
+            disabled={!activeLayer || activeLayer.type === 'adjustment'}
             groups={blendGroups}
+            key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer')}
             label={blendControlMeta.ariaLabel}
             onChange={(value) => {
-              if (activeLayer) {
+              if (activeLayer && value !== activeLayer.blendMode) {
                 setLayerBlendMode(activeLayer.id, value as BlendMode);
               }
             }}
+            preview={activeLayer && activeLayer.type !== 'adjustment' && actions
+              ? {
+                  description: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
+                  onChange: (value) => actions.previewLayerBlendMode(
+                    activeLayer.id,
+                    value as BlendMode | null,
+                  ),
+                }
+              : undefined}
             tooltip={blendControlMeta.tooltip}
             value={activeLayer?.blendMode ?? 'normal'}
           />

@@ -34,6 +34,23 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
 
+Blend-mode exploration is deliberately outside that mutation path. `src/lib/layerBlendPreview.ts` validates a
+document/layer/mode candidate and derives a shallow render-only `Document`; `CanvasView` keeps that metadata in a ref
+and passes the derived document only to the on-screen compositor frame. Every distinct candidate receives a unique
+safe negative revision (`-2`, `-3`, ...) so both the composite cache and isolated-group effect cache recompute, while
+`-1` remains reserved for `Compositor.invalidate()`. The canonical Zustand document never changes until Select's
+`onValueChange` calls `setLayerBlendMode`, so hover/focus cannot enter history, dirty state, recovery, serialization,
+export, snapshots, scopes, handoff copy, or automation status. Closing the menu or changing the document/active layer
+clears the ref and redraws the canonical positive revision. Adjustment layers are excluded because their compositor
+path mixes the effected backdrop at opacity and does not apply raster/group blend math.
+
+The shared Radix `Select` keeps live preview opt-in. A preview-enabled control associates explicit instructions with
+its trigger, announces the focused candidate, keeps the canonical item checkmark intact, and renders a viewport-bounded
+scroll region with Radix scroll controls for long lists. Combobox/listbox/option descendants are treated as global
+shortcut boundaries by `isEditableTarget`, so Arrow navigation cannot also nudge the canvas layer. The top-level shell
+uses shrinkable, overflow-contained grid rows; on very narrow screens the application-menu nav becomes a horizontal
+scroll strip while the workspace and command controls remain fixed.
+
 When adding a new mutating feature:
 
 1. Add precise model types if needed.

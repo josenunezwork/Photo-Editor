@@ -317,6 +317,13 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
 }
 
 export function parseProjectBlendMode(layerType: LayerType, value: unknown): BlendMode {
+  // Adjustment layers are rendered as an opacity mix of the effected
+  // backdrop. Normalize legacy/malformed project metadata instead of showing
+  // a blend mode the compositor does not apply.
+  if (layerType === 'adjustment') {
+    return 'normal';
+  }
+
   if (typeof value !== 'string' || !PROJECT_BLEND_MODE_IDS.has(value as BlendMode)) {
     return 'normal';
   }

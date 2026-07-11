@@ -30,4 +30,9 @@ describe('blendModeOptionGroupsForLayerType', () => {
     expect(ids).toContain('multiply');
     expect(ids).toContain('legacy-normal');
   });
+
+  it('exposes only the compositor-supported Normal mode for adjustment layers', () => {
+    expect(optionIds('adjustment')).toEqual(['normal']);
+    expect(groupLabels('adjustment')).toEqual(['Normal']);
+  });
 });

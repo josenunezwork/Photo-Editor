@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import type { ExportFormat } from '@/lib/export/encode';
+import type { BlendMode } from '@/model/types';
 import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
@@ -94,6 +95,7 @@ export interface CanvasActions {
   equalizeImage: () => Promise<CanvasActionOutcome>;
   matchColorToBelow: () => Promise<CanvasActionOutcome>;
   extractImagePalette: () => Promise<CanvasActionOutcome>;
+  previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
   cropToSelection: () => void;
   stampVisible: () => void;
   flattenImage: () => void;

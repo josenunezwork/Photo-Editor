@@ -1,13 +1,25 @@
-import type { ReactNode } from 'react';
+import {
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { clsx } from 'clsx';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp } from 'lucide-react';
 
 import { Tooltip } from './Tooltip';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
+  selectPreviewAllowsFocus,
+  selectPreviewAnnouncement,
+  selectPreviewDescription,
+  selectPreviewFooterLabel,
   type SelectMetaOption,
   type SelectMetaOptionGroup,
 } from './selectMeta';
@@ -15,6 +27,11 @@ import {
 export interface SelectOption extends SelectMetaOption {}
 
 export interface SelectOptionGroup extends SelectMetaOptionGroup {}
+
+export interface SelectPreviewConfig {
+  description: string;
+  onChange: (value: string | null) => void;
+}
 
 interface SelectProps {
   value: string;
@@ -25,6 +42,7 @@ interface SelectProps {
   disabled?: boolean;
   disabledTooltip?: ReactNode;
   onChange?: (value: string) => void;
+  preview?: SelectPreviewConfig;
   tooltip?: ReactNode;
   tooltipSide?: 'top' | 'right' | 'bottom' | 'left';
 }
@@ -38,9 +56,130 @@ export function Select({
   disabled = false,
   disabledTooltip,
   onChange,
+  preview,
   tooltip,
   tooltipSide = 'bottom',
 }: SelectProps) {
+  const previewEnabled = preview !== undefined;
+  const previewDescriptionId = useId();
+  const [previewValue, setPreviewValue] = useState<string | null>(null);
+  const previewValueRef = useRef<string | null>(null);
+  const previewCallbackRef = useRef<SelectPreviewConfig['onChange'] | null>(
+    preview?.onChange ?? null,
+  );
+  const activePreviewCallbackRef = useRef<
+    SelectPreviewConfig['onChange'] | null
+  >(null);
+  const previewEnabledRef = useRef(previewEnabled);
+  const disabledRef = useRef(disabled);
+  const inputModalityRef = useRef<
+    ReactPointerEvent['pointerType'] | 'keyboard' | null
+  >(null);
+
+  previewEnabledRef.current = previewEnabled;
+  disabledRef.current = disabled;
+
+  if (preview) {
+    previewCallbackRef.current = preview.onChange;
+  }
+
+  const clearPreview = useCallback(() => {
+    if (previewValueRef.current === null) {
+      return;
+    }
+
+    const activeCallback = activePreviewCallbackRef.current;
+    previewValueRef.current = null;
+    activePreviewCallbackRef.current = null;
+    setPreviewValue(null);
+    activeCallback?.(null);
+  }, []);
+
+  const previewFocusedValue = useCallback((nextValue: string) => {
+    if (
+      !previewEnabledRef.current ||
+      disabledRef.current ||
+      !selectPreviewAllowsFocus(inputModalityRef.current)
+    ) {
+      return;
+    }
+
+    const nextCallback = previewCallbackRef.current;
+
+    if (!nextCallback) {
+      return;
+    }
+
+    if (
+      previewValueRef.current === nextValue &&
+      activePreviewCallbackRef.current === nextCallback
+    ) {
+      return;
+    }
+
+    if (
+      previewValueRef.current !== null &&
+      activePreviewCallbackRef.current &&
+      activePreviewCallbackRef.current !== nextCallback
+    ) {
+      activePreviewCallbackRef.current(null);
+    }
+
+    previewValueRef.current = nextValue;
+    activePreviewCallbackRef.current = nextCallback;
+    setPreviewValue(nextValue);
+    nextCallback(nextValue);
+  }, []);
+
+  const recordPointerModality = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      inputModalityRef.current = event.pointerType;
+    },
+    [],
+  );
+
+  const recordKeyboardModality = useCallback(() => {
+    inputModalityRef.current = 'keyboard';
+  }, []);
+
+  const handleOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        clearPreview();
+        inputModalityRef.current = null;
+      }
+    },
+    [clearPreview],
+  );
+
+  const handleValueChange = useCallback(
+    (nextValue: string) => {
+      clearPreview();
+      onChange?.(nextValue);
+    },
+    [clearPreview, onChange],
+  );
+
+  useEffect(() => {
+    if (!previewEnabled || disabled) {
+      clearPreview();
+    }
+  }, [clearPreview, disabled, previewEnabled]);
+
+  useEffect(
+    () => () => {
+      if (previewValueRef.current === null) {
+        return;
+      }
+
+      const activeCallback = activePreviewCallbackRef.current;
+      previewValueRef.current = null;
+      activePreviewCallbackRef.current = null;
+      activeCallback?.(null);
+    },
+    [],
+  );
+
   const hasGroups = groups.length > 0;
   const triggerClassName = clsx(
     'focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input data-[placeholder]:text-muted',
@@ -48,31 +187,49 @@ export function Select({
     className,
   );
   const disabledTooltipContent = disabledTooltip ?? tooltip;
+  const accessiblePreviewDescription = previewEnabled
+    ? selectPreviewDescription(preview.description)
+    : undefined;
+  const previewDescription = previewEnabled ? (
+    <span className="sr-only" id={previewDescriptionId}>
+      {accessiblePreviewDescription}
+    </span>
+  ) : null;
 
   if (disabled && disabledTooltipContent) {
     const displayLabel = selectDisplayLabel(value, options, groups);
 
     return (
-      <Tooltip content={disabledTooltipContent} side={tooltipSide}>
-        <span
-          aria-disabled="true"
-          aria-label={selectDisabledTriggerLabel(label, displayLabel)}
-          className={triggerClassName}
-          role="button"
-          tabIndex={0}
-        >
-          <span className="min-w-0 truncate">{displayLabel}</span>
-          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-        </span>
-      </Tooltip>
+      <>
+        {previewDescription}
+        <Tooltip content={disabledTooltipContent} side={tooltipSide}>
+          <span
+            aria-describedby={previewEnabled ? previewDescriptionId : undefined}
+            aria-disabled="true"
+            aria-label={selectDisabledTriggerLabel(label, displayLabel)}
+            className={triggerClassName}
+            role="button"
+            tabIndex={0}
+          >
+            <span className="min-w-0 truncate">{displayLabel}</span>
+            <ChevronDown
+              aria-hidden="true"
+              className="h-3.5 w-3.5 shrink-0 text-muted"
+            />
+          </span>
+        </Tooltip>
+      </>
     );
   }
 
   const trigger = (
     <SelectPrimitive.Trigger
+      aria-describedby={previewEnabled ? previewDescriptionId : undefined}
       aria-label={label}
       className={triggerClassName}
       disabled={disabled}
+      onKeyDownCapture={previewEnabled ? recordKeyboardModality : undefined}
+      onPointerDownCapture={previewEnabled ? recordPointerModality : undefined}
     >
       <SelectPrimitive.Value />
       <SelectPrimitive.Icon asChild>
@@ -81,40 +238,107 @@ export function Select({
     </SelectPrimitive.Trigger>
   );
 
+  const previewFooterLabel = previewEnabled
+    ? selectPreviewFooterLabel(previewValue, value, options, groups)
+    : '';
+  const previewAnnouncement = previewEnabled
+    ? selectPreviewAnnouncement(previewValue, value, options, groups)
+    : '';
+
   return (
-    <SelectPrimitive.Root disabled={disabled} onValueChange={disabled ? undefined : onChange} value={value}>
-      {tooltip ? <Tooltip content={tooltip} side={tooltipSide}>{trigger}</Tooltip> : trigger}
-      <SelectPrimitive.Portal>
-        <SelectPrimitive.Content
-          className="z-50 min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
-          position="popper"
-          sideOffset={4}
-        >
-          <SelectPrimitive.Viewport>
-            {hasGroups
-              ? groups.map((group, groupIndex) => (
-                  <SelectPrimitive.Group key={group.label}>
-                    {groupIndex > 0 ? <SelectPrimitive.Separator className="my-1 h-px bg-border" /> : null}
-                    <SelectPrimitive.Label className="px-2 py-1 text-[10px] uppercase tracking-normal text-muted">
-                      {group.label}
-                    </SelectPrimitive.Label>
-                    {group.options.map((option) => (
-                      <SelectItem key={option.value} option={option} />
-                    ))}
-                  </SelectPrimitive.Group>
-                ))
-              : options.map((option) => <SelectItem key={option.value} option={option} />)}
-          </SelectPrimitive.Viewport>
-        </SelectPrimitive.Content>
-      </SelectPrimitive.Portal>
-    </SelectPrimitive.Root>
+    <>
+      {previewDescription}
+      <SelectPrimitive.Root
+        disabled={disabled}
+        onOpenChange={previewEnabled ? handleOpenChange : undefined}
+        onValueChange={
+          disabled ? undefined : previewEnabled ? handleValueChange : onChange
+        }
+        value={value}
+      >
+        {tooltip ? (
+          <Tooltip content={tooltip} side={tooltipSide}>
+            {trigger}
+          </Tooltip>
+        ) : (
+          trigger
+        )}
+        <SelectPrimitive.Portal>
+          <SelectPrimitive.Content
+            className="z-50 flex max-h-[var(--radix-select-content-available-height)] min-w-[8rem] origin-[var(--radix-select-content-transform-origin)] flex-col overflow-hidden rounded border border-border bg-panel-raised py-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            onKeyDownCapture={
+              previewEnabled ? recordKeyboardModality : undefined
+            }
+            onPointerDownCapture={
+              previewEnabled ? recordPointerModality : undefined
+            }
+            onPointerMoveCapture={
+              previewEnabled ? recordPointerModality : undefined
+            }
+            position="popper"
+            sideOffset={4}
+          >
+            <SelectPrimitive.ScrollUpButton className="flex h-6 shrink-0 items-center justify-center border-b border-border bg-panel-raised text-muted">
+              <ChevronUp aria-hidden="true" className="h-3.5 w-3.5" />
+            </SelectPrimitive.ScrollUpButton>
+            <SelectPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto">
+              {hasGroups
+                ? groups.map((group, groupIndex) => (
+                    <SelectPrimitive.Group key={group.label}>
+                      {groupIndex > 0 ? (
+                        <SelectPrimitive.Separator className="my-1 h-px bg-border" />
+                      ) : null}
+                      <SelectPrimitive.Label className="px-2 py-1 text-[10px] uppercase tracking-normal text-muted">
+                        {group.label}
+                      </SelectPrimitive.Label>
+                      {group.options.map((option) => (
+                        <SelectItem
+                          key={option.value}
+                          onFocus={
+                            previewEnabled ? previewFocusedValue : undefined
+                          }
+                          option={option}
+                        />
+                      ))}
+                    </SelectPrimitive.Group>
+                  ))
+                : options.map((option) => (
+                    <SelectItem
+                      key={option.value}
+                      onFocus={previewEnabled ? previewFocusedValue : undefined}
+                      option={option}
+                    />
+                ))}
+            </SelectPrimitive.Viewport>
+            <SelectPrimitive.ScrollDownButton className="flex h-6 shrink-0 items-center justify-center border-t border-border bg-panel-raised text-muted">
+              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+            </SelectPrimitive.ScrollDownButton>
+            {previewEnabled ? (
+              <div className="pointer-events-none shrink-0 border-t border-border px-2 py-1.5 text-[10px] text-muted">
+                <span aria-hidden="true">{previewFooterLabel}</span>
+                <span aria-atomic="true" aria-live="polite" className="sr-only">
+                  {previewAnnouncement}
+                </span>
+              </div>
+            ) : null}
+          </SelectPrimitive.Content>
+        </SelectPrimitive.Portal>
+      </SelectPrimitive.Root>
+    </>
   );
 }
 
-function SelectItem({ option }: { option: SelectOption }) {
+function SelectItem({
+  onFocus,
+  option,
+}: {
+  onFocus?: (value: string) => void;
+  option: SelectOption;
+}) {
   return (
     <SelectPrimitive.Item
       className="focus-ring relative flex h-7 cursor-default select-none items-center rounded-sm px-7 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+      onFocus={onFocus ? () => onFocus(option.value) : undefined}
       value={option.value}
     >
       <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex items-center">

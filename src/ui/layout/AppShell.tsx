@@ -57,7 +57,7 @@ export function AppShell() {
             </div>
             {zenMode ? null : <ToolOptionsBar />}
             <main
-              className="relative grid min-h-0 border-y border-strong"
+              className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
               style={{
                 gridTemplateColumns: zenMode
                   ? 'minmax(0, 1fr)'
