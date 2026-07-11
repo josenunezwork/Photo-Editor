@@ -1,3 +1,5 @@
+import type { ExperienceMode } from './experienceMode';
+
 export function panelDockRestoreLabel(): string {
   return 'Show panels';
 }
@@ -13,7 +15,21 @@ const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
 
-const PANEL_DOCK_PANEL_IDS: PanelDockPanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator'];
+export const ESSENTIAL_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
+  'layers',
+  'properties',
+  'history',
+  'color',
+];
+export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator'];
+export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
+  ...ESSENTIAL_PANEL_DOCK_PANEL_IDS,
+  ...PRO_ONLY_PANEL_DOCK_PANEL_IDS,
+];
+
+export function visiblePanelDockPanelIds(mode: ExperienceMode): readonly PanelDockPanelId[] {
+  return mode === 'essentials' ? ESSENTIAL_PANEL_DOCK_PANEL_IDS : PANEL_DOCK_PANEL_IDS;
+}
 
 export interface PanelDockLayoutPrefs {
   collapsedPanels: Record<PanelDockPanelId, boolean>;
@@ -115,8 +131,10 @@ export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
   }
 }
 
-export function panelDockRestoreTooltip(): string {
-  return 'Show Layers, Properties, History, Color, Scopes, and Navigator panels';
+export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
+  return mode === 'essentials'
+    ? 'Show Layers, Properties, History, and Color panels'
+    : 'Show Layers, Properties, History, Color, Scopes, and Navigator panels';
 }
 
 export interface PanelDockBadgeInput {

@@ -1118,6 +1118,7 @@ export function CanvasView() {
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const themeMode = useEditorStore((state) => state.appearance.theme);
+  const experienceMode = useEditorStore((state) => state.experienceMode);
   const viewport = useEditorStore((state) => state.viewport);
   const canvasSize = useEditorStore((state) => state.canvasSize);
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -1174,6 +1175,7 @@ export function CanvasView() {
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
   const [recoverySession, setRecoverySession] = useState<StoredSession | null>(null);
+  const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
   const recoveryCheckedRef = useRef(false);
   const currentZoomPercent = formatZoomPercent(viewport.zoom);
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
@@ -5688,32 +5690,74 @@ export function CanvasView() {
                   <span className="mt-1 block text-[11px] text-muted">{emptyOpenMeta.subtitle}</span>
                 </button>
               </Tooltip>
-              <Tooltip content={emptyPasteMeta.tooltip} side="top">
+              {experienceMode === 'pro' ? (
+                <>
+                  <Tooltip content={emptyPasteMeta.tooltip} side="top">
+                    <button
+                      aria-label={emptyPasteMeta.ariaLabel}
+                      className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+                      onClick={() => void pasteImageFromClipboard()}
+                      type="button"
+                    >
+                      <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+                      <span className="block text-[13px] font-medium text-primary">{emptyPasteMeta.label}</span>
+                      <span className="mt-1 block text-[11px] text-muted">{emptyPasteMeta.subtitle}</span>
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={emptySampleMeta.tooltip} side="top">
+                    <button
+                      aria-label={emptySampleMeta.ariaLabel}
+                      className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+                      onClick={() => void createSample()}
+                      type="button"
+                    >
+                      <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+                      <span className="block text-[13px] font-medium text-primary">{emptySampleMeta.label}</span>
+                      <span className="mt-1 block text-[11px] text-muted">{emptySampleMeta.subtitle}</span>
+                    </button>
+                  </Tooltip>
+                </>
+              ) : null}
+            </div>
+            {experienceMode === 'essentials' ? (
+              <div className="grid grid-cols-2 gap-2 border-t border-border px-4 py-2.5">
                 <button
                   aria-label={emptyPasteMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => void pasteImageFromClipboard()}
                   type="button"
                 >
-                  <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{emptyPasteMeta.label}</span>
-                  <span className="mt-1 block text-[11px] text-muted">{emptyPasteMeta.subtitle}</span>
+                  <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+                  <span className="truncate">Paste from clipboard</span>
                 </button>
-              </Tooltip>
-              <Tooltip content={emptySampleMeta.tooltip} side="top">
                 <button
                   aria-label={emptySampleMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                   onClick={() => void createSample()}
                   type="button"
                 >
-                  <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{emptySampleMeta.label}</span>
-                  <span className="mt-1 block text-[11px] text-muted">{emptySampleMeta.subtitle}</span>
+                  <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+                  <span className="truncate">Explore the guided sample</span>
                 </button>
-              </Tooltip>
-            </div>
-            <div className="border-t border-border px-4 py-2.5">
+              </div>
+            ) : null}
+            {experienceMode === 'essentials' ? (
+              <button
+                aria-controls="empty-start-more-options"
+                aria-expanded={showMoreStartOptions}
+                className="focus-ring flex w-full items-center justify-between border-t border-border px-4 py-2.5 text-left text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={() => setShowMoreStartOptions((visible) => !visible)}
+                type="button"
+              >
+                <span>More starting options</span>
+                <span className="text-[10px] text-muted">{showMoreStartOptions ? 'Hide' : 'Presets and sample tours'}</span>
+              </button>
+            ) : null}
+            <div
+              className={experienceMode === 'essentials' && !showMoreStartOptions ? 'hidden' : undefined}
+              id="empty-start-more-options"
+            >
+                <div className="border-t border-border px-4 py-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Sample tour</div>
                 <div className="text-[10px] text-muted">Opens editable</div>
@@ -5749,8 +5793,8 @@ export function CanvasView() {
                   </div>
                 ))}
               </div>
-            </div>
-            <div className="border-t border-border px-4 py-2.5">
+                </div>
+                <div className="border-t border-border px-4 py-2.5">
               <div className="mb-2 flex items-center justify-between">
                 <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
                 <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
@@ -5774,6 +5818,7 @@ export function CanvasView() {
                   );
                 })}
               </div>
+                </div>
             </div>
             {recentPreview.length > 0 ? (
               <div className="border-t border-border px-4 py-3">

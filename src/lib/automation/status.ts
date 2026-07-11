@@ -3,6 +3,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
+import type { ExperienceMode } from '@/lib/experienceMode';
 
 export interface AutomationStatusViewport {
   panX: number;
@@ -39,6 +40,7 @@ export interface AutomationEditorStatusInput {
   customRecipeCount: number;
   dirty: boolean;
   document: Document | null;
+  experienceMode: ExperienceMode;
   foregroundColor: string;
   history: HistoryState;
   savedProjectName: string | null;
@@ -55,6 +57,7 @@ export interface AutomationEditorStatus {
     background: string;
     foreground: string;
   };
+  experienceMode: ExperienceMode;
   document: {
     dpi: number;
     height: number;
@@ -148,6 +151,7 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
       background: input.backgroundColor,
       foreground: input.foregroundColor,
     },
+    experienceMode: input.experienceMode,
     document: document
       ? {
           dpi: document.dpi,

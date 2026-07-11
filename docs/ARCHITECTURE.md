@@ -29,7 +29,7 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 - The current Document.
 - Tool options and active tool.
-- Active edit target, panels, rulers, guide visibility/snapping, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
+- Active edit target, workspace experience, panels, rulers, guide visibility/snapping, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
 - A LayerResourceBridge supplied by the canvas implementation.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
@@ -121,6 +121,37 @@ The React UI lives under src/ui/.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
 
 UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.
+
+### Workspace experience disclosure
+
+`src/lib/experienceMode.ts` defines the `essentials | pro` presentation preference. It is deliberately
+outside the Document model: changing it must not create a history command, mark a document dirty, alter
+pixels, change file compatibility, or grant/revoke any capability. `main.tsx` resolves the saved choice
+and applies `data-experience` to the root before React renders; `editorStore.ts` exposes the current value
+and small set/toggle actions. The choice is stored in localStorage as `gimpshop:experienceMode`.
+
+Startup resolution is conservative:
+
+- A valid explicit value wins.
+- Confidently empty GIMPshop storage starts in Essentials and persists that choice.
+- Existing `gimpshop:` or `gimpshop.` state without a mode key migrates to Pro, preserving the previously
+  visible full editor surface.
+- Malformed, unreadable, unenumerable, or unwritable storage falls back to Pro.
+
+Disclosure is implemented at the UI edges. Toolbar keeps a focused direct-tool set plus a More-tools menu
+in Essentials; PanelDock keeps Layers, Properties, History, and Color visible while Pro also renders
+Automation, Scopes, and Navigator; StatusBar swaps between contextual guidance and full diagnostics; and
+CanvasView progressively reveals empty-document presets and sample tours. MenuBar owns the top-bar switch,
+View commands, and Preferences cards. Panel width and collapsed state remain one shared workspace state;
+there are no independent per-mode panel-layout snapshots. Bulk collapse, focus, and reset actions operate
+only on the panels disclosed by the current experience, so Essentials does not silently rewrite hidden
+Scopes or Navigator state that will become visible after a later switch to Pro.
+
+The shared command and automation surfaces must not be filtered by workspace experience. Menu commands,
+shortcuts, command-palette entries, semantic command ids, and `AutomationBridge` stay registered and mounted
+in both modes. A command that targets a Pro-only Scopes or Navigator panel may switch to Pro before revealing
+it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
+context. Native `.gimpshop` serialization does not include the preference.
 
 ## Tooling And Interaction
 

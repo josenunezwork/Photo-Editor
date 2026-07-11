@@ -1026,6 +1026,7 @@ describe('editorStore tool options', () => {
 
 describe('editorStore.resetWorkspace', () => {
   it('restores the default visible workspace chrome', () => {
+    useEditorStore.getState().setExperienceMode('pro');
     useEditorStore.getState().resetWorkspace();
     useEditorStore.getState().setPanelWidth(360);
     useEditorStore.getState().togglePanel('layers');
@@ -1059,6 +1060,41 @@ describe('editorStore.resetWorkspace', () => {
   });
 });
 
+describe('editorStore experience mode', () => {
+  it('switches disclosure without changing editing state', () => {
+    useEditorStore.getState().newDocument(120, 80, 'transparent');
+    useEditorStore.getState().setActiveTool('liquify');
+    useEditorStore.getState().setViewport({ panX: 12, panY: -8, zoom: 1.5 });
+    useEditorStore.getState().setExperienceMode('essentials');
+    const before = useEditorStore.getState();
+
+    before.setExperienceMode('pro');
+    const after = useEditorStore.getState();
+
+    expect(after.experienceMode).toBe('pro');
+    expect(localStorage.getItem('gimpshop:experienceMode')).toBe('pro');
+    expect(after.document).toBe(before.document);
+    expect(after.history).toBe(before.history);
+    expect(after.dirty).toBe(before.dirty);
+    expect(after.activeTool).toBe('liquify');
+    expect(after.viewport).toBe(before.viewport);
+    expect(after.foregroundColor).toBe(before.foregroundColor);
+    expect(after.backgroundColor).toBe(before.backgroundColor);
+  });
+
+  it('toggles modes and keeps Reset Workspace mode-neutral', () => {
+    useEditorStore.getState().setExperienceMode('essentials');
+    useEditorStore.getState().toggleExperienceMode();
+    expect(useEditorStore.getState().experienceMode).toBe('pro');
+
+    useEditorStore.getState().resetWorkspace();
+    expect(useEditorStore.getState().experienceMode).toBe('pro');
+
+    useEditorStore.getState().toggleExperienceMode();
+    expect(useEditorStore.getState().experienceMode).toBe('essentials');
+  });
+});
+
 describe('editorStore.setPanelWidth', () => {
   it('clamps the panel dock width to the supported range', () => {
     useEditorStore.getState().setPanelWidth(320);
@@ -1074,6 +1110,7 @@ describe('editorStore.setPanelWidth', () => {
 
 describe('editorStore.setAllPanelsCollapsed', () => {
   it('collapses and expands every dock panel together', () => {
+    useEditorStore.getState().setExperienceMode('pro');
     useEditorStore.getState().resetWorkspace();
 
     useEditorStore.getState().setAllPanelsCollapsed(true);
@@ -1098,10 +1135,46 @@ describe('editorStore.setAllPanelsCollapsed', () => {
       navigator: false,
     });
   });
+
+  it('changes only visible core panels in Essentials', () => {
+    useEditorStore.setState({
+      collapsedPanels: {
+        layers: false,
+        properties: false,
+        history: false,
+        color: false,
+        scopes: false,
+        navigator: false,
+      },
+    });
+    useEditorStore.getState().setExperienceMode('essentials');
+
+    useEditorStore.getState().setAllPanelsCollapsed(true);
+
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: true,
+      properties: true,
+      history: true,
+      color: true,
+      scopes: false,
+      navigator: false,
+    });
+
+    useEditorStore.getState().resetWorkspace();
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: false,
+      properties: false,
+      history: false,
+      color: false,
+      scopes: false,
+      navigator: false,
+    });
+  });
 });
 
 describe('editorStore.focusPanel', () => {
   it('expands the requested panel and collapses the rest', () => {
+    useEditorStore.getState().setExperienceMode('pro');
     useEditorStore.getState().setAllPanelsCollapsed(false);
 
     useEditorStore.getState().focusPanel('navigator');
@@ -1114,6 +1187,36 @@ describe('editorStore.focusPanel', () => {
       scopes: true,
       navigator: false,
     });
+  });
+
+  it('focuses among visible panels without mutating hidden Pro panels', () => {
+    useEditorStore.setState({
+      collapsedPanels: {
+        layers: false,
+        properties: false,
+        history: false,
+        color: false,
+        scopes: false,
+        navigator: true,
+      },
+    });
+    useEditorStore.getState().setExperienceMode('essentials');
+
+    useEditorStore.getState().focusPanel('history');
+
+    expect(useEditorStore.getState().collapsedPanels).toEqual({
+      layers: true,
+      properties: true,
+      history: false,
+      color: true,
+      scopes: false,
+      navigator: true,
+    });
+
+    const focusedCoreState = useEditorStore.getState().collapsedPanels;
+    useEditorStore.getState().focusPanel('scopes');
+    useEditorStore.getState().togglePanel('navigator');
+    expect(useEditorStore.getState().collapsedPanels).toBe(focusedCoreState);
   });
 });
 

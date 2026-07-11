@@ -2,6 +2,32 @@
 
 This guide describes the current editor surface from a working user point of view. It is intentionally practical: where to find things, which commands exist, and how common workflows fit together.
 
+## Essentials And Pro Workspaces
+
+GIMPshop Web has two workspace experiences over the same editor:
+
+- **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
+  Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, and Liquify remain available
+  from **More tools** with their normal shortcuts. The dock shows Layers, Properties, History, and Color;
+  the status bar emphasizes a contextual **Next** hint; and the empty canvas initially favors New Canvas
+  and Open File.
+- **Pro** places all tools directly on the toolbar and also shows the Automation, Scopes, and Navigator
+  dock panels, the full diagnostic status bar, and the top-bar editor-handoff control.
+
+This is a presentation and disclosure choice, not a permission or capability level. Both workspaces use
+the same open document, layers, history, renderer, `.gimpshop` format, exports, shortcuts, menus, command
+palette, command ids, and automation bridge. Switching workspace never changes pixels, clears history,
+marks the document dirty, or converts a file. Controls that are not directly shown in Essentials remain
+reachable through their shortcuts, menus, the command palette, or automation. Asking Essentials to show
+or focus Scopes or Navigator switches to Pro and opens the requested panel.
+
+Use the labeled **Essentials** or **Pro** control in the top bar to switch immediately. The same choices
+appear under View as **Use Essentials Workspace** and **Use Pro Workspace**, and under Edit > Preferences
+in **Workspace experience**. The choice is saved locally on this device and is not embedded in project
+files. A browser profile with confidently empty GIMPshop storage starts in Essentials; an existing profile
+without a saved workspace choice starts in Pro so its previously visible surface is preserved. Invalid or
+inaccessible browser storage also falls back to Pro.
+
 ## Starting A Document
 
 Use the File menu to:
@@ -15,18 +41,22 @@ Use the File menu to:
 
 Browser security means recent files can be remembered by name, but real file handles may need to be picked again.
 
-When no document is open, the start panel includes a Sample tour strip. Each tour card opens the layered sample and
-focuses the relevant panel: Editable type and Handoff open Properties, while Live stack opens Layers. The same guided
-paths are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff,
-and from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or
-`handoff css sample`.
+When no document is open, Essentials presents New Canvas and Open File as the two primary choices, with compact Paste
+and guided-sample actions beneath them. Choose **More starting options** to reveal canvas presets and the complete
+Sample tour strip. Pro shows the full start surface immediately. Each tour card opens the layered sample and focuses
+the relevant panel: Editable type and Handoff open Properties, while Live stack opens Layers. The same guided paths
+are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
+from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
 ## AI Edit And Automation
 
-The Automation panel includes an AI Edit block for OpenAI-backed image edits. Paste an OpenAI API key for the current
-browser session, choose a model, write an instruction, optionally choose a PNG/JPEG/WebP source image, and run the edit.
-The key stays in `sessionStorage`; there is no backend. Source images are opened through the same image-import path as
-File > Open before the harness sends the instruction and visible canvas snapshot to OpenAI.
+In Pro, the Automation panel includes an AI Edit block for OpenAI-backed image edits. From Essentials, switch with the
+top-bar workspace control, View > Use Pro Workspace, or Edit > Preferences to expose the panel. The underlying
+automation bridge and command catalog remain available in both workspaces; Essentials only removes the large panel
+from the dock. Paste an OpenAI API key for the current browser session, choose a model, write an instruction,
+optionally choose a PNG/JPEG/WebP source image, and run the edit. The key stays in `sessionStorage`; there is no
+backend. Source images are opened through the same image-import path as File > Open before the harness sends the
+instruction and visible canvas snapshot to OpenAI.
 
 AI Edit writes a compact run summary plus a Markdown report that records the model, mock/live verification state,
 snapshot label, source image name, response ids, tool calls, and mutation proofs. Use Mock Run to send the current
@@ -312,20 +342,26 @@ Destructive operations should appear in history so they can be undone.
 
 ## Workspace And Panels
 
-The right dock contains Layers, Properties, History, Color, Scopes, and Navigator panels. Drag the divider beside the
-dock to resize it, double-click the divider to reset its width, or use arrow keys on the divider for keyboard resizing.
-Panel width and collapsed/expanded state persist locally as workspace preferences.
+The Essentials right dock contains Layers, Properties, History, and Color. Pro adds Automation, Scopes, and Navigator
+after those four core panels. Drag the divider beside the dock to resize it, double-click the divider to reset its
+width, or use arrow keys on the divider for keyboard resizing. Dock width and the store-backed collapsed/expanded
+states persist locally as workspace preferences. Automation starts collapsed and its open state lasts only for the
+current app session. Essentials and Pro do not maintain separate panel-layout snapshots; switching changes which
+panels are disclosed over the shared workspace state.
 
-Use Window > Collapse All Panels or Window > Expand All Panels for quick cleanup. Use Window > Focus Layers Panel,
-Focus Properties Panel, and the other Focus commands to expand one panel and collapse the rest; these commands are
-also searchable from Cmd+K. Window > Copy Workspace Summary exports panel dock visibility, width, expanded/collapsed
-panels, any single-panel focus state, reset drift from the persisted defaults, rulers, pixel grid, and performance HUD
-state for handoff notes. Option-clicking a panel header performs the
+Use Window > Collapse All Panels or Window > Expand All Panels for quick cleanup of the store-backed panels currently
+visible in the chosen workspace; Automation uses its own header toggle. Use Window > Focus Layers Panel, Focus
+Properties Panel, and the other Focus commands to expand one visible panel and collapse the other visible panels; these commands are
+also searchable from Cmd+K. In Essentials, choosing a Scopes or Navigator show/focus command first switches to Pro,
+then reveals the requested panel. Window > Copy Workspace Summary exports the current workspace experience, panel
+dock visibility, width, expanded/collapsed panels, any single-panel focus state, reset drift from the persisted
+defaults, rulers, pixel grid, and performance HUD state for handoff notes. Option-clicking a panel header performs the
 same focus gesture directly in the dock, and searches such as `focused panel handoff` or `reset drift handoff`
 surface the workspace summary.
-Window > Reset Workspace restores the persisted dock defaults, including collapsed Scopes and Navigator panels, and
-hides the Performance HUD; searches such as `restore panel defaults` or `reset performance hud` route to the same
-command.
+Window > Reset Workspace restores the visible workspace defaults and hides the Performance HUD without changing the
+Essentials/Pro choice. In Pro this includes returning Scopes and Navigator to their collapsed defaults; in Essentials,
+their hidden state is preserved. Searches such as `restore panel defaults` or `reset performance hud` route to the
+same command.
 
 **Ruler guides and snapping.** Drag from the top ruler to create a horizontal guide or from the left ruler to create
 a vertical guide. With the Move tool active, drag an existing guide to reposition it; drag it outside the document to
@@ -419,8 +455,9 @@ Shortcuts intentionally do not fire while typing in text fields, number inputs, 
 
 ## Scopes And Performance
 
-The Scopes panel (right dock) reads the composited image live and offers three views; its dock badge shows that
-three live scopes are available when a document is open:
+The Scopes panel is disclosed in the Pro right dock and reads the composited image live. Selecting its show/focus
+command while Essentials is active switches to Pro and reveals it. Its dock badge shows that three live scopes are
+available when a document is open:
 
 - Waveform: luminance per image column, for exposure and contrast.
 - RGB Parade: red, green, and blue waveforms side by side, for color casts and white balance.

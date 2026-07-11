@@ -92,6 +92,29 @@ describe('workspaceResetSummary', () => {
     });
   });
 
+  it('ignores hidden Pro-only panel drift in Essentials', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      experienceMode: 'essentials',
+      collapsedPanels: {
+        ...defaultWorkspace.collapsedPanels,
+        navigator: false,
+        scopes: false,
+      },
+    })).toBeNull();
+
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      experienceMode: 'essentials',
+      collapsedPanels: {
+        ...defaultWorkspace.collapsedPanels,
+        layers: true,
+        navigator: false,
+        scopes: false,
+      },
+    })?.collapsedPanelLabels).toEqual(['Layers']);
+  });
+
   it('enables reset when only the panel dock width changed', () => {
     expect(workspaceResetSummary({
       ...defaultWorkspace,

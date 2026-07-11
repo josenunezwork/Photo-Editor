@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from 'lucide-react';
 
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
@@ -9,6 +9,9 @@ import { dropdownItemDisabledMeta } from './dropdownMeta';
 export interface DropdownItem {
   label: string;
   shortcut?: string;
+  checked?: boolean;
+  commandAliasTitle?: string;
+  commandId?: string;
   disabled?: boolean;
   disabledReason?: string;
   onSelect?: () => unknown | Promise<unknown>;
@@ -18,6 +21,7 @@ interface DropdownProps {
   trigger: ReactNode;
   items: DropdownItem[];
   align?: 'start' | 'center' | 'end';
+  side?: 'top' | 'right' | 'bottom' | 'left';
   triggerDisabled?: boolean;
   triggerDisabledLabel?: string;
   triggerTooltip?: ReactNode;
@@ -28,6 +32,7 @@ export function Dropdown({
   trigger,
   items,
   align = 'start',
+  side = 'bottom',
   triggerDisabled = false,
   triggerDisabledLabel,
   triggerTooltip,
@@ -62,6 +67,7 @@ export function Dropdown({
         <DropdownMenu.Content
           align={align}
           className="z-50 max-h-[calc(100vh-24px)] max-w-[min(420px,calc(100vw-24px))] min-w-[230px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          side={side}
           sideOffset={4}
         >
           {items.map((item, index) => {
@@ -70,16 +76,17 @@ export function Dropdown({
             }
 
             const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
-
-            return (
-              <DropdownMenu.Item
-                aria-label={disabledMeta.ariaLabel}
-                className="focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-                disabled={item.disabled}
-                key={`${item.label}-${index}`}
-                onSelect={item.onSelect}
-              >
-                <span className="min-w-0 truncate">{item.label}</span>
+            const itemClassName = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+            const itemContent = (
+              <>
+                <span className="flex min-w-0 items-center gap-2">
+                  {typeof item.checked === 'boolean' ? (
+                    <span aria-hidden="true" className="grid h-3.5 w-3.5 shrink-0 place-items-center text-accent-hover">
+                      {item.checked ? <Check className="h-3.5 w-3.5" /> : null}
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 truncate">{item.label}</span>
+                </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {disabledMeta.reasonLabel ? (
                     <span className="max-w-[168px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
@@ -88,6 +95,20 @@ export function Dropdown({
                   ) : null}
                   {item.shortcut ? <span className="numeric text-[11px] text-muted">{item.shortcut}</span> : null}
                 </span>
+              </>
+            );
+
+            return (
+              <DropdownMenu.Item
+                aria-checked={typeof item.checked === 'boolean' ? item.checked : undefined}
+                aria-label={disabledMeta.ariaLabel}
+                className={itemClassName}
+                disabled={item.disabled}
+                key={`${item.label}-${index}`}
+                onSelect={item.onSelect}
+                role={typeof item.checked === 'boolean' ? 'menuitemradio' : undefined}
+              >
+                {itemContent}
               </DropdownMenu.Item>
             );
           })}

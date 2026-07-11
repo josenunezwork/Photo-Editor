@@ -23,6 +23,8 @@ describe('commandAliasKeywords', () => {
     expect(commandAliasKeywords('Hide Performance HUD')).toContain('benchmark');
     expect(commandAliasKeywords('Copy LLM Automation Prompt')).toContain('agent');
     expect(commandAliasKeywords('Copy LLM Automation Prompt')).toContain('bridge');
+    expect(commandAliasKeywords('Toggle Scopes Panel')).toContain('waveform');
+    expect(commandAliasKeywords('Toggle Navigator Panel')).toContain('minimap');
   });
 
   it('normalizes case and surrounding whitespace', () => {
@@ -51,6 +53,28 @@ describe('mergeCommandKeywords', () => {
     expect(mergeCommandKeywords('Totally Unknown Command', 'tool select')).toBe('tool select');
   });
 
+  it('carries canonical panel aliases into disclosure-specific visible titles', () => {
+    const scopes = makeCommand(
+      'Open Scopes Panel in Pro Workspace',
+      'Window',
+      mergeCommandKeywords(
+        'Open Scopes Panel in Pro Workspace',
+        commandAliasKeywords('Toggle Scopes Panel'),
+      ),
+    );
+    const navigator = makeCommand(
+      'Focus Navigator Panel in Pro Workspace',
+      'Window',
+      mergeCommandKeywords(
+        'Focus Navigator Panel in Pro Workspace',
+        commandAliasKeywords('Focus Navigator Panel'),
+      ),
+    );
+
+    expect(rankPaletteCommands([scopes, navigator], 'waveform')[0]?.command.title).toBe(scopes.title);
+    expect(rankPaletteCommands([scopes, navigator], 'minimap')[0]?.command.title).toBe(navigator.title);
+  });
+
   it('returns undefined when neither base nor aliases apply', () => {
     expect(mergeCommandKeywords('Totally Unknown Command')).toBeUndefined();
   });
@@ -71,6 +95,8 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Fit Active Layer', 'View', commandAliasKeywords('Fit Active Layer')),
     makeCommand('Copy Navigator View Summary', 'View', commandAliasKeywords('Copy Navigator View Summary')),
     makeCommand('Show Performance HUD', 'View', commandAliasKeywords('Show Performance HUD')),
+    makeCommand('Use Essentials Workspace', 'View', commandAliasKeywords('Use Essentials Workspace')),
+    makeCommand('Use Pro Workspace', 'View', commandAliasKeywords('Use Pro Workspace')),
     makeCommand('New Layer', 'Layer', commandAliasKeywords('New Layer')),
     makeCommand('New Group', 'Layer', commandAliasKeywords('New Group')),
     makeCommand('Try Sample', 'File', commandAliasKeywords('Try Sample')),
@@ -408,6 +434,13 @@ describe('alias-driven palette ranking', () => {
     expect(titlesFor('restore panel defaults')[0]).toBe('Reset Workspace');
     expect(titlesFor('collapse scopes navigator')[0]).toBe('Reset Workspace');
     expect(titlesFor('reset performance hud')[0]).toBe('Reset Workspace');
+  });
+
+  it('surfaces both workspace experiences from human intent', () => {
+    expect(titlesFor('simple beginner mode')[0]).toBe('Use Essentials Workspace');
+    expect(titlesFor('normal workspace')[0]).toBe('Use Essentials Workspace');
+    expect(titlesFor('advanced expert mode')[0]).toBe('Use Pro Workspace');
+    expect(titlesFor('full precision workspace')[0]).toBe('Use Pro Workspace');
   });
 
   it('still ranks a direct title match above a synonym-only match', () => {

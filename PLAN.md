@@ -4409,9 +4409,25 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
 - Verification: strict typecheck, **135 files / 1,655 tests**, production build, generated manifest/agent kit,
   manifest contract validation, a browser audit of **355 unique live commands**, guide-dialog feedback, Zen continuity,
   safety guards, zero browser console errors/warnings, and diff whitespace checks all pass.
-- Next UX goal candidate: a persisted Normal/Pro disclosure setting over one shared editor engine. Normal should favor
-  essential tools and guidance; Pro should reveal advanced panels, precision controls, and automation without changing
-  document behavior or file compatibility.
+
+## PT60 — Essentials / Pro workspace disclosure  ✅
+
+- Added a persisted Essentials/Pro preference over one shared document, rendering, history, command, shortcut, file,
+  and automation system. Switching changes presentation only: it does not edit pixels, dirty a document, clear history,
+  or create a separate project format.
+- Fresh, confidently empty browser storage starts in Essentials. Existing GIMPshop browser state migrates to Pro to
+  preserve the full surface established users already had; invalid or inaccessible storage also falls back to Pro.
+- Essentials keeps twelve everyday tools directly visible and moves Lasso, Wand, Pencil, Clone, and Liquify into a
+  shortcut-aware More-tools menu. It keeps Layers, Properties, History, and Color in the dock, simplifies the status
+  bar around contextual next-step guidance, and progressively reveals first-screen presets and sample tours.
+- Pro retains the complete direct toolbar, Automation, Scopes, Navigator, full diagnostics, and top-bar handoff control.
+  The labeled top-bar switch, View-menu commands, and Preferences cards make the choice explicit and reversible.
+- The universal editor-command registry and AutomationBridge remain mounted in both workspaces. The same command ids
+  and safeguards apply everywhere; requesting a Pro-only panel from Essentials switches the visible workspace and
+  reveals that panel without changing authority.
+- Focused experience/store/command tests, the full **136-file / 1,678-test** suite, strict typecheck, production build,
+  regenerated automation artifacts, manifest validation, and browser smoke cover persistence, conservative migration,
+  visible disclosure, hidden specialist-tool state, identical command registration, and document/history invariance.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

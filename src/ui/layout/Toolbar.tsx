@@ -5,6 +5,7 @@ import {
   Crop,
   Droplets,
   Eraser,
+  Ellipsis,
   Frame,
   Hand,
   Lasso,
@@ -35,7 +36,7 @@ import {
   toolbarSwapColorsTooltip,
   type ToolbarColorTarget,
 } from '@/lib/toolbarColors';
-import { IconButton, Tooltip } from '@/ui/primitives';
+import { Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 
 interface ToolDefinition {
   id: ToolId;
@@ -87,8 +88,28 @@ const tools: ToolDefinition[] = toolOrder.map((id) => ({
   icon: toolIcons[id],
 }));
 
+const essentialsToolIds: ToolId[] = [
+  'move',
+  'transform',
+  'marquee',
+  'crop',
+  'brush',
+  'eraser',
+  'bucket',
+  'gradient',
+  'text',
+  'picker',
+  'zoom',
+  'hand',
+];
+
+const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'liquify'];
+const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
+const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
+
 export function Toolbar() {
   const activeTool = useEditorStore((state) => state.activeTool);
+  const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const activeEditTarget = useEditorStore((state) => state.activeEditTarget);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
@@ -106,11 +127,29 @@ export function Toolbar() {
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
   };
+  const directTools = experienceMode === 'pro' ? tools : essentialsTools;
+  const activeMoreTool = experienceMode === 'essentials'
+    ? moreTools.find((tool) => tool.id === activeTool) ?? null
+    : null;
+  const activeMoreToolMeta = activeMoreTool ? toolTooltipMeta(activeMoreTool.id, hintContext) : null;
+  const moreToolsLabel = activeMoreToolMeta
+    ? 'More tools, ' + activeMoreToolMeta.label + ' selected'
+    : 'More tools';
+  const moreToolsTooltip = (
+    <span className="block max-w-[230px]">
+      <span className="block font-medium">More tools</span>
+      <span className="mt-1 block leading-4 text-secondary">
+        {activeMoreToolMeta
+          ? activeMoreToolMeta.label + ' is selected. Open to choose another specialist tool.'
+          : 'Lasso, Magic Wand, Pencil, Clone, and Liquify.'}
+      </span>
+    </span>
+  );
 
   return (
     <aside className="flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2">
       <div className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1">
-        {tools.map((tool) => {
+        {directTools.map((tool) => {
           const Icon = tool.icon;
           const meta = toolTooltipMeta(tool.id, hintContext);
           const ariaShortcut = ariaKeyShortcut(meta.shortcut);
@@ -139,6 +178,31 @@ export function Toolbar() {
             </Tooltip>
           );
         })}
+        {experienceMode === 'essentials' ? (
+          <>
+            <span aria-hidden="true" className="my-0.5 h-px w-7 shrink-0 bg-border" />
+            <Dropdown
+              items={moreTools.map((tool) => {
+                const meta = toolTooltipMeta(tool.id, hintContext);
+
+                return {
+                  checked: activeTool === tool.id,
+                  label: meta.label,
+                  shortcut: meta.shortcut,
+                  onSelect: () => setActiveTool(tool.id),
+                };
+              })}
+              side="right"
+              trigger={(
+                <IconButton active={activeMoreTool !== null} label={moreToolsLabel}>
+                  <Ellipsis aria-hidden="true" className="h-4 w-4" />
+                </IconButton>
+              )}
+              triggerTooltip={moreToolsTooltip}
+              triggerTooltipSide="right"
+            />
+          </>
+        ) : null}
       </div>
       <div className="mb-1 mt-2 flex flex-col items-center gap-1">
         <div className="relative h-10 w-10">
