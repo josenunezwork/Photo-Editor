@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { clsx } from 'clsx';
-import { CircleX, CornerDownLeft, Search, Star, X } from 'lucide-react';
+import { ArrowRight, CircleX, CornerDownLeft, Search, Sparkles, Star, X } from 'lucide-react';
 
 import {
   canActivatePaletteResultByPointer,
@@ -22,6 +22,8 @@ import {
   type MatchRange,
   type PaletteCommand,
 } from '@/lib/commandPalette';
+import type { ContextualCommandSuggestion } from '@/lib/contextualCommands';
+import type { ExperienceMode } from '@/lib/experienceMode';
 import {
   isFavoriteCommand,
   loadFavoriteCommands,
@@ -34,6 +36,9 @@ import { Tooltip } from '@/ui/primitives';
 interface CommandPaletteProps {
   open: boolean;
   commands: PaletteCommand[];
+  contextualSuggestions: readonly ContextualCommandSuggestion[];
+  experienceMode: ExperienceMode;
+  hasDocument: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
@@ -67,7 +72,14 @@ function highlightTitle(title: string, ranges: MatchRange[]) {
   ));
 }
 
-export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteProps) {
+export function CommandPalette({
+  open,
+  commands,
+  contextualSuggestions,
+  experienceMode,
+  hasDocument,
+  onOpenChange,
+}: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [groupFilter, setGroupFilter] = useState<string | null>(null);
@@ -83,12 +95,15 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
     () => activeGroupFilter ? unscopedMatches.filter((match) => match.command.group === activeGroupFilter) : unscopedMatches,
     [activeGroupFilter, unscopedMatches],
   );
-  const emptyState = commandPaletteEmptyState(query);
+  const emptyState = commandPaletteEmptyState(query, experienceMode);
   const footerMeta = commandPaletteFooterMeta(matches, commands.length, query, activeIndex);
   const queryInsight = commandPaletteQueryInsight(matches, query);
-  const clearMeta = commandPaletteClearQueryMeta(query);
-  const closeMeta = commandPaletteCloseMeta();
-  const suggestedQueries = useMemo(() => commandPaletteSuggestedQueryItems(commands), [commands]);
+  const clearMeta = commandPaletteClearQueryMeta(query, experienceMode);
+  const closeMeta = commandPaletteCloseMeta(experienceMode);
+  const suggestedQueries = useMemo(
+    () => commandPaletteSuggestedQueryItems(commands, experienceMode),
+    [commands, experienceMode],
+  );
   const recentQuickActions = commandPaletteRecentCommandItems(commands, recentCommandIds);
   const favoriteQuickActions = useMemo(() => {
     const byId = new Map(commands.map((command) => [command.id, command]));
@@ -98,9 +113,13 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
       .slice(0, 12);
   }, [commands, favoriteCommandIds]);
   const hasQuery = query.trim().length > 0;
+  const showContextualHome = experienceMode === 'essentials' && !hasQuery && contextualSuggestions.length > 0;
+  const showStarterHome = showContextualHome && !hasDocument;
+  const activeMatch = activeIndex >= 0 ? matches[activeIndex] : undefined;
+  const activeMatchFavorite = activeMatch ? isFavoriteCommand(favoriteCommandIds, activeMatch.command.id) : false;
   // The listbox popup is only in the DOM when we are not showing the empty
   // state; aria-expanded / aria-controls must reflect that to stay valid.
-  const listRendered = !(matches.length === 0 && emptyState);
+  const listRendered = !showContextualHome && !(matches.length === 0 && emptyState);
 
   useEffect(() => {
     if (open) {
@@ -147,15 +166,21 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
   };
 
   const toggleFavorite = (commandId: string) => {
-    const next = toggleFavoriteCommand(favoriteCommandIds, commandId);
-    setFavoriteCommandIds(next);
-    persistFavoriteCommands(next);
+    setFavoriteCommandIds((currentIds) => {
+      const nextIds = toggleFavoriteCommand(currentIds, commandId);
+      persistFavoriteCommands(nextIds);
+      return nextIds;
+    });
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const target = event.target;
 
     if (target instanceof HTMLElement && target.closest('button')) {
+      return;
+    }
+
+    if (showContextualHome && !hasQuery) {
       return;
     }
 
@@ -197,7 +222,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
-          aria-label="Command palette"
+          aria-label={experienceMode === 'essentials' ? 'Command center' : 'Command palette'}
           className="fixed left-1/2 top-[12vh] z-50 flex max-h-[70vh] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-palette-in data-[state=closed]:animate-palette-out"
           onKeyDown={handleKeyDown}
           onOpenAutoFocus={(event) => {
@@ -205,15 +230,19 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             inputRef.current?.focus();
           }}
         >
-          <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
+          <DialogPrimitive.Title className="sr-only">
+            {experienceMode === 'essentials' ? 'What do you want to do?' : 'Command palette'}
+          </DialogPrimitive.Title>
           <DialogPrimitive.Description className="sr-only">
-            Search and run any tool, adjustment, preset, or menu command.
+            {experienceMode === 'essentials'
+              ? 'Choose a suggested next action or describe an outcome to search every tool, adjustment, preset, and menu command.'
+              : 'Search and run any tool, adjustment, preset, or menu command.'}
           </DialogPrimitive.Description>
 
           <div className="flex items-center gap-2 border-b border-border bg-panel-raised px-3">
             <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
             <input
-              aria-activedescendant={activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
+              aria-activedescendant={listRendered && activeIndex >= 0 ? `command-option-${activeIndex}` : undefined}
               aria-autocomplete="list"
               aria-controls={listRendered ? LIST_ID : undefined}
               aria-expanded={listRendered}
@@ -222,7 +251,9 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
                 setQuery(event.currentTarget.value);
                 setGroupFilter(null);
               }}
-              placeholder="Search commands, presets, tools, and filters…"
+              placeholder={experienceMode === 'essentials'
+                ? 'Describe an outcome—brighten, remove an object, add text, export…'
+                : 'Search commands, presets, tools, and filters…'}
               ref={inputRef}
               role="combobox"
               spellCheck={false}
@@ -262,7 +293,64 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             </Tooltip>
           </div>
 
-          {!hasQuery && favoriteQuickActions.length > 0 ? (
+          {!hasQuery ? (
+            <div
+              className={clsx(showContextualHome && 'min-h-0 flex-1 overflow-y-auto')}
+              data-command-center-home={showContextualHome ? 'true' : undefined}
+            >
+              {showContextualHome ? (
+                <section
+                  aria-label={showStarterHome ? 'Suggested starting actions' : 'Suggested next actions'}
+                  className="border-b border-border bg-panel px-3 py-3"
+                >
+                  <div className="mb-2 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+                        <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
+                        {showStarterHome ? 'Start here' : 'Suggested next'}
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-4 text-muted">
+                        {showStarterHome
+                          ? 'Open a file, create a canvas, or explore the guided sample.'
+                          : 'Based on the current document. Choose one, or describe a different outcome above.'}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded border border-accent-muted bg-accent-muted/25 px-1.5 py-0.5 text-[10px] text-accent-hover">
+                      {contextualSuggestions.length} ready
+                    </span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {contextualSuggestions.map((suggestion) => (
+                      <button
+                        aria-label={'Run suggested action ' + suggestion.command.title + '. ' + suggestion.rationale}
+                        className="focus-ring group flex min-h-[92px] min-w-0 flex-col rounded-md border border-border bg-input p-2.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover"
+                        data-contextual-command={suggestion.command.id}
+                        key={suggestion.command.id}
+                        onClick={() => runCommand(suggestion.command)}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        title={suggestion.rationale}
+                        type="button"
+                      >
+                        <span className="flex w-full min-w-0 items-start justify-between gap-2">
+                          <span className="truncate text-[12px] font-medium text-primary">{suggestion.command.title}</span>
+                          <ArrowRight aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 ease-pro group-hover:translate-x-0.5 group-hover:text-accent-hover" />
+                        </span>
+                        <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
+                        <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[10px] text-muted">
+                          <span className="truncate">{suggestion.command.group}</span>
+                          {suggestion.command.shortcut ? (
+                            <kbd className="numeric shrink-0 rounded border border-border bg-panel px-1 py-0.5 leading-none">
+                              {suggestion.command.shortcut}
+                            </kbd>
+                          ) : null}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+          {!hasQuery && !showContextualHome && favoriteQuickActions.length > 0 ? (
             <div
               aria-label="Command palette favorite commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
@@ -297,7 +385,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             </div>
           ) : null}
 
-          {!hasQuery && recentQuickActions.length > 0 ? (
+          {!hasQuery && !showContextualHome && recentQuickActions.length > 0 ? (
             <div
               aria-label="Command palette recent commands"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
@@ -342,7 +430,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             </div>
           ) : null}
 
-          {!hasQuery && suggestedQueries.length > 0 ? (
+          {!hasQuery && !showStarterHome && suggestedQueries.length > 0 ? (
             <div
               aria-label="Command palette suggested searches"
               className="flex flex-wrap items-center gap-1.5 border-b border-border bg-panel px-3 py-2"
@@ -368,6 +456,8 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
                   </span>
                 </button>
               ))}
+            </div>
+          ) : null}
             </div>
           ) : null}
 
@@ -411,7 +501,7 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
             </div>
           ) : null}
 
-          {!listRendered && emptyState ? (
+          {showContextualHome ? null : !listRendered && emptyState ? (
             <div className="px-4 py-8 text-center">
               <p className="text-[13px] font-medium text-primary">{emptyState.title}</p>
               <p className="mx-auto mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
@@ -428,40 +518,45 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
               </button>
             </div>
           ) : (
-            <ul className="min-h-0 flex-1 overflow-y-auto p-1" id={LIST_ID} ref={listRef} role="listbox">
-              {matches.map((match, index) => {
+            <div className="flex min-h-0 flex-1 overflow-y-auto p-1">
+              <ul className="min-w-0 flex-1" id={LIST_ID} ref={listRef} role="listbox">
+                {matches.map((match, index) => {
                 const active = index === activeIndex;
                 const { command } = match;
                 const canActivateByPointer = canActivatePaletteResultByPointer(matches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
 
-                const favorite = isFavoriteCommand(favoriteCommandIds, command.id);
-
                 return (
                   <li
                     aria-disabled={!command.enabled}
+                    aria-label={commandPaletteOptionAriaLabel(match)}
                     aria-selected={active}
-                    className={clsx('group flex items-center gap-1 rounded', active && 'bg-active', !command.enabled && 'cursor-not-allowed')}
+                    className={clsx(
+                      'flex min-h-9 items-center rounded transition-colors duration-150 ease-pro',
+                      active && 'bg-active',
+                      command.enabled ? 'cursor-pointer' : 'cursor-not-allowed opacity-55',
+                    )}
+                    data-active={active}
                     id={`command-option-${index}`}
                     key={command.id}
+                    onClick={() => {
+                      setActiveIndex(index);
+                      runCommand(command);
+                    }}
                     onMouseMove={() => {
                       if (canActivateByPointer && !active) {
                         setActiveIndex(index);
                       }
                     }}
                     role="option"
+                    title={disabledReasonLabel ?? undefined}
                   >
-                    <button
+                    <div
+                      aria-hidden="true"
                       className={clsx(
-                        'flex min-w-0 flex-1 items-center justify-between gap-4 rounded px-2.5 py-2 text-left transition-colors duration-150 ease-pro',
+                        'flex min-h-9 min-w-0 flex-1 items-center justify-between gap-4 rounded px-2.5 py-2 text-left',
                         active ? 'text-primary' : 'text-secondary',
-                        !command.enabled && 'pointer-events-none opacity-40',
                       )}
-                      aria-label={commandPaletteOptionAriaLabel(match)}
-                      data-active={active}
-                      disabled={!command.enabled}
-                      onClick={() => runCommand(command)}
-                      type="button"
                     >
                       <span className="min-w-0 truncate text-[13px]">{highlightTitle(command.title, match.ranges)}</span>
                       <span className="flex max-w-[300px] shrink-0 items-center gap-2">
@@ -483,38 +578,91 @@ export function CommandPalette({ open, commands, onOpenChange }: CommandPaletteP
                         <span className="max-w-[90px] truncate text-[11px] text-muted">{command.group}</span>
                         {command.shortcut ? <span className="numeric text-[11px] text-muted">{command.shortcut}</span> : null}
                       </span>
-                    </button>
-                    <Tooltip content={favorite ? 'Unpin from favorites' : 'Pin to favorites'} side="left">
-                      <button
-                        aria-label={(favorite ? 'Unpin ' : 'Pin ') + command.title + (favorite ? ' from favorites' : ' to favorites')}
-                        aria-pressed={favorite}
-                        className={clsx(
-                          'focus-ring mr-1 grid h-7 w-7 shrink-0 place-items-center rounded border border-transparent transition-colors duration-150 ease-pro hover:border-border hover:bg-hover',
-                          favorite ? 'text-accent-hover' : 'text-muted opacity-50 hover:text-primary hover:opacity-100 group-hover:opacity-100',
-                        )}
-                        data-command-palette-favorite-toggle={command.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggleFavorite(command.id);
-                        }}
-                        onKeyDown={(event) => event.stopPropagation()}
-                        type="button"
-                      >
-                        <Star aria-hidden="true" className={clsx('h-3.5 w-3.5', favorite && 'fill-accent-hover')} />
-                      </button>
-                    </Tooltip>
+                    </div>
                   </li>
                 );
-              })}
-            </ul>
+                })}
+              </ul>
+              <div aria-label="Command result favorite controls" className="relative z-10 w-8 shrink-0 bg-panel">
+                {matches.map((match, index) => {
+                  const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
+
+                  return (
+                    <button
+                      aria-label={(favorite ? 'Unpin ' : 'Pin ') + match.command.title
+                        + (favorite ? ' from favorites' : ' to favorites')}
+                      aria-pressed={favorite}
+                      className={clsx(
+                        'grid h-9 w-8 place-items-center rounded border border-transparent transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary',
+                        favorite ? 'text-accent-hover' : 'text-muted opacity-55',
+                      )}
+                      data-command-palette-favorite-toggle={match.command.id}
+                      key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}
+                      onClick={(event) => {
+                        // Pointer input is handled on pointer-down so the
+                        // button can safely remount when its pressed state
+                        // changes. Keyboard and assistive-tech activation
+                        // produces a synthetic click with detail 0.
+                        if (event.detail !== 0) {
+                          return;
+                        }
+
+                        setActiveIndex(index);
+                        toggleFavorite(match.command.id);
+                      }}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) {
+                          return;
+                        }
+
+                        event.preventDefault();
+                        setActiveIndex(index);
+                        toggleFavorite(match.command.id);
+                      }}
+                      tabIndex={-1}
+                      title={favorite ? 'Unpin from favorites' : 'Pin to favorites'}
+                      type="button"
+                    >
+                      <Star aria-hidden="true" className={clsx('h-3.5 w-3.5', favorite && 'fill-accent-hover')} />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border bg-panel-raised px-3 py-1.5 text-[11px] text-muted">
             <span className="flex items-center gap-1">
               <CornerDownLeft aria-hidden="true" className="h-3 w-3" />
-              {footerMeta.runHint}
+              {showContextualHome
+                ? 'Tab through controls and actions'
+                : footerMeta.runHint}
             </span>
-            <span className="numeric text-right">{footerMeta.resultSummary} · ↑↓ navigate · ⌥S pin · ⌘/Ctrl+Home/End jump · Esc</span>
+            <span className="flex min-w-0 items-center gap-2">
+              {listRendered && activeMatch ? (
+                <button
+                  aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + activeMatch.command.title
+                    + (activeMatchFavorite ? ' from favorites' : ' to favorites')}
+                  aria-pressed={activeMatchFavorite}
+                  className={clsx(
+                    'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+                    activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
+                  )}
+                  data-command-palette-active-favorite-toggle={activeMatch.command.id}
+                  onClick={() => toggleFavorite(activeMatch.command.id)}
+                  onKeyDown={(event) => event.stopPropagation()}
+                  type="button"
+                >
+                  <Star aria-hidden="true" className={clsx('h-3 w-3', activeMatchFavorite && 'fill-accent-hover')} />
+                  {activeMatchFavorite ? 'Pinned' : 'Pin'}
+                </button>
+              ) : null}
+              <span className="numeric text-right">
+                {showContextualHome
+                  ? 'Type to search ' + commands.length.toString() + ' commands · Esc'
+                  : footerMeta.resultSummary + ' · ↑↓ navigate · ⌥S pin · ⌘/Ctrl+Home/End jump · Esc'}
+              </span>
+            </span>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

@@ -49,6 +49,36 @@ the relevant panel: Editable type and Handoff open Properties, while Live stack 
 are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
 from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
+## Command Center And Command Palette
+
+In Essentials, the top-bar launcher asks **What do you want to do?**. Click it or press `Cmd/Ctrl+K` to open the
+outcome-first command center. With a document open and the search box empty, **Suggested next** shows at most three
+actions that are enabled for the current document. The suggestions adapt without running anything in advance:
+
+- An editable raster can offer Auto Contrast, a polished look, and editable text.
+- A selection on an unlocked raster prioritizes Content-Aware Fill, a reversible mask, and Crop to Selection.
+- A locked layer starts with Unlock Layer; editable text favors fit, center, and web-handoff actions; an adjustment
+  layer points back to the live Adjust panel.
+- A document with unsaved edits can reserve the third suggestion for Save Project. If a preferred action is missing
+  or unavailable, the command center skips it and fills the space with another enabled, safe action.
+
+Each card names the real command, explains why it is useful now, and shows its command group or shortcut. Choosing a
+card follows the normal command path, closes the command center, and adds the action to the shared recent-command
+history. Use Tab and
+Shift+Tab to move through cards, or start typing to switch immediately to the full searchable command list.
+
+Essentials also replaces editor-category starter searches with counted outcome chips: **Enhance**, **Remove object**,
+**Crop**, **Add text**, **Export**, and **Handoff**. Natural searches such as `brighten photo`,
+`remove selected object`, `add headline`, `crop photo`, and `export for web` find the corresponding live commands and
+retain their current enabled or unavailable state. Remove-object searches also surface Lasso when a selection must be
+made first. Before a document is open, the calm **Start here** home offers Open, New, and Try Sample instead of the
+full command browser; type any query to search all commands.
+
+Pro keeps the denser command-palette home with Handoff, Text, Layers, Panels, View, Color, Effects, and Benchmark
+starter searches. Favorites, Recents, fuzzy matching, alias explanations, group filters, disabled reasons, and the
+underlying command ids are shared between both workspaces; Essentials keeps Favorites and Recents out of its calm
+contextual home while still using them for ranking and the Pro command browser.
+
 ## AI Edit And Automation
 
 In Pro, the Automation panel includes an AI Edit block for OpenAI-backed image edits. From Essentials, switch with the
@@ -400,11 +430,11 @@ timeline copy path is available from Edit > Copy History Summary and command-pal
 
 General:
 
-- Cmd+K: open the command palette to fuzzy-search and run any menu command, adjustment, filter, preset, or tool.
+- Cmd+K: open the Essentials command center or Pro command palette to run a suggested action or fuzzy-search any menu command, adjustment, filter, preset, or tool.
 - ? or F1: open the searchable keyboard-shortcuts cheat-sheet from anywhere.
 - Shift while dragging with the Move tool constrains movement to a single axis.
 
-In the command palette, click the star on any row to pin it; pinned commands appear in a Favorites row when the search box is empty.
+In search results, tap or click a row's star to pin it, use the footer **Pin** control for the active result, or press Option+S; pinned commands appear in the Pro palette's Favorites row.
 
 File and edit:
 

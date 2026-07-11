@@ -221,16 +221,17 @@ describe('keyboard navigation helpers', () => {
     expect(nextActiveResultIndex(allDisabled, 0, -1)).toBe(1);
   });
 
-  it('still skips disabled rows when runnable matches are available', () => {
+  it('lets keyboard users inspect disabled reasons in mixed results', () => {
     expect(firstActiveResultIndex(matches)).toBe(0);
     expect(nextActiveResultIndex(matches, 0, 1)).toBe(1);
-    expect(nextActiveResultIndex(matches, 1, 1)).toBe(0);
+    expect(nextActiveResultIndex(matches, 1, 1)).toBe(2);
+    expect(nextActiveResultIndex(matches, 2, 1)).toBe(0);
   });
 
-  it('allows pointer focus on runnable rows but not disabled rows in mixed results', () => {
+  it('allows pointer inspection of runnable and disabled rows', () => {
     expect(canActivatePaletteResultByPointer(matches, 0)).toBe(true);
     expect(canActivatePaletteResultByPointer(matches, 1)).toBe(true);
-    expect(canActivatePaletteResultByPointer(matches, 2)).toBe(false);
+    expect(canActivatePaletteResultByPointer(matches, 2)).toBe(true);
   });
 
   it('allows pointer focus on disabled rows when every result is unavailable', () => {
@@ -264,6 +265,14 @@ describe('commandPaletteEmptyState', () => {
     expect(state?.body).toContain('zzz');
     expect(state?.actionLabel).toBe('Clear search');
   });
+
+  it('uses outcome-oriented no-result guidance in Essentials', () => {
+    expect(commandPaletteEmptyState('  mystery edit  ', 'essentials')).toEqual({
+      actionLabel: 'Clear search',
+      body: 'No actions match "mystery edit". Try “remove object”, “brighten photo”, or “export for web”.',
+      title: 'I couldn’t find that action',
+    });
+  });
 });
 
 describe('commandPaletteSuggestedQueries', () => {
@@ -271,8 +280,19 @@ describe('commandPaletteSuggestedQueries', () => {
     expect(commandPaletteSuggestedQueries(0)).toEqual([]);
   });
 
-  it('returns curated starter searches for common workflows', () => {
-    expect(commandPaletteSuggestedQueries(240)).toEqual([
+  it('returns outcome-oriented starter searches in Essentials', () => {
+    expect(commandPaletteSuggestedQueries(240, 'essentials')).toEqual([
+      { ariaLabel: 'Find commands to enhance a photo', label: 'Enhance', query: 'enhance photo' },
+      { ariaLabel: 'Find commands to remove a selected object', label: 'Remove object', query: 'remove object' },
+      { ariaLabel: 'Find commands to crop or reframe a photo', label: 'Crop', query: 'crop photo' },
+      { ariaLabel: 'Find commands to add a headline or text', label: 'Add text', query: 'add headline' },
+      { ariaLabel: 'Find commands to export for the web', label: 'Export', query: 'export for web' },
+      { ariaLabel: 'Find handoff commands', label: 'Handoff', query: 'handoff' },
+    ]);
+  });
+
+  it('keeps the dense taxonomy starter searches in Pro', () => {
+    expect(commandPaletteSuggestedQueries(240, 'pro')).toEqual([
       { ariaLabel: 'Search command palette for handoff commands', label: 'Handoff', query: 'handoff' },
       { ariaLabel: 'Search command palette for text commands', label: 'Text', query: 'text' },
       { ariaLabel: 'Search command palette for layer commands', label: 'Layers', query: 'layer' },
@@ -297,70 +317,54 @@ describe('commandPaletteSuggestedQueryItems', () => {
   it('counts starter search results with the palette ranking logic', () => {
     const commands: PaletteCommand[] = [
       command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', keywords: 'handoff workspace packet' }),
-      command({ id: 'tool:text', title: 'Text Tool', group: 'Tools' }),
-      command({ id: 'layer:new', title: 'New Layer', group: 'Layer' }),
-      command({ id: 'window:layers', title: 'Focus Layers Panel', group: 'Window' }),
-      command({ id: 'view:fit', title: 'Fit on Screen', group: 'View' }),
-      command({ id: 'view:perf', title: 'Show Performance HUD', group: 'View', keywords: 'run benchmark fps performance frame timing profiler overlay' }),
-      command({ id: 'color:picker', title: 'Color Picker', group: 'Tools' }),
-      command({ id: 'preset:portra', title: 'Apply Portra Soft Look', group: 'Look Presets', keywords: 'effect preset film' }),
-      command({ id: 'preset:grain', title: 'Apply Film Grain Look', group: 'Look Presets', keywords: 'effect preset grain' }),
+      command({ id: 'image:auto-contrast', title: 'Auto Contrast', group: 'Image', keywords: 'enhance photo' }),
+      command({ id: 'edit:content-aware-fill', title: 'Content-Aware Fill', group: 'Edit', keywords: 'remove selected object' }),
+      command({ id: 'tool:lasso', title: 'Lasso', group: 'Tools', keywords: 'remove object select first' }),
+      command({ id: 'tool:crop', title: 'Crop', group: 'Tools', keywords: 'crop photo' }),
+      command({ id: 'layer:text', title: 'Add Text Layer', group: 'Layer', keywords: 'add headline' }),
+      command({ id: 'file:export', title: 'Quick Export PNG', group: 'File', keywords: 'export for web' }),
     ];
 
-    expect(commandPaletteSuggestedQueryItems(commands)).toEqual([
+    expect(commandPaletteSuggestedQueryItems(commands, 'essentials')).toEqual([
       {
-        ariaLabel: 'Search command palette for handoff commands, 1 command',
+        ariaLabel: 'Find commands to enhance a photo, 1 command',
+        label: 'Enhance',
+        query: 'enhance photo',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Find commands to remove a selected object, 2 commands',
+        label: 'Remove object',
+        query: 'remove object',
+        resultCount: 2,
+        resultLabel: '2 commands',
+      },
+      {
+        ariaLabel: 'Find commands to crop or reframe a photo, 1 command',
+        label: 'Crop',
+        query: 'crop photo',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Find commands to add a headline or text, 1 command',
+        label: 'Add text',
+        query: 'add headline',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Find commands to export for the web, 1 command',
+        label: 'Export',
+        query: 'export for web',
+        resultCount: 1,
+        resultLabel: '1 command',
+      },
+      {
+        ariaLabel: 'Find handoff commands, 1 command',
         label: 'Handoff',
         query: 'handoff',
-        resultCount: 1,
-        resultLabel: '1 command',
-      },
-      {
-        ariaLabel: 'Search command palette for text commands, 1 command',
-        label: 'Text',
-        query: 'text',
-        resultCount: 1,
-        resultLabel: '1 command',
-      },
-      {
-        ariaLabel: 'Search command palette for layer commands, 2 commands',
-        label: 'Layers',
-        query: 'layer',
-        resultCount: 2,
-        resultLabel: '2 commands',
-      },
-      {
-        ariaLabel: 'Search command palette for panel and workspace commands, 1 command',
-        label: 'Panels',
-        query: 'panel',
-        resultCount: 1,
-        resultLabel: '1 command',
-      },
-      {
-        ariaLabel: 'Search command palette for view commands, 2 commands',
-        label: 'View',
-        query: 'view',
-        resultCount: 2,
-        resultLabel: '2 commands',
-      },
-      {
-        ariaLabel: 'Search command palette for color commands, 1 command',
-        label: 'Color',
-        query: 'color',
-        resultCount: 1,
-        resultLabel: '1 command',
-      },
-      {
-        ariaLabel: 'Search command palette for effects and presets, 2 commands',
-        label: 'Effects',
-        query: 'effect preset',
-        resultCount: 2,
-        resultLabel: '2 commands',
-      },
-      {
-        ariaLabel: 'Search command palette for benchmark and performance commands, 1 command',
-        label: 'Benchmark',
-        query: 'benchmark',
         resultCount: 1,
         resultLabel: '1 command',
       },
@@ -370,9 +374,9 @@ describe('commandPaletteSuggestedQueryItems', () => {
   it('hides starter searches that would not return any command', () => {
     expect(commandPaletteSuggestedQueryItems([
       command({ id: 'edit:handoff', title: 'Copy Editor Handoff Pack', group: 'Edit', keywords: 'handoff workspace packet' }),
-    ])).toEqual([
+    ], 'essentials')).toEqual([
       {
-        ariaLabel: 'Search command palette for handoff commands, 1 command',
+        ariaLabel: 'Find handoff commands, 1 command',
         label: 'Handoff',
         query: 'handoff',
         resultCount: 1,
@@ -773,22 +777,32 @@ describe('commandPaletteDisabledReasonLabel', () => {
 
 describe('commandPaletteLauncherMeta', () => {
   it('builds a visible launcher label with command count and shortcut context', () => {
-    expect(commandPaletteLauncherMeta(128, 'Cmd+K')).toEqual({
+    expect(commandPaletteLauncherMeta(128, 'Cmd+K', 'essentials')).toEqual({
+      ariaLabel: 'Open command center, 128 commands, shortcut Cmd+K',
+      compactLabel: 'Actions',
+      label: 'What do you want to do?',
+      shortcut: 'Cmd+K',
+      tooltip: 'Describe an outcome or search 128 commands, tools, filters, and menus (Cmd+K)',
+    });
+  });
+
+  it('keeps launcher copy safe when the command count is missing', () => {
+    expect(commandPaletteLauncherMeta(Number.NaN, 'Ctrl+K', 'essentials')).toEqual({
+      ariaLabel: 'Open command center, commands, shortcut Ctrl+K',
+      compactLabel: 'Actions',
+      label: 'What do you want to do?',
+      shortcut: 'Ctrl+K',
+      tooltip: 'Describe an outcome or search commands, tools, filters, and menus (Ctrl+K)',
+    });
+  });
+
+  it('preserves the dense command-search launcher in Pro', () => {
+    expect(commandPaletteLauncherMeta(128, 'Cmd+K', 'pro')).toEqual({
       ariaLabel: 'Open command palette, 128 commands, shortcut Cmd+K',
       compactLabel: 'Commands',
       label: 'Search commands',
       shortcut: 'Cmd+K',
       tooltip: 'Search 128 commands, tools, filters, and menus (Cmd+K)',
-    });
-  });
-
-  it('keeps launcher copy safe when the command count is missing', () => {
-    expect(commandPaletteLauncherMeta(Number.NaN, 'Ctrl+K')).toEqual({
-      ariaLabel: 'Open command palette, commands, shortcut Ctrl+K',
-      compactLabel: 'Commands',
-      label: 'Search commands',
-      shortcut: 'Ctrl+K',
-      tooltip: 'Search commands, tools, filters, and menus (Ctrl+K)',
     });
   });
 });
@@ -799,9 +813,16 @@ describe('commandPaletteCloseMeta', () => {
       ariaLabel: 'Close command palette, shortcut Esc',
       tooltip: 'Close command palette (Esc)',
     });
-    expect(commandPaletteCloseMeta('Escape')).toEqual({
+    expect(commandPaletteCloseMeta('pro', 'Escape')).toEqual({
       ariaLabel: 'Close command palette, shortcut Escape',
       tooltip: 'Close command palette (Escape)',
+    });
+  });
+
+  it('names the Essentials command center consistently', () => {
+    expect(commandPaletteCloseMeta('essentials')).toEqual({
+      ariaLabel: 'Close command center, shortcut Esc',
+      tooltip: 'Close command center (Esc)',
     });
   });
 });
@@ -817,6 +838,13 @@ describe('commandPaletteClearQueryMeta', () => {
   it('names the current query when clearing search text', () => {
     expect(commandPaletteClearQueryMeta('  blur  ')).toEqual({
       ariaLabel: 'Clear command palette search "blur"',
+      tooltip: 'Clear search "blur"',
+    });
+  });
+
+  it('names the Essentials command center consistently', () => {
+    expect(commandPaletteClearQueryMeta('  blur  ', 'essentials')).toEqual({
+      ariaLabel: 'Clear command center search "blur"',
       tooltip: 'Clear search "blur"',
     });
   });

@@ -29,8 +29,8 @@ const COMMAND_ALIASES: Record<string, string> = {
   'open recent': 'history previous files',
   'save project': 'store gimpshop archive',
   'save project as': 'store gimpshop archive rename',
-  'quick export png': 'save download image png render',
-  'export as': 'save download render image png jpg jpeg webp',
+  'quick export png': 'save download image png render export for web publish share social fast',
+  'export as': 'save download render image png jpg jpeg webp export for web publish optimize quality share social',
   'copy to clipboard': 'clipboard copy composite',
 
   // Edit
@@ -57,7 +57,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   // Image — auto enhance
   'auto levels': 'enhance automatic correct tone',
   'auto color': 'enhance automatic correct white balance cast',
-  'auto contrast': 'enhance automatic correct tone',
+  'auto contrast': 'enhance automatic correct tone brighten photo fix lighting improve photo punch',
   'auto white balance': 'enhance automatic correct temperature cast',
 
   // Image — geometry
@@ -67,7 +67,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'flip vertical': 'mirror reflect',
   'rotate 90° cw': 'turn orientation clockwise',
   'rotate 90° ccw': 'turn orientation counterclockwise',
-  'crop to selection': 'trim cut frame',
+  'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
 
   // Tone / Color adjustments
@@ -95,7 +95,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   // Layer workflows
   'new layer': 'create add raster pixel blank transparent layer',
   'new group': 'create folder group layers organize',
-  'add text layer': 'create type font caption label text',
+  'add text layer': 'create type font caption label text add headline title overlay words',
   'new curves adjustment layer': 'create adjustment layer curves tone contrast nondestructive',
   'new levels adjustment layer': 'histogram adjustment create adjustment layer levels black white point nondestructive',
   'duplicate layer': 'copy clone layer repeat',
@@ -182,6 +182,9 @@ const COMMAND_ALIASES: Record<string, string> = {
   'disable layer mask': 'turn off mask deactivate',
   'apply layer mask': 'commit bake mask pixels',
   'delete layer mask': 'remove discard mask',
+
+  // Outcome-oriented edit intents
+  'content-aware fill': 'remove selected object erase selected object heal selection inpaint cleanup unwanted content',
 
   // Blur / Sharpen
   'gaussian blur': 'soften smooth defocus blur',
@@ -282,9 +285,9 @@ const COMMAND_ALIASES: Record<string, string> = {
   // Tools
   move: 'arrange position select',
   marquee: 'rectangle select region box marquee',
-  lasso: 'freehand select draw',
+  lasso: 'freehand select draw remove object remove selected object select object first isolate unwanted object',
   'magic wand': 'select similar contiguous wand auto',
-  crop: 'trim cut frame',
+  crop: 'trim cut frame crop photo reframe straighten composition',
   brush: 'paint draw stroke',
   pencil: 'paint draw hard edge stroke',
   eraser: 'delete remove rub clear',

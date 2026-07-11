@@ -4450,6 +4450,34 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   typecheck, production build, generated automation artifacts, manifest validation, responsive browser checks,
   and console/diff hygiene.
 
+## PT62 — Essentials contextual command center + outcome search  ✅
+
+- Turned the Essentials top-bar launcher from **Search commands** into **What do you want to do?** and gave its
+  `Cmd/Ctrl+K` dialog outcome-first title, description, placeholder, starter searches, and footer guidance. Pro keeps
+  the existing dense command-palette copy and editor-taxonomy starters.
+- Added a pure contextual resolver over the canonical live command array. It uses document/selection, active-layer
+  type and lock, and dirty state to return at most three enabled commands by stable semantic id without executing or
+  cloning them. Raster, selection, locked-layer, text, adjustment, group/no-layer, and unsaved-work branches have
+  explicit rationales and enabled document-level fallbacks.
+- Essentials now opens a scrollable **Suggested next** grid when a document supplies contextual actions. Each card
+  explains why the command fits, shows its group or shortcut, remains keyboard reachable, and runs through the same
+  close/defer/recent-history path as a searched result. The hidden listbox no longer leaves stale ARIA controls or
+  active-descendant state on the search input. With no document, a matching **Start here** grid offers Open, New, and
+  Try Sample instead of exposing the raw 60-command browser.
+- Reframed Essentials starter chips around Enhance, Remove object, Crop, Add text, Export, and Handoff, with counted
+  results and natural aliases for `brighten photo`, `remove selected object`, `crop photo`, `add headline`, and
+  `export for web`. These are views over the existing registry, so no command count, automation identity, or Pro
+  workflow changes. Remove-object searches also expose Lasso as the required first step when no selection exists.
+- Repaired the searchable listbox boundary: accessible labels now live on the actual options, options contain no
+  nested interactive controls, unavailable results remain inspectable with Arrow navigation, and the active result's
+  favorite control lives outside the listbox in the footer. A separate sibling control column preserves direct
+  pointer/touch pinning without reintroducing interactive descendants inside options.
+- Verification: focused resolver, palette, and alias coverage passes (**3 files / 134 tests**) across context policy,
+  stable-id/canonical-object guarantees, mode-specific launcher/search copy, result counts, and natural-outcome
+  ranking. Full regression passes (**137 files / 1,707 tests**) together with typecheck, production build, stats,
+  generated manifest/agent-kit checks, manifest validation, responsive browser checks at 1200×760, 820×700, and
+  360×640, keyboard/disabled-result behavior, a clean console, and documentation/diff hygiene.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
