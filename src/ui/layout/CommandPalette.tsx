@@ -39,6 +39,7 @@ interface CommandPaletteProps {
   contextualSuggestions: readonly ContextualCommandSuggestion[];
   experienceMode: ExperienceMode;
   hasDocument: boolean;
+  isFreshBlankCanvas: boolean;
   onOpenChange: (open: boolean) => void;
   onReturnFocus?: () => void;
 }
@@ -79,6 +80,7 @@ export function CommandPalette({
   contextualSuggestions,
   experienceMode,
   hasDocument,
+  isFreshBlankCanvas,
   onOpenChange,
   onReturnFocus,
 }: CommandPaletteProps) {
@@ -117,6 +119,7 @@ export function CommandPalette({
   const hasQuery = query.trim().length > 0;
   const showContextualHome = experienceMode === 'essentials' && !hasQuery && contextualSuggestions.length > 0;
   const showStarterHome = showContextualHome && !hasDocument;
+  const showFreshCanvasHome = showContextualHome && isFreshBlankCanvas;
   const activeMatch = activeIndex >= 0 ? matches[activeIndex] : undefined;
   const activeMatchFavorite = activeMatch ? isFavoriteCommand(favoriteCommandIds, activeMatch.command.id) : false;
   // The listbox popup is only in the DOM when we are not showing the empty
@@ -310,18 +313,24 @@ export function CommandPalette({
             >
               {showContextualHome ? (
                 <section
-                  aria-label={showStarterHome ? 'Suggested starting actions' : 'Suggested next actions'}
+                  aria-label={showStarterHome
+                    ? 'Suggested starting actions'
+                    : showFreshCanvasHome
+                      ? 'Fresh canvas starting actions'
+                      : 'Suggested next actions'}
                   className="border-b border-border bg-panel px-3 py-3"
                 >
                   <div className="mb-2 flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-primary">
                         <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
-                        {showStarterHome ? 'Start here' : 'Suggested next'}
+                        {showStarterHome ? 'Start here' : showFreshCanvasHome ? 'Start your canvas' : 'Suggested next'}
                       </div>
                       <p className="mt-0.5 text-[11px] leading-4 text-muted">
                         {showStarterHome
                           ? 'Open a file, create a canvas, or explore the guided sample.'
+                          : showFreshCanvasHome
+                            ? 'Choose a creative starting point. These stay ready until you add content.'
                           : 'Based on the current document. Choose one, or describe a different outcome above.'}
                       </p>
                     </div>

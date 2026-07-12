@@ -4563,6 +4563,26 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   history/save invariance, exact split-vs-After and After-restore screenshot hashes, truthful labels, and no new console
   warnings or errors.
 
+## PT67 — Fresh Canvas Launchpad  ✅
+
+- Replaced the misleading first suggestions on a just-created blank canvas. Auto Contrast has no histogram samples
+  on a transparent layer, and a look preset can append invisible state before any pixels exist; Essentials now leads
+  with **Add Text Layer**, **Place as Layer**, and **Brush** in both the canvas action bar and command center.
+- Added a session-only blank-canvas start context that is never serialized into a project or inserted into history.
+  Tool selection, workspace changes, zoom/pan, panel navigation, saving, guides, selections, transparent-layer
+  organization, transforms, and non-destructive effects preserve the launchpad. The first authored content—submitted
+  text, completed image placement, a filled layer, or an effective layer paint/fill—advances to the ordinary guidance
+  policy. Undo restores the launchpad at that content boundary and redo consumes it again. Opened images, projects,
+  samples, and recovered sessions start in their real document context instead.
+- Kept every launch choice on its existing canonical command path, so dialogs, file pickers, shortcuts, recent-command
+  tracking, dirty state, undo, automation registration, and responsive action-bar behavior remain shared instead of
+  creating a second onboarding workflow.
+- Verification: focused contextual resolver/action-bar/store coverage, the full **140-file / 1,790-test** suite, strict
+  typecheck, production build, feature stats, automation-manifest validation, and live in-app browser QA cover exact
+  action ordering, identical canvas/command-center guidance, zero history before an edit, tool-only persistence,
+  effective-stroke transition, reversible authored-content undo/redo, and ordinary Auto Contrast/Vivid/Save guidance
+  after content exists.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

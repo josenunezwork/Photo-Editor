@@ -309,6 +309,22 @@ export interface LayerResourceBridge {
   runBenchmark: (iterations?: number) => BenchmarkResult | null;
 }
 
+/** Allocate transparent GPU resources for the raster layers in a newly created blank document. */
+export function initializeBlankDocumentResources(
+  document: Document,
+  bridge: LayerResourceBridge | null,
+): void {
+  if (!bridge) {
+    return;
+  }
+
+  for (const layer of document.layers) {
+    if (layer.type === 'raster') {
+      bridge.createLayer(layer, [0, 0, 0, 0]);
+    }
+  }
+}
+
 /** A downscaled sRGB readback of the full composite, consumed by the scopes panel. */
 export interface ScopeSourceData {
   width: number;
@@ -888,7 +904,12 @@ function setDocumentForLayerMutation(
   state: Pick<EditorState, 'activeEditTarget' | 'compareEffectsEnabled' | 'compareEffectsPeek'>,
 ): Pick<
   EditorState,
-  'document' | 'activeLayerId' | 'activeEditTarget' | 'compareEffectsEnabled' | 'compareEffectsPeek' | 'pendingInitialFit'
+  | 'document'
+  | 'activeLayerId'
+  | 'activeEditTarget'
+  | 'compareEffectsEnabled'
+  | 'compareEffectsPeek'
+  | 'pendingInitialFit'
 > {
   const targetLayer = state.activeEditTarget
     ? document.layers.find((layer) => layer.id === state.activeEditTarget?.layerId) ?? null
@@ -1309,6 +1330,12 @@ function findLayerEffect(document: Document, layerId: string, nodeId: string) {
   return document.layers.find((layer) => layer.id === layerId)?.effects.find((effect) => effect.id === nodeId) ?? null;
 }
 
+type DocumentStartContext = 'blank-canvas' | null;
+
+interface DocumentMutationOptions {
+  readonly consumesFreshCanvas?: boolean;
+}
+
 interface EditorState {
   activeTool: ToolId;
   appearance: AppearanceState;
@@ -1331,6 +1358,7 @@ interface EditorState {
   compareEffectsEnabled: boolean;
   compareEffectsSplit: number;
   compareEffectsPeek: boolean;
+  documentStartContext: DocumentStartContext;
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
@@ -1384,9 +1412,17 @@ interface EditorState {
   setCompareEffectsSplit: (split: number) => void;
   setCompareEffectsPeek: (peek: boolean) => void;
   resetWorkspace: () => void;
-  setDocument: (document: Document | null, options?: { dirty?: boolean; savedProjectName?: string | null }) => void;
+  setDocument: (
+    document: Document | null,
+    options?: { dirty?: boolean; savedProjectName?: string | null; startContext?: DocumentStartContext },
+  ) => void;
   previewDocument: (document: Document) => void;
-  commitDocumentChange: (label: string, before: Document, after: Document) => void;
+  commitDocumentChange: (
+    label: string,
+    before: Document,
+    after: Document,
+    options?: DocumentMutationOptions,
+  ) => void;
   commitCompletedDocumentResourceCommand: (
     label: string,
     before: Document,
@@ -1395,6 +1431,7 @@ interface EditorState {
     undo: () => void,
     backupIds?: string[],
     memoryBytes?: number,
+    options?: DocumentMutationOptions,
   ) => void;
   commitCompletedResourceCommand: (
     label: string,
@@ -1402,6 +1439,7 @@ interface EditorState {
     undo: () => void,
     backupIds?: string[],
     memoryBytes?: number,
+    options?: DocumentMutationOptions,
   ) => void;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
@@ -1529,18 +1567,49 @@ export const useEditorStore = create<EditorState>((set, get) => {
     set((state) => setDocumentForLayerMutation(document, state));
   };
 
-  const executeCommand = (command: Command) => {
-    command.do();
+  const commandWithFreshCanvasLifecycle = (
+    command: Command,
+    options: DocumentMutationOptions | undefined,
+  ): { command: Command; consumesFreshCanvas: boolean } => {
+    const startContext = get().documentStartContext;
+    const consumesFreshCanvas = options?.consumesFreshCanvas === true && startContext === 'blank-canvas';
+
+    if (!consumesFreshCanvas) {
+      return { command, consumesFreshCanvas: false };
+    }
+
+    return {
+      consumesFreshCanvas: true,
+      command: {
+        ...command,
+        do: () => {
+          command.do();
+          set({ documentStartContext: null });
+        },
+        undo: () => {
+          command.undo();
+          set({ documentStartContext: startContext });
+        },
+      },
+    };
+  };
+
+  const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
+    const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
+    contextualCommand.do();
     set((state) => ({
-      history: pushCommand(state.history, command),
+      history: pushCommand(state.history, contextualCommand),
       dirty: state.document !== null,
     }));
   };
 
-  const pushCompletedCommand = (command: Command) => {
+  const pushCompletedCommand = (command: Command, options?: DocumentMutationOptions) => {
+    const contextual = commandWithFreshCanvasLifecycle(command, options);
+
     set((state) => ({
       document: state.document ? bumpRevision(state.document) : state.document,
-      history: pushCommand(state.history, command),
+      documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
+      history: pushCommand(state.history, contextual.command),
       pendingInitialFit: false,
       dirty: state.document !== null,
     }));
@@ -1582,6 +1651,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     resourceUndo?: (before: Document, after: Document) => void,
     backupIds?: string[],
     memoryBytes?: number,
+    options?: DocumentMutationOptions,
   ) => {
     const before = get().document;
 
@@ -1595,19 +1665,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return;
     }
 
-    executeCommand({
-      label,
-      do: () => {
-        resourceDo?.(before, after);
-        setDocumentFromCommand(after);
+    executeCommand(
+      {
+        label,
+        do: () => {
+          resourceDo?.(before, after);
+          setDocumentFromCommand(after);
+        },
+        undo: () => {
+          resourceUndo?.(before, after);
+          setDocumentFromCommand(before);
+        },
+        memoryBytes,
+        dispose: disposeBackups(backupIds),
       },
-      undo: () => {
-        resourceUndo?.(before, after);
-        setDocumentFromCommand(before);
-      },
-      memoryBytes,
-      dispose: disposeBackups(backupIds),
-    });
+      options,
+    );
   };
 
   const appendConfiguredNode = (node: AdjustmentNode, label: string) => {
@@ -1676,6 +1749,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     compareEffectsEnabled: false,
     compareEffectsSplit: 0.5,
     compareEffectsPeek: false,
+    documentStartContext: null,
     document: null,
     dirty: false,
     savedProjectName: null,
@@ -2019,50 +2093,61 @@ export const useEditorStore = create<EditorState>((set, get) => {
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
+          documentStartContext: document ? (options?.startContext ?? null) : null,
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
       }),
     previewDocument: (document) => set((state) => setDocumentForLayerMutation(document, state)),
-    commitDocumentChange: (label, before, after) => {
+    commitDocumentChange: (label, before, after, options) => {
+      if (before === after) {
+        return;
+      }
+
       const command: Command = {
         label,
         do: () => setDocumentFromCommand(after),
         undo: () => setDocumentFromCommand(before),
       };
-      pushCompletedCommand(command);
+      pushCompletedCommand(command, options);
       setDocumentFromCommand(after);
     },
-    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes) => {
-      pushCompletedCommand({
-        label,
-        do: () => {
-          redo();
-          setDocumentFromCommand(after);
+    commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
+      pushCompletedCommand(
+        {
+          label,
+          do: () => {
+            redo();
+            setDocumentFromCommand(after);
+          },
+          undo: () => {
+            undo();
+            setDocumentFromCommand(before);
+          },
+          memoryBytes,
+          dispose: disposeBackups(backupIds),
         },
-        undo: () => {
-          undo();
-          setDocumentFromCommand(before);
-        },
-        memoryBytes,
-        dispose: disposeBackups(backupIds),
-      });
+        options,
+      );
       setDocumentFromCommand(after);
     },
-    commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes) => {
-      pushCompletedCommand({
-        label,
-        do: () => {
-          redo();
-          bumpCurrentDocument();
+    commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
+      pushCompletedCommand(
+        {
+          label,
+          do: () => {
+            redo();
+            bumpCurrentDocument();
+          },
+          undo: () => {
+            undo();
+            bumpCurrentDocument();
+          },
+          memoryBytes,
+          dispose: disposeBackups(backupIds),
         },
-        undo: () => {
-          undo();
-          bumpCurrentDocument();
-        },
-        memoryBytes,
-        dispose: disposeBackups(backupIds),
-      });
+        options,
+      );
     },
     markDocumentDirty: bumpCurrentDocument,
     markDocumentSaved: (projectName) =>
@@ -2093,6 +2178,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
+          documentStartContext: 'blank-canvas',
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
@@ -2305,7 +2391,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setSelectionDirect: (selection, label = 'Change selection') => {
       const before = get().document;
 
-      if (!before) {
+      if (!before || before.selection === selection) {
         return;
       }
 
@@ -2440,6 +2526,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         'Add layer',
         (document) => insertLayer(document, layer, index),
         () => get().resourceBridge?.createLayer(layer, fillColor),
+        undefined,
+        undefined,
+        undefined,
+        { consumesFreshCanvas: fill !== 'transparent' },
       );
     },
     addGroup: (options = {}) => {
@@ -2568,9 +2658,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand('Reorder layer', (document) => reorderLayer(document, layerId, targetId, position));
     },
     setLayerVisibility: (layerId, visible) => {
-      runDocumentCommand(visible ? 'Show layer' : 'Hide layer', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, visible })),
-      );
+      runDocumentCommand(visible ? 'Show layer' : 'Hide layer', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (!layer || layer.visible === visible) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, visible }));
+      });
     },
     isolateLayerVisibility: (layerId) => {
       runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
@@ -2587,9 +2683,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
     },
     setLayerLocked: (layerId, locked) => {
-      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, locked })),
-      );
+      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (!layer || layer.locked === locked) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, locked }));
+      });
     },
     setLayerName: (layerId, name) => {
       const trimmed = name.trim();
@@ -3031,9 +3133,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     setLayerOpacity: (layerId, opacity) => {
       const nextOpacity = Math.min(1, Math.max(0, opacity));
-      runDocumentCommand('Change layer opacity', (document) =>
-        updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity })),
-      );
+      runDocumentCommand('Change layer opacity', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (!layer || layer.opacity === nextOpacity) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({ ...current, opacity: nextOpacity }));
+      });
     },
     beginLayerOpacityChange: (layerId) => {
       const document = get().document;
@@ -3448,6 +3556,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
           get().resourceBridge?.createLayer(layer);
           get().resourceBridge?.applyImage(layer.id, 'layer', before.width, before.height, renderTextToPixels(text, before.width, before.height), 1);
         },
+        undefined,
+        undefined,
+        undefined,
+        { consumesFreshCanvas: true },
       );
 
       set({ activeLayerId: layer.id, selectedEffectId: null });

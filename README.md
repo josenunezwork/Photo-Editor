@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1782_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1790_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -57,6 +57,10 @@ and save state, while natural outcome searches such as `brighten photo`, `remove
 `add headline`, and `export for web` still reach the complete shared command catalog. Essentials also
 puts those same live actions directly above the canvas: run the primary step without leaving the edit,
 open **More** for all commands, or collapse the bar to a compact next-actions pill.
+On a newly created blank canvas, that guidance becomes a **Fresh Canvas Launchpad**: Add Text Layer,
+Place as Layer, and Brush replace photo corrections that cannot produce a visible result yet. Tools,
+workspace changes, zoom, guides, selections, and layer organization keep the launchpad available; the
+first authored content advances to ordinary context-aware suggestions, and undo brings the launchpad back.
 
 ## Why this is hard
 
@@ -227,6 +231,7 @@ estimated working-set size, so regressions are visible while you edit.
 - **Command center / palette** — `Cmd/Ctrl+K` reaches the same fuzzy launcher over every menu command,
   adjustment, filter, preset, and tool. With a document open, Essentials can lead with up to three live
   **Suggested next** actions both on the canvas and in the command center, plus outcome-oriented starter searches;
+  a fresh blank canvas starts with Add Text, Place as Layer, and Brush instead of no-op photo corrections;
   Pro preserves the dense command-browser taxonomy. Both include curated
   synonyms ("resize"→Image Size, "grayscale"→Desaturate), clearable recent actions, favorites, disabled-state
   guidance, and shortcut/group hints.

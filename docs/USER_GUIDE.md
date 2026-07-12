@@ -58,6 +58,10 @@ In Essentials, the top-bar launcher asks **What do you want to do?**. Click it o
 outcome-first command center. With a document open and the search box empty, **Suggested next** shows at most three
 actions that are enabled for the current document. The suggestions adapt without running anything in advance:
 
+- A newly created blank canvas starts with Add Text Layer, Place as Layer, and Brush. Tool selection, workspace changes,
+  zoom, guides, selections, layer organization, and saving keep these creative starting points in place. Submitting
+  text, completing image placement, adding a filled layer, or painting pixels advances to normal guidance; undoing
+  that first authored content restores the launchpad, and redo advances it again.
 - An editable raster can offer Auto Contrast, a polished look, and editable text.
 - A selection on an unlocked raster prioritizes Content-Aware Fill, a reversible mask, and Crop to Selection.
 - A locked layer starts with Unlock Layer; editable text favors fit, center, and web-handoff actions; an adjustment
@@ -71,11 +75,12 @@ history. Use Tab and
 Shift+Tab to move through cards, or start typing to switch immediately to the full searchable command list.
 
 The same suggestions appear in Essentials' **Suggested canvas actions** bar above the status bar, so the likely next
-step is available without opening a dialog. The first action remains visible on narrow screens; wider layouts add the
+step is available without opening the command center. The first action remains visible on narrow screens; wider layouts add the
 other two. **More** opens the complete command center, and the chevron collapses the surface to a small **next
 actions** pill that can be reopened at any time during the session. The bar updates as the active layer, selection,
 lock state, or save state changes. It gets out of the way in Pro, Zen mode, the command center, and while Crop or
-Transform owns the canvas. Running an action uses the same canonical command behavior and recent-command history as
+Transform owns the canvas. On a fresh blank canvas, selecting Brush leaves the launchpad visible until the first
+effective stroke, while submitting a text layer or completing image placement advances it immediately. Running an action uses the same canonical command behavior and recent-command history as
 its menu, shortcut, command-center, or automation counterpart.
 
 Essentials also replaces editor-category starter searches with counted outcome chips: **Enhance**, **Remove object**,

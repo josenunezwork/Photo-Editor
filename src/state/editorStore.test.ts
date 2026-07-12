@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getTextStylePreset } from '@/lib/textStylePresets';
-import { createDocument } from '@/model/Document';
+import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 
-import { useEditorStore, type LayerResourceBridge } from './editorStore';
+import { initializeBlankDocumentResources, useEditorStore, type LayerResourceBridge } from './editorStore';
 
 beforeEach(() => {
   useEditorStore.setState({
@@ -16,10 +16,177 @@ beforeEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
+    documentStartContext: null,
     lastPickedColor: null,
     recentColors: [],
     resourceBridge: null,
     savedColors: [],
+  });
+});
+
+describe('editorStore fresh blank canvas lifecycle', () => {
+  it('allocates a transparent raster resource for automation-created blank documents', () => {
+    const document = createBlankDocument(100, 50, 'Automation blank');
+    const created: Array<{ fill: readonly [number, number, number, number] | undefined; layerId: string }> = [];
+    const bridge = createResourceBridgeMock({
+      createLayer: (layer, fill) => created.push({ fill, layerId: layer.id }),
+    });
+
+    initializeBlankDocumentResources(document, bridge);
+
+    expect(created).toEqual([{
+      fill: [0, 0, 0, 0],
+      layerId: document.activeLayerId,
+    }]);
+  });
+
+  it('keeps launch guidance through view, workspace, and structural changes until content is authored', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().setActiveTool('brush');
+    useEditorStore.getState().setViewport({ panX: 12, panY: -4, zoom: 1.5 });
+    useEditorStore.getState().setExperienceMode('pro');
+    useEditorStore.getState().markDocumentSaved('blank.gimpshop');
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().addLayer();
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Add layer');
+
+    useEditorStore.getState().addTextLayer({ content: 'Hello' });
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Add text layer');
+  });
+
+  it('restores and reconsumes launch guidance when the first authored content is undone and redone', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addLayer({ fill: 'white' });
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+
+    useEditorStore.getState().undo();
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().redo();
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+  });
+
+  it('makes completed document and pixel-resource content boundaries reversible', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const beforePlacement = useEditorStore.getState().document;
+
+    if (!beforePlacement) {
+      throw new Error('Expected a document');
+    }
+
+    useEditorStore.getState().commitDocumentChange(
+      'Place image',
+      beforePlacement,
+      { ...beforePlacement, name: 'Placed content' },
+      { consumesFreshCanvas: true },
+    );
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Brush stroke',
+      () => undefined,
+      () => undefined,
+      undefined,
+      undefined,
+      { consumesFreshCanvas: true },
+    );
+
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+  });
+
+  it('clears fresh-canvas guidance for loaded documents and accepts an explicit blank-canvas boundary', () => {
+    const layer = createRasterLayer({ id: 'loaded', name: 'Loaded image', width: 80, height: 40 });
+    const document = createDocument({
+      id: 'loaded-document',
+      name: 'Loaded image',
+      width: 80,
+      height: 40,
+      layers: [layer],
+      activeLayerId: layer.id,
+    });
+
+    useEditorStore.getState().setDocument(document, {
+      dirty: true,
+      startContext: 'blank-canvas',
+    });
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().setDocument(document, { dirty: false });
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+
+    useEditorStore.getState().setDocument(null);
+    expect(useEditorStore.getState().documentStartContext).toBeNull();
+  });
+
+  it('does not consume launch guidance for canonical no-op document commands', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer');
+    }
+
+    useEditorStore.getState().setLayerOffset(layerId, { x: 0, y: 0 });
+    useEditorStore.getState().setLayerOpacity(layerId, 1);
+    useEditorStore.getState().setLayerVisibility(layerId, true);
+    useEditorStore.getState().setLayerLocked(layerId, false);
+    useEditorStore.getState().selectNone();
+    const document = useEditorStore.getState().document;
+
+    if (!document) {
+      throw new Error('Expected a document');
+    }
+
+    useEditorStore.getState().commitDocumentChange('No-op preview', document, document);
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('preserves launch guidance across a canceled document preview', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const before = useEditorStore.getState().document;
+    const layerId = before?.activeLayerId;
+
+    if (!before || !layerId) {
+      throw new Error('Expected an active layer');
+    }
+
+    useEditorStore.getState().beginLayerOpacityChange(layerId);
+    useEditorStore.getState().previewLayerOpacity(layerId, 0.5);
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    useEditorStore.getState().previewDocument(before);
+
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
 
