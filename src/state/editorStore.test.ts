@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
+import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
 import { getTextStylePreset } from '@/lib/textStylePresets';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -187,6 +188,42 @@ describe('editorStore fresh blank canvas lifecycle', () => {
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+});
+
+describe('editorStore.applyPreset', () => {
+  it('commits the exact deterministic nodes shown by a look audition as one undoable command', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const before = useEditorStore.getState().document;
+    const preset = getPreset('portra-soft');
+    const layerId = before?.activeLayerId;
+
+    if (!before || !preset || !layerId) {
+      throw new Error('Expected a document, active layer, and Portra Soft preset');
+    }
+
+    const expected = instantiateOpPresetNodes(
+      preset,
+      opPresetInstanceKey(before.id, before.revision, layerId, preset.id),
+    );
+
+    useEditorStore.getState().applyPreset(preset.id);
+
+    expect(activeLayer().effects).toEqual(expected);
+    expect(useEditorStore.getState().selectedEffectId).toBe(expected[expected.length - 1]?.id);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Apply Portra Soft');
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().undo();
+
+    expect(activeLayer().effects).toEqual([]);
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+
+    useEditorStore.getState().redo();
+
+    expect(activeLayer().effects).toEqual(expected);
+    expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
   });
 });
 

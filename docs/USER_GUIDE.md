@@ -229,6 +229,14 @@ Each effect node's header has a Reset button that returns every parameter (and i
 
 The Properties panel includes 24 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype, and Risograph.
 
+**Audition before applying.** Hover a built-in or saved look with a mouse or pen to preview it after a short delay, or
+focus its button from the keyboard for an immediate preview. The highlighted chip and canvas HUD name the look and its
+editable-node count. Move away, blur the button, or press `Escape` to restore the exact pre-preview appearance; touch
+does not hover, so a tap applies directly. Click, `Enter`, or `Space` applies the exact previewed stack as one history
+command, including stable procedural seeds, so grain and noise do not jump when the preview becomes editable. One undo
+removes the whole look. Audition never changes save state, project data, recovery, exports, Scopes, Navigator, handoff,
+or automation output. With Before/After open, Before continues to bypass effects while After includes the audition.
+
 Preset buttons describe how many editable adjustment nodes they append. The effect-stack bypass button also names how
 many nodes it will bypass or re-enable. Custom presets can save the active layer's current effect stack and persist
 locally. The look preset search box can find presets by name, node count, nested adjustment type, or category, so queries

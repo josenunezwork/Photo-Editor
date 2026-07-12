@@ -109,11 +109,20 @@ import { equalize } from '@/lib/equalize';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
-  INITIAL_LAYER_BLEND_PREVIEW_REVISION,
+  INITIAL_TRANSIENT_RENDER_REVISION,
   layerBlendPreviewMatches,
-  nextLayerBlendPreviewRevision,
+  nextTransientRenderRevision,
   type LayerBlendPreview,
 } from '@/lib/layerBlendPreview';
+import {
+  createLookPresetPreview,
+  documentForLookPresetPreview,
+  lookPresetPreviewMatches,
+  lookPresetPreviewSummary,
+  type LookPresetPreview,
+  type LookPresetPreviewRequest,
+  type LookPresetPreviewSummary,
+} from '@/lib/lookPresetPreview';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -1145,7 +1154,8 @@ export function CanvasView() {
   const toastIdRef = useRef(0);
   const dirtyRef = useRef(true);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
-  const layerBlendPreviewRevisionRef = useRef(INITIAL_LAYER_BLEND_PREVIEW_REVISION);
+  const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
+  const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
@@ -1221,6 +1231,7 @@ export function CanvasView() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
   const [recoverySession, setRecoverySession] = useState<StoredSession | null>(null);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
@@ -1279,6 +1290,25 @@ export function CanvasView() {
     ));
   }, []);
 
+  const clearLookPresetPreview = useCallback((guard?: { layerId: string; presetId: string }) => {
+    const currentPreview = lookPresetPreviewRef.current;
+
+    if (
+      !currentPreview
+      || (guard && (currentPreview.layerId !== guard.layerId || currentPreview.presetId !== guard.presetId))
+    ) {
+      return false;
+    }
+
+    useEditorStore.getState().resourceBridge?.invalidateEffectCaches(
+      currentPreview.nodes.map((node) => node.id),
+    );
+    lookPresetPreviewRef.current = null;
+    setLookPresetPreviewState(null);
+    dirtyRef.current = true;
+    return true;
+  }, []);
+
   const previewLayerBlendMode = useCallback((layerId: string, blendMode: BlendMode | null) => {
     const currentPreview = layerBlendPreviewRef.current;
 
@@ -1301,7 +1331,7 @@ export function CanvasView() {
       return;
     }
 
-    const renderRevision = nextLayerBlendPreviewRevision(layerBlendPreviewRevisionRef.current);
+    const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
     const nextPreview = createLayerBlendPreview(currentDocument, layerId, blendMode, renderRevision);
 
     if (!nextPreview) {
@@ -1312,27 +1342,82 @@ export function CanvasView() {
       return;
     }
 
-    layerBlendPreviewRevisionRef.current = renderRevision;
+    clearLookPresetPreview();
+    transientRenderRevisionRef.current = renderRevision;
     layerBlendPreviewRef.current = nextPreview;
     dirtyRef.current = true;
-  }, []);
+  }, [clearLookPresetPreview]);
+
+  const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
+    if (request.kind === 'clear') {
+      return clearLookPresetPreview();
+    }
+
+    if (request.kind === 'hide') {
+      return clearLookPresetPreview({ layerId: request.layerId, presetId: request.presetId });
+    }
+
+    const currentDocument = useEditorStore.getState().document;
+    if (!currentDocument) {
+      return false;
+    }
+
+    const currentPreview = lookPresetPreviewRef.current;
+    if (lookPresetPreviewMatches(currentPreview, currentDocument, request.layerId, request.preset)) {
+      return true;
+    }
+
+    const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
+    const nextPreview = createLookPresetPreview(
+      currentDocument,
+      request.layerId,
+      request.preset,
+      renderRevision,
+    );
+
+    if (!nextPreview) {
+      clearLookPresetPreview({ layerId: request.layerId, presetId: request.preset.id });
+      return false;
+    }
+
+    clearLookPresetPreview();
+    layerBlendPreviewRef.current = null;
+    transientRenderRevisionRef.current = renderRevision;
+    lookPresetPreviewRef.current = nextPreview;
+    setLookPresetPreviewState(lookPresetPreviewSummary(nextPreview));
+    dirtyRef.current = true;
+    return true;
+  }, [clearLookPresetPreview]);
 
   useEffect(() => {
-    const currentPreview = layerBlendPreviewRef.current;
+    const blendPreview = layerBlendPreviewRef.current;
 
     if (
-      currentPreview
+      blendPreview
       && (
         !document
-        || currentPreview.documentId !== document.id
-        || currentPreview.baseRevision !== document.revision
-        || currentPreview.layerId !== document.activeLayerId
+        || blendPreview.documentId !== document.id
+        || blendPreview.baseRevision !== document.revision
+        || blendPreview.layerId !== document.activeLayerId
       )
     ) {
       layerBlendPreviewRef.current = null;
       dirtyRef.current = true;
     }
-  }, [document?.activeLayerId, document?.id, document?.revision]);
+
+    const lookPreview = lookPresetPreviewRef.current;
+    if (
+      lookPreview
+      && (
+        !document
+        || lookPreview.documentId !== document.id
+        || lookPreview.baseRevision !== document.revision
+        || lookPreview.layerId !== document.activeLayerId
+      )
+    ) {
+      clearLookPresetPreview();
+    }
+  }, [clearLookPresetPreview, document?.activeLayerId, document?.id, document?.revision]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -1557,10 +1642,9 @@ export function CanvasView() {
 
         try {
           if (latest.document) {
-            const renderDocument = documentForLayerBlendPreview(
-              latest.document,
-              layerBlendPreviewRef.current,
-            );
+            const renderDocument = lookPresetPreviewRef.current
+              ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
+              : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
             if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
               compositor.renderComparison(
                 renderDocument,
@@ -3816,6 +3900,7 @@ export function CanvasView() {
       matchColorToBelow,
       extractImagePalette,
       previewLayerBlendMode,
+      previewLookPreset,
       cropToSelection,
       stampVisible,
       flattenImage,
@@ -3871,6 +3956,7 @@ export function CanvasView() {
     pasteImageFromClipboard,
     placeFilePicker,
     previewLayerBlendMode,
+    previewLookPreset,
     quickExportPng,
     resizeCanvasAction,
     saveProject,
@@ -5683,6 +5769,10 @@ export function CanvasView() {
   const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
   const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
   const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
+  const lookPresetPreviewVisible = lookPresetPreviewState !== null && !compareEffectsPeek;
+  const lookPresetPreviewNodeLabel = lookPresetPreviewState
+    ? lookPresetPreviewState.nodeCount.toString() + ' editable ' + (lookPresetPreviewState.nodeCount === 1 ? 'node' : 'nodes')
+    : '';
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
@@ -5772,6 +5862,8 @@ export function CanvasView() {
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
+      data-look-preview-active={lookPresetPreviewState ? 'true' : 'false'}
+      data-look-preview-preset={lookPresetPreviewState?.presetId}
       id="canvas-workspace"
       tabIndex={-1}
       onDragEnter={(event) => {
@@ -5821,12 +5913,30 @@ export function CanvasView() {
             : 'Before effects and After comparison active. ' + comparisonSummary.scope
           : ''}
       </div>
+      <div aria-atomic="true" aria-live="polite" className="sr-only">
+        {lookPresetPreviewVisible && lookPresetPreviewState
+          ? 'Previewing ' + lookPresetPreviewState.presetLabel + '. '
+            + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
+          : ''}
+      </div>
       <canvas
         className="absolute inset-0 h-full w-full"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         ref={canvasRef}
       />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      {lookPresetPreviewVisible && lookPresetPreviewState ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded-md border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          data-look-preview-hud="true"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">
+            Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
+          </span>
+        </div>
+      ) : null}
       {document && showGuides ? document.guides.map((guide) => {
         const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
         const documentLeft = viewport.panX;

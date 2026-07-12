@@ -1,4 +1,5 @@
-import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
+import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 
 export interface OpPresetNode {
   type: AdjustmentOpType;
@@ -20,6 +21,85 @@ export interface OpPresetButtonMeta {
   tooltip: string;
 }
 
+function stablePresetHash(value: string): number {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return hash >>> 0;
+}
+
+function stablePresetNodeId(nodeKey: string): string {
+  const first = stablePresetHash(nodeKey + ':id:a').toString(36);
+  const second = stablePresetHash(nodeKey + ':id:b').toString(36);
+  return 'node-preset-' + first + '-' + second;
+}
+
+export function isSupportedOpPresetNode(value: unknown): value is OpPresetNode {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const type = (value as { type?: unknown }).type;
+  return typeof type === 'string' && hasOp(type as AdjustmentOpType);
+}
+
+function clonePresetParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
+  if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+    return value;
+  }
+
+  return JSON.parse(JSON.stringify(value)) as AdjustmentParamValue;
+}
+
+/** Stable for one canonical document revision, so audition and apply produce identical nodes. */
+export function opPresetInstanceKey(
+  documentId: string,
+  documentRevision: number,
+  layerId: string,
+  presetId: string,
+): string {
+  return JSON.stringify([documentId, documentRevision, layerId, presetId]);
+}
+
+/** Materialize a validated preset stack with deterministic ids and procedural seeds. */
+export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string): AdjustmentNode[] {
+  return preset.nodes
+    .filter(isSupportedOpPresetNode)
+    .map((entry, index) => {
+      const nodeKey = instanceKey + ':' + index.toString() + ':' + entry.type;
+      const node = createAdjustmentNode(entry.type);
+      const params = { ...node.params };
+
+      if (entry.params) {
+        for (const [name, value] of Object.entries(entry.params)) {
+          params[name] = clonePresetParamValue(value);
+        }
+      }
+
+      if ('seed' in params && !Object.prototype.hasOwnProperty.call(entry.params ?? {}, 'seed')) {
+        params.seed = stablePresetHash(nodeKey + ':seed') % 10000;
+      }
+
+      return {
+        ...node,
+        enabled: typeof entry.enabled === 'boolean' ? entry.enabled : node.enabled,
+        id: stablePresetNodeId(nodeKey),
+        opacity: typeof entry.opacity === 'number' && Number.isFinite(entry.opacity)
+          ? Math.min(1, Math.max(0, entry.opacity))
+          : node.opacity,
+        params,
+      };
+    });
+}
+
+export function validOpPresetNodeCount(preset: Pick<OpPreset, 'nodes'>): number {
+  return preset.nodes.filter(isSupportedOpPresetNode).length;
+}
+
 function editableNodeCountLabel(count: number): string {
   return count.toString() + ' editable adjustment ' + (count === 1 ? 'node' : 'nodes');
 }
@@ -32,7 +112,15 @@ export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, ca
     };
   }
 
-  const nodeCount = editableNodeCountLabel(preset.nodes.length);
+  const validNodeCount = validOpPresetNodeCount(preset);
+  if (validNodeCount === 0) {
+    return {
+      ariaLabel: preset.label + ' look preset has no supported adjustment nodes',
+      tooltip: preset.label + ' cannot be previewed or applied because it has no supported adjustment nodes',
+    };
+  }
+
+  const nodeCount = editableNodeCountLabel(validNodeCount);
 
   return {
     ariaLabel: 'Apply ' + preset.label + ' look preset, ' + nodeCount,
@@ -292,13 +380,22 @@ export function loadCustomPresets(): OpPreset[] {
       return [];
     }
 
-    return parsed.filter(
-      (preset): preset is OpPreset =>
-        Boolean(preset) &&
-        typeof (preset as OpPreset).id === 'string' &&
-        typeof (preset as OpPreset).label === 'string' &&
-        Array.isArray((preset as OpPreset).nodes),
-    );
+    return parsed.flatMap((value): OpPreset[] => {
+      if (!value || typeof value !== 'object') {
+        return [];
+      }
+
+      const preset = value as { id?: unknown; label?: unknown; nodes?: unknown };
+      if (typeof preset.id !== 'string' || typeof preset.label !== 'string' || !Array.isArray(preset.nodes)) {
+        return [];
+      }
+
+      return [{
+        id: preset.id,
+        label: preset.label,
+        nodes: preset.nodes.filter(isSupportedOpPresetNode),
+      }];
+    });
   } catch {
     return [];
   }

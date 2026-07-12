@@ -8,8 +8,15 @@ import {
   persistCustomLayerStylePresets,
   type LayerStylePreset,
 } from '@/engine/layerStylePresets';
-import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, getOpDefinition, hasOp } from '@/engine/ops/registry';
+import {
+  getPreset,
+  instantiateOpPresetNodes,
+  loadCustomPresets,
+  opPresetInstanceKey,
+  persistCustomPresets,
+  type OpPreset,
+} from '@/engine/ops/presets';
+import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import {
@@ -3243,16 +3250,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const nodes = preset.nodes
-        .filter((entry) => hasOp(entry.type))
-        .map((entry) => {
-          const node = createAdjustmentNode(entry.type);
-          const withParams = entry.params ? { ...node, params: { ...node.params, ...entry.params } } : node;
-          const withOpacity = typeof entry.opacity === 'number'
-            ? { ...withParams, opacity: Math.min(1, Math.max(0, entry.opacity)) }
-            : withParams;
-          return typeof entry.enabled === 'boolean' ? { ...withOpacity, enabled: entry.enabled } : withOpacity;
-        });
+      const nodes = instantiateOpPresetNodes(
+        preset,
+        opPresetInstanceKey(before.id, before.revision, layer.id, preset.id),
+      );
 
       if (nodes.length === 0) {
         return;

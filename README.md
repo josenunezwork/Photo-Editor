@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1790_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1800_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 |---|---|
 | **54** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
-| **24** one-click look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
+| **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native .gimpshop project round-trip |
 
 <sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full Vitest suite.</sub>
@@ -155,6 +155,10 @@ estimated working-set size, so regressions are visible while you edit.
 - **Live Before/After effects comparison** — drag a GPU-backed split directly over the document, nudge its accessible
   slider from the keyboard, or hold `\` for a full Before-effects peek. The view bypasses live adjustments and styles
   without touching pixels, project data, save state, history, exports, or canonical composite readbacks.
+- **Live Look Audition** — hover a look with a mouse or pen, or focus it from the keyboard, to preview its complete
+  editable stack directly on the canvas. Escape or leaving restores the exact canonical pixels; click, Enter, or Space
+  applies the exact previewed nodes as one undoable command. Preview state never enters project data, history, recovery,
+  exports, scopes, Navigator, handoff, or automation, and Before/After keeps the audition on its After side.
 - **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
   reorder, viewport-bounded render-only blend-mode preview on hover/arrow navigation with single-command apply or Escape restore,
   alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,
@@ -334,7 +338,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **1687 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1800 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the

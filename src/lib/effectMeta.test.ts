@@ -131,6 +131,10 @@ describe('filterEffectPresets', () => {
     expect(filterEffectPresets(presets, 'stylize').map((preset) => preset.label)).toEqual(['Portra Soft', 'Comic Book']);
     expect(filterEffectPresets(presets, 'comic').map((preset) => preset.label)).toEqual(['Comic Book']);
     expect(filterEffectPresets(presets, 'exposure').map((preset) => preset.label)).toEqual(['Portra Soft']);
+    expect(filterEffectPresets([{
+      label: 'Legacy Look',
+      nodes: [null, { type: 'removed-op' }] as unknown as EffectPresetSearchPreset['nodes'],
+    }], 'grain')).toEqual([]);
   });
 
   it('builds an actionable empty state for active searches', () => {

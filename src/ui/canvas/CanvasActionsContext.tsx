@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 
 import type { ExportFormat } from '@/lib/export/encode';
 import type { BlendMode } from '@/model/types';
+import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
@@ -96,6 +97,7 @@ export interface CanvasActions {
   matchColorToBelow: () => Promise<CanvasActionOutcome>;
   extractImagePalette: () => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
+  previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
   cropToSelection: () => void;
   stampVisible: () => void;
   flattenImage: () => void;
