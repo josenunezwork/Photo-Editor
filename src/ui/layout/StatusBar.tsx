@@ -20,6 +20,7 @@ import {
 import { toolHintStatusMeta } from '@/lib/toolHints';
 import { paintToolStatusLabel, paintToolStatusText } from '@/lib/toolStatus';
 import { Tooltip } from '@/ui/primitives';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 function StatusValue({ className, meta }: { className?: string; meta: StatusBarMeta }) {
   return (
@@ -49,6 +50,7 @@ function PickerStatusValue({ meta }: { meta: PickerStatusBarMeta }) {
 }
 
 export function StatusBar() {
+  const canvasActions = useCanvasActions();
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
@@ -85,7 +87,7 @@ export function StatusBar() {
     ? navigatorViewSummary(document.width, document.height, canvasSize.width, canvasSize.height, viewport)
     : null;
   const zoomMeta = statusBarZoomMeta(viewport.zoom, viewSummary?.coverageLabel);
-  const colorPipelineMeta = statusBarColorPipelineMeta();
+  const colorPipelineMeta = statusBarColorPipelineMeta(document?.colorSettings, canvasActions?.renderPrecision ?? null);
   const effectComparisonMeta = statusBarEffectComparisonMeta(
     compareEffectsEnabled,
     compareEffectsSplit,

@@ -25,9 +25,15 @@ export default defineConfig({
         // Peel the heavy, downstream-only libraries (Radix primitives, the
         // icon set) into their own long-lived cache chunks so app edits don't
         // bust them. React and the rest stay in `vendor` — splitting React out
-        // too creates a vendor<->react import cycle for no caching win.
+        // too creates a vendor<->react import cycle for no caching win. PSD
+        // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
+          if (
+            id.includes('node_modules/ag-psd')
+            || id.includes('node_modules/pako')
+            || id.includes('node_modules/base64-js')
+          ) return 'photoshop-vendor';
           if (id.includes('@radix-ui')) return 'radix';
           if (id.includes('lucide-react')) return 'icons';
           return 'vendor';

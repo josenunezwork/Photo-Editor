@@ -1,0 +1,128 @@
+import { layerSourceSize } from '@/model/Layer';
+import type { EditorDocumentSession } from '@/state/editorStore';
+
+export const MAX_DOCUMENT_TABS = 8;
+export const MAX_DOCUMENT_TAB_SESSION_BYTES = 512 * 1024 * 1024;
+export const MAX_DOCUMENT_TABS_SESSION_BYTES = 1024 * 1024 * 1024;
+
+export type DocumentTabKind = 'document' | 'empty';
+
+export interface DocumentTabSummary {
+  id: string;
+  title: string;
+  kind: DocumentTabKind;
+  dirty: boolean;
+  memoryBytes: number;
+}
+
+export interface DocumentTabSession extends DocumentTabSummary {
+  session: EditorDocumentSession | null;
+}
+
+export function createEmptyDocumentTab(id: string, title = 'No document'): DocumentTabSession {
+  return { id, title, kind: 'empty', dirty: false, memoryBytes: 0, session: null };
+}
+
+export function documentTabTitle(documentName: string | null | undefined, savedProjectName: string | null): string {
+  const normalizedDocumentName = documentName?.trim();
+
+  if (normalizedDocumentName) {
+    return normalizedDocumentName;
+  }
+
+  return savedProjectName?.trim().replace(/(?:\.gimpshop)+$/i, '') || 'Untitled';
+}
+
+/** Conservative retained-memory estimate: float16 RGBA source textures, RGBA8
+ * masks, float32 CPU selection, plus history's tracked GPU snapshots. */
+export function estimateDocumentSessionBytes(session: EditorDocumentSession): number {
+  const document = session.document;
+
+  if (!document) {
+    return 0;
+  }
+
+  let bytes = session.history.estimatedMemoryBytes;
+
+  for (const layer of document.layers) {
+    // Raster layers always own a source texture. Group/adjustment layers only
+    // acquire a backing source texture when a mask is created, because masks
+    // live in the same ResourceManager entry as their owner.
+    if (layer.type !== 'raster' && !layer.hasMask) {
+      continue;
+    }
+
+    const size = layerSourceSize(layer);
+    const pixels = size.w * size.h;
+    bytes += pixels * 8;
+
+    if (layer.hasMask) {
+      bytes += pixels * 4;
+    }
+  }
+
+  if (document.selection) {
+    bytes += document.selection.data.byteLength;
+  }
+
+  return Number.isSafeInteger(bytes) ? bytes : Number.MAX_SAFE_INTEGER;
+}
+
+export function documentTabsMemoryBytes(tabs: readonly DocumentTabSession[], excludingId?: string): number {
+  return tabs.reduce((total, tab) => tab.id === excludingId ? total : total + tab.memoryBytes, 0);
+}
+
+export function documentTabSessionCapacityError(
+  tabs: readonly DocumentTabSession[],
+  sessionBytes: number,
+  replacingTabId: string,
+): string | null {
+  if (!Number.isSafeInteger(sessionBytes) || sessionBytes < 0) {
+    return 'The document tab has an invalid memory estimate.';
+  }
+
+  if (sessionBytes > MAX_DOCUMENT_TAB_SESSION_BYTES) {
+    return `This document retains about ${formatBytes(sessionBytes)}, above the ${formatBytes(MAX_DOCUMENT_TAB_SESSION_BYTES)} per-tab safety limit. Save and close another document, reduce its pixel data, or clear unneeded history before switching.`;
+  }
+
+  const total = documentTabsMemoryBytes(tabs, replacingTabId) + sessionBytes;
+
+  return total > MAX_DOCUMENT_TABS_SESSION_BYTES
+    ? `Open document tabs would retain about ${formatBytes(total)}, above the ${formatBytes(MAX_DOCUMENT_TABS_SESSION_BYTES)} live-session safety limit. Save and close a document before opening another.`
+    : null;
+}
+
+export function canAddDocumentTab(tabs: readonly DocumentTabSession[]): boolean {
+  return tabs.length < MAX_DOCUMENT_TABS;
+}
+
+export function documentTabLimitMessage(): string {
+  return `Up to ${MAX_DOCUMENT_TABS.toString()} documents can stay open at once. Save and close a tab before opening another.`;
+}
+
+export function nextDocumentTabIdAfterClose(tabs: readonly DocumentTabSession[], closingId: string): string | null {
+  const index = tabs.findIndex((tab) => tab.id === closingId);
+
+  if (index < 0 || tabs.length <= 1) {
+    return null;
+  }
+
+  return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null;
+}
+
+export function toDocumentTabSummary(tab: DocumentTabSession): DocumentTabSummary {
+  const { id, title, kind, dirty, memoryBytes } = tab;
+  return { id, title, kind, dirty, memoryBytes };
+}
+
+export function formatDocumentTabsMemory(tabs: readonly DocumentTabSession[]): string {
+  return `${formatBytes(documentTabsMemoryBytes(tabs))} retained`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(0, Math.round(bytes / 1024)).toString()} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+}

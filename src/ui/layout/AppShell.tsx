@@ -1,5 +1,5 @@
-import { Minimize2, PanelsLeftRight } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
@@ -11,6 +11,7 @@ import { MenuBar } from '@/ui/layout/MenuBar';
 import { StatusBar } from '@/ui/layout/StatusBar';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
+import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
 import { IconButton, Tooltip, TooltipProvider } from '@/ui/primitives';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
@@ -19,6 +20,7 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   clampPanelDockWidth,
+  isNarrowPanelDockWorkspace,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
 } from '@/lib/panelDock';
@@ -31,6 +33,57 @@ export function AppShell() {
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const zenMode = useEditorStore((state) => state.zenMode);
   const setZenMode = useEditorStore((state) => state.setZenMode);
+  const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
+  const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
+  const narrowWorkspace = useNarrowPanelDockWorkspace();
+  const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
+  const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const previousShowPanelsRef = useRef(showPanels);
+  const previousEssentialPanelRef = useRef(activeEssentialPanel);
+  const previousCollapsedPanelsRef = useRef(collapsedPanels);
+
+  useEffect(() => {
+    if (!narrowWorkspace) {
+      setNarrowPanelSheetOpen(false);
+    }
+  }, [narrowWorkspace]);
+
+  useEffect(() => {
+    const previous = previousShowPanelsRef.current;
+    previousShowPanelsRef.current = showPanels;
+
+    if (!narrowWorkspace) {
+      return;
+    }
+
+    if (!showPanels) {
+      setNarrowPanelSheetOpen(false);
+    } else if (!previous) {
+      setNarrowPanelSheetOpen(true);
+    }
+  }, [narrowWorkspace, showPanels]);
+
+  useEffect(() => {
+    const changed = previousEssentialPanelRef.current !== activeEssentialPanel;
+    previousEssentialPanelRef.current = activeEssentialPanel;
+
+    if (changed && narrowWorkspace && showPanels) {
+      setNarrowPanelSheetOpen(true);
+    }
+  }, [activeEssentialPanel, narrowWorkspace, showPanels]);
+
+  useEffect(() => {
+    const changed = previousCollapsedPanelsRef.current !== collapsedPanels;
+    previousCollapsedPanelsRef.current = collapsedPanels;
+
+    if (changed && narrowWorkspace && showPanels) {
+      setNarrowPanelSheetOpen(true);
+    }
+  }, [collapsedPanels, narrowWorkspace, showPanels]);
+  const closeNarrowPanelSheet = () => {
+    setNarrowPanelSheetOpen(false);
+    window.requestAnimationFrame(() => narrowPanelTriggerRef.current?.focus());
+  };
 
   return (
     <CanvasActionsProvider>
@@ -61,19 +114,37 @@ export function AppShell() {
               style={{
                 gridTemplateColumns: zenMode
                   ? 'minmax(0, 1fr)'
+                  : narrowWorkspace
+                    ? 'var(--toolbar-w) minmax(0, 1fr)'
                   : showPanels
                     ? 'var(--toolbar-w) minmax(0, 1fr) 4px ' + panelWidth.toString() + 'px'
                     : 'var(--toolbar-w) minmax(0, 1fr) 0px',
               }}
             >
               {zenMode ? null : <Toolbar />}
-              <CanvasView />
+              <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+                {zenMode ? null : <DocumentTabStrip />}
+                <CanvasView />
+              </div>
               <div
                 className="pointer-events-none absolute inset-0 z-20"
                 id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
               />
               {zenMode ? (
                 <ZenModeChrome onExit={() => setZenMode(false)} />
+              ) : narrowWorkspace ? (
+                showPanels ? (
+                  narrowPanelSheetOpen ? (
+                    <NarrowPanelDockSheet onClose={closeNarrowPanelSheet} />
+                  ) : (
+                    <NarrowPanelDockOpenButton
+                      buttonRef={narrowPanelTriggerRef}
+                      onClick={() => setNarrowPanelSheetOpen(true)}
+                    />
+                  )
+                ) : (
+                  <PanelDockRestoreButton onClick={togglePanels} />
+                )
               ) : showPanels ? (
                 <>
                   <PanelDockResizeHandle onWidthChange={setPanelWidth} panelWidth={panelWidth} />
@@ -88,6 +159,87 @@ export function AppShell() {
         </TooltipProvider>
       </EditorCommandRegistryProvider>
     </CanvasActionsProvider>
+  );
+}
+
+function useNarrowPanelDockWorkspace(): boolean {
+  const [narrow, setNarrow] = useState(() => (
+    typeof window !== 'undefined' && isNarrowPanelDockWorkspace(window.innerWidth)
+  ));
+
+  useEffect(() => {
+    const update = () => setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  return narrow;
+}
+
+function NarrowPanelDockSheet({ onClose }: { onClose: () => void }) {
+  return (
+    <div
+      className="pointer-events-none absolute inset-y-0 right-0 z-40"
+      data-narrow-panel-sheet="open"
+      style={{ left: 'var(--toolbar-w)' }}
+    >
+      <button
+        aria-label="Close Inspector drawer"
+        className="pointer-events-auto absolute inset-0 cursor-default bg-black/45 backdrop-blur-[1px]"
+        onClick={onClose}
+        tabIndex={-1}
+        type="button"
+      />
+      <aside
+        aria-label="Inspector drawer"
+        aria-modal="false"
+        className="pointer-events-auto absolute inset-y-0 right-0 flex w-[min(340px,92%)] animate-slide-up-fade flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45"
+        role="dialog"
+      >
+        <header className="flex h-10 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
+          <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[12px] font-semibold text-primary">Inspector</div>
+            <div className="truncate text-[9px] text-muted">Canvas-first drawer · changes stay live</div>
+          </div>
+          <Tooltip content="Close Inspector drawer" side="left">
+            <IconButton autoFocus label="Close Inspector drawer" onClick={onClose} size="sm">
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tooltip>
+        </header>
+        <div className="min-h-0 flex-1">
+          <PanelDock />
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function NarrowPanelDockOpenButton({
+  buttonRef,
+  onClick,
+}: {
+  buttonRef: RefObject<HTMLButtonElement>;
+  onClick: () => void;
+}) {
+  return (
+    <div className="absolute right-2 top-3 z-30">
+      <Tooltip content="Open the Inspector as a temporary drawer" side="left">
+        <button
+          aria-label="Open Inspector drawer"
+          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-panel/95 px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          data-narrow-panel-sheet-trigger="true"
+          onClick={onClick}
+          ref={buttonRef}
+          type="button"
+        >
+          <PanelsLeftRight aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          Inspector
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 

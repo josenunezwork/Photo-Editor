@@ -1,0 +1,235 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+import * as Popover from '@radix-ui/react-popover';
+import { Check, ChevronDown, HardDrive, LoaderCircle, Search } from 'lucide-react';
+
+import {
+  buildFontCatalog,
+  discoverLocalFonts,
+  filterFontCatalog,
+  groupFontCatalog,
+  localFontAccessCapability,
+  primaryFontFamily,
+  type LocalFontDiscoveryResult,
+  type LocalFontFaceMetadata,
+} from '@/lib/fontCatalog';
+import { SearchInput } from '@/ui/primitives';
+
+interface FontBrowserProps {
+  disabled?: boolean;
+  onChange: (fontFamily: string) => void;
+  value: string;
+}
+
+type FontDiscoveryViewStatus = 'idle' | 'loading' | LocalFontDiscoveryResult['status'];
+
+interface FontDiscoveryViewState {
+  message: string;
+  status: FontDiscoveryViewStatus;
+}
+
+function initialDiscoveryState(): FontDiscoveryViewState {
+  const capability = localFontAccessCapability();
+
+  if (capability.status === 'available') {
+    return { status: 'idle', message: capability.message };
+  }
+
+  return capability;
+}
+
+function fontRowDetail(
+  availableLocally: boolean,
+  faceCount: number,
+  source: 'current' | 'fallback' | 'local',
+  styles: readonly string[],
+): string {
+  if (availableLocally) {
+    const faces = faceCount === 1 ? '1 face' : faceCount.toString() + ' faces';
+    const styleSummary = styles.slice(0, 2).join(', ');
+    return styleSummary ? faces + ' · ' + styleSummary : faces + ' · Installed';
+  }
+
+  if (source === 'current') {
+    return 'Stored with this document';
+  }
+
+  return 'CSS fallback stack';
+}
+
+export function FontBrowser({ disabled = false, onChange, value }: FontBrowserProps) {
+  const groupIdPrefix = useId();
+  const requestIdRef = useRef(0);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
+  const [discovery, setDiscovery] = useState<FontDiscoveryViewState>(initialDiscoveryState);
+  const catalog = useMemo(() => buildFontCatalog(localFaces, value), [localFaces, value]);
+  const filteredCatalog = useMemo(() => filterFontCatalog(catalog, query), [catalog, query]);
+  const groups = useMemo(() => groupFontCatalog(filteredCatalog), [filteredCatalog]);
+  const selectedEntry = catalog.find((entry) => entry.value === value);
+  const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
+  const canRequestLocalFonts = discovery.status === 'idle' || discovery.status === 'denied' || discovery.status === 'error';
+  const localFamilyCount = useMemo(
+    () => new Set(localFaces.map((face) => face.family.toLocaleLowerCase('en-US'))).size,
+    [localFaces],
+  );
+
+  useEffect(() => () => {
+    requestIdRef.current += 1;
+  }, []);
+
+  const loadLocalFonts = async () => {
+    if (!canRequestLocalFonts) {
+      return;
+    }
+
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    setDiscovery({ status: 'loading', message: 'Waiting for permission to list installed fonts…' });
+    const result = await discoverLocalFonts();
+
+    if (requestIdRef.current !== requestId) {
+      return;
+    }
+
+    if (result.status === 'loaded') {
+      setLocalFaces(result.faces);
+    }
+
+    setDiscovery({ status: result.status, message: result.message });
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+
+    if (!nextOpen) {
+      setQuery('');
+    }
+  };
+
+  return (
+    <Popover.Root onOpenChange={handleOpenChange} open={open}>
+      <Popover.Trigger asChild>
+        <button
+          aria-label={'Font: ' + selectedLabel}
+          className="focus-ring flex h-7 min-w-0 items-center justify-between gap-2 rounded border border-border bg-input px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-input"
+          data-font-browser-trigger="true"
+          disabled={disabled}
+          type="button"
+        >
+          <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
+          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          collisionPadding={8}
+          className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+          sideOffset={6}
+        >
+          <SearchInput
+            className="h-8"
+            clearLabel="Clear font search"
+            countLabel={filteredCatalog.length.toString() + '/' + catalog.length.toString()}
+            countTooltip={filteredCatalog.length.toString() + ' of ' + catalog.length.toString() + ' font families visible'}
+            label="Search font families"
+            onChange={setQuery}
+            onClear={() => setQuery('')}
+            placeholder="Search fonts, styles, or groups…"
+            value={query}
+          />
+
+          <div className="mt-2 flex min-h-9 items-center gap-2 rounded border border-border bg-input px-2 py-1.5">
+            {discovery.status === 'loading' ? (
+              <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" />
+            ) : (
+              <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            )}
+            <p aria-live="polite" className="min-w-0 flex-1 text-[10px] leading-4 text-muted">
+              {discovery.status === 'loaded'
+                ? localFamilyCount.toString() + ' local ' + (localFamilyCount === 1 ? 'family' : 'families') + ' ready · permission stays in this browser'
+                : discovery.message}
+            </p>
+            {canRequestLocalFonts ? (
+              <button
+                className="focus-ring h-6 shrink-0 rounded border border-border bg-panel px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={() => void loadLocalFonts()}
+                type="button"
+              >
+                {discovery.status === 'idle' ? 'Load local fonts' : 'Retry'}
+              </button>
+            ) : null}
+          </div>
+
+          <div aria-label="Font families" className="mt-2 max-h-[380px] overflow-y-auto pr-1" role="listbox">
+            {groups.length === 0 ? (
+              <div className="rounded border border-dashed border-border bg-input px-3 py-6 text-center">
+                <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
+                <div className="text-[12px] font-medium text-secondary">No matching fonts</div>
+                <div className="mt-1 text-[10px] leading-4 text-muted">Try a family, style, or group such as serif or local.</div>
+                <button
+                  className="focus-ring mt-3 h-7 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  onClick={() => setQuery('')}
+                  type="button"
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : null}
+
+            {groups.map((group) => {
+              const headingId = groupIdPrefix + '-' + group.id;
+
+              return (
+                <div aria-labelledby={headingId} className="mb-2 last:mb-0" key={group.id} role="group">
+                  <div className="sticky top-0 z-10 flex items-center justify-between bg-panel-raised px-1 py-1" id={headingId}>
+                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">{group.label}</span>
+                    <span className="numeric text-[10px] text-muted">{group.entries.length}</span>
+                  </div>
+                  <div className="space-y-0.5">
+                    {group.entries.map((entry) => {
+                      const selected = entry.value === value;
+                      const detail = fontRowDetail(entry.availableLocally, entry.faceCount, entry.source, entry.styles);
+
+                      return (
+                        <Popover.Close asChild key={entry.id}>
+                          <button
+                            aria-label={'Use ' + entry.label + '. ' + detail}
+                            aria-selected={selected}
+                            className={
+                              'focus-ring flex min-h-[42px] w-full items-center gap-2 rounded px-2 py-1 text-left transition-colors duration-150 ease-pro '
+                              + (selected ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary')
+                            }
+                            onClick={() => onChange(entry.value)}
+                            role="option"
+                            type="button"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="grid h-7 w-8 shrink-0 place-items-center rounded border border-border bg-input text-[15px] text-primary"
+                              style={{ fontFamily: entry.value }}
+                            >
+                              Ag
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[12px] font-medium" style={{ fontFamily: entry.value }}>{entry.label}</span>
+                              <span className="block truncate text-[10px] text-muted">{detail}</span>
+                            </span>
+                            {selected ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" /> : null}
+                          </button>
+                        </Popover.Close>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <Popover.Arrow className="fill-border" />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

@@ -55,7 +55,7 @@ describe('textLayerCss', () => {
   it('formats editable text as multiline SVG text', () => {
     expect(textLayerSvg(text, 'Editable headline text', 1600, 1000)).toBe([
       '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">',
-      '  <text class="editable-headline-text" x="12.35" y="67.89" fill="#aabbcc" font-family="Inter, system-ui, sans-serif" font-size="48.25" font-weight="700" font-style="italic" letter-spacing="1.5" text-anchor="middle">',
+      '  <text class="editable-headline-text" x="12.35" y="67.89" fill="#aabbcc" font-family="Inter, system-ui, sans-serif" font-size="48.25" font-weight="700" font-stretch="100%" font-style="italic" letter-spacing="1.5" text-anchor="middle">',
       '    <tspan x="12.35" dy="0">Launch</tspan>',
       '    <tspan x="12.35" dy="55.49px">Ready</tspan>',
       '  </text>',
@@ -80,6 +80,7 @@ describe('textLayerCss', () => {
       '  line-height: 1.15;',
       '  letter-spacing: 1.5px;',
       '  font-weight: 700;',
+      '  font-stretch: 100%;',
       '  font-style: italic;',
       '  text-align: center;',
       '  white-space: pre-wrap;',
@@ -93,7 +94,13 @@ describe('textLayerCss', () => {
       '  position: absolute;',
       '  left: 0px;',
     ].join('\n'));
-    expect(textLayerCss({ ...text, bold: false, italic: false }, '.caption')).toContain('  font-weight: 400;\n  font-style: normal;');
+    expect(textLayerCss({ ...text, bold: false, italic: false }, '.caption')).toContain('  font-weight: 400;\n  font-stretch: 100%;\n  font-style: normal;');
+  });
+
+  it('hands off numeric variable-font weight and width axes', () => {
+    const variable = { ...text, fontWeight: 537, fontStretch: 82 };
+    expect(textLayerCss(variable, '.variable')).toContain('  font-weight: 537;\n  font-stretch: 82%;');
+    expect(textLayerSvg(variable, 'Variable', 100, 50)).toContain('font-weight="537" font-stretch="82%"');
   });
 
   it('builds clipboard payloads for menu and palette copy actions', () => {

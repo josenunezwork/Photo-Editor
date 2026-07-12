@@ -1,8 +1,10 @@
 import { createDocument } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createRasterLayer, type Layer, type RasterSourceImportMode, type RasterSourceProvenance } from '@/model/Layer';
 import type { Point } from '@/model/types';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
+import { createDocumentColorSettings, extractColorProfileFromBytes, type ColorProfileSummary } from './colorProfile';
+import { createRasterSourceProvenance } from './sourceProvenance';
 
 export interface OpenedImage {
   bitmap: TexImageSource;
@@ -12,12 +14,16 @@ export interface OpenedImage {
   originalHeight: number;
   name: string;
   resized: boolean;
+  colorProfile: ColorProfileSummary;
+  embeddedColorProfile: Uint8Array | null;
+  sourceProvenance: RasterSourceProvenance;
 }
 
 export type LayerUploader = (layerId: string, source: TexImageSource) => void;
 
 export interface OpenImageOptions {
   maxTextureSize?: number;
+  preserveExistingResources?: boolean;
 }
 
 export interface ImportedLayer {
@@ -36,32 +42,107 @@ export function isSupportedImageFile(file: File): boolean {
   );
 }
 
-export async function openImageFile(file: File, options: OpenImageOptions = {}): Promise<OpenedImage> {
-  const dimensions = await probeImageDimensions(file);
+export async function openImageFile(
+  file: File,
+  options: OpenImageOptions = {},
+  sourceImportMode: RasterSourceImportMode = 'open',
+): Promise<OpenedImage> {
+  const [dimensions, content] = await Promise.all([
+    probeImageDimensions(file),
+    file.arrayBuffer(),
+  ]);
+  const extractedProfile = extractColorProfileFromBytes(new Uint8Array(content));
+  const sourceProvenancePromise = createRasterSourceProvenance(file, sourceImportMode, content);
   const target = fitWithinTextureLimit(dimensions.width, dimensions.height, options.maxTextureSize);
 
   if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file, {
-      colorSpaceConversion: 'none',
-      imageOrientation: 'from-image',
-      premultiplyAlpha: 'none',
-      resizeHeight: target.height,
-      resizeQuality: 'high',
-      resizeWidth: target.width,
-    });
+    const [decodedBitmap, sourceProvenance] = await Promise.all([
+      createImageBitmap(file, {
+        colorSpaceConversion: 'default',
+        imageOrientation: 'from-image',
+        premultiplyAlpha: 'none',
+        resizeHeight: target.height,
+        resizeQuality: 'high',
+        resizeWidth: target.width,
+      }),
+      sourceProvenancePromise,
+    ]);
+    const bitmap = normalizeBitmapToSrgbSurface(decodedBitmap, target.width, target.height);
 
     return {
       bitmap,
-      width: bitmap.width,
-      height: bitmap.height,
+      width: target.width,
+      height: target.height,
       originalWidth: dimensions.width,
       originalHeight: dimensions.height,
       name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
       resized: target.resized,
+      colorProfile: extractedProfile.summary,
+      embeddedColorProfile: extractedProfile.data,
+      sourceProvenance,
     };
   }
 
-  return loadWithImageElement(file, target);
+  return loadWithImageElement(file, target, extractedProfile, await sourceProvenancePromise);
+}
+
+/**
+ * Decode an archive-owned image through the same browser-managed color path as
+ * a directly opened raster, then freeze the normalized sRGB surface into an
+ * ImageBitmap that can be retained and explicitly closed by project importers.
+ */
+export async function decodeBlobToSrgbBitmap(blob: Blob): Promise<ImageBitmap> {
+  if (typeof createImageBitmap !== 'function') {
+    throw new Error('This browser cannot decode archived image layers.');
+  }
+
+  const decoded = await createImageBitmap(blob, {
+    colorSpaceConversion: 'default',
+    imageOrientation: 'from-image',
+    premultiplyAlpha: 'none',
+  });
+  const normalized = normalizeBitmapToSrgbSurface(decoded, decoded.width, decoded.height);
+
+  if (typeof ImageBitmap !== 'undefined' && normalized instanceof ImageBitmap) {
+    return normalized;
+  }
+
+  return createImageBitmap(normalized, {
+    colorSpaceConversion: 'none',
+    imageOrientation: 'from-image',
+    premultiplyAlpha: 'none',
+  });
+}
+
+/**
+ * `createImageBitmap(..., { colorSpaceConversion: 'default' })` applies the
+ * embedded profile, but its destination space is browser-defined. Drawing the
+ * result once into an explicitly sRGB 2D surface normalizes the bytes that the
+ * WebGL upload consumes with UNPACK_COLORSPACE_CONVERSION_WEBGL disabled. The
+ * Node test seam has no DOM and keeps the synthetic bitmap unchanged.
+ */
+function normalizeBitmapToSrgbSurface(bitmap: ImageBitmap, width: number, height: number): TexImageSource {
+  if (typeof document === 'undefined') {
+    return bitmap;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
+
+  if (!context) {
+    bitmap.close();
+    throw new Error('An sRGB decode surface is unavailable in this browser.');
+  }
+
+  try {
+    context.drawImage(bitmap, 0, 0, width, height);
+  } finally {
+    bitmap.close();
+  }
+
+  return canvas;
 }
 
 export async function decodeToDocument(
@@ -70,33 +151,39 @@ export async function decodeToDocument(
   uploadToLayer: LayerUploader,
   options: OpenImageOptions = {},
 ) {
-  const opened = await openImageFile(file, options);
+  const opened = await openImageFile(file, options, 'open');
   const layer = createRasterLayer({
     name: opened.name,
     width: opened.width,
     height: opened.height,
+    sourceProvenance: opened.sourceProvenance,
   });
   const document = createDocument({
     name: opened.name,
     width: opened.width,
     height: opened.height,
+    colorSettings: createDocumentColorSettings(opened.colorProfile),
+    embeddedColorProfile: opened.embeddedColorProfile,
     layers: [layer],
     activeLayerId: layer.id,
   });
 
   try {
-    resources.disposeAll();
-    resources.createLayerTexture(layer.id, opened.width, opened.height);
+    if (!options.preserveExistingResources) {
+      resources.disposeAll();
+    }
+    resources.createLayerSourceTexture(layer);
     uploadToLayer(layer.id, opened.bitmap);
+  } catch (error) {
+    resources.dispose(layer.id);
+    throw error;
   } finally {
     closeBitmap(opened.bitmap);
   }
 
   return {
     document,
-    warning: opened.resized
-      ? imageResizeWarning(opened.name, opened.originalWidth, opened.originalHeight, opened.width, opened.height)
-      : null,
+    warning: joinedImageWarnings(opened),
   };
 }
 
@@ -107,26 +194,28 @@ export async function decodeToLayer(
   offset: Point,
   options: OpenImageOptions = {},
 ): Promise<ImportedLayer> {
-  const opened = await openImageFile(file, options);
+  const opened = await openImageFile(file, options, 'place');
   const layer = createRasterLayer({
     name: opened.name,
     width: opened.width,
     height: opened.height,
     offset,
+    sourceProvenance: opened.sourceProvenance,
   });
 
   try {
-    resources.createLayerTexture(layer.id, opened.width, opened.height);
+    resources.createLayerSourceTexture(layer);
     uploadToLayer(layer.id, opened.bitmap);
+  } catch (error) {
+    resources.dispose(layer.id);
+    throw error;
   } finally {
     closeBitmap(opened.bitmap);
   }
 
   return {
     layer,
-    warning: opened.resized
-      ? imageResizeWarning(opened.name, opened.originalWidth, opened.originalHeight, opened.width, opened.height)
-      : null,
+    warning: joinedImageWarnings(opened),
   };
 }
 
@@ -160,6 +249,8 @@ async function probeImageDimensions(file: File): Promise<{ width: number; height
 async function loadWithImageElement(
   file: File,
   target: { width: number; height: number; resized: boolean },
+  extractedProfile: ReturnType<typeof extractColorProfileFromBytes>,
+  sourceProvenance: RasterSourceProvenance,
 ): Promise<OpenedImage> {
   const url = URL.createObjectURL(file);
 
@@ -174,7 +265,7 @@ async function loadWithImageElement(
     const canvas = document.createElement('canvas');
     canvas.width = target.width;
     canvas.height = target.height;
-    const context = canvas.getContext('2d', { alpha: true });
+    const context = canvas.getContext('2d', { alpha: true, colorSpace: 'srgb' });
 
     if (!context) {
       throw new Error('Canvas 2D is unavailable for image decode fallback.');
@@ -190,10 +281,27 @@ async function loadWithImageElement(
       originalHeight: image.naturalHeight,
       name: file.name.replace(/\.[^.]+$/, '') || 'Imported image',
       resized: target.resized,
+      colorProfile: extractedProfile.summary,
+      embeddedColorProfile: extractedProfile.data,
+      sourceProvenance,
     };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+function joinedImageWarnings(opened: OpenedImage): string | null {
+  const warnings: string[] = [];
+
+  if (opened.resized) {
+    warnings.push(imageResizeWarning(opened.name, opened.originalWidth, opened.originalHeight, opened.width, opened.height));
+  }
+
+  if (opened.colorProfile.source === 'embedded') {
+    warnings.push(`${opened.colorProfile.name} was browser-converted into the editor's linear-sRGB working pipeline.`);
+  }
+
+  return warnings.length > 0 ? warnings.join(' ') : null;
 }
 
 function fitWithinTextureLimit(

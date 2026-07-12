@@ -1,21 +1,30 @@
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import { BLEND_MODES } from '@/engine/blendModes';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { LAYER_COLOR_LABELS, createId, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { normalizeLayerClipping } from '@/model/LayerClipping';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/state/editorStore';
 import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/guides';
+import {
+  MAX_EMBEDDED_ICC_PROFILE_BYTES,
+  normalizeDocumentColorSettings,
+  type DocumentColorSettings,
+} from '@/lib/image/colorProfile';
+import { parseRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 
 const PROJECT_FORMAT = 'gimpshop-web';
 const PROJECT_VERSION = 1;
 const MANIFEST_PATH = 'manifest.json';
+const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 const PROJECT_BLEND_MODE_IDS = new Set<BlendMode>(BLEND_MODES.map((mode) => mode.id));
 
 export interface GimpshopLayerManifest extends Layer {
@@ -45,6 +54,8 @@ export interface GimpshopManifest {
     activeLayerId: string | null;
     revision: number;
     selection: GimpshopSelectionManifest | null;
+    colorSettings: DocumentColorSettings;
+    embeddedColorProfileAsset: string | null;
   };
   viewport: Viewport;
   layers: GimpshopLayerManifest[];
@@ -55,6 +66,8 @@ export interface CreateProjectArchiveOptions {
   viewport: Viewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   readMaskPixels: (layer: Layer) => ReadbackPixels | null;
+  /** Test/host seam; browser saves use the production PNG encoder by default. */
+  encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
 }
 
 export interface ParsedGimpshopProject {
@@ -69,6 +82,7 @@ export async function createGimpshopArchive({
   viewport,
   readLayerPixels,
   readMaskPixels,
+  encodePixels = encodeProjectPixels,
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const layerManifests: GimpshopLayerManifest[] = [];
@@ -84,7 +98,7 @@ export async function createGimpshopArchive({
         throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       }
 
-      files[rasterAsset] = await blobToUint8Array(await encodePixelsToBlob(pixels, { format: 'png' }));
+      files[rasterAsset] = await encodePixels(pixels);
     }
 
     if (maskAsset) {
@@ -94,7 +108,7 @@ export async function createGimpshopArchive({
         throw new Error(`Unable to read mask for layer "${layer.name}".`);
       }
 
-      files[maskAsset] = await blobToUint8Array(await encodePixelsToBlob(maskPixels, { format: 'png' }));
+      files[maskAsset] = await encodePixels(maskPixels);
     }
 
     layerManifests.push({
@@ -115,10 +129,21 @@ export async function createGimpshopArchive({
     : null;
 
   if (document.selection && selection) {
-    files[selection.asset] = await blobToUint8Array(
-      await encodePixelsToBlob(maskDataToPixels(document.selection.width, document.selection.height, document.selection.data), { format: 'png' }),
+    files[selection.asset] = await encodePixels(
+      maskDataToPixels(document.selection.width, document.selection.height, document.selection.data),
     );
   }
+
+  const embeddedColorProfile = document.embeddedColorProfile;
+  assertEmbeddedProfileConsistency(document.colorSettings, embeddedColorProfile, 'Document');
+  const embeddedColorProfileAsset = embeddedColorProfile ? 'profiles/source.icc' : null;
+
+  if (embeddedColorProfile && embeddedColorProfileAsset) {
+    files[embeddedColorProfileAsset] = embeddedColorProfile.slice();
+  }
+  const colorSettings = embeddedColorProfile
+    ? colorSettingsWithEmbeddedByteLength(document.colorSettings, embeddedColorProfile.byteLength)
+    : document.colorSettings;
 
   const manifest: GimpshopManifest = {
     format: PROJECT_FORMAT,
@@ -134,6 +159,8 @@ export async function createGimpshopArchive({
       activeLayerId: document.activeLayerId,
       revision: document.revision,
       selection,
+      colorSettings,
+      embeddedColorProfileAsset,
     },
     viewport,
     layers: layerManifests,
@@ -143,9 +170,22 @@ export async function createGimpshopArchive({
   return zipSync(files, { level: 6 });
 }
 
+async function encodeProjectPixels(pixels: ReadbackPixels): Promise<Uint8Array> {
+  return blobToUint8Array(await encodePixelsToBlob(pixels, { format: 'png' }));
+}
+
 export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {
-  const files = unzipSync(new Uint8Array(await file.arrayBuffer()));
-  const manifestBytes = files[MANIFEST_PATH];
+  if (Number.isFinite(file.size) && file.size > 0) {
+    assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
+  }
+
+  const archive = new Uint8Array(await file.arrayBuffer());
+  const archiveLabel = '.gimpshop ZIP archive';
+  const manifestFiles = limitedUnzipSync(archive, archiveLabel, {}, {
+    include: (entryName) => entryName === MANIFEST_PATH,
+    maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH ? MAX_PROJECT_MANIFEST_BYTES : undefined,
+  });
+  const manifestBytes = manifestFiles[MANIFEST_PATH];
 
   if (!manifestBytes) {
     throw new Error('This .gimpshop file is missing manifest.json.');
@@ -153,7 +193,19 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
 
   const parsed: unknown = JSON.parse(strFromU8(manifestBytes));
   const manifest = parseManifest(parsed);
+  const profileAsset = manifest.document.embeddedColorProfileAsset;
+  const files = limitedUnzipSync(archive, archiveLabel, {}, {
+    maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH
+      ? MAX_PROJECT_MANIFEST_BYTES
+      : entryName === profileAsset
+        ? MAX_EMBEDDED_ICC_PROFILE_BYTES
+        : undefined,
+  });
   validateManifestAssets(manifest, files);
+  const embeddedColorProfile = profileAsset ? files[profileAsset] ?? null : null;
+  const colorSettings = embeddedColorProfile
+    ? colorSettingsWithEmbeddedByteLength(manifest.document.colorSettings, embeddedColorProfile.byteLength)
+    : manifest.document.colorSettings;
   const layers = manifest.layers.map(layerManifestToLayer);
   const document = createDocument({
     id: manifest.document.id,
@@ -161,6 +213,8 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     width: manifest.document.width,
     height: manifest.document.height,
     dpi: manifest.document.dpi,
+    colorSettings,
+    embeddedColorProfile,
     guides: manifest.document.guides,
     layers,
     activeLayerId: manifest.document.activeLayerId,
@@ -233,6 +287,15 @@ function parseManifest(value: unknown): GimpshopManifest {
   const width = projectDimension(documentRecord.width, 'document.width');
   const height = projectDimension(documentRecord.height, 'document.height');
 
+  const parsedLayers = layersValue.map(parseLayerManifest);
+  assertUniqueManifestIds(parsedLayers);
+  const normalizedLayerMetadata = normalizeLayerClipping(parsedLayers);
+  const layers = parsedLayers.map((layer, index) => ({
+    ...layer,
+    adjustmentScope: normalizedLayerMetadata[index]?.adjustmentScope ?? 'backdrop',
+    clipToBelow: normalizedLayerMetadata[index]?.clipToBelow ?? false,
+  }));
+
   return {
     format: PROJECT_FORMAT,
     version: PROJECT_VERSION,
@@ -247,9 +310,11 @@ function parseManifest(value: unknown): GimpshopManifest {
       activeLayerId: nullableString(documentRecord.activeLayerId),
       revision: positiveInteger(documentRecord.revision, 'document.revision'),
       selection: parseSelectionManifest(documentRecord.selection),
+      colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
+      embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
     },
     viewport: parseViewport(manifest.viewport),
-    layers: layersValue.map(parseLayerManifest),
+    layers,
   };
 }
 
@@ -290,6 +355,13 @@ export function parseGuides(value: unknown, width: number, height: number): Guid
 function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   const record = expectRecord(value, 'layer');
   const type = parseLayerType(record.type);
+  const size = parseSize(record.size);
+  const sourceSize = record.sourceSize === undefined || record.sourceSize === null
+    ? size
+    : parseSize(record.sourceSize);
+  const sourceProvenance = type === 'raster'
+    ? parseRasterSourceProvenance(record.sourceProvenance)
+    : undefined;
 
   return {
     id: requiredString(record.id, 'layer.id'),
@@ -301,7 +373,9 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     blendMode: parseProjectBlendMode(type, record.blendMode),
     offset: parsePoint(record.offset),
     rotation: numberValue(record.rotation, 0),
-    size: parseSize(record.size),
+    sourceSize,
+    size,
+    ...(sourceProvenance ? { sourceProvenance } : {}),
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),
@@ -309,6 +383,8 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     styles: parseLayerStyles(record.styles),
     text: parseTextContent(record.text),
     parentId: nullableString(record.parentId),
+    clipToBelow: booleanValue(record.clipToBelow, false),
+    adjustmentScope: parseAdjustmentScope(record.adjustmentScope),
     collapsed: booleanValue(record.collapsed, false),
     colorLabel: parseLayerColorLabel(record.colorLabel),
     rasterAsset: nullableString(record.rasterAsset),
@@ -415,6 +491,74 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
   if (selectionAsset && !files[selectionAsset]) {
     throw new Error('Project asset "' + selectionAsset + '" is missing.');
   }
+
+  const colorProfileAsset = manifest.document.embeddedColorProfileAsset;
+  const colorProfile = colorProfileAsset ? files[colorProfileAsset] ?? null : null;
+
+  if (colorProfileAsset && !colorProfile) {
+    throw new Error('Project asset "' + colorProfileAsset + '" is missing.');
+  }
+
+  assertEmbeddedProfileConsistency(manifest.document.colorSettings, colorProfile, 'Project');
+}
+
+function assertEmbeddedProfileConsistency(
+  colorSettings: DocumentColorSettings,
+  profile: Uint8Array | null,
+  label: string,
+): void {
+  if (profile && profile.byteLength > MAX_EMBEDDED_ICC_PROFILE_BYTES) {
+    throw new Error(`${label} embedded ICC profile exceeds the ${MAX_EMBEDDED_ICC_PROFILE_BYTES.toString()}-byte limit.`);
+  }
+
+  if (colorSettings.sourceProfile.source === 'embedded' && !profile) {
+    throw new Error(`${label} declares an embedded source profile but does not retain its ICC bytes.`);
+  }
+
+  if (colorSettings.sourceProfile.source !== 'embedded' && profile) {
+    throw new Error(`${label} retains ICC bytes without declaring an embedded source profile.`);
+  }
+}
+
+function colorSettingsWithEmbeddedByteLength(
+  colorSettings: DocumentColorSettings,
+  byteLength: number,
+): DocumentColorSettings {
+  return {
+    ...colorSettings,
+    importConversion: 'browser-managed-srgb',
+    sourceProfile: {
+      ...colorSettings.sourceProfile,
+      byteLength,
+      source: 'embedded',
+    },
+  };
+}
+
+function assertUniqueManifestIds(layers: readonly GimpshopLayerManifest[]): void {
+  const layerIds = new Set<string>();
+  const effectIds = new Set<string>();
+  const styleIds = new Set<string>();
+
+  for (const layer of layers) {
+    assertUniqueProjectId(layer.id, layerIds, 'layer');
+
+    for (const effect of layer.effects) {
+      assertUniqueProjectId(effect.id, effectIds, 'effect');
+    }
+
+    for (const style of layer.styles) {
+      assertUniqueProjectId(style.id, styleIds, 'layer style');
+    }
+  }
+}
+
+function assertUniqueProjectId(id: string, seen: Set<string>, kind: string): void {
+  if (seen.has(id)) {
+    throw new Error(`Project manifest contains duplicate ${kind} id "${id}".`);
+  }
+
+  seen.add(id);
 }
 
 const LAYER_STYLE_TYPES = new Set<LayerStyleType>([
@@ -429,6 +573,13 @@ const LAYER_STYLE_TYPES = new Set<LayerStyleType>([
 ]);
 
 const LAYER_COLOR_LABEL_SET = new Set<LayerColorLabel>(LAYER_COLOR_LABELS);
+const ADJUSTMENT_SCOPE_SET = new Set<AdjustmentScope>(ADJUSTMENT_SCOPES);
+
+export function parseAdjustmentScope(value: unknown): AdjustmentScope {
+  return typeof value === 'string' && ADJUSTMENT_SCOPE_SET.has(value as AdjustmentScope)
+    ? value as AdjustmentScope
+    : 'backdrop';
+}
 
 export function parseLayerColorLabel(value: unknown): LayerColorLabel {
   return typeof value === 'string' && LAYER_COLOR_LABEL_SET.has(value as LayerColorLabel)
@@ -450,6 +601,12 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     align,
     bold: typeof value.bold === 'boolean' ? value.bold : false,
     italic: typeof value.italic === 'boolean' ? value.italic : false,
+    fontWeight: typeof value.fontWeight === 'number' && Number.isFinite(value.fontWeight)
+      ? Math.min(1000, Math.max(1, value.fontWeight))
+      : value.bold === true ? 700 : 400,
+    fontStretch: typeof value.fontStretch === 'number' && Number.isFinite(value.fontStretch)
+      ? Math.min(200, Math.max(50, value.fontStretch))
+      : 100,
     letterSpacing: typeof value.letterSpacing === 'number' ? value.letterSpacing : 0,
     lineHeight: typeof value.lineHeight === 'number' ? value.lineHeight : 1.25,
     x: typeof value.x === 'number' ? value.x : 0,

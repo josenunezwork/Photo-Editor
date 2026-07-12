@@ -1,17 +1,43 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, FileDown, FileUp, Italic, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { AlertCircle, AlignCenter, AlignLeft, AlignRight, Bold, Box, Check, ClipboardList, Download, FileDown, FileUp, Italic, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
 import { editorCommandAutomationMeta } from '@/lib/automation/editorCommands';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
-import { canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
+import { MAX_IMAGE_DATA_DIMENSION, canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
-import { exportExtension, type ExportFormat } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
+import {
+  addExportSizeTarget,
+  buildExportDownloadTargets,
+  clampExportScale,
+  createExportWorkspacePreset,
+  exportEstimateEligibility,
+  exportScaleFromHeight,
+  exportScaleFromWidth,
+  exportScaleLabel,
+  exportTargetDimensions,
+  exportTargetValidationError,
+  formatExportBytes,
+  loadExportWorkspacePresets,
+  MAX_EXPORT_QUEUE_ITEMS,
+  persistExportWorkspacePresets,
+  removeExportSizeTarget,
+  removeExportWorkspacePreset,
+  suggestedExportSuffix,
+  upsertExportWorkspacePreset,
+  withExportSizeScale,
+  type ExportDownloadTarget,
+  type ExportPreviewBackdrop,
+  type ExportSizeTarget,
+  type ExportWorkspacePreset,
+} from '@/lib/export/workspace';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
@@ -56,7 +82,7 @@ import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
 import { essentialPanelDockPanelLabel, isEssentialPanelDockPanelId, visiblePanelDockPanelIds } from '@/lib/panelDock';
-import { ACCENT_PRESETS, appearanceSummary, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import { ACCENT_PRESETS, appearanceSummary, resolveThemeMode, type AppearanceState, type ThemeMode } from '@/lib/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
   experienceModeOption,
@@ -88,12 +114,12 @@ import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect 
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { ConfirmDialog, Dialog, Dropdown, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
-import { DIALOG_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { ConfirmDialog, Dialog, Dropdown, IconButton, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
+import { DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
 
 const panelLabels: Record<PanelId, string> = {
@@ -403,7 +429,6 @@ export function MenuBar() {
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
-  const [exportScale, setExportScale] = useState(1);
   const [exportBackground, setExportBackground] = useState<'transparent' | 'white' | 'black'>('transparent');
   const [exportFileName, setExportFileName] = useState('Untitled.png');
   const [newLayerName, setNewLayerName] = useState('Layer 1');
@@ -574,7 +599,6 @@ export function MenuBar() {
   const openExportDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
-      setExportScale(1);
       setExportBackground('transparent');
       setExportFileName(exportFileNameDraft(currentDocument.name, exportFormat));
       setExportDialogOpen(true);
@@ -1889,6 +1913,9 @@ export function MenuBar() {
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
+        { label: 'Export OpenRaster (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportOpenRaster() },
+        { label: 'Export OpenRaster — Flattened (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportFlattenedOpenRaster() },
+        { label: 'Export Photoshop (.psd)', disabled: !hasDocument, onSelect: () => actions?.exportPhotoshop() },
         { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
         { label: 'Export As...', shortcut: SHORTCUTS.export, disabled: !hasDocument, onSelect: openExportDialog },
         { label: 'Copy to Clipboard', disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
@@ -2333,7 +2360,7 @@ export function MenuBar() {
         },
         { label: '-' },
         {
-          label: appearance.theme === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
+          label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
           onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
         },
       ],
@@ -2517,9 +2544,23 @@ export function MenuBar() {
     setNewDialogOpen(false);
   };
 
-  const submitExport = () => {
-    void actions?.exportComposite({ fileName: exportFileName, format: exportFormat, quality: exportQuality, scale: exportScale, background: exportBackground });
-    setExportDialogOpen(false);
+  const submitExport = async (targets: ExportDownloadTarget[], scope: ExportScope) => {
+    if (!actions) {
+      throw new Error('The canvas export engine is still starting. Try again in a moment.');
+    }
+
+    const background = exportFormat === 'jpeg' && exportBackground === 'transparent' ? 'white' : exportBackground;
+
+    for (const target of targets) {
+      await actions.exportComposite({
+        background,
+        fileName: target.fileName,
+        format: exportFormat,
+        quality: exportQuality,
+        scale: target.scale,
+        scope,
+      });
+    }
   };
 
   const changeExportFormat = (format: ExportFormat) => {
@@ -3001,6 +3042,10 @@ export function MenuBar() {
         />
       ) : null}
       <ExportDialog
+        activeLayerExportable={Boolean(activeLayer && activeLayer.type !== 'adjustment')}
+        activeLayerName={activeLayer?.name ?? null}
+        documentId={document?.id ?? null}
+        documentRevision={document?.revision ?? null}
         documentName={document?.name ?? null}
         documentWidth={document?.width ?? null}
         documentHeight={document?.height ?? null}
@@ -3008,13 +3053,12 @@ export function MenuBar() {
         exportFileName={exportFileName}
         exportFormat={exportFormat}
         exportQuality={exportQuality}
-        exportScale={exportScale}
+        hasSelection={hasSelection}
         onBackgroundChange={setExportBackground}
         onFileNameChange={setExportFileName}
         onFormatChange={changeExportFormat}
         onOpenChange={setExportDialogOpen}
         onQualityChange={setExportQuality}
-        onScaleChange={setExportScale}
         onSubmit={submitExport}
         open={exportDialogOpen}
       />
@@ -3969,6 +4013,10 @@ function DialogButtons({ actionLabel, disabled = false, onCancel }: { actionLabe
 }
 
 interface ExportDialogProps {
+  activeLayerExportable: boolean;
+  activeLayerName: string | null;
+  documentId: string | null;
+  documentRevision: number | null;
   documentName: string | null;
   documentWidth: number | null;
   documentHeight: number | null;
@@ -3976,26 +4024,50 @@ interface ExportDialogProps {
   exportFileName: string;
   exportFormat: ExportFormat;
   exportQuality: number;
-  exportScale: number;
+  hasSelection: boolean;
   onBackgroundChange: (background: ExportBackground) => void;
   onFileNameChange: (fileName: string) => void;
   onFormatChange: (format: ExportFormat) => void;
   onOpenChange: (open: boolean) => void;
   onQualityChange: (quality: number) => void;
-  onScaleChange: (scale: number) => void;
-  onSubmit: () => void;
+  onSubmit: (targets: ExportDownloadTarget[], scope: ExportScope) => Promise<void>;
   open: boolean;
 }
 
-const EXPORT_SCALE_OPTIONS = [
-  { value: '0.25', label: '25%' },
-  { value: '0.5', label: '50%' },
-  { value: '1', label: '100%' },
-  { value: '2', label: '200%' },
-  { value: '3', label: '300%' },
-];
+interface ExportPreviewState {
+  byteSize: number | null;
+  dataUrl: string | null;
+  error: string | null;
+  height: number | null;
+  measurementNote: string;
+  scope: ExportScope | null;
+  sourceHeight: number | null;
+  sourceWidth: number | null;
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  width: number | null;
+}
+
+const EXPORT_PREVIEW_MAX_EDGE = 960;
+const EXPORT_PRESET_NONE = '__none__';
+const EXPORT_QUICK_SCALES = [0.5, 1, 2, 3] as const;
+const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
+  byteSize: null,
+  dataUrl: null,
+  error: null,
+  height: null,
+  measurementNote: 'Waiting for the compositor preview.',
+  scope: null,
+  sourceHeight: null,
+  sourceWidth: null,
+  status: 'idle',
+  width: null,
+};
 
 function ExportDialog({
+  activeLayerExportable,
+  activeLayerName,
+  documentId,
+  documentRevision,
   documentName,
   documentWidth,
   documentHeight,
@@ -4003,128 +4075,778 @@ function ExportDialog({
   exportFileName,
   exportFormat,
   exportQuality,
-  exportScale,
+  hasSelection,
   onBackgroundChange,
   onFileNameChange,
   onFormatChange,
   onOpenChange,
   onQualityChange,
-  onScaleChange,
   onSubmit,
   open,
 }: ExportDialogProps) {
+  const actions = useCanvasActions();
+  const [sizeTargets, setSizeTargets] = useState<ExportSizeTarget[]>([{ scale: 1, suffix: '' }]);
+  const [activeSizeIndex, setActiveSizeIndex] = useState(0);
+  const [previewBackdrop, setPreviewBackdrop] = useState<ExportPreviewBackdrop>('transparent');
+  const [preview, setPreview] = useState<ExportPreviewState>(INITIAL_EXPORT_PREVIEW_STATE);
+  const [presets, setPresets] = useState<ExportWorkspacePreset[]>(loadExportWorkspacePresets);
+  const [selectedPresetName, setSelectedPresetName] = useState(EXPORT_PRESET_NONE);
+  const [presetName, setPresetName] = useState('');
+  const [presetStatus, setPresetStatus] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportScope, setExportScope] = useState<ExportScope>('document');
+  const wasOpenRef = useRef(false);
+  const previewRequestRef = useRef(0);
+  const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
+  const activeTarget = sizeTargets[activeSizeIndex] ?? sizeTargets[0] ?? { scale: 1, suffix: '' };
   const backgroundForFormat: ExportBackground = exportFormat === 'jpeg' && exportBackground === 'transparent' ? 'white' : exportBackground;
+  const scopedSourceWidth = exportScope === 'document'
+    ? documentWidth
+    : preview.scope === exportScope
+      ? preview.sourceWidth
+      : null;
+  const scopedSourceHeight = exportScope === 'document'
+    ? documentHeight
+    : preview.scope === exportScope
+      ? preview.sourceHeight
+      : null;
+  const activeDimensions = exportTargetDimensions(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
   const fileNamePreview = exportFileNamePreview(exportFileName, exportFormat);
   const summary = exportSummary({
     background: backgroundForFormat,
     format: exportFormat,
     quality: exportQuality,
-    scale: exportScale,
-    sourceHeight: documentHeight,
-    sourceWidth: documentWidth,
+    scale: activeTarget.scale,
+    sourceHeight: scopedSourceHeight,
+    sourceWidth: scopedSourceWidth,
   });
+  const estimateEligibility = exportEstimateEligibility(scopedSourceWidth, scopedSourceHeight, activeTarget.scale);
+  const downloadTargets = useMemo(() => (
+    scopedSourceWidth && scopedSourceHeight
+      ? buildExportDownloadTargets(exportFileName, exportFormat, sizeTargets, scopedSourceWidth, scopedSourceHeight)
+      : []
+  ), [exportFileName, exportFormat, scopedSourceHeight, scopedSourceWidth, sizeTargets]);
+  const targetValidationError = sizeTargets
+    .map((target) => exportTargetValidationError(scopedSourceWidth, scopedSourceHeight, target.scale))
+    .find((error): error is string => error !== null) ?? null;
+  const duplicateScale = sizeTargets.some((target, index) => (
+    sizeTargets.findIndex((candidate) => Math.abs(candidate.scale - target.scale) < 0.0001) !== index
+  ));
+  const duplicateFileName = downloadTargets.some((target, index) => (
+    downloadTargets.findIndex((candidate) => candidate.fileName.toLocaleLowerCase() === target.fileName.toLocaleLowerCase()) !== index
+  ));
+  const queueError = targetValidationError
+    ?? (duplicateScale ? 'Each queued export must use a different scale.' : null)
+    ?? (duplicateFileName ? 'Each queued export must resolve to a unique file name.' : null);
+  const presetOptions = [
+    { value: EXPORT_PRESET_NONE, label: presets.length > 0 ? 'Choose a saved preset' : 'No saved presets yet' },
+    ...presets.map((preset) => ({ value: preset.name, label: preset.name })),
+  ];
+  const previewStatusText = preview.status === 'loading'
+    ? 'Updating live export preview and encoded size.'
+    : preview.status === 'error'
+      ? preview.error ?? 'Export preview unavailable.'
+      : preview.status === 'ready'
+        ? 'Live export preview ready.'
+        : 'Live export preview is idle.';
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Export As">
-      <form
-        className="space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSubmit();
-        }}
-      >
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">File name</span>
-          <div className="min-w-0">
-            <input
-              aria-describedby="export-file-name-preview"
-              className="focus-ring h-8 w-full rounded border border-border bg-input px-2 text-[12px] text-primary"
-              onChange={(event) => onFileNameChange(event.currentTarget.value)}
-              value={exportFileName}
-            />
-            <div className="mt-1 min-w-0 text-[11px] text-muted" id="export-file-name-preview">
-              <span className="numeric block truncate text-secondary">{fileNamePreview.note}</span>
-            </div>
-          </div>
-        </div>
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Format</span>
-          <Select
-            label="Export format"
-            onChange={(value) => {
-              if (value === 'jpeg' || value === 'webp') {
-                onFormatChange(value);
-              } else {
-                onFormatChange('png');
-              }
-            }}
-            options={[
-              { value: 'png', label: 'PNG' },
-              { value: 'jpeg', label: 'JPEG' },
-              { value: 'webp', label: 'WebP' },
-            ]}
-            value={exportFormat}
-          />
-        </div>
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Scale</span>
-          <Select
-            label="Export scale"
-            onChange={(value) => onScaleChange(Number(value) || 1)}
-            options={EXPORT_SCALE_OPTIONS}
-            value={String(exportScale)}
-          />
-        </div>
-        <div className="grid grid-cols-[88px_1fr] items-center gap-2">
-          <span className="text-[11px] text-muted">Background</span>
-          <Select
-            label="Export background"
-            onChange={(value) => onBackgroundChange(value === 'white' || value === 'black' ? value : 'transparent')}
-            options={
-              exportFormat === 'jpeg'
-                ? [
-                    { value: 'white', label: 'White' },
-                    { value: 'black', label: 'Black' },
-                  ]
-                : [
-                    { value: 'transparent', label: 'Transparent' },
-                    { value: 'white', label: 'White' },
-                    { value: 'black', label: 'Black' },
-                  ]
+  useEffect(() => {
+    const opening = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+
+    if (opening) {
+      setSizeTargets([{ scale: 1, suffix: '' }]);
+      setActiveSizeIndex(0);
+      setPreviewBackdrop('transparent');
+      setSelectedPresetName(EXPORT_PRESET_NONE);
+      setPresetName('');
+      setPresetStatus('');
+      setExportError(null);
+      setExportScope('document');
+    }
+
+    if (!open) {
+      previewRequestRef.current += 1;
+      snapshotCacheRef.current = null;
+      setPreview(INITIAL_EXPORT_PREVIEW_STATE);
+      setExporting(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const requestId = previewRequestRef.current + 1;
+    previewRequestRef.current = requestId;
+    let canceled = false;
+    const maxSourceEdge = Math.max(documentWidth ?? 0, documentHeight ?? 0);
+    const captureMaxEdge = estimateEligibility.eligible
+      ? Math.max(64, maxSourceEdge)
+      : EXPORT_PREVIEW_MAX_EDGE;
+    const snapshotKey = [documentId ?? 'none', documentRevision ?? 'none', exportScope, backgroundForFormat, captureMaxEdge].join(':');
+
+    setPreview((current) => ({
+      ...current,
+      byteSize: null,
+      error: null,
+      measurementNote: estimateEligibility.reason,
+      scope: exportScope,
+      status: 'loading',
+    }));
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        if (!actions) {
+          if (!canceled && requestId === previewRequestRef.current) {
+            setPreview({
+              ...INITIAL_EXPORT_PREVIEW_STATE,
+              error: 'The compositor preview hook is still starting. Try again in a moment.',
+              measurementNote: 'Encoded size is unavailable until the compositor is ready.',
+              scope: exportScope,
+              status: 'error',
+            });
+          }
+          return;
+        }
+
+        try {
+          let snapshot = snapshotCacheRef.current?.key === snapshotKey
+            ? snapshotCacheRef.current.snapshot
+            : null;
+
+          if (!snapshot) {
+            snapshot = await actions.snapshotComposite({
+              background: backgroundForFormat,
+              maxEdge: captureMaxEdge,
+              scope: exportScope,
+            });
+
+            if (snapshot) {
+              snapshotCacheRef.current = { key: snapshotKey, snapshot };
             }
-            value={backgroundForFormat}
-          />
-        </div>
-        {exportFormat !== 'png' ? (
-          <div className="grid grid-cols-[88px_1fr_44px] items-center gap-2">
-            <span className="text-[11px] text-muted">Quality</span>
-            <Slider label="Export quality" min={1} max={100} onChange={(value) => onQualityChange(value / 100)} value={Math.round(exportQuality * 100)} />
-            <span className="numeric text-right text-[11px] text-secondary">{Math.round(exportQuality * 100)}%</span>
-          </div>
-        ) : null}
-        <div className="rounded border border-border bg-input px-3 py-2 text-[12px] text-secondary">
-          <div className="flex items-center justify-between gap-3">
-            <span className="truncate">{documentName ?? 'No document'}</span>
-            <span className="numeric text-primary">{summary.sizeText}</span>
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px]">
-            <ExportSummaryLine label="Scale" value={summary.scaleText} />
-            <ExportSummaryLine label="Encoding" value={summary.encodingText} />
-            <ExportSummaryLine label="Alpha" value={summary.alphaText} wide />
-          </div>
-        </div>
-        <DialogButtons actionLabel="Export" onCancel={() => onOpenChange(false)} />
-      </form>
-    </Dialog>
-  );
-}
+          }
 
-function ExportSummaryLine({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+          if (!snapshot) {
+            throw new Error('The compositor did not return an export preview.');
+          }
+
+          let byteSize: number | null = null;
+          let measurementNote = estimateEligibility.reason;
+
+          if (estimateEligibility.eligible) {
+            try {
+              if (exportFormat === 'png' && Math.abs(activeTarget.scale - 1) < 0.0001) {
+                byteSize = snapshot.blob.size;
+              } else {
+                const imageData = await decodeBlobToImageData(snapshot.blob);
+                const encoded = await encodePixelsToBlob({
+                  data: new Uint8Array(imageData.data),
+                  height: imageData.height,
+                  width: imageData.width,
+                }, {
+                  format: exportFormat,
+                  quality: exportQuality,
+                  scale: activeTarget.scale,
+                });
+                byteSize = encoded.size;
+              }
+            } catch (error) {
+              measurementNote = error instanceof Error
+                ? 'Preview ready, but encoded size could not be measured: ' + error.message
+                : 'Preview ready, but encoded size could not be measured.';
+            }
+          }
+
+          if (!canceled && requestId === previewRequestRef.current) {
+            setPreview({
+              byteSize,
+              dataUrl: snapshot.dataUrl,
+              error: null,
+              height: snapshot.height,
+              measurementNote,
+              scope: exportScope,
+              sourceHeight: snapshot.sourceHeight,
+              sourceWidth: snapshot.sourceWidth,
+              status: 'ready',
+              width: snapshot.width,
+            });
+          }
+        } catch (error) {
+          if (!canceled && requestId === previewRequestRef.current) {
+            setPreview({
+              ...INITIAL_EXPORT_PREVIEW_STATE,
+              error: error instanceof Error ? error.message : 'Export preview failed.',
+              measurementNote: 'Encoded size is unavailable because preview capture failed.',
+              scope: exportScope,
+              status: 'error',
+            });
+          }
+        }
+      })();
+    }, 220);
+
+    return () => {
+      canceled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    actions,
+    activeTarget.scale,
+    backgroundForFormat,
+    documentHeight,
+    documentId,
+    documentRevision,
+    documentWidth,
+    estimateEligibility.eligible,
+    estimateEligibility.reason,
+    exportFormat,
+    exportQuality,
+    exportScope,
+    open,
+  ]);
+
+  const changeExportScope = (scope: ExportScope) => {
+    if (scope === exportScope) {
+      return;
+    }
+
+    setExportScope(scope);
+    setSizeTargets([{ scale: 1, suffix: '' }]);
+    setActiveSizeIndex(0);
+    setExportError(null);
+    setPreview((current) => ({
+      ...current,
+      byteSize: null,
+      scope: null,
+      sourceHeight: null,
+      sourceWidth: null,
+    }));
+  };
+
+  const updateActiveScale = (scale: number) => {
+    const safeScale = clampExportScale(scale);
+    setSizeTargets((current) => current.map((target, index) => (
+      index === activeSizeIndex ? withExportSizeScale(target, safeScale, current.length > 1) : target
+    )));
+  };
+  const selectSizeTarget = (index: number) => {
+    if (index >= 0 && index < sizeTargets.length) {
+      setActiveSizeIndex(index);
+    }
+  };
+  const addSizeTarget = (scale: number) => {
+    const next = addExportSizeTarget(sizeTargets, scale);
+    setSizeTargets(next);
+    setActiveSizeIndex(Math.max(0, next.findIndex((target) => Math.abs(target.scale - scale) < 0.0001)));
+  };
+  const deleteSizeTarget = (index: number) => {
+    const next = removeExportSizeTarget(sizeTargets, index);
+    setSizeTargets(next);
+    setActiveSizeIndex((current) => Math.min(current > index ? current - 1 : current, next.length - 1));
+  };
+  const applyPreset = (name: string) => {
+    setSelectedPresetName(name);
+
+    if (name === EXPORT_PRESET_NONE) {
+      return;
+    }
+
+    const preset = presets.find((candidate) => candidate.name === name);
+
+    if (!preset) {
+      return;
+    }
+
+    onFormatChange(preset.format);
+    onBackgroundChange(preset.background);
+    onQualityChange(preset.quality);
+    setPreviewBackdrop(preset.previewBackdrop);
+    setSizeTargets(preset.sizes.map((target) => ({ ...target })));
+    setActiveSizeIndex(0);
+    setPresetName(preset.name);
+    setPresetStatus('Applied ' + preset.name + '.');
+  };
+  const savePreset = () => {
+    if (queueError) {
+      setPresetStatus('Fix the size queue before saving this preset.');
+      return;
+    }
+
+    const preset = createExportWorkspacePreset(presetName, {
+      background: backgroundForFormat,
+      format: exportFormat,
+      previewBackdrop,
+      quality: exportQuality,
+      sizes: sizeTargets,
+    });
+
+    if (!preset) {
+      setPresetStatus('Enter a preset name before saving.');
+      return;
+    }
+
+    const next = upsertExportWorkspacePreset(presets, preset);
+    setPresets(next);
+    const persisted = persistExportWorkspacePresets(next);
+    setSelectedPresetName(preset.name);
+    setPresetName(preset.name);
+    setPresetStatus(persisted
+      ? 'Saved ' + preset.name + ' locally.'
+      : 'Saved ' + preset.name + ' for this session, but browser storage is unavailable.');
+  };
+  const deletePreset = () => {
+    if (selectedPresetName === EXPORT_PRESET_NONE) {
+      return;
+    }
+
+    const next = removeExportWorkspacePreset(presets, selectedPresetName);
+    setPresets(next);
+    const persisted = persistExportWorkspacePresets(next);
+    setPresetStatus(persisted
+      ? 'Deleted ' + selectedPresetName + '.'
+      : 'Removed ' + selectedPresetName + ' for this session; browser storage could not be updated.');
+    setSelectedPresetName(EXPORT_PRESET_NONE);
+  };
+  const submit = async () => {
+    if (queueError || downloadTargets.length === 0 || exporting) {
+      return;
+    }
+
+    setExporting(true);
+    setExportError(null);
+
+    try {
+      await onSubmit(downloadTargets, exportScope);
+      onOpenChange(false);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Export could not start.');
+    } finally {
+      setExporting(false);
+    }
+  };
+  const backdropStyle = previewBackdrop === 'transparent'
+    ? {
+        backgroundColor: '#f7f7f8',
+        backgroundImage: 'repeating-conic-gradient(#d5d5d8 0% 25%, #f7f7f8 0% 50%)',
+        backgroundPosition: '0 0',
+        backgroundSize: '20px 20px',
+      }
+    : { backgroundColor: previewBackdrop === 'black' ? '#050505' : '#ffffff' };
   return (
-    <div className={wide ? 'col-span-2 flex min-w-0 items-center justify-between gap-3' : 'flex min-w-0 items-center justify-between gap-3'}>
-      <span className="shrink-0 text-muted">{label}</span>
-      <span className="truncate text-right text-secondary">{value}</span>
-    </div>
+    <DialogPrimitive.Root
+      onOpenChange={(nextOpen) => {
+        if (!exporting) {
+          onOpenChange(nextOpen);
+        }
+      }}
+      open={open}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <DialogPrimitive.Content
+          aria-describedby="export-workspace-description"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/55 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          data-export-workspace="true"
+        >
+          <div className={DIALOG_HEADER_CLASS}>
+            <div className="min-w-0 flex-1">
+              <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>Export for Web</DialogPrimitive.Title>
+              <DialogPrimitive.Description className="truncate text-[10px] text-muted" id="export-workspace-description">
+                Preview, measure, and queue responsive document exports without changing the canvas.
+              </DialogPrimitive.Description>
+            </div>
+            <Tooltip content="Close Export for Web" side="bottom">
+              <DialogPrimitive.Close asChild>
+                <IconButton disabled={exporting} label="Close Export for Web" size="sm">
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </IconButton>
+              </DialogPrimitive.Close>
+            </Tooltip>
+          </div>
+
+          <form
+            aria-busy={exporting}
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 md:grid-cols-[minmax(0,1fr)_330px]">
+              <section
+                aria-label="Live export preview"
+                className="flex min-h-[420px] min-w-0 flex-col overflow-hidden rounded border border-border bg-input"
+                data-export-preview={preview.status}
+              >
+                <header className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border bg-panel-raised px-3">
+                  <div className="min-w-0">
+                    <div className="truncate text-[12px] font-semibold text-primary">{documentName ?? 'Document'} preview</div>
+                    <div className="truncate text-[10px] text-muted">
+                      {exportScope === 'selection' ? 'Selection' : exportScope === 'active-layer' ? activeLayerName ?? 'Active layer' : 'Document composite'} · {summary.encodingText}
+                    </div>
+                  </div>
+                  <span className="numeric shrink-0 rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary">
+                    {summary.sizeText}
+                  </span>
+                </header>
+
+                <div className="relative grid min-h-[280px] flex-1 place-items-center overflow-hidden p-5" style={backdropStyle}>
+                  {preview.dataUrl ? (
+                    <img
+                      alt={(documentName ?? 'Document') + ' export preview'}
+                      className="max-h-[360px] max-w-full rounded-sm object-contain shadow-xl shadow-black/25"
+                      draggable={false}
+                      src={preview.dataUrl}
+                    />
+                  ) : null}
+                  {preview.status === 'loading' ? (
+                    <div className="absolute inset-0 grid place-items-center bg-black/30 backdrop-blur-[1px]">
+                      <div className="flex items-center gap-2 rounded border border-border bg-panel/95 px-3 py-2 text-[11px] text-secondary shadow-xl">
+                        <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-accent" />
+                        Rendering preview…
+                      </div>
+                    </div>
+                  ) : null}
+                  {preview.status === 'error' ? (
+                    <div className="mx-auto max-w-[310px] rounded border border-danger/50 bg-panel/95 px-4 py-3 text-center shadow-xl" role="alert">
+                      <AlertCircle aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-danger" />
+                      <div className="text-[12px] font-medium text-primary">Preview unavailable</div>
+                      <div className="mt-1 text-[11px] leading-4 text-secondary">{preview.error}</div>
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="space-y-3 border-t border-border bg-panel px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Preview backdrop</span>
+                    <ToggleGroup
+                      items={[
+                        { value: 'transparent', label: 'Grid', tooltip: 'Checkerboard transparency preview' },
+                        { value: 'white', label: 'White', tooltip: 'Inspect edges on white' },
+                        { value: 'black', label: 'Black', tooltip: 'Inspect edges on black' },
+                      ]}
+                      label="Preview backdrop"
+                      onValueChange={(value) => setPreviewBackdrop(value as ExportPreviewBackdrop)}
+                      value={previewBackdrop}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div
+                      className="rounded border border-border bg-input px-3 py-2"
+                      data-export-encoded-bytes={preview.byteSize ?? 'unavailable'}
+                    >
+                      <div className="text-[10px] uppercase tracking-normal text-muted">Encoded size</div>
+                      <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                        {preview.byteSize === null ? '—' : formatExportBytes(preview.byteSize)}
+                      </div>
+                      <div className="mt-1 text-[10px] leading-4 text-muted">{preview.measurementNote}</div>
+                    </div>
+                    <div className="rounded border border-border bg-input px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-normal text-muted">Source capture</div>
+                      <div className="numeric mt-1 text-[15px] font-semibold text-primary">
+                        {preview.width && preview.height ? preview.width.toString() + ' × ' + preview.height.toString() : '—'}
+                      </div>
+                      <div className="mt-1 text-[10px] leading-4 text-muted">{summary.alphaText}</div>
+                    </div>
+                  </div>
+                  <span aria-live="polite" className="sr-only">{previewStatusText}</span>
+                </div>
+              </section>
+
+              <div className="min-w-0 space-y-3">
+                <section className="rounded border border-border bg-input p-3">
+                  <div className="mb-2 text-[10px] font-semibold uppercase tracking-normal text-muted">Saved preset</div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
+                    <Select
+                      disabled={presets.length === 0}
+                      disabledTooltip="Save a named export preset to reuse format, quality, backdrop, and size queue settings."
+                      label="Saved export preset"
+                      onChange={applyPreset}
+                      options={presetOptions}
+                      value={selectedPresetName}
+                    />
+                    <Tooltip content={selectedPresetName === EXPORT_PRESET_NONE ? 'Choose a saved preset to delete' : 'Delete ' + selectedPresetName} side="bottom">
+                      <IconButton
+                        disabled={selectedPresetName === EXPORT_PRESET_NONE}
+                        label={selectedPresetName === EXPORT_PRESET_NONE ? 'Delete saved export preset' : 'Delete ' + selectedPresetName}
+                        onClick={deletePreset}
+                        size="sm"
+                      >
+                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      </IconButton>
+                    </Tooltip>
+                  </div>
+                  <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-1">
+                    <input
+                      aria-label="Export preset name"
+                      className="focus-ring h-7 min-w-0 rounded border border-border bg-panel px-2 text-[11px] text-primary placeholder:text-muted"
+                      maxLength={40}
+                      onChange={(event) => setPresetName(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          savePreset();
+                        }
+                      }}
+                      placeholder="Name this setup"
+                      value={presetName}
+                    />
+                    <button
+                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={!presetName.trim() || Boolean(queueError)}
+                      onClick={savePreset}
+                      type="button"
+                    >
+                      <Save aria-hidden="true" className="h-3.5 w-3.5" />
+                      Save
+                    </button>
+                  </div>
+                  <div aria-live="polite" className="mt-1 min-h-4 text-[10px] text-muted">{presetStatus}</div>
+                </section>
+
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Output</div>
+                  <label className="block">
+                    <span className="mb-1 block text-[10px] text-muted">File name</span>
+                    <input
+                      aria-describedby="export-file-name-preview"
+                      className="focus-ring h-8 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                      onChange={(event) => onFileNameChange(event.currentTarget.value)}
+                      value={exportFileName}
+                    />
+                  </label>
+                  <div className="numeric truncate text-[10px] text-muted" id="export-file-name-preview">{fileNamePreview.note}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="mb-1 block text-[10px] text-muted">Format</span>
+                      <Select
+                        label="Export format"
+                        onChange={(value) => onFormatChange(value === 'jpeg' || value === 'webp' ? value : 'png')}
+                        options={[
+                          { value: 'png', label: 'PNG' },
+                          { value: 'jpeg', label: 'JPEG' },
+                          { value: 'webp', label: 'WebP' },
+                        ]}
+                        value={exportFormat}
+                      />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[10px] text-muted">Output matte</span>
+                      <ToggleGroup
+                        items={[
+                          {
+                            disabled: exportFormat === 'jpeg',
+                            label: 'Alpha',
+                            tooltip: exportFormat === 'jpeg' ? 'JPEG requires an opaque matte' : 'Keep transparency',
+                            value: 'transparent',
+                          },
+                          { value: 'white', label: 'W', ariaLabel: 'White output matte', tooltip: 'Flatten alpha onto white' },
+                          { value: 'black', label: 'B', ariaLabel: 'Black output matte', tooltip: 'Flatten alpha onto black' },
+                        ]}
+                        label="Export output matte"
+                        onValueChange={(value) => onBackgroundChange(value as ExportBackground)}
+                        value={backgroundForFormat}
+                      />
+                    </div>
+                  </div>
+                  {exportFormat !== 'png' ? (
+                    <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
+                      <span className="text-[10px] text-muted">Quality</span>
+                      <Slider
+                        label="Export quality"
+                        max={100}
+                        min={1}
+                        onChange={(value) => onQualityChange(value / 100)}
+                        value={Math.round(exportQuality * 100)}
+                      />
+                      <span className="numeric text-right text-[10px] text-secondary">{Math.round(exportQuality * 100)}%</span>
+                    </div>
+                  ) : null}
+                </section>
+
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-normal text-muted">Responsive size queue</span>
+                    <span className="numeric text-[10px] text-secondary">{sizeTargets.length}/{MAX_EXPORT_QUEUE_ITEMS}</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    <NumberInput
+                      label="Scale %"
+                      max={800}
+                      min={1}
+                      onChange={(event) => updateActiveScale(event.currentTarget.valueAsNumber / 100)}
+                      step={1}
+                      value={Math.round(activeTarget.scale * 10_000) / 100}
+                    />
+                    <NumberInput
+                      label="Width"
+                      max={MAX_IMAGE_DATA_DIMENSION}
+                      min={1}
+                      onChange={(event) => updateActiveScale(exportScaleFromWidth(scopedSourceWidth, event.currentTarget.valueAsNumber))}
+                      step={1}
+                      value={activeDimensions.width ?? 1}
+                    />
+                    <NumberInput
+                      label="Height"
+                      max={MAX_IMAGE_DATA_DIMENSION}
+                      min={1}
+                      onChange={(event) => updateActiveScale(exportScaleFromHeight(scopedSourceHeight, event.currentTarget.valueAsNumber))}
+                      step={1}
+                      value={activeDimensions.height ?? 1}
+                    />
+                  </div>
+                  <div className="text-[10px] leading-4 text-muted">Width and height stay linked to the selected export scope.</div>
+                  <div className="flex flex-wrap gap-1">
+                    {EXPORT_QUICK_SCALES.map((scale) => {
+                      const exists = sizeTargets.some((target) => Math.abs(target.scale - scale) < 0.0001);
+
+                      return (
+                        <button
+                          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-panel px-2 text-[10px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          disabled={exists || sizeTargets.length >= MAX_EXPORT_QUEUE_ITEMS}
+                          key={scale}
+                          onClick={() => addSizeTarget(scale)}
+                          type="button"
+                        >
+                          <Plus aria-hidden="true" className="h-3 w-3" />
+                          {exportScaleLabel(scale)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    aria-label="Queued export sizes"
+                    className="max-h-48 space-y-1 overflow-y-auto pr-1"
+                    data-export-size-count={sizeTargets.length}
+                    role="list"
+                  >
+                    {downloadTargets.map((target, index) => (
+                      <div
+                        className={clsx(
+                          'grid grid-cols-[minmax(0,1fr)_82px_28px] items-center gap-1 rounded border px-1.5 py-1 transition-colors duration-150 ease-pro',
+                          index === activeSizeIndex ? 'border-accent-muted bg-active' : 'border-border bg-panel',
+                        )}
+                        key={index}
+                        role="listitem"
+                      >
+                        <button
+                          aria-label={'Edit export size ' + (index + 1).toString() + ', ' + target.width.toString() + ' by ' + target.height.toString()}
+                          aria-pressed={index === activeSizeIndex}
+                          className="focus-ring min-w-0 rounded px-1 py-0.5 text-left"
+                          onClick={() => selectSizeTarget(index)}
+                          type="button"
+                        >
+                          <span className="numeric block truncate text-[11px] text-primary">{target.width} × {target.height}</span>
+                          <span className="block truncate text-[9px] text-muted">{exportScaleLabel(target.scale)} · {target.fileName}</span>
+                        </button>
+                        <input
+                          aria-label={'File suffix for export size ' + (index + 1).toString()}
+                          className="focus-ring h-6 min-w-0 rounded border border-border bg-input px-1.5 font-mono text-[10px] text-secondary placeholder:text-muted"
+                          maxLength={32}
+                          onChange={(event) => {
+                            const suffix = event.currentTarget.value.slice(0, 32);
+                            setActiveSizeIndex(index);
+                            setSizeTargets((current) => current.map((candidate, candidateIndex) => (
+                              candidateIndex === index ? { ...candidate, suffix } : candidate
+                            )));
+                          }}
+                          placeholder={suggestedExportSuffix(target.scale)}
+                          value={sizeTargets[index]?.suffix ?? ''}
+                        />
+                        <Tooltip content={sizeTargets.length === 1 ? 'Keep at least one export size' : 'Remove this export size'} side="left">
+                          <IconButton
+                            disabled={sizeTargets.length === 1}
+                            label={'Remove export size ' + (index + 1).toString()}
+                            onClick={() => deleteSizeTarget(index)}
+                            size="sm"
+                          >
+                            <Trash2 aria-hidden="true" className="h-3 w-3" />
+                          </IconButton>
+                        </Tooltip>
+                      </div>
+                    ))}
+                  </div>
+                  {queueError ? <div className="text-[10px] leading-4 text-danger" role="alert">{queueError}</div> : null}
+                </section>
+
+                <section className="space-y-2 rounded border border-border bg-input p-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  <ToggleGroup
+                    items={[
+                      { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },
+                      {
+                        disabled: !hasSelection,
+                        value: 'selection',
+                        label: 'Selection',
+                        tooltip: hasSelection
+                          ? 'Export the visible composite clipped and cropped to the active selection'
+                          : 'Make a selection first.',
+                      },
+                      {
+                        disabled: !activeLayerExportable,
+                        value: 'active-layer',
+                        label: 'Layer',
+                        tooltip: activeLayerExportable && activeLayerName
+                          ? 'Export ' + activeLayerName + ' with its visible effects on transparency'
+                          : activeLayerName
+                            ? 'Adjustment layers need a backdrop and cannot be exported alone.'
+                            : 'Select a layer first.',
+                      },
+                    ]}
+                    label="Export scope"
+                    onValueChange={(value) => changeExportScope(value as ExportScope)}
+                    value={exportScope}
+                  />
+                  <div className="rounded border border-border bg-panel px-2 py-1.5 text-[10px] leading-4 text-muted">
+                    {exportScope === 'selection'
+                      ? 'Output is cropped to the selection bounds; feathered selection coverage becomes alpha.'
+                      : exportScope === 'active-layer'
+                        ? 'Output is cropped to the selected layer bounds on transparency.'
+                        : 'Output uses the full visible document composite.'}
+                  </div>
+                </section>
+              </div>
+            </div>
+
+            <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-panel-raised px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11px] text-secondary">
+                  {downloadTargets.length === 1
+                    ? '1 file · ' + (downloadTargets[0]?.fileName ?? fileNamePreview.downloadName)
+                    : downloadTargets.length.toString() + ' files with responsive suffixes'}
+                </div>
+                {exportError ? <div className="mt-0.5 truncate text-[10px] text-danger" role="alert">{exportError}</div> : null}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={exporting}
+                  onClick={() => onOpenChange(false)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={exporting || Boolean(queueError) || downloadTargets.length === 0}
+                  type="submit"
+                >
+                  {exporting ? <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Download aria-hidden="true" className="h-4 w-4" />}
+                  {exporting
+                    ? 'Encoding…'
+                    : downloadTargets.length > 1
+                      ? 'Export ' + downloadTargets.length.toString() + ' files'
+                      : 'Export file'}
+                </button>
+              </div>
+            </footer>
+          </form>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -4281,7 +5003,7 @@ function PreferencesDialog({
           <div className="grid grid-cols-[88px_1fr] items-center gap-2 text-[12px] text-secondary">
             <span>Theme</span>
             <div className="inline-flex overflow-hidden rounded border border-border bg-input">
-              {(['dark', 'light'] as const).map((mode) => (
+              {(['dark', 'light', 'system'] as const).map((mode) => (
                 <button
                   aria-pressed={appearance.theme === mode}
                   className={clsx(

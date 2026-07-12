@@ -4,6 +4,7 @@ import {
   createGroupLayer,
   createLayerStyle,
   createRasterLayer,
+  layerSourceSize,
   type Layer,
   type LayerStyle,
   type LayerStyleType,
@@ -41,16 +42,17 @@ export async function createSampleDocument(resources: ResourceManager, uploadToL
   const sample = createSampleDocumentModel();
 
   for (const raster of sample.rasterLayers) {
-    resources.createLayerTexture(raster.layer.id, raster.layer.size.w, raster.layer.size.h);
+    resources.createLayerSourceTexture(raster.layer);
     uploadToLayer(raster.layer.id, createSampleBitmap(raster.role, raster.layer));
   }
 
   for (const mask of sample.maskLayers) {
+    const sourceSize = layerSourceSize(mask.layer);
     resources.uploadMaskData(
       mask.layer.id,
-      mask.layer.size.w,
-      mask.layer.size.h,
-      createSampleMask(mask.role, mask.layer.size.w, mask.layer.size.h),
+      sourceSize.w,
+      sourceSize.h,
+      createSampleMask(mask.role, sourceSize.w, sourceSize.h),
     );
   }
 

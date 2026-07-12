@@ -1,0 +1,287 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { IndexedDbTileStore, blitRgbaTiles, extractRgbaTiles, tileFingerprint, tileStorageKey, tilesForRect } from './tileStore';
+
+describe('tile planning', () => {
+  it('returns only tiles touched by a clipped dirty rectangle', () => {
+    expect(tilesForRect(600, 400, { x: 250, y: 250, w: 20, h: 20 }, 256)).toEqual([
+      { column: 0, row: 0 },
+      { column: 1, row: 0 },
+      { column: 0, row: 1 },
+      { column: 1, row: 1 },
+    ]);
+    expect(tilesForRect(100, 100, { x: 200, y: 200, w: 10, h: 10 })).toEqual([]);
+  });
+
+  it('extracts edge tiles and reconstructs the exact RGBA buffer', () => {
+    const pixels = new Uint8Array(5 * 3 * 4).map((_, index) => index % 251);
+    const tiles = extractRgbaTiles(pixels, 5, 3, undefined, 2);
+
+    expect(tiles.map((tile) => [tile.column, tile.row, tile.width, tile.height])).toEqual([
+      [0, 0, 2, 2], [1, 0, 2, 2], [2, 0, 1, 2],
+      [0, 1, 2, 1], [1, 1, 2, 1], [2, 1, 1, 1],
+    ]);
+    expect(blitRgbaTiles(tiles, 5, 3, 2)).toEqual(pixels);
+  });
+
+  it('fingerprints content and byte length deterministically', () => {
+    expect(tileFingerprint(new Uint8Array([1, 2, 3]))).toBe(tileFingerprint(new Uint8Array([1, 2, 3])));
+    expect(tileFingerprint(new Uint8Array([1, 2, 3]))).not.toBe(tileFingerprint(new Uint8Array([1, 2, 4])));
+  });
+});
+
+describe('IndexedDbTileStore', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  it('round-trips a checkpoint and rewrites only changed tiles', async () => {
+    const store = new IndexedDbTileStore();
+    const base = new Uint8Array(4 * 2 * 4).map((_, index) => index);
+    const firstTiles = extractRgbaTiles(base, 4, 2, undefined, 2);
+    const checkpoint = {
+      documentId: 'doc',
+      height: 2,
+      layerId: 'layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 4,
+    };
+
+    await expect(store.saveLayer(checkpoint, firstTiles)).resolves.toEqual({ deleted: 0, unchanged: 0, written: 2 });
+    const loaded = await store.loadLayer('doc', 'layer');
+    expect(loaded?.manifest.revision).toBe(1);
+    expect(blitRgbaTiles(loaded?.tiles ?? [], 4, 2, 2)).toEqual(base);
+
+    const changed = base.slice();
+    changed[0] = 255;
+    const secondTiles = extractRgbaTiles(changed, 4, 2, undefined, 2);
+    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, secondTiles)).resolves.toEqual({ deleted: 0, unchanged: 1, written: 1 });
+    expect(blitRgbaTiles((await store.loadLayer('doc', 'layer'))?.tiles ?? [], 4, 2, 2)).toEqual(changed);
+  });
+
+  it('merges a dirty-tile update without deleting untouched addresses', async () => {
+    const store = new IndexedDbTileStore();
+    const base = new Uint8Array(4 * 2 * 4).map((_, index) => index);
+    const checkpoint = {
+      documentId: 'doc',
+      height: 2,
+      layerId: 'layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 4,
+    };
+    await store.saveLayer(checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), { mode: 'replace' });
+
+    const changed = base.slice();
+    changed[0] = 255;
+    const dirtyTile = extractRgbaTiles(changed, 4, 2, [{ column: 0, row: 0 }], 2);
+    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, dirtyTile)).resolves.toEqual({
+      deleted: 0,
+      unchanged: 0,
+      written: 1,
+    });
+
+    const loaded = await store.loadLayer('doc', 'layer');
+    expect(Object.keys(loaded?.manifest.fingerprints ?? {})).toHaveLength(2);
+    expect(blitRgbaTiles(loaded?.tiles ?? [], 4, 2, 2)).toEqual(changed);
+  });
+
+  it('does not treat an initial partial manifest as a complete recoverable raster', async () => {
+    const store = new IndexedDbTileStore();
+    const pixels = new Uint8Array(4 * 2 * 4);
+    await store.saveLayer(
+      { documentId: 'doc', height: 2, layerId: 'partial', revision: 1, savedAt: 1, tileSize: 2, width: 4 },
+      extractRgbaTiles(pixels, 4, 2, [{ column: 0, row: 0 }], 2),
+    );
+
+    await expect(store.loadLayer('doc', 'partial')).resolves.toBeNull();
+  });
+
+  it('prunes omitted tiles only for an explicit full replacement and rejects merged resizes', async () => {
+    const store = new IndexedDbTileStore();
+    const checkpoint = {
+      documentId: 'doc',
+      height: 2,
+      layerId: 'layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 4,
+    };
+    const base = new Uint8Array(4 * 2 * 4);
+    await store.saveLayer(checkpoint, extractRgbaTiles(base, 4, 2, undefined, 2), { mode: 'replace' });
+
+    const firstTileOnly = extractRgbaTiles(base, 4, 2, [{ column: 0, row: 0 }], 2);
+    await expect(store.saveLayer({ ...checkpoint, revision: 2 }, firstTileOnly, { mode: 'replace' })).resolves.toEqual({
+      deleted: 1,
+      unchanged: 1,
+      written: 0,
+    });
+    // The replace did prune the omitted address, so the intentionally partial
+    // result is not exposed as a complete recoverable raster.
+    await expect(store.loadLayer('doc', 'layer')).resolves.toBeNull();
+
+    await expect(store.saveLayer(
+      { ...checkpoint, height: 1, revision: 3 },
+      extractRgbaTiles(new Uint8Array(4 * 1 * 4), 4, 1, undefined, 2),
+    )).rejects.toThrow(/must replace the complete tile set/);
+  });
+
+  it('deletes every manifest and tile for a document', async () => {
+    const store = new IndexedDbTileStore();
+    const tiles = extractRgbaTiles(new Uint8Array(16), 2, 2, undefined, 2);
+    await store.saveLayer({ documentId: 'doc', height: 2, layerId: 'a', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles);
+    await store.saveLayer({ documentId: 'doc', height: 2, layerId: 'b', revision: 1, savedAt: 1, tileSize: 2, width: 2 }, tiles);
+
+    await store.deleteDocument('doc');
+
+    await expect(store.loadLayer('doc', 'a')).resolves.toBeNull();
+    await expect(store.loadLayer('doc', 'b')).resolves.toBeNull();
+  });
+
+  it('atomically stores a document record with its resource manifests and fingerprints changed tiles', async () => {
+    const store = new IndexedDbTileStore();
+    const pixels = new Uint8Array(4 * 2 * 4).map((_, index) => index);
+    const checkpoint = {
+      documentId: 'recovery-doc',
+      height: 2,
+      layerId: 'source/layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 4,
+    };
+    const record = {
+      documentId: 'recovery-doc',
+      estimatedBytes: pixels.byteLength,
+      payload: { revision: 1 },
+      resourceIds: ['source/layer'],
+      savedAt: 1,
+      sessionKey: 'tab-a',
+      version: 1 as const,
+    };
+
+    await expect(store.saveDocument(record, [{
+      checkpoint,
+      mode: 'replace',
+      tiles: extractRgbaTiles(pixels, 4, 2, undefined, 2),
+    }])).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 0, written: 2 });
+    await expect(store.loadDocument('recovery-doc')).resolves.toEqual(record);
+
+    const changed = pixels.slice();
+    changed[0] = 255;
+    await expect(store.saveDocument(
+      { ...record, payload: { revision: 2 }, savedAt: 2 },
+      [{ checkpoint: { ...checkpoint, revision: 2, savedAt: 2 }, mode: 'replace', tiles: extractRgbaTiles(changed, 4, 2, undefined, 2) }],
+    )).resolves.toEqual({ deleted: 0, retained: 0, unchanged: 1, written: 1 });
+    expect(blitRgbaTiles((await store.loadLayer('recovery-doc', 'source/layer'))?.tiles ?? [], 4, 2, 2)).toEqual(changed);
+  });
+
+  it('retains an explicitly omitted resource without deleting its tiles', async () => {
+    const store = new IndexedDbTileStore();
+    const pixels = new Uint8Array(4 * 2 * 4).map((_, index) => index);
+    const checkpoint = {
+      documentId: 'recovery-doc',
+      height: 2,
+      layerId: 'source/layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 4,
+    };
+    const record = {
+      documentId: 'recovery-doc',
+      estimatedBytes: pixels.byteLength,
+      payload: { revision: 1 },
+      resourceIds: ['source/layer'],
+      savedAt: 1,
+      sessionKey: 'tab-a',
+      version: 1 as const,
+    };
+    await store.saveDocument(record, [{ checkpoint, mode: 'replace', tiles: extractRgbaTiles(pixels, 4, 2, undefined, 2) }]);
+
+    await expect(store.saveDocument(
+      { ...record, payload: { revision: 2 }, savedAt: 2 },
+      [{ checkpoint: { ...checkpoint, revision: 2, savedAt: 2 } }],
+    )).resolves.toEqual({ deleted: 0, retained: 2, unchanged: 0, written: 0 });
+    expect(blitRgbaTiles((await store.loadLayer('recovery-doc', 'source/layer'))?.tiles ?? [], 4, 2, 2)).toEqual(pixels);
+  });
+
+  it('prunes only resources omitted from a complete document checkpoint', async () => {
+    const store = new IndexedDbTileStore();
+    const pixels = new Uint8Array(2 * 2 * 4);
+    const makeResource = (layerId: string) => ({
+      checkpoint: {
+        documentId: 'recovery-doc',
+        height: 2,
+        layerId,
+        revision: 1,
+        savedAt: 1,
+        tileSize: 2,
+        width: 2,
+      },
+      mode: 'replace' as const,
+      tiles: extractRgbaTiles(pixels, 2, 2, undefined, 2),
+    });
+    const record = {
+      documentId: 'recovery-doc',
+      estimatedBytes: pixels.byteLength * 2,
+      payload: { revision: 1 },
+      resourceIds: ['source/a', 'mask/a'],
+      savedAt: 1,
+      sessionKey: 'tab-a',
+      version: 1 as const,
+    };
+    await store.saveDocument(record, [makeResource('source/a'), makeResource('mask/a')]);
+
+    await expect(store.saveDocument(
+      { ...record, resourceIds: ['source/a'], savedAt: 2 },
+      [{ ...makeResource('source/a'), checkpoint: { ...makeResource('source/a').checkpoint, savedAt: 2 } }],
+    )).resolves.toEqual({ deleted: 1, retained: 0, unchanged: 1, written: 0 });
+    await expect(store.loadLayer('recovery-doc', 'mask/a')).resolves.toBeNull();
+    await expect(store.loadLayer('recovery-doc', 'source/a')).resolves.not.toBeNull();
+  });
+
+  it('rejects a stored tile whose bytes no longer match its manifest fingerprint', async () => {
+    const store = new IndexedDbTileStore();
+    const checkpoint = {
+      documentId: 'doc',
+      height: 2,
+      layerId: 'layer',
+      revision: 1,
+      savedAt: 1,
+      tileSize: 2,
+      width: 2,
+    };
+    await store.saveLayer(checkpoint, extractRgbaTiles(new Uint8Array(16).fill(7), 2, 2, undefined, 2));
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('gimpshop-tile-checkpoints', 2);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('tiles', 'readwrite');
+      const tileStore = transaction.objectStore('tiles');
+      const key = tileStorageKey('doc', 'layer', { column: 0, row: 0 });
+      const request = tileStore.get(key);
+      request.onsuccess = () => {
+        const tile = request.result as { data: Uint8Array };
+        const data = tile.data.slice();
+        data[0] = 255;
+        tileStore.put({ ...tile, data }, key);
+      };
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = transaction.onerror;
+    });
+
+    await expect(store.loadLayer('doc', 'layer')).resolves.toBeNull();
+  });
+});

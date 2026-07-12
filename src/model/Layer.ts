@@ -9,6 +9,10 @@ export interface TextContent {
   align: 'left' | 'center' | 'right';
   bold: boolean;
   italic: boolean;
+  /** Numeric CSS weight; variable fonts use this as their `wght` axis. */
+  fontWeight?: number;
+  /** CSS width percentage; variable fonts use this as their `wdth` axis. */
+  fontStretch?: number;
   letterSpacing: number;
   lineHeight: number;
   x: number;
@@ -18,6 +22,40 @@ export interface TextContent {
 export type LayerStyleType = 'drop-shadow' | 'inner-shadow' | 'outer-glow' | 'inner-glow' | 'bevel-emboss' | 'stroke' | 'color-overlay' | 'gradient-overlay';
 export const LAYER_COLOR_LABELS = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'gray'] as const;
 export type LayerColorLabel = (typeof LAYER_COLOR_LABELS)[number];
+export const ADJUSTMENT_SCOPES = ['backdrop', 'group', 'clipping-base'] as const;
+export type AdjustmentScope = (typeof ADJUSTMENT_SCOPES)[number];
+
+export type RasterSourceImportMode = 'open' | 'place';
+export type RasterSourceFingerprintAlgorithm = 'sha-256' | 'fnv1a-32';
+
+/**
+ * Immutable facts about the file that supplied a raster layer. This is provenance metadata,
+ * not a live file reference: browsers do not retain a path or permission-bearing handle here.
+ */
+export interface RasterSourceProvenance {
+  readonly version: 1;
+  readonly importMode: RasterSourceImportMode;
+  readonly original: {
+    readonly name: string;
+    readonly type: string;
+    readonly byteSize: number;
+    readonly lastModified: number | null;
+    readonly fingerprint: {
+      readonly algorithm: RasterSourceFingerprintAlgorithm;
+      readonly value: string;
+    };
+  };
+  readonly capabilities: {
+    /** The decoded raster is carried with the editor document/project. */
+    readonly pixelStorage: 'embedded';
+    /** The original encoded file is not copied into a native project. */
+    readonly originalFileBytes: 'not-retained';
+    /** No permission-bearing File System Access handle is retained. */
+    readonly linkedFile: 'not-linked';
+    /** Updating from disk requires the user to import/place the file again. */
+    readonly refresh: 'reimport-required';
+  };
+}
 
 export interface LayerStyle {
   id: string;
@@ -36,7 +74,12 @@ export interface Layer {
   blendMode: BlendMode;
   offset: Point;
   rotation: number;
+  /** Canonical pixel/texture dimensions. Raster display transforms change `size`, not this value. */
+  sourceSize: Size;
+  /** Displayed document-space dimensions after non-destructive scaling. */
   size: Size;
+  /** Present only when a raster was created from a user-supplied file. */
+  sourceProvenance?: RasterSourceProvenance;
   hasMask: boolean;
   maskEnabled: boolean;
   maskLinked: boolean;
@@ -44,6 +87,10 @@ export interface Layer {
   styles: LayerStyle[];
   text?: TextContent;
   parentId: string | null;
+  /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
+  clipToBelow: boolean;
+  /** Meaningful for adjustment layers; normalized to backdrop for every other layer type. */
+  adjustmentScope: AdjustmentScope;
   collapsed: boolean;
   colorLabel: LayerColorLabel;
 }
@@ -57,6 +104,8 @@ export function createTextContent(width: number, height: number): TextContent {
     align: 'left',
     bold: true,
     italic: false,
+    fontWeight: 700,
+    fontStretch: 100,
     letterSpacing: 0,
     lineHeight: 1.25,
     x: Math.round(width * 0.08),
@@ -80,6 +129,9 @@ export interface RasterLayerOptions {
   maskEnabled?: boolean;
   maskLinked?: boolean;
   colorLabel?: LayerColorLabel;
+  clipToBelow?: boolean;
+  sourceSize?: Size;
+  sourceProvenance?: RasterSourceProvenance;
 }
 
 export interface GroupLayerOptions {
@@ -98,6 +150,8 @@ export interface GroupLayerOptions {
   maskEnabled?: boolean;
   maskLinked?: boolean;
   colorLabel?: LayerColorLabel;
+  clipToBelow?: boolean;
+  sourceSize?: Size;
 }
 
 export interface AdjustmentLayerOptions {
@@ -112,6 +166,9 @@ export interface AdjustmentLayerOptions {
   parentId?: string | null;
   rotation?: number;
   colorLabel?: LayerColorLabel;
+  clipToBelow?: boolean;
+  adjustmentScope?: AdjustmentScope;
+  sourceSize?: Size;
 }
 
 export function createLayerStyle(type: LayerStyleType): LayerStyle {
@@ -153,6 +210,9 @@ export function createRasterLayer({
   maskEnabled = true,
   maskLinked = true,
   colorLabel = 'none',
+  clipToBelow = false,
+  sourceSize = { w: width, h: height },
+  sourceProvenance,
 }: RasterLayerOptions): Layer {
   return {
     id,
@@ -164,13 +224,17 @@ export function createRasterLayer({
     blendMode,
     offset,
     rotation,
+    sourceSize: { ...sourceSize },
     size: { w: width, h: height },
+    ...(sourceProvenance ? { sourceProvenance } : {}),
     hasMask,
     maskEnabled,
     maskLinked,
     effects: [],
     styles: [],
     parentId,
+    clipToBelow,
+    adjustmentScope: 'backdrop',
     collapsed: false,
     colorLabel,
   };
@@ -192,6 +256,8 @@ export function createGroupLayer({
   maskEnabled = true,
   maskLinked = true,
   colorLabel = 'none',
+  clipToBelow = false,
+  sourceSize = { w: width, h: height },
 }: GroupLayerOptions): Layer {
   return {
     id,
@@ -203,6 +269,7 @@ export function createGroupLayer({
     blendMode,
     offset: { x: 0, y: 0 },
     rotation,
+    sourceSize: { ...sourceSize },
     size: { w: width, h: height },
     hasMask,
     maskEnabled,
@@ -210,6 +277,8 @@ export function createGroupLayer({
     effects: [],
     styles: [],
     parentId,
+    clipToBelow,
+    adjustmentScope: 'backdrop',
     collapsed,
     colorLabel,
   };
@@ -227,6 +296,9 @@ export function createAdjustmentLayer({
   parentId = null,
   rotation = 0,
   colorLabel = 'none',
+  clipToBelow = false,
+  adjustmentScope = clipToBelow ? 'clipping-base' : 'backdrop',
+  sourceSize = { w: width, h: height },
 }: AdjustmentLayerOptions): Layer {
   return {
     id,
@@ -238,6 +310,7 @@ export function createAdjustmentLayer({
     blendMode: 'normal',
     offset: { x: 0, y: 0 },
     rotation,
+    sourceSize: { ...sourceSize },
     size: { w: width, h: height },
     hasMask: false,
     maskEnabled: true,
@@ -245,7 +318,36 @@ export function createAdjustmentLayer({
     effects,
     styles: [],
     parentId,
+    clipToBelow,
+    adjustmentScope,
     collapsed: false,
     colorLabel,
   };
+}
+
+function finiteSourceDimension(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/** Runtime-safe source dimensions for migrated/hand-authored layer objects. */
+export function layerSourceSize(layer: Pick<Layer, 'size' | 'sourceSize' | 'type'>): Size {
+  if (layer.type !== 'raster') {
+    return layer.size;
+  }
+
+  return {
+    w: finiteSourceDimension(layer.sourceSize?.w, layer.size.w),
+    h: finiteSourceDimension(layer.sourceSize?.h, layer.size.h),
+  };
+}
+
+/** Adds canonical raster source geometry to legacy layers without changing display geometry. */
+export function normalizeLayerSourceSizes(layers: readonly Layer[]): Layer[] {
+  return layers.map((layer) => {
+    const sourceSize = layer.type === 'raster' ? layerSourceSize(layer) : layer.size;
+
+    return layer.sourceSize?.w === sourceSize.w && layer.sourceSize?.h === sourceSize.h
+      ? layer
+      : { ...layer, sourceSize: { ...sourceSize } };
+  });
 }

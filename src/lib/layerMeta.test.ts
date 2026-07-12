@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, createTextContent } from '@/model/Layer';
 import {
   activeLayerStatusCopyText,
   duplicateLayerSetupSummary,
@@ -400,6 +400,21 @@ describe('layerRowMetaText', () => {
     expect(layerRowMetaText(disabledStyleLayer)).toBe('100% · Normal · styles off');
     expect(layerRowMetaText(styledGroup)).toBe('Group · Isolated · 1 style');
   });
+
+  it('surfaces clipping membership and non-default adjustment scope', () => {
+    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', width: 10 });
+    const scoped = createAdjustmentLayer({
+      adjustmentScope: 'group',
+      effects: [],
+      height: 10,
+      name: 'Grade',
+      parentId: 'group',
+      width: 10,
+    });
+
+    expect(layerRowMetaText(clipped)).toBe('100% · Normal · Clipped');
+    expect(layerRowMetaText(scoped)).toBe('Adjustment · Parent group · 100% · Normal');
+  });
 });
 
 describe('activeLayerStatusCopyText', () => {
@@ -501,6 +516,21 @@ describe('layerRowMetaTooltip', () => {
     expect(layerRowMetaTooltip(createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toBe(
       'Raster layer: 100% · Normal.',
     );
+  });
+
+  it('explains clipping and explicit adjustment scopes', () => {
+    const clipped = createRasterLayer({ clipToBelow: true, height: 10, name: 'Color', width: 10 });
+    const scoped = createAdjustmentLayer({
+      adjustmentScope: 'group',
+      effects: [],
+      height: 10,
+      name: 'Grade',
+      parentId: 'group',
+      width: 10,
+    });
+
+    expect(layerRowMetaTooltip(clipped)).toContain('clipped to the base sibling alpha');
+    expect(layerRowMetaTooltip(scoped)).toContain('only content in its parent group');
   });
 });
 

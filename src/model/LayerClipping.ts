@@ -1,0 +1,173 @@
+import type { AdjustmentScope, Layer } from './Layer';
+
+export interface OrdinaryLayerSequenceEntry {
+  kind: 'layer';
+  layer: Layer;
+}
+
+export interface ClippingRunSequenceEntry {
+  kind: 'clipping-run';
+  base: Layer;
+  clipped: Layer[];
+}
+
+export type LayerSequenceEntry = OrdinaryLayerSequenceEntry | ClippingRunSequenceEntry;
+
+export function layerCanBeClippingBase(layer: Pick<Layer, 'type'>): boolean {
+  // Adjustment layers consume an input rather than contributing independent
+  // source alpha, so they cannot truthfully anchor a clipping run.
+  return layer.type !== 'adjustment';
+}
+
+function previousSibling(layers: readonly Layer[], layerIndex: number): Layer | null {
+  const layer = layers[layerIndex];
+
+  if (!layer) {
+    return null;
+  }
+
+  for (let index = layerIndex - 1; index >= 0; index -= 1) {
+    const candidate = layers[index];
+
+    if (candidate?.parentId === layer.parentId) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+export function clippingBaseForLayer(layers: readonly Layer[], layerId: string): Layer | null {
+  const layerIndex = layers.findIndex((layer) => layer.id === layerId);
+  const layer = layers[layerIndex];
+
+  if (!layer?.clipToBelow) {
+    return null;
+  }
+
+  let candidate = previousSibling(layers, layerIndex);
+
+  while (candidate?.clipToBelow) {
+    const candidateIndex = layers.indexOf(candidate);
+    candidate = previousSibling(layers, candidateIndex);
+  }
+
+  return candidate && layerCanBeClippingBase(candidate) ? candidate : null;
+}
+
+export function canLayerClipToBelow(layers: readonly Layer[], layerId: string): boolean {
+  const layerIndex = layers.findIndex((layer) => layer.id === layerId);
+  const layer = layers[layerIndex];
+
+  if (!layer) {
+    return false;
+  }
+
+  let candidate = previousSibling(layers, layerIndex);
+
+  while (candidate?.clipToBelow) {
+    const candidateIndex = layers.indexOf(candidate);
+    candidate = previousSibling(layers, candidateIndex);
+  }
+
+  return Boolean(candidate && layerCanBeClippingBase(candidate));
+}
+
+function normalizedAdjustmentScope(
+  layer: Layer,
+  clipToBelow: boolean,
+  parentGroups: ReadonlySet<string>,
+): AdjustmentScope {
+  if (layer.type !== 'adjustment') {
+    return 'backdrop';
+  }
+
+  if (clipToBelow) {
+    return 'clipping-base';
+  }
+
+  return layer.adjustmentScope === 'group' && layer.parentId && parentGroups.has(layer.parentId)
+    ? 'group'
+    : 'backdrop';
+}
+
+/**
+ * Canonicalizes structural clipping metadata after load and every layer-tree
+ * mutation. A run is valid only when same-parent siblings below it establish a
+ * raster/group base. Adjustment scope and clipping membership cannot disagree.
+ */
+export function normalizeLayerClipping(layers: readonly Layer[]): Layer[] {
+  const parentGroups = new Set(
+    layers.filter((layer) => layer.type === 'group').map((layer) => layer.id),
+  );
+  const siblingIndices = new Map<string | null, number[]>();
+
+  layers.forEach((layer, index) => {
+    const indices = siblingIndices.get(layer.parentId) ?? [];
+    indices.push(index);
+    siblingIndices.set(layer.parentId, indices);
+  });
+
+  const normalized = [...layers];
+
+  for (const indices of siblingIndices.values()) {
+    let runBaseAvailable = false;
+
+    for (const index of indices) {
+      const layer = normalized[index];
+
+      if (!layer) {
+        continue;
+      }
+
+      const clipToBelow = layer.clipToBelow === true && runBaseAvailable;
+      const adjustmentScope = normalizedAdjustmentScope(layer, clipToBelow, parentGroups);
+
+      if (layer.clipToBelow !== clipToBelow || layer.adjustmentScope !== adjustmentScope) {
+        normalized[index] = { ...layer, adjustmentScope, clipToBelow };
+      }
+
+      if (!clipToBelow) {
+        runBaseAvailable = layerCanBeClippingBase(layer);
+      }
+    }
+  }
+
+  return normalized;
+}
+
+/** Groups an already-normalized sibling sequence into ordinary layers and clipping runs. */
+export function buildLayerSequence(layers: readonly Layer[]): LayerSequenceEntry[] {
+  const entries: LayerSequenceEntry[] = [];
+
+  for (let index = 0; index < layers.length; index += 1) {
+    const base = layers[index];
+
+    if (!base) {
+      continue;
+    }
+
+    if (base.clipToBelow || !layerCanBeClippingBase(base)) {
+      entries.push({ kind: 'layer', layer: base });
+      continue;
+    }
+
+    const clipped: Layer[] = [];
+    let nextIndex = index + 1;
+
+    while (layers[nextIndex]?.clipToBelow) {
+      clipped.push(layers[nextIndex]);
+      nextIndex += 1;
+    }
+
+    if (clipped.length === 0) {
+      entries.push({ kind: 'layer', layer: base });
+      continue;
+    }
+
+    entries.push({ kind: 'clipping-run', base, clipped });
+    index = nextIndex - 1;
+  }
+
+  return entries;
+}

@@ -1,0 +1,916 @@
+import { initializeCanvas, readPsd, writePsdUint8Array, type Layer as PsdLayer, type Psd } from 'ag-psd';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { createAdjustmentNode } from '@/engine/ops/registry';
+import type { ReadbackPixels } from '@/engine/Compositor';
+import { createDocument } from '@/model/Document';
+import { createDocumentColorSettings } from '@/lib/image/colorProfile';
+import {
+  createAdjustmentLayer,
+  createGroupLayer,
+  createLayerStyle,
+  createRasterLayer,
+  createTextContent,
+} from '@/model/Layer';
+import {
+  PHOTOSHOP_CAPABILITY_REPORT,
+  PHOTOSHOP_MIME_TYPE,
+  createPhotoshopDocument,
+  isPhotoshopFile,
+  parsePhotoshopBuffer,
+  parsePhotoshopFile,
+  photoshopCapabilityReport,
+  photoshopDownloadName,
+  photoshopWarningSummary,
+  readPhotoshopHeader,
+} from './photoshop';
+
+beforeAll(() => {
+  initializeCanvas(
+    () => {
+      throw new Error('Unexpected canvas request in raw-image-data PSD test.');
+    },
+    (width, height) => ({
+      colorSpace: 'srgb',
+      data: new Uint8ClampedArray(width * height * 4),
+      height,
+      width,
+    } as ImageData),
+  );
+});
+
+function pixels(width: number, height: number, seed = 0): ReadbackPixels {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let index = 0; index < data.length; index += 4) {
+    data[index] = (seed + index) % 256;
+    data[index + 1] = (seed + index + 30) % 256;
+    data[index + 2] = (seed + index + 60) % 256;
+    data[index + 3] = 255;
+  }
+
+  return { data, height, width };
+}
+
+function psdPixels(width: number, height: number, seed = 0) {
+  return pixels(width, height, seed);
+}
+
+function sourcePsd(): Uint8Array {
+  const baseMask = new Uint8Array([255, 255, 255, 255]);
+  const textLayer: PsdLayer = {
+    blendMode: 'screen',
+    id: 21,
+    imageData: psdPixels(2, 1, 80),
+    left: 1,
+    name: 'Title',
+    text: {
+      paragraphStyle: { justification: 'center' },
+      style: {
+        fauxBold: true,
+        fillColor: { r: 255, g: 32, b: 16 },
+        font: { name: 'Inter Bold' },
+        fontSize: 18,
+        leading: 22,
+        tracking: 50,
+      },
+      text: 'Hello PSD',
+      transform: [1, 0, 0, 1, 2, 2],
+    },
+    top: 1,
+  };
+  const psd: Psd = {
+    children: [
+      {
+        blendMode: 'pass through',
+        children: [
+          textLayer,
+          { id: 22, imageData: psdPixels(2, 1, 50), left: 0, name: 'Group base', top: 0 },
+        ],
+        id: 20,
+        name: 'Group',
+        opened: false,
+      },
+      {
+        blendMode: 'multiply',
+        clipping: true,
+        id: 12,
+        imageData: psdPixels(2, 2, 30),
+        left: 0,
+        name: 'Clipped',
+        opacity: 0.5,
+        top: 0,
+      },
+      {
+        id: 11,
+        imageData: psdPixels(2, 2, 10),
+        layerColor: 'violet',
+        left: 0,
+        mask: {
+          defaultColor: 0,
+          imageData: { data: baseMask, height: 1, width: 1 },
+          left: 1,
+          positionRelativeToLayer: false,
+          top: 1,
+        },
+        name: 'Base',
+        protected: { position: true },
+        top: 0,
+      },
+    ],
+    height: 3,
+    imageData: psdPixels(4, 3, 100),
+    imageResources: {
+      gridAndGuidesInformation: {
+        guides: [
+          { direction: 'vertical', location: 2 },
+          { direction: 'horizontal', location: 1 },
+        ],
+      },
+      layerSelectionIds: [11],
+      resolutionInfo: {
+        heightUnit: 'Inches',
+        horizontalResolution: 144,
+        horizontalResolutionUnit: 'PPI',
+        verticalResolution: 144,
+        verticalResolutionUnit: 'PPI',
+        widthUnit: 'Inches',
+      },
+    },
+    width: 4,
+  };
+  return writePsdUint8Array(psd, { noBackground: true });
+}
+
+function warningCodes(warnings: Array<{ code: string }>): string[] {
+  return warnings.map((warning) => warning.code);
+}
+
+async function importPhotoshopWithAgPsd(
+  overrides: Partial<typeof import('ag-psd')>,
+): Promise<typeof import('./photoshop')> {
+  vi.resetModules();
+  vi.doMock('ag-psd', async () => ({
+    ...await vi.importActual<typeof import('ag-psd')>('ag-psd'),
+    ...overrides,
+  }));
+  return import('./photoshop');
+}
+
+function restoreAgPsdModule(): void {
+  vi.doUnmock('ag-psd');
+  vi.resetModules();
+}
+
+describe('Photoshop PSD import', () => {
+  it('validates the real header and converts top-first nested PSD layers into bottom-first editor layers', () => {
+    const bytes = sourcePsd();
+    const header = readPhotoshopHeader(bytes);
+    const parsed = parsePhotoshopBuffer(bytes, { sourceName: '../unsafe/Portrait.psd' });
+
+    expect(header).toEqual({ bitsPerChannel: 8, channels: 3, colorMode: 3, height: 3, version: 1, width: 4 });
+    expect(parsed.document.name).toBe('Portrait');
+    expect(parsed.document).toMatchObject({ width: 4, height: 3, dpi: 144 });
+    expect(parsed.document.layers.map((layer) => layer.name)).toEqual([
+      'Base',
+      'Clipped',
+      'Group',
+      'Group base',
+      'Title',
+    ]);
+
+    const [base, clipped, group, groupBase, title] = parsed.document.layers;
+    expect(base).toMatchObject({ colorLabel: 'purple', hasMask: true, locked: true, parentId: null });
+    expect(clipped).toMatchObject({ blendMode: 'multiply', clipToBelow: true });
+    expect(clipped?.opacity).toBeCloseTo(0.5, 2);
+    expect(group).toMatchObject({ collapsed: true, type: 'group', blendMode: 'pass-through' });
+    expect(groupBase?.parentId).toBe(group?.id);
+    expect(title?.parentId).toBe(group?.id);
+    expect(title?.text).toMatchObject({
+      align: 'center',
+      bold: true,
+      color: '#ff2010',
+      content: 'Hello PSD',
+      fontSize: 18,
+    });
+    expect(parsed.document.activeLayerId).toBe(base?.id);
+    expect(parsed.document.guides.map((guide) => [guide.orientation, guide.position])).toEqual([
+      ['vertical', 2],
+      ['horizontal', 1],
+    ]);
+    expect(parsed.layerAssets[title?.id ?? '']).toMatchObject({ width: 2, height: 1 });
+    expect(parsed.compositeAsset).toMatchObject({ width: 4, height: 3 });
+    expect(Array.from(parsed.maskAssets[base?.id ?? '']?.data ?? [])).toEqual([0, 0, 0, 1]);
+    expect(parsed.fidelity).toBe('lossy');
+    expect(warningCodes(parsed.warnings)).toEqual(expect.arrayContaining([
+      'partial-lock-collapsed',
+      'text-layout-approximated',
+      'color-profile-assumed',
+    ]));
+  });
+
+  it('rejects PSB, unsupported color modes, oversized dimensions, malformed headers, and small memory limits', () => {
+    const source = sourcePsd();
+    const psb = source.slice();
+    new DataView(psb.buffer).setUint16(4, 2, false);
+    expect(() => readPhotoshopHeader(psb)).toThrow('PSB Large Document files are not supported');
+
+    const cmyk = source.slice();
+    new DataView(cmyk.buffer).setUint16(24, 4, false);
+    expect(() => readPhotoshopHeader(cmyk)).toThrow(/CMYK/);
+
+    const oversized = source.slice();
+    new DataView(oversized.buffer).setUint32(18, 20_000, false);
+    expect(() => readPhotoshopHeader(oversized)).toThrow(/maximum supported size/);
+
+    expect(() => readPhotoshopHeader(new Uint8Array(12))).toThrow(/too small/);
+    expect(() => parsePhotoshopBuffer(source, { maxDecodedBytes: 16 })).toThrow(/memory/i);
+  });
+
+  it('rejects every malformed header field and enforces file and option limits before decoding', async () => {
+    const source = sourcePsd();
+    const invalidSignature = source.slice();
+    invalidSignature[0] = 0;
+    expect(() => readPhotoshopHeader(invalidSignature)).toThrow(/valid Photoshop PSD signature/);
+
+    const unsupportedVersion = source.slice();
+    new DataView(unsupportedVersion.buffer).setUint16(4, 3, false);
+    expect(() => readPhotoshopHeader(unsupportedVersion)).toThrow('Unsupported Photoshop file version 3');
+
+    const reservedBytes = source.slice();
+    reservedBytes[9] = 1;
+    expect(() => readPhotoshopHeader(reservedBytes)).toThrow(/invalid reserved bytes/);
+
+    for (const channels of [0, 57]) {
+      const invalidChannels = source.slice();
+      new DataView(invalidChannels.buffer).setUint16(12, channels, false);
+      expect(() => readPhotoshopHeader(invalidChannels)).toThrow(`channel count ${channels.toString()} is invalid`);
+    }
+
+    const invalidDepth = source.slice();
+    new DataView(invalidDepth.buffer).setUint16(22, 12, false);
+    expect(() => readPhotoshopHeader(invalidDepth)).toThrow('bit depth 12 is not supported');
+
+    const unknownColorMode = source.slice();
+    new DataView(unknownColorMode.buffer).setUint16(24, 6, false);
+    expect(() => readPhotoshopHeader(unknownColorMode)).toThrow('color mode 6 is not supported');
+
+    expect(() => parsePhotoshopBuffer(source, { maxFileBytes: source.byteLength - 1 })).toThrow(/above the .* import limit/);
+    expect(() => parsePhotoshopBuffer(source, { maxFileBytes: 0 })).toThrow(/positive safe integer/);
+    expect(() => parsePhotoshopBuffer(source, { maxDecodedBytes: 1.5 })).toThrow(/positive safe integer/);
+    expect(() => parsePhotoshopBuffer(source.slice(0, 26))).toThrow(/^Unable to read PSD:/);
+
+    const arrayBuffer = vi.fn(async () => source.slice().buffer);
+    const file = { arrayBuffer, name: 'incoming/Named.psd', size: source.byteLength, type: PHOTOSHOP_MIME_TYPE } as unknown as File;
+    await expect(parsePhotoshopFile(file)).resolves.toMatchObject({ document: { name: 'Named' } });
+    expect(arrayBuffer).toHaveBeenCalledOnce();
+
+    const refusedRead = vi.fn(async () => source.slice().buffer);
+    const oversizedFile = { arrayBuffer: refusedRead, name: 'huge.psd', size: source.byteLength, type: '' } as unknown as File;
+    await expect(parsePhotoshopFile(oversizedFile, { maxFileBytes: source.byteLength - 1 })).rejects.toThrow(/above the .* import limit/);
+    expect(refusedRead).not.toHaveBeenCalled();
+  });
+
+  it('imports a composite-only PSD as one explicit flattened fallback layer', () => {
+    const bytes = writePsdUint8Array({
+      children: [{ adjustment: { type: 'invert' }, name: 'Only adjustment' }],
+      height: 2,
+      imageData: psdPixels(2, 2, 5),
+      width: 2,
+    });
+    const parsed = parsePhotoshopBuffer(bytes, { documentName: 'Flattened' });
+
+    expect(parsed.document.layers).toHaveLength(1);
+    expect(parsed.document.layers[0]).toMatchObject({ name: 'Flattened composite', type: 'raster' });
+    expect(parsed.layerAssets[parsed.document.layers[0]?.id ?? '']).toBe(parsed.compositeAsset);
+    expect(warningCodes(parsed.warnings)).toContain('composite-fallback');
+  });
+
+  it('retains an ordinary layer with no image data as a bounded transparent placeholder', () => {
+    const bytes = writePsdUint8Array({
+      children: [
+        { name: 'Empty ordinary layer' },
+        { imageData: psdPixels(2, 2, 12), name: 'Base' },
+      ],
+      height: 200,
+      imageData: psdPixels(400, 200, 12),
+      width: 400,
+    }, { noBackground: true });
+    const parsed = parsePhotoshopBuffer(bytes, { documentName: 'Sparse layers' });
+    const empty = parsed.document.layers.find((layer) => layer.name === 'Empty ordinary layer');
+    const asset = empty ? parsed.layerAssets[empty.id] : null;
+
+    expect(empty).toMatchObject({ sourceSize: { w: 1, h: 1 }, size: { w: 1, h: 1 } });
+    expect(asset).toMatchObject({ width: 1, height: 1 });
+    expect(Array.from(asset?.data ?? [])).toEqual([0, 0, 0, 0]);
+    expect(warningCodes(parsed.warnings)).toContain('layer-pixels-missing-transparent-placeholder');
+  });
+
+  it('imports precision, masks, text variants, special layers, and unsupported metadata with explicit warnings', async () => {
+    const headerBytes = sourcePsd().slice();
+    const headerView = new DataView(headerBytes.buffer);
+    headerView.setUint16(22, 16, false);
+    headerView.setUint16(24, 1, false);
+
+    const children: PsdLayer[] = [];
+    children.length = 17;
+    children[0] = {
+      artboard: { rect: { bottom: 3, left: 0, right: 4, top: 0 } },
+      blendInteriorElements: true,
+      children: [],
+      effects: { disabled: false },
+      knockout: true,
+      mask: {},
+      name: 'Metadata group',
+    } as PsdLayer;
+    children[2] = {
+      adjustment: { type: 'invert' },
+      name: 'Adjustment without preview',
+    } as PsdLayer;
+    children[3] = {
+      adjustment: { type: 'invert' },
+      imageData: { data: new Uint16Array([0, 257, 514, 65_535]), height: 1, width: 1 },
+      name: 'Adjustment preview',
+    } as PsdLayer;
+    children[4] = {
+      imageData: { data: new Float32Array([0.25, 0.5, 1.5, -0.5]), height: 1, width: 1 },
+      name: 'Smart preview',
+      placedLayer: {},
+    } as PsdLayer;
+    children[5] = { name: 'Smart without preview', placedLayer: {} } as PsdLayer;
+    children[6] = {
+      imageData: { data: new Uint8Array([10, 20, 30, 255]), height: 1, width: 1 },
+      name: 'Vector preview',
+      vectorFill: { type: 'color', color: { r: 1, g: 2, b: 3 } },
+      vectorMask: {},
+    } as unknown as PsdLayer;
+    children[7] = {
+      blendMode: 'pass through',
+      imageData: { data: new Float32Array(16).fill(0.5), height: 2, width: 2 },
+      left: -1,
+      mask: {
+        defaultColor: Number.NaN,
+        fromVectorData: true,
+        imageData: { data: new Float32Array(16).fill(0.25), height: 2, width: 2 },
+        left: -1,
+        positionRelativeToLayer: true,
+        top: -1,
+        userMaskDensity: 50,
+      },
+      name: 'Float mask',
+      realMask: { imageData: { data: new Uint16Array(4).fill(65_535), height: 1, width: 1 } },
+      top: -1,
+      vectorMask: {},
+    } as unknown as PsdLayer;
+    children[8] = {
+      imageData: { data: new Uint16Array([0, 0, 0, 65_535]), height: 1, width: 1 },
+      name: 'Real mask only',
+      realMask: {
+        defaultColor: 255,
+        imageData: { data: new Uint16Array([32_768, 0, 0, 65_535]), height: 1, width: 1 },
+        left: 0,
+        positionRelativeToLayer: false,
+        top: 0,
+      },
+    } as PsdLayer;
+    children[9] = {
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      mask: { defaultColor: 255 },
+      name: 'Missing mask bitmap',
+    } as PsdLayer;
+    children[10] = {
+      blendMode: 'darker color',
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      left: Number.NaN,
+      opacity: Number.NaN,
+      top: 2_000_000,
+    } as PsdLayer;
+    children[11] = {
+      blendMode: 'lighter color',
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Clamped opacity',
+      opacity: 2,
+    } as PsdLayer;
+    children[12] = {
+      blendMode: 'linear height',
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Unknown blend',
+    } as PsdLayer;
+    children[13] = {
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Rich text',
+      text: {
+        orientation: 'vertical',
+        paragraphStyleRuns: [
+          { length: 1, style: { justification: 'justify-right' } },
+          { length: 1, style: { justification: 'left' } },
+        ],
+        styleRuns: [
+          { length: 1, style: { fillColor: { h: 0, s: 0, b: 0 }, font: { name: '' }, fontSize: 0, leading: 0 } },
+          { length: 1, style: {} },
+        ],
+        text: '',
+        warp: { style: 'arc' },
+      },
+    } as unknown as PsdLayer;
+    children[14] = {
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Float text color',
+      text: {
+        paragraphStyle: { justification: 'justify-center' },
+        style: { fillColor: { fb: 0.75, fg: 0.5, fr: 0.25 }, font: { name: 'Heavy Italic' } },
+        text: 'Float',
+      },
+    } as unknown as PsdLayer;
+    children[15] = {
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Gray text color',
+      text: { style: { fillColor: { k: 42 }, font: { name: 'Mono' } }, text: 'Gray' },
+    } as unknown as PsdLayer;
+    children[16] = {
+      imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 },
+      name: 'Default text color',
+      text: {
+        paragraphStyleRuns: [
+          { length: 1, style: { justification: 'left' } },
+          { length: 1, style: { justification: 'right' } },
+        ],
+        text: 'Default',
+      },
+    } as unknown as PsdLayer;
+
+    let mockedPsd = {
+      artboards: { count: 1 },
+      children,
+      height: 3,
+      imageData: { data: new Uint16Array(4 * 3 * 4).fill(32_768), height: 3, width: 4 },
+      imageResources: {
+        gridAndGuidesInformation: {
+          grid: { horizontal: 8, vertical: 8 },
+          guides: [
+            { direction: 'vertical', location: -1 },
+            { direction: 'horizontal', location: 100 },
+            { direction: 'vertical', location: 2 },
+          ],
+        },
+        layerSelectionIds: [999_999],
+        resolutionInfo: {
+          heightUnit: 'Centimeters',
+          horizontalResolution: 100,
+          horizontalResolutionUnit: 'PPCM',
+          verticalResolution: 90,
+          verticalResolutionUnit: 'PPCM',
+          widthUnit: 'Centimeters',
+        },
+      },
+      linkedFiles: [{}],
+      width: 4,
+    } as unknown as Psd;
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => mockedPsd });
+
+    try {
+      const parsed = module.parsePhotoshopBuffer(headerBytes);
+      const codes = warningCodes(parsed.warnings);
+
+      expect(parsed.document.name).toBe('Imported PSD');
+      expect(parsed.document.dpi).toBeCloseTo(254);
+      expect(parsed.document.guides).toHaveLength(1);
+      expect(parsed.document.layers.some((layer) => layer.name === 'Adjustment without preview')).toBe(false);
+      expect(parsed.document.layers.find((layer) => layer.name === 'Rich text')?.text).toMatchObject({
+        align: 'right',
+        color: '#ffffff',
+        content: '',
+        fontFamily: 'Arial, sans-serif',
+        fontWeight: 400,
+      });
+      expect(parsed.document.layers.find((layer) => layer.name === 'Float text color')?.text).toMatchObject({
+        align: 'center',
+        bold: true,
+        color: '#4080bf',
+        italic: true,
+      });
+      expect(parsed.document.layers.find((layer) => layer.name === 'Gray text color')?.text?.color).toBe('#2a2a2a');
+      expect(codes).toEqual(expect.arrayContaining([
+        'advanced-blending-not-imported',
+        'adjustment-preview-only',
+        'adjustment-without-preview-omitted',
+        'artboard-group-imported',
+        'artboards-flattened-to-canvas',
+        'color-mode-converted',
+        'darker-color-approximated',
+        'grid-settings-not-imported',
+        'group-mask-not-imported',
+        'invalid-layer-coordinate',
+        'invalid-opacity',
+        'layer-coordinate-clamped',
+        'layer-effects-not-imported',
+        'lighter-color-approximated',
+        'linked-files-ignored',
+        'mask-properties-not-editable',
+        'mask-without-pixels-omitted',
+        'mixed-text-styles-approximated',
+        'non-square-resolution',
+        'opacity-clamped',
+        'precision-converted',
+        'secondary-mask-omitted',
+        'smart-object-preview-only',
+        'smart-object-without-preview-omitted',
+        'text-color-approximated',
+        'unsupported-blend-mode',
+        'vector-mask-not-editable',
+        'vector-mask-rasterized',
+        'vector-preview-only',
+        'vertical-text-approximated',
+        'warped-text-not-editable',
+      ]));
+
+      mockedPsd = {
+        children: [{ imageData: { data: new Uint8Array([0, 0, 0, 255]), height: 1, width: 1 }, name: 'Base' }],
+        height: 3,
+        imageResources: {
+          resolutionInfo: {
+            heightUnit: 'Inches',
+            horizontalResolution: 0,
+            horizontalResolutionUnit: 'PPI',
+            verticalResolution: Number.NaN,
+            verticalResolutionUnit: 'PPI',
+            widthUnit: 'Inches',
+          },
+        },
+        width: 4,
+      } as Psd;
+      expect(warningCodes(module.parsePhotoshopBuffer(sourcePsd()).warnings)).toContain('invalid-resolution');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
+  it('fails safely when decoded layers, masks, composites, or decoder output violate invariants', async () => {
+    const bytes = sourcePsd();
+    let mockedPsd: Psd = { height: 3, width: 4 };
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => mockedPsd });
+
+    try {
+      expect(() => module.parsePhotoshopBuffer(bytes)).toThrow(/no importable raster layer or composite image/);
+
+      mockedPsd = {
+        children: [{ imageData: { data: new Uint8Array(3), height: 1, width: 1 }, name: 'Short pixels' }],
+        height: 3,
+        width: 4,
+      };
+      expect(() => module.parsePhotoshopBuffer(bytes)).toThrow(/pixel buffer has 3 values; expected 4/);
+
+      mockedPsd = {
+        children: [{
+          imageData: { data: new Uint8Array(4), height: 1, width: 1 },
+          mask: { imageData: { data: new Uint8Array(3), height: 1, width: 1 } },
+          name: 'Short mask',
+        }],
+        height: 3,
+        width: 4,
+      };
+      expect(() => module.parsePhotoshopBuffer(bytes)).toThrow(/mask .* pixel buffer size does not match/);
+
+      mockedPsd = {
+        children: [{ imageData: { data: new Uint8Array(4), height: 1, width: 1 }, name: 'Layer' }],
+        height: 3,
+        imageData: { data: new Uint8Array(4), height: 1, width: 1 },
+        width: 4,
+      };
+      expect(() => module.parsePhotoshopBuffer(bytes, { maxDecodedBytes: 4 })).toThrow(/decoded-memory limit/);
+
+      const bitmapHeader = bytes.slice();
+      new DataView(bitmapHeader.buffer).setUint16(22, 1, false);
+      new DataView(bitmapHeader.buffer).setUint16(24, 0, false);
+      mockedPsd = {
+        height: 3,
+        imageData: { data: new Uint8Array([255, 255, 255, 255]), height: 1, width: 1 },
+        width: 4,
+      };
+      expect(module.parsePhotoshopBuffer(bitmapHeader).document.layers[0]?.name).toBe('Flattened composite');
+    } finally {
+      restoreAgPsdModule();
+    }
+
+    const throwingModule = await importPhotoshopWithAgPsd({ readPsd: () => { throw 'decoder stopped'; } });
+    try {
+      expect(() => throwingModule.parsePhotoshopBuffer(bytes)).toThrow('Unable to read PSD: decoder stopped');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+});
+
+describe('Photoshop PSD common-subset export', () => {
+  it('writes nested raster groups, masks, clipping, positions, active layer, guides, and a composite', () => {
+    const bottom = createRasterLayer({
+      colorLabel: 'purple',
+      hasMask: true,
+      height: 2,
+      id: 'bottom',
+      name: 'Bottom',
+      offset: { x: 0.4, y: 1.6 },
+      rotation: 12,
+      width: 2,
+    });
+    const clipped = createRasterLayer({
+      blendMode: 'multiply',
+      clipToBelow: true,
+      height: 2,
+      id: 'clipped',
+      name: 'Clipped',
+      opacity: 0.75,
+      width: 2,
+    });
+    const group = createGroupLayer({ collapsed: true, height: 3, id: 'group', name: 'Group', width: 4 });
+    const title = createRasterLayer({ height: 3, id: 'title', name: 'Title', parentId: group.id, width: 4 });
+    title.text = createTextContent(4, 3);
+    const grade = createAdjustmentLayer({
+      effects: [createAdjustmentNode('brightness-contrast')],
+      height: 3,
+      id: 'grade',
+      name: 'Grade',
+      width: 4,
+    });
+    const document = createDocument({
+      activeLayerId: clipped.id,
+      dpi: 300,
+      guides: [{ id: 'guide', orientation: 'vertical', position: 2 }],
+      height: 3,
+      layers: [bottom, clipped, group, title, grade],
+      name: 'Layered export',
+      width: 4,
+    });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: (layer) => pixels(layer.sourceSize.w, layer.sourceSize.h, layer.id.length),
+      readMaskPixels: (layer) => layer.id === bottom.id ? pixels(2, 2, 255) : null,
+      readMergedPixels: () => pixels(4, 3, 120),
+    });
+    const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
+
+    expect(psd.children?.map((layer) => layer.name)).toEqual(['Group', 'Clipped', 'Bottom']);
+    expect(psd.children?.[0]).toMatchObject({ opened: false, blendMode: 'pass through' });
+    expect(psd.children?.[0]?.children?.map((layer) => layer.name)).toEqual(['Title']);
+    expect(psd.children?.[1]).toMatchObject({ clipping: true, blendMode: 'multiply' });
+    expect(psd.children?.[1]?.opacity).toBeCloseTo(0.75, 2);
+    expect(psd.children?.[2]).toMatchObject({ left: 0, top: 2, layerColor: 'violet' });
+    expect(psd.children?.[2]?.mask?.imageData).toMatchObject({ width: 2, height: 2 });
+    expect(psd.imageData).toMatchObject({ width: 4, height: 3 });
+    expect(psd.imageResources?.layerSelectionIds).toEqual([2]);
+    expect(psd.imageResources?.resolutionInfo?.horizontalResolution).toBe(300);
+    expect(psd.imageResources?.gridAndGuidesInformation?.guides).toEqual([
+      { direction: 'vertical', location: 2 },
+    ]);
+    expect(result.fidelity).toBe('lossy');
+    expect(warningCodes(result.warnings)).toEqual(expect.arrayContaining([
+      'fractional-position-rounded',
+      'display-transform-not-exported',
+      'text-rasterized-on-export',
+      'adjustment-layer-not-exported',
+    ]));
+
+    const imported = parsePhotoshopBuffer(result.data, { documentName: 'Round trip' });
+    expect(imported.document.layers.map((layer) => layer.name)).toEqual(['Bottom', 'Clipped', 'Group', 'Title']);
+    expect(imported.document.layers[1]).toMatchObject({ clipToBelow: true, blendMode: 'multiply' });
+  });
+
+  it('refuses mismatched source pixels instead of silently scaling them', () => {
+    const layer = createRasterLayer({ height: 2, id: 'layer', name: 'Layer', width: 2 });
+    const document = createDocument({ height: 2, layers: [layer], name: 'Bad pixels', width: 2 });
+
+    expect(() => createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(1, 1),
+    })).toThrow(/expected 2x2/);
+  });
+
+  it('does not write an active-layer reference for an omitted adjustment layer', () => {
+    const raster = createRasterLayer({ height: 2, id: 'raster', name: 'Raster', width: 2 });
+    const adjustment = createAdjustmentLayer({
+      effects: [createAdjustmentNode('brightness-contrast')],
+      height: 2,
+      id: 'active-adjustment',
+      name: 'Active adjustment',
+      width: 2,
+    });
+    const document = createDocument({
+      activeLayerId: adjustment.id,
+      height: 2,
+      layers: [raster, adjustment],
+      name: 'Adjustment selection',
+      width: 2,
+    });
+    const result = createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(2, 2),
+      readMergedPixels: () => pixels(2, 2),
+    });
+    const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
+
+    expect(psd.children?.map((layer) => layer.name)).toEqual(['Raster']);
+    expect(psd.imageResources?.layerSelectionIds).toBeUndefined();
+    expect(warningCodes(result.warnings)).toContain('adjustment-layer-not-exported');
+  });
+
+  it('rejects an oversized aggregate export working set before invoking any readback', () => {
+    const layer = createRasterLayer({
+      hasMask: true,
+      height: 2,
+      id: 'preflight-layer',
+      name: 'Preflight layer',
+      width: 2,
+    });
+    const document = createDocument({
+      height: 2,
+      layers: [layer],
+      name: 'Preflight',
+      width: 2,
+    });
+    const readLayerPixels = vi.fn(() => pixels(2, 2));
+    const readMaskPixels = vi.fn(() => pixels(2, 2));
+    const readMergedPixels = vi.fn(() => pixels(2, 2));
+
+    expect(() => createPhotoshopDocument({
+      document,
+      maxWorkingSetBytes: 1024 * 1024,
+      readLayerPixels,
+      readMaskPixels,
+      readMergedPixels,
+    })).toThrow(/estimated .* browser working set, above the .* limit/);
+    expect(readLayerPixels).not.toHaveBeenCalled();
+    expect(readMaskPixels).not.toHaveBeenCalled();
+    expect(readMergedPixels).not.toHaveBeenCalled();
+  });
+
+  it('reports every material export approximation, repairs invalid hierarchy, and writes safe metadata', () => {
+    const legacy = createRasterLayer({
+      blendMode: 'legacy-multiply',
+      hasMask: true,
+      height: 1,
+      id: 'legacy',
+      locked: true,
+      name: 'Legacy',
+      width: 1,
+    });
+    legacy.effects = [createAdjustmentNode('brightness-contrast')];
+    legacy.styles = [createLayerStyle('drop-shadow')];
+    legacy.text = createTextContent(1, 1);
+    legacy.offset = { x: Number.NaN, y: 2.4 };
+    const luminance = createRasterLayer({
+      blendMode: 'luminance',
+      height: 1,
+      id: 'luminance',
+      name: 'Luminance',
+      parentId: 'missing-group',
+      width: 1,
+    });
+    const unsupported = createRasterLayer({
+      blendMode: 'grain-extract',
+      height: 1,
+      id: 'unsupported',
+      name: 'Unsupported',
+      parentId: legacy.id,
+      width: 1,
+    });
+    const groupA = createGroupLayer({ height: 2, id: 'group-a', name: 'Group A', parentId: 'group-b', width: 2 });
+    const groupB = createGroupLayer({ height: 2, id: 'group-b', name: 'Group B', parentId: 'group-a', width: 2 });
+    const colorSettings = createDocumentColorSettings();
+    colorSettings.sourceProfile.source = 'embedded';
+    const document = createDocument({
+      activeLayerId: groupA.id,
+      colorSettings,
+      height: 2,
+      layers: [legacy, luminance, unsupported, groupA, groupB],
+      name: 'Warning export',
+      width: 2,
+    });
+    document.dpi = Number.NaN;
+    document.selection = {
+      bounds: { h: 1, w: 1, x: 0, y: 0 },
+      data: new Float32Array([1, 0, 0, 0]),
+      feather: 0,
+      height: 2,
+      id: 'selection',
+      width: 2,
+    };
+
+    const result = createPhotoshopDocument({
+      compress: true,
+      document,
+      readLayerPixels: () => pixels(1, 1),
+    });
+    const psd = readPsd(result.data, { skipThumbnail: true, useImageData: true });
+    const codes = warningCodes(result.warnings);
+
+    expect(psd.children).toHaveLength(5);
+    expect(psd.imageResources?.versionInfo?.hasRealMergedData).toBe(false);
+    expect(psd.imageResources?.resolutionInfo?.horizontalResolution).toBe(72);
+    expect(psd.imageResources?.layerSelectionIds).toEqual([4]);
+    expect(codes).toEqual(expect.arrayContaining([
+      'adjustments-not-exported',
+      'composite-preview-omitted',
+      'fractional-position-rounded',
+      'icc-profile-not-exported',
+      'invalid-layer-coordinate-exported-zero',
+      'invalid-parent-exported-at-root',
+      'layer-styles-not-exported',
+      'legacy-blend-family-approximated',
+      'luminance-blend-approximated',
+      'mask-pixels-not-exported',
+      'selection-not-exported',
+      'text-rasterized-on-export',
+      'unsupported-blend-mode-exported-normal',
+    ]));
+  });
+
+  it('can produce a fidelity-full layered PSD when only the optional composite preview is omitted', () => {
+    const layer = createRasterLayer({ height: 1, id: 'plain', name: 'Plain', width: 1 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Plain', width: 1 });
+    const result = createPhotoshopDocument({ document, readLayerPixels: () => pixels(1, 1) });
+
+    expect(result.fidelity).toBe('full');
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ code: 'composite-preview-omitted', severity: 'compatibility' }),
+    ]);
+    expect(photoshopWarningSummary(result.warnings)).toBe('1 compatibility warning');
+  });
+
+  it('rejects absent and malformed layer, mask, and composite readbacks plus invalid output limits', () => {
+    const masked = createRasterLayer({ hasMask: true, height: 2, id: 'masked', name: 'Masked', width: 2 });
+    const document = createDocument({ height: 2, layers: [masked], name: 'Readback checks', width: 2 });
+
+    expect(() => createPhotoshopDocument({
+      document,
+      readLayerPixels: () => null,
+    })).toThrow(/Unable to read pixels/);
+
+    expect(() => createPhotoshopDocument({
+      document,
+      readLayerPixels: () => ({ data: new Uint8Array(15), height: 2, width: 2 }),
+    })).toThrow(/pixel buffer size does not match/);
+
+    expect(() => createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(2, 2),
+      readMaskPixels: () => ({ data: new Uint8Array(3), height: 1, width: 1 }),
+    })).toThrow(/mask .* pixel buffer size does not match/);
+
+    expect(() => createPhotoshopDocument({
+      document,
+      readLayerPixels: () => pixels(2, 2),
+      readMergedPixels: () => pixels(1, 1),
+    })).toThrow(/composite is 1x1, expected 2x2/);
+
+    expect(() => createPhotoshopDocument({ document, maxOutputBytes: 0, readLayerPixels: () => pixels(2, 2) })).toThrow(/positive safe integer/);
+    expect(() => createPhotoshopDocument({ document, maxWorkingSetBytes: 1.5, readLayerPixels: () => pixels(2, 2) })).toThrow(/positive safe integer/);
+    expect(() => createPhotoshopDocument({ document, maxOutputBytes: 1, readLayerPixels: () => pixels(2, 2) })).toThrow(/above the .* output limit/);
+  });
+
+  it('wraps non-Error PSD writer failures in the interchange error contract', async () => {
+    const module = await importPhotoshopWithAgPsd({ writePsdUint8Array: () => { throw 'writer stopped'; } });
+    const layer = createRasterLayer({ height: 1, id: 'writer-layer', name: 'Writer layer', width: 1 });
+    const document = createDocument({ height: 1, layers: [layer], name: 'Writer error', width: 1 });
+
+    try {
+      expect(() => module.createPhotoshopDocument({
+        document,
+        readLayerPixels: () => pixels(1, 1),
+      })).toThrow('Unable to write PSD: writer stopped');
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+});
+
+describe('Photoshop adapter discovery and capability contract', () => {
+  it('detects PSD files and derives safe download names without carrying paths', () => {
+    expect(isPhotoshopFile({ name: 'portrait.PSD', type: '' })).toBe(true);
+    expect(isPhotoshopFile({ name: 'large-document.PSB', type: '' })).toBe(true);
+    expect(isPhotoshopFile({ name: 'portrait.bin', type: PHOTOSHOP_MIME_TYPE })).toBe(true);
+    expect(isPhotoshopFile({ name: 'portrait.png', type: 'image/png' })).toBe(false);
+    expect(photoshopDownloadName({ name: '../private/bad:name' })).toBe('bad_name.psd');
+    expect(photoshopDownloadName({ name: '' })).toBe('Untitled.psd');
+    expect(photoshopDownloadName({ name: '\u0000' })).toBe('Untitled.psd');
+  });
+
+  it('publishes the same immutable, honest capability report from the function and constant', () => {
+    expect(photoshopCapabilityReport()).toBe(PHOTOSHOP_CAPABILITY_REPORT);
+    expect(PHOTOSHOP_CAPABILITY_REPORT).toMatchObject({ format: 'PSD', library: 'ag-psd', psb: false });
+    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'Text')).toMatchObject({ import: 'partial', export: 'none' });
+    expect(PHOTOSHOP_CAPABILITY_REPORT.entries.find((entry) => entry.area === 'PSB and unsupported color modes')).toMatchObject({ import: 'none', export: 'none' });
+    expect(photoshopWarningSummary([
+      { code: 'a', message: 'A', severity: 'lossy' },
+      { code: 'b', message: 'B', severity: 'compatibility' },
+    ])).toBe('1 fidelity warning · 1 compatibility warning');
+    expect(photoshopWarningSummary([
+      { code: 'a', message: 'A', severity: 'lossy' },
+      { code: 'b', message: 'B', severity: 'lossy' },
+    ])).toBe('2 fidelity warnings');
+    expect(photoshopWarningSummary([
+      { code: 'a', message: 'A', severity: 'compatibility' },
+      { code: 'b', message: 'B', severity: 'compatibility' },
+    ])).toBe('2 compatibility warnings');
+    expect(photoshopWarningSummary([])).toBeNull();
+  });
+});

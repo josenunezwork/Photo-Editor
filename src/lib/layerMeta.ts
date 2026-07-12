@@ -24,10 +24,10 @@ const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, st
   'has-transform': 'a group transform',
 };
 
-type LayerMeta = Pick<Layer, 'blendMode' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
+type LayerMeta = Pick<Layer, 'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'offset' | 'opacity' | 'rotation' | 'styles' | 'type'>;
 type LayerStatusMeta = Pick<
   Layer,
-  'blendMode' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'visible' | 'locked'
+  'adjustmentScope' | 'blendMode' | 'clipToBelow' | 'colorLabel' | 'effects' | 'hasMask' | 'maskEnabled' | 'name' | 'offset' | 'opacity' | 'rotation' | 'size' | 'styles' | 'text' | 'type' | 'visible' | 'locked'
 >;
 type NamedLayerMeta = Pick<Layer, 'name'> & LayerMeta;
 type LayerTargetMeta = Pick<Layer, 'name' | 'type'>;
@@ -384,15 +384,25 @@ export function layerRowMetaText(layer: LayerMeta, groupChildCount?: number): st
 
     if (layer.blendMode !== 'pass-through') {
       parts.push(getBlendModeDefinition(layer.blendMode).label);
-    } else if (!passThroughGroupEligibility(layer).eligible) {
+    } else if (layer.clipToBelow || !passThroughGroupEligibility(layer).eligible) {
       parts.push('Isolated');
     }
   } else {
     if (layer.type === 'adjustment') {
       parts.push('Adjustment');
+
+      if (layer.adjustmentScope === 'group') {
+        parts.push('Parent group');
+      } else if (layer.adjustmentScope === 'clipping-base') {
+        parts.push('Clipping base');
+      }
     }
 
     parts.push(opacityPercent(layer.opacity), getBlendModeDefinition(layer.blendMode).label);
+  }
+
+  if (layer.clipToBelow && layer.type !== 'adjustment') {
+    parts.push('Clipped');
   }
 
   if (layer.hasMask) {
@@ -454,6 +464,10 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number):
   if (layer.type === 'group') {
     const prefix = groupChildCountTooltipPrefix(groupChildCount);
 
+    if (layer.clipToBelow) {
+      return prefix + 'Clipped group: children render as an isolated stack, then the result is limited to the clipping-base alpha.';
+    }
+
     if (layer.blendMode !== 'pass-through') {
       return prefix + 'Group uses ' + getBlendModeDefinition(layer.blendMode).label + ' mode, so children render as an isolated stack before compositing.';
     }
@@ -471,10 +485,16 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number):
   }
 
   if (layer.type === 'adjustment') {
-    return 'Adjustment layer: ' + layerRowMetaText(layer) + '.';
+    const scope = layer.adjustmentScope === 'group'
+      ? 'It affects only content in its parent group.'
+      : layer.adjustmentScope === 'clipping-base'
+        ? 'It affects only the sibling clipping run anchored below it.'
+        : 'It affects the composited backdrop below it.';
+
+    return 'Adjustment layer: ' + layerRowMetaText(layer) + '. ' + scope;
   }
 
-  return 'Raster layer: ' + layerRowMetaText(layer) + '.';
+  return 'Raster layer: ' + layerRowMetaText(layer) + (layer.clipToBelow ? '. Its pixels are clipped to the base sibling alpha.' : '.');
 }
 
 export function layerVisibilityActionMeta(layer: LayerVisibilityMeta): LayerRowActionMeta {

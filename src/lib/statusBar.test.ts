@@ -77,6 +77,52 @@ describe('statusBarColorPipelineMeta', () => {
       tooltip: 'RGB pipeline - compositing and filters use linear-light RGB, then convert to sRGB for display',
     });
   });
+
+  it('includes document precision and assigned source profile when available', () => {
+    expect(statusBarColorPipelineMeta({
+      blackPointCompensation: true,
+      displaySpace: 'srgb',
+      importConversion: 'browser-managed-srgb',
+      renderingIntent: 'relative-colorimetric',
+      sourceProfile: {
+        byteLength: 128,
+        colorSpace: 'RGB',
+        fingerprint: 'deadbeef',
+        name: 'Studio RGB',
+        pcs: 'XYZ',
+        source: 'embedded',
+        version: '4.3.0',
+      },
+      workingPrecision: 'float16',
+      workingSpace: 'linear-srgb',
+    })).toMatchObject({
+      label: 'RGB/Linear F16',
+      ariaLabel: 'Color pipeline: Linear sRGB · 16-bit float · Studio RGB embedded',
+    });
+  });
+
+  it('reports the actual 8-bit render-target fallback without claiming float precision', () => {
+    expect(statusBarColorPipelineMeta({
+      blackPointCompensation: true,
+      displaySpace: 'srgb',
+      importConversion: 'assumed-srgb',
+      renderingIntent: 'relative-colorimetric',
+      sourceProfile: {
+        byteLength: 0,
+        colorSpace: 'RGB',
+        fingerprint: null,
+        name: 'sRGB IEC61966-2.1',
+        pcs: 'XYZ',
+        source: 'declared-srgb',
+        version: null,
+      },
+      workingPrecision: 'float16',
+      workingSpace: 'linear-srgb',
+    }, 'uint8')).toMatchObject({
+      label: 'RGB/Linear U8',
+      ariaLabel: expect.stringContaining('8-bit GPU fallback'),
+    });
+  });
 });
 
 describe('statusBarEffectComparisonMeta', () => {

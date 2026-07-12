@@ -22,6 +22,9 @@ describe('createSampleDocumentModel', () => {
     expect(maskLayers.map((entry) => entry.role)).toEqual(['bloom-spotlight']);
     expect(maskLayers.map((entry) => entry.layer.name)).toEqual(['Screen light blooms']);
     expect(document.layers.filter((layer) => layer.type === 'raster')).toHaveLength(rasterLayers.length);
+    expect(rasterLayers.every(({ layer }) => (
+      layer.sourceSize.w === layer.size.w && layer.sourceSize.h === layer.size.h
+    ))).toBe(true);
   });
 
   it('showcases groups, masks, effects, styles, color labels, and an active editable layer', () => {

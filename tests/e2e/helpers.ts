@@ -1,0 +1,164 @@
+import { createHash } from 'node:crypto';
+
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { PNG } from 'pngjs';
+
+export interface CanaryStatus {
+  document: { height: number; name: string; width: number } | null;
+  effectComparison: { active: boolean };
+  experienceMode: 'essentials' | 'pro';
+  history: { redoCount: number; undoCount: number };
+  selection: { active: boolean; height: number; width: number } | null;
+  structure: { effectCount: number; layerCount: number; maskCount: number };
+}
+
+interface AutomationWindow extends Window {
+  gimpshopAutomation?: { getStatus: () => CanaryStatus };
+}
+
+export interface BrowserErrorCollector {
+  assertClean: () => void;
+}
+
+export interface CanvasArtifact {
+  bytes: Buffer;
+  hash: string;
+  height: number;
+  pixels: Uint8Array;
+  width: number;
+}
+
+export function collectBrowserErrors(page: Page): BrowserErrorCollector {
+  const errors: string[] = [];
+
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push('console: ' + message.text());
+    }
+  });
+  page.on('pageerror', (error) => {
+    errors.push('pageerror: ' + error.message);
+  });
+
+  return {
+    assertClean: () => expect(errors, errors.join('\n')).toEqual([]),
+  };
+}
+
+export async function openFreshEditor(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.localStorage.clear();
+  });
+  await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Boolean((window as AutomationWindow).gimpshopAutomation))).toBe(true);
+  await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
+}
+
+export async function getStatus(page: Page): Promise<CanaryStatus> {
+  return page.evaluate(() => {
+    const api = (window as AutomationWindow).gimpshopAutomation;
+
+    if (!api) {
+      throw new Error('The GIMPshop automation bridge is not ready.');
+    }
+
+    return api.getStatus();
+  });
+}
+
+export function mainCanvas(page: Page): Locator {
+  return page.locator('#canvas-workspace > canvas[data-effect-comparison-active]');
+}
+
+export async function settleRender(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+  }));
+  await page.waitForTimeout(350);
+}
+
+export async function openLayeredSample(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Open the layered sample document' }).click();
+  await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(7);
+  await expect.poll(async () => (await getStatus(page)).structure.maskCount).toBe(1);
+  await settleRender(page);
+}
+
+export function sha256(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export async function canvasArtifact(
+  page: Page,
+  testInfo: TestInfo,
+  name: string,
+): Promise<CanvasArtifact> {
+  // Capture a stable center crop through the page compositor. A direct WebGL
+  // element screenshot can observe a discarded default framebuffer, while the
+  // outer quarters contain timing-dependent toasts, rulers, and action HUDs.
+  const box = await mainCanvas(page).boundingBox();
+
+  if (!box) {
+    throw new Error('The main WebGL canvas does not have a visible bounding box.');
+  }
+
+  const clip = {
+    x: Math.round(box.x + box.width * 0.2),
+    y: Math.round(box.y + box.height * 0.25),
+    width: Math.max(1, Math.floor(box.width * 0.6)),
+    height: Math.max(1, Math.floor(box.height * 0.5)),
+  };
+  const bytes = await page.screenshot({ animations: 'disabled', clip });
+  const decoded = PNG.sync.read(bytes);
+  await testInfo.attach(name + '.png', { body: bytes, contentType: 'image/png' });
+  return {
+    bytes,
+    hash: sha256(bytes),
+    height: decoded.height,
+    pixels: new Uint8Array(decoded.data),
+    width: decoded.width,
+  };
+}
+
+export function expectCanvasArtifactsEqual(
+  actual: CanvasArtifact,
+  expected: CanvasArtifact,
+  options: { maxChangedPixelRatio?: number; maxChannelDelta?: number } = {},
+): void {
+  expect({ width: actual.width, height: actual.height }).toEqual({ width: expected.width, height: expected.height });
+  const maxChannelDelta = options.maxChannelDelta ?? 2;
+  let changedPixels = 0;
+  let largestDelta = 0;
+
+  for (let offset = 0; offset < actual.pixels.length; offset += 4) {
+    const delta = Math.max(
+      Math.abs((actual.pixels[offset] ?? 0) - (expected.pixels[offset] ?? 0)),
+      Math.abs((actual.pixels[offset + 1] ?? 0) - (expected.pixels[offset + 1] ?? 0)),
+      Math.abs((actual.pixels[offset + 2] ?? 0) - (expected.pixels[offset + 2] ?? 0)),
+      Math.abs((actual.pixels[offset + 3] ?? 0) - (expected.pixels[offset + 3] ?? 0)),
+    );
+    largestDelta = Math.max(largestDelta, delta);
+
+    if (delta > maxChannelDelta) {
+      changedPixels += 1;
+    }
+  }
+
+  const totalPixels = actual.width * actual.height;
+  const changedPixelRatio = totalPixels > 0 ? changedPixels / totalPixels : 0;
+  expect(
+    changedPixelRatio,
+    `${changedPixels.toString()} of ${totalPixels.toString()} pixels changed by more than ${maxChannelDelta.toString()} channels; largest delta ${largestDelta.toString()}`,
+  ).toBeLessThanOrEqual(options.maxChangedPixelRatio ?? 0.001);
+}
+
+export async function assertNoViewportOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => ({
+    body: document.body.scrollWidth - window.innerWidth,
+    root: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+
+  expect(overflow.body).toBeLessThanOrEqual(0);
+  expect(overflow.root).toBeLessThanOrEqual(0);
+}

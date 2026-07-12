@@ -17,12 +17,12 @@ import {
   ArrowRight,
   ArrowUp,
   Bold,
-  Code2,
   Copy,
   Crop,
+  ChevronDown,
+  ChevronRight,
   Eye,
   EyeOff,
-  FileCode2,
   FileImage,
   FileText,
   FlipHorizontal,
@@ -98,6 +98,16 @@ import {
 } from '@/lib/layerStyleMeta';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layerCss';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
+import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
+import {
+  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
+  PANEL_DOCK_AUXILIARY_RESET_EVENT,
+  inspectorDisclosurePrefsWith,
+  loadInspectorDisclosurePrefs,
+  persistInspectorDisclosurePrefs,
+  type InspectorDisclosureId,
+  type InspectorDisclosurePrefs,
+} from '@/lib/panelDock';
 import {
   layerPositionDisabledReason,
   layerRotationDegrees,
@@ -106,7 +116,6 @@ import {
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
 } from '@/lib/propertiesPanelState';
-import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/textCss';
 import {
   TEXT_STYLE_PRESETS,
@@ -117,11 +126,12 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import type { Layer, LayerStyleType } from '@/model/Layer';
+import { layerSourceSize, type Layer, type LayerStyleType } from '@/model/Layer';
 import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { FontBrowser } from './FontBrowser';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
@@ -153,6 +163,59 @@ const LAYER_ANCHOR_OPTIONS: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-center', label: 'Bottom center' },
   { anchor: 'bottom-right', label: 'Bottom right' },
 ];
+
+interface InspectorDisclosureProps {
+  children: ReactNode;
+  id: InspectorDisclosureId;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  summary: string;
+  title: string;
+}
+
+function InspectorDisclosure({ children, id, onOpenChange, open, summary, title }: InspectorDisclosureProps) {
+  const contentId = 'inspector-disclosure-' + id;
+  const Chevron = open ? ChevronDown : ChevronRight;
+
+  return (
+    <section className="overflow-hidden rounded border border-border bg-input" data-inspector-section={id}>
+      <button
+        aria-controls={contentId}
+        aria-expanded={open}
+        className="focus-ring flex min-h-9 w-full min-w-0 items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+        onClick={() => onOpenChange(!open)}
+        type="button"
+      >
+        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">{title}</span>
+        <span className="numeric max-w-[48%] truncate text-right text-[10px] text-muted">{summary}</span>
+      </button>
+      {open ? <div id={contentId}>{children}</div> : null}
+    </section>
+  );
+}
+
+function InspectorInlineDisclosure({ children, id, onOpenChange, open, summary, title }: InspectorDisclosureProps) {
+  const contentId = 'inspector-inline-disclosure-' + id;
+  const Chevron = open ? ChevronDown : ChevronRight;
+
+  return (
+    <div className="border-t border-border" data-inspector-section={id}>
+      <button
+        aria-controls={contentId}
+        aria-expanded={open}
+        className="focus-ring flex min-h-8 w-full min-w-0 items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+        onClick={() => onOpenChange(!open)}
+        type="button"
+      >
+        <Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+        <span className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase tracking-normal text-muted">{title}</span>
+        <span className="numeric max-w-[52%] truncate text-right text-[10px] text-secondary">{summary}</span>
+      </button>
+      {open ? <div id={contentId}>{children}</div> : null}
+    </div>
+  );
+}
 
 function LayerAnchorGlyph({ anchor }: { anchor: LayerAnchor }) {
   return (
@@ -215,6 +278,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const commitEffectParamChange = useEditorStore((state) => state.commitEffectParamChange);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
+  const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
   const selectedNode = activeLayer?.effects.find((effect) => effect.id === selectedEffectId) ?? activeLayer?.effects[0] ?? null;
   const hasSelection = Boolean(document?.selection?.bounds);
@@ -259,6 +323,17 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     () => new Set([...filteredBuiltInLookPresets, ...filteredCustomLookPresets].map((preset) => preset.id)),
     [filteredBuiltInLookPresets, filteredCustomLookPresets],
   );
+  const setInspectorDisclosureOpen = useCallback((section: InspectorDisclosureId, open: boolean) => {
+    setInspectorDisclosures((current) => {
+      const next = inspectorDisclosurePrefsWith(current, section, open);
+
+      if (next !== current) {
+        persistInspectorDisclosurePrefs(next);
+      }
+
+      return next;
+    });
+  }, []);
 
   const cancelPendingLookPreview = useCallback(() => {
     if (lookPreviewTimerRef.current !== null) {
@@ -304,6 +379,16 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     setPreviewingLookPresetId(null);
     return true;
   }, [actions, cancelPendingLookPreview]);
+
+  useEffect(() => {
+    const resetAuxiliaryLayout = () => {
+      stopLookPresetPreview();
+      setInspectorDisclosures({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS });
+    };
+
+    window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+    return () => window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+  }, [stopLookPresetPreview]);
 
   const startLookPresetPreview = useCallback((preset: OpPreset) => {
     if (!active || !actions || !activeLayer || !canAddToLayer || validOpPresetNodeCount(preset) === 0) {
@@ -636,7 +721,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   return (
     <div className="flex min-h-[520px] flex-col gap-3 p-3">
-      <div className="rounded border border-border bg-input">
+      {activeLayer.text ? (
+        <TextEditorSection
+          layer={activeLayer}
+          onTextHandoffOpenChange={(open) => setInspectorDisclosureOpen('text-handoff', open)}
+          onTextStylesOpenChange={(open) => setInspectorDisclosureOpen('text-styles', open)}
+          textHandoffOpen={inspectorDisclosures['text-handoff']}
+          textStylesOpen={inspectorDisclosures['text-styles']}
+        />
+      ) : null}
+
+      {activeLayer.type === 'raster' ? (
+        <InspectorDisclosure
+          id="source-provenance"
+          onOpenChange={(open) => setInspectorDisclosureOpen('source-provenance', open)}
+          open={inspectorDisclosures['source-provenance']}
+          summary={activeLayer.sourceProvenance ? 'Embedded pixels · not linked' : 'No metadata · not linked'}
+          title="Source file"
+        >
+          <RasterSourceDetails layer={activeLayer} />
+        </InspectorDisclosure>
+      ) : null}
+
+      <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'}>
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name}</div>
@@ -829,7 +936,20 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         >
           Solo previews the selected effect without changing the document · tap again or press Esc to restore
         </p>
-        <div className="border-b border-border bg-panel px-3 py-1.5">
+        <InspectorInlineDisclosure
+          id="looks"
+          onOpenChange={(open) => {
+            if (!open) {
+              stopLookPresetPreview();
+            }
+
+            setInspectorDisclosureOpen('looks', open);
+          }}
+          open={inspectorDisclosures.looks}
+          summary={totalLookPresetCount.toString() + ' looks'}
+          title="Looks"
+        >
+          <div className="bg-panel px-3 py-2">
           <div className="flex items-center gap-2">
             <span className="shrink-0 text-[10px] uppercase tracking-normal text-muted">Presets</span>
             <SearchInput
@@ -945,7 +1065,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               + Save look
             </TooltipButton>
           </div>
-        </div>
+          </div>
+        </InspectorInlineDisclosure>
         {activeLayer.effects.length === 0 ? (
           <div className="px-3 py-5 text-center">
             <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -1008,12 +1129,6 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         )}
       </div>
 
-      <LayerPositionSection hasSelection={hasSelection} layer={activeLayer} />
-
-      {activeLayer.text ? <TextEditorSection layer={activeLayer} /> : null}
-
-      <HistogramStrip histogram={histogram} />
-
       {selectedNode ? (
         <NodeEditor
           beginEffectParamChange={beginEffectParamChange}
@@ -1033,7 +1148,50 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         </div>
       )}
 
-      {activeLayer.type === 'raster' ? <LayerStylesSection layer={activeLayer} /> : null}
+      <InspectorDisclosure
+        id="position"
+        onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
+        open={inspectorDisclosures.position}
+        summary={
+          Math.round(activeLayer.offset.x).toString()
+          + ', '
+          + Math.round(activeLayer.offset.y).toString()
+          + ' · '
+          + Math.round(activeLayer.size.w).toString()
+          + '×'
+          + Math.round(activeLayer.size.h).toString()
+        }
+        title="Position & transform"
+      >
+        <LayerPositionSection
+          handoffOpen={inspectorDisclosures['layer-handoff']}
+          hasSelection={hasSelection}
+          layer={activeLayer}
+          onHandoffOpenChange={(open) => setInspectorDisclosureOpen('layer-handoff', open)}
+        />
+      </InspectorDisclosure>
+
+      <InspectorDisclosure
+        id="histogram"
+        onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
+        open={inspectorDisclosures.histogram}
+        summary={histogram ? histogram.sampleCount.toLocaleString() + ' samples' : 'Tone readout'}
+        title="Histogram"
+      >
+        <HistogramStrip histogram={histogram} />
+      </InspectorDisclosure>
+
+      {activeLayer.type === 'raster' ? (
+        <InspectorDisclosure
+          id="layer-effects"
+          onOpenChange={(open) => setInspectorDisclosureOpen('layer-effects', open)}
+          open={inspectorDisclosures['layer-effects']}
+          summary={(activeLayer.styles?.length ?? 0).toString() + ' styles'}
+          title="Layer effects"
+        >
+          <LayerStylesSection layer={activeLayer} />
+        </InspectorDisclosure>
+      ) : null}
       <SaveLookDialog
         name={saveLookName}
         nodeCount={activeLayer.effects.length}
@@ -1058,6 +1216,69 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         open={deletePresetId !== null}
         title="Delete Custom Look"
       />
+    </div>
+  );
+}
+
+function RasterSourceDetails({ layer }: { layer: Layer }) {
+  const provenance = layer.sourceProvenance;
+
+  if (!provenance) {
+    return (
+      <div aria-label="Raster source provenance" data-source-link-state="not-linked">
+        <div className="flex items-center gap-1.5 px-3 pt-2 text-[10px] uppercase tracking-normal text-muted">
+          <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
+          No original-file metadata
+        </div>
+        <p className="px-3 py-2 text-[10px] leading-4 text-muted">
+          This raster has no retained original-file provenance. It is not linked to a file on disk and cannot reload from one.
+        </p>
+      </div>
+    );
+  }
+
+  const modified = provenance.original.lastModified === null
+    ? 'Unavailable'
+    : new Date(provenance.original.lastModified).toLocaleString();
+  const exactByteSize = provenance.original.byteSize.toLocaleString() + ' bytes';
+
+  return (
+    <div
+      aria-label="Raster source provenance"
+      data-source-link-state={provenance.capabilities.linkedFile}
+    >
+      <div className="flex items-center gap-1 px-3 pt-2">
+        <span className="rounded border border-accent-muted bg-accent-muted px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-primary">
+          Embedded pixels
+        </span>
+        <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[9px] uppercase tracking-normal text-muted">
+          Not linked
+        </span>
+      </div>
+      <dl className="grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1.5 px-3 py-2 text-[10px] leading-4">
+        <dt className="text-muted">Imported</dt>
+        <dd className="text-secondary">{provenance.importMode === 'open' ? 'Opened as document' : 'Placed as layer'}</dd>
+        <dt className="text-muted">File</dt>
+        <dd className="break-all text-secondary">{provenance.original.name}</dd>
+        <dt className="text-muted">Type</dt>
+        <dd className="break-all font-mono text-secondary">{provenance.original.type}</dd>
+        <dt className="text-muted">File size</dt>
+        <dd className="text-secondary" title={exactByteSize}>
+          {sourceByteSizeLabel(provenance.original.byteSize)} · {exactByteSize}
+        </dd>
+        <dt className="text-muted">Modified</dt>
+        <dd className="text-secondary">{modified}</dd>
+        <dt className="text-muted">Fingerprint</dt>
+        <dd>
+          <div className="text-secondary">{sourceFingerprintLabel(provenance)}</div>
+          <code className="block break-all font-mono text-[9px] leading-3 text-muted">
+            {provenance.original.fingerprint.value}
+          </code>
+        </dd>
+      </dl>
+      <p className="border-t border-border bg-panel px-3 py-2 text-[10px] leading-4 text-muted">
+        The decoded pixels travel with this document. The original encoded file bytes and a live file handle are not retained; updating from disk requires reimporting the file.
+      </p>
     </div>
   );
 }
@@ -1240,7 +1461,17 @@ function SaveTextStylePresetDialog({
   );
 }
 
-function LayerPositionSection({ hasSelection, layer }: { hasSelection: boolean; layer: Layer }) {
+function LayerPositionSection({
+  handoffOpen,
+  hasSelection,
+  layer,
+  onHandoffOpenChange,
+}: {
+  handoffOpen: boolean;
+  hasSelection: boolean;
+  layer: Layer;
+  onHandoffOpenChange: (open: boolean) => void;
+}) {
   const actions = useCanvasActions();
   const alignLayer = useEditorStore((state) => state.alignLayer);
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
@@ -1264,8 +1495,6 @@ function LayerPositionSection({ hasSelection, layer }: { hasSelection: boolean; 
   const cropCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'crop');
   const cropSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'crop');
   const canvasDisabled = Boolean(canvasDisabledReason);
-  const offsetLabel = Math.round(layer.offset.x).toString() + ', ' + Math.round(layer.offset.y).toString();
-  const sizeLabel = Math.round(layer.size.w).toString() + 'x' + Math.round(layer.size.h).toString();
   const cssClassName = layerCssClassName(layer.name);
   const handoffPayload = layerClipboardPayload(handoffFormat, layer);
   const handoffFormatLabel = LAYER_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'CSS';
@@ -1346,53 +1575,7 @@ function LayerPositionSection({ hasSelection, layer }: { hasSelection: boolean; 
   );
 
   return (
-    <div className="space-y-2 rounded border border-border bg-input p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] uppercase tracking-normal text-muted">Layer Position</span>
-        <div className="flex min-w-0 items-center gap-1">
-          <span className="numeric truncate text-[10px] text-muted">
-            {offsetLabel} / {sizeLabel}
-          </span>
-          <Tooltip content={'Copy .' + cssClassName + ' ' + handoffFormatLabel + ' handoff'} side="bottom">
-            <button
-              aria-label={'Copy layer position ' + handoffFormatLabel + ' handoff'}
-              className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => void copyLayerHandoff()}
-              type="button"
-            >
-              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
-      <div className="border-t border-border pt-2">
-        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-normal text-muted">Handoff</div>
-            <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">.{cssClassName}</div>
-          </div>
-          <Select
-            label="Layer handoff format"
-            onChange={(value) => setHandoffFormat(value as LayerClipboardFormat)}
-            options={LAYER_HANDOFF_FORMAT_OPTIONS}
-            value={handoffFormat}
-          />
-        </div>
-        <pre
-          aria-label="Layer position handoff preview"
-          className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
-        >
-          {handoffPayload.text}
-        </pre>
-        <button
-          className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-          onClick={() => void copyLayerHandoff()}
-          type="button"
-        >
-          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-          Copy {handoffFormatLabel}
-        </button>
-      </div>
+    <div className="space-y-2 p-3">
       <div className="grid grid-cols-3 gap-2">
         <NumberInput
           disabled={canvasDisabled}
@@ -1682,11 +1865,59 @@ function LayerPositionSection({ hasSelection, layer }: { hasSelection: boolean; 
           selectionDisabledReason,
         )}
       </div>
+      <InspectorInlineDisclosure
+        id="layer-handoff"
+        onOpenChange={onHandoffOpenChange}
+        open={handoffOpen}
+        summary={handoffFormatLabel + ' · .' + cssClassName}
+        title="Developer handoff"
+      >
+        <div className="px-3 pb-3">
+          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-normal text-muted">Position snippet</div>
+              <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">.{cssClassName}</div>
+            </div>
+            <Select
+              label="Layer handoff format"
+              onChange={(value) => setHandoffFormat(value as LayerClipboardFormat)}
+              options={LAYER_HANDOFF_FORMAT_OPTIONS}
+              value={handoffFormat}
+            />
+          </div>
+          <pre
+            aria-label="Layer position handoff preview"
+            className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+          >
+            {handoffPayload.text}
+          </pre>
+          <button
+            className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => void copyLayerHandoff()}
+            type="button"
+          >
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            Copy {handoffFormatLabel}
+          </button>
+        </div>
+      </InspectorInlineDisclosure>
     </div>
   );
 }
 
-function TextEditorSection({ layer }: { layer: Layer }) {
+function TextEditorSection({
+  layer,
+  onTextHandoffOpenChange,
+  onTextStylesOpenChange,
+  textHandoffOpen,
+  textStylesOpen,
+}: {
+  layer: Layer;
+  onTextHandoffOpenChange: (open: boolean) => void;
+  onTextStylesOpenChange: (open: boolean) => void;
+  textHandoffOpen: boolean;
+  textStylesOpen: boolean;
+}) {
   const actions = useCanvasActions();
   const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
   const centerTextLayer = useEditorStore((state) => state.centerTextLayer);
@@ -1718,8 +1949,9 @@ function TextEditorSection({ layer }: { layer: Layer }) {
   }
 
   const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
-  const maxTextX = Math.max(0, layer.size.w - 1);
-  const maxTextY = Math.max(0, layer.size.h - 1);
+  const textSourceSize = layerSourceSize(layer);
+  const maxTextX = Math.max(0, textSourceSize.w - 1);
+  const maxTextY = Math.max(0, textSourceSize.h - 1);
   const boldMeta = textStyleToggleMeta('bold', text.bold);
   const italicMeta = textStyleToggleMeta('italic', text.italic);
   const locked = layer.locked;
@@ -1752,65 +1984,25 @@ function TextEditorSection({ layer }: { layer: Layer }) {
 
   return (
     <>
-      <div className="space-y-2 rounded border border-border bg-input p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
-        <div className="flex items-center gap-1">
-          <Tooltip content="Copy this text layer's content" side="bottom">
-            <button
-              aria-label="Copy text layer content"
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => void copyTextFormat('text')}
-              type="button"
-            >
-              <FileText aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content="Copy this text layer's SVG" side="bottom">
-	            <button
-	              aria-label="Copy text layer SVG"
-	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-	              onClick={() => void copyTextFormat('svg')}
-	              type="button"
-	            >
-              <FileImage aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content="Copy this text layer's HTML and CSS" side="bottom">
-	            <button
-	              aria-label="Copy text layer HTML and CSS"
-	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-	              onClick={() => void copyTextFormat('html-css')}
-	              type="button"
-	            >
-              <FileCode2 aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content="Copy this text layer's HTML" side="bottom">
-	            <button
-	              aria-label="Copy text layer HTML"
-	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-	              onClick={() => void copyTextFormat('html')}
-	              type="button"
-	            >
-              <Code2 aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <Tooltip content="Copy this text layer's CSS" side="bottom">
-	            <button
-	              aria-label="Copy text layer CSS"
-	              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-	              onClick={() => void copyTextFormat('css')}
-	              type="button"
-	            >
-              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-          <span className="numeric text-[10px] text-muted">
-            {Math.round(text.x)}, {Math.round(text.y)}
-          </span>
+      <div className="space-y-2 rounded border border-border bg-input p-3" data-inspector-primary="text">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] uppercase tracking-normal text-muted">Text</span>
+          <div className="flex items-center gap-1">
+            <span className="numeric text-[10px] text-muted">
+              {Math.round(text.x)}, {Math.round(text.y)}
+            </span>
+            <Tooltip content="Copy this text layer's content" side="bottom">
+              <button
+                aria-label="Copy text layer content"
+                className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                onClick={() => void copyTextFormat('text')}
+                type="button"
+              >
+                <FileText aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </div>
         </div>
-      </div>
       <textarea
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
         onChange={(event) => update({ content: event.currentTarget.value })}
@@ -1853,37 +2045,9 @@ function TextEditorSection({ layer }: { layer: Layer }) {
           tooltip={locked ? 'Unlock the text layer to rasterize it' : 'Keep the pixels and stop editing this as type'}
 	        />
 	      </div>
-	      <div className="border-t border-border pt-2">
-	        <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
-	          <div className="min-w-0">
-	            <div className="text-[10px] uppercase tracking-normal text-muted">Handoff</div>
-            <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">{handoffDetail}</div>
-	          </div>
-	          <Select
-	            label="Text handoff format"
-	            onChange={(value) => setHandoffFormat(value as TextLayerClipboardFormat)}
-	            options={TEXT_HANDOFF_FORMAT_OPTIONS}
-	            value={handoffFormat}
-	          />
-	        </div>
-	        <pre
-	          aria-label="Text handoff preview"
-	          className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
-	        >
-	          {handoffPayload.text}
-	        </pre>
-	        <button
-	          className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-	          onClick={() => void copyTextFormat(handoffFormat)}
-	          type="button"
-	        >
-	          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-	          Copy {TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet'}
-	        </button>
-	      </div>
-	      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
-        <Select label="Font" onChange={(value) => update({ fontFamily: value })} options={TEXT_FONT_OPTIONS} value={text.fontFamily} />
+        <FontBrowser onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <NumberInput
@@ -1930,6 +2094,27 @@ function TextEditorSection({ layer }: { layer: Layer }) {
           step={0.5}
           value={Math.round(text.letterSpacing * 10) / 10}
         />
+        <NumberInput
+          label="Weight"
+          max={1000}
+          min={1}
+          onChange={(event) => update({ fontWeight: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <NumberInput
+          label="Width %"
+          max={200}
+          min={50}
+          onChange={(event) => update({ fontStretch: event.currentTarget.valueAsNumber })}
+          step={1}
+          value={Math.round(text.fontStretch ?? 100)}
+        />
+        <div className="flex items-end pb-1 text-[10px] leading-4 text-muted">
+          Variable fonts map Weight to wght and Width to wdth.
+        </div>
       </div>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
@@ -1966,9 +2151,15 @@ function TextEditorSection({ layer }: { layer: Layer }) {
           tooltip={italicMeta.tooltip}
         />
       </div>
-      <div className="border-t border-border pt-2">
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="text-[10px] uppercase tracking-normal text-muted">Type Styles</span>
+      <InspectorInlineDisclosure
+        id="text-styles"
+        onOpenChange={onTextStylesOpenChange}
+        open={textStylesOpen}
+        summary={totalTextStylePresetCount.toString() + ' styles'}
+        title="Type styles"
+      >
+        <div className="px-3 pb-3">
+          <div className="mb-1.5 flex items-center gap-2">
           <SearchInput
             className="h-7 min-w-0 flex-1"
             clearLabel="Clear Type Style search"
@@ -2053,8 +2244,45 @@ function TextEditorSection({ layer }: { layer: Layer }) {
               + Save Type
             </button>
           </Tooltip>
+          </div>
         </div>
-      </div>
+      </InspectorInlineDisclosure>
+      <InspectorInlineDisclosure
+        id="text-handoff"
+        onOpenChange={onTextHandoffOpenChange}
+        open={textHandoffOpen}
+        summary={handoffDetail}
+        title="Developer handoff"
+      >
+        <div className="px-3 pb-3">
+          <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-normal text-muted">Text snippet</div>
+              <div className="mt-0.5 truncate font-mono text-[10px] text-secondary">{handoffDetail}</div>
+            </div>
+            <Select
+              label="Text handoff format"
+              onChange={(value) => setHandoffFormat(value as TextLayerClipboardFormat)}
+              options={TEXT_HANDOFF_FORMAT_OPTIONS}
+              value={handoffFormat}
+            />
+          </div>
+          <pre
+            aria-label="Text handoff preview"
+            className="max-h-28 overflow-auto whitespace-pre-wrap break-words border border-border bg-panel-raised p-2 font-mono text-[10px] leading-4 text-secondary"
+          >
+            {handoffPayload.text}
+          </pre>
+          <button
+            className="focus-ring mt-1.5 inline-flex h-7 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => void copyTextFormat(handoffFormat)}
+            type="button"
+          >
+            <Copy aria-hidden="true" className="h-3.5 w-3.5" />
+            Copy {TEXT_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'Snippet'}
+          </button>
+        </div>
+      </InspectorInlineDisclosure>
       </div>
       <SaveTextStylePresetDialog
         name={saveTextStyleName}
@@ -2496,7 +2724,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
 
   return (
     <>
-      <div className="space-y-2 border-t border-border pt-2">
+      <div className="space-y-2 p-3">
       <div className="flex items-center justify-between">
         <span className="text-[10px] uppercase tracking-normal text-muted">Layer Effects</span>
         <div className="flex items-center gap-1">
@@ -3483,7 +3711,7 @@ function HistogramStrip({ histogram }: { histogram: HistogramData | null }) {
   const [logScale, setLogScale] = useState(false);
 
   return (
-    <div className="rounded border border-border bg-input p-2">
+    <div className="p-2">
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <ToggleGroup
           items={HISTOGRAM_CHANNEL_ITEMS}

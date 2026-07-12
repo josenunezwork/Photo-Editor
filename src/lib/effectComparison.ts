@@ -118,14 +118,9 @@ function styleContributes(style: LayerStyle): boolean {
   return Number.isFinite(numericOpacity) && numericOpacity > 0;
 }
 
-/** Mirrors the compositor's current layer-style geometry eligibility. */
-function layerStylesCanRender(layer: Layer, document: Document): boolean {
-  return layer.type === 'raster'
-    && layer.offset.x === 0
-    && layer.offset.y === 0
-    && Math.abs(layer.rotation) < STYLE_GEOMETRY_EPSILON
-    && layer.size.w === document.width
-    && layer.size.h === document.height;
+/** Mirrors the compositor's layer-style eligibility; geometry is aligned on GPU. */
+function layerStylesCanRender(layer: Layer): boolean {
+  return layer.type === 'raster';
 }
 
 /**
@@ -278,7 +273,7 @@ export function effectComparisonSummary(document: Document | null): EffectCompar
           || modifierOnlyPassThroughIsolation && effect.enabled
         )).length
       : 0;
-    const layerStyleCount = layerStylesCanRender(layer, document)
+    const layerStyleCount = layerStylesCanRender(layer)
       ? layer.styles.filter(styleContributes).length
       : modifierOnlyPassThroughIsolation
         ? layer.styles.filter((style) => style.enabled).length

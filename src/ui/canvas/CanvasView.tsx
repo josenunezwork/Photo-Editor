@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
 
 import { Blend, Check, ClipboardPaste, Code2, Columns2, Copy, FilePlus2, FolderOpen, Grid3X3, GripVertical, Layers3, Maximize2, Ruler, Scan, Sparkles, Type, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
-import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { ResourceManagerSnapshot } from '@/engine/ResourceManager';
+import { createDocument, getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
 import type { Guide, GuideOrientation } from '@/model/Guide';
-import { createId, createRasterLayer, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
   createSelectionFromMask,
@@ -15,16 +16,20 @@ import {
   type PointShape,
   type RectShape,
   type Selection,
+  type SelectionBounds,
 } from '@/model/Selection';
 import { createSampleDocument } from '@/lib/image/sample';
-import { canvasBackdropRgb } from '@/lib/appearance';
+import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/appearance';
 import {
   clearRecoverySession,
-  loadRecoverySession,
+  isTiledRecoverySession,
+  loadRecoverySessions,
+  loadTiledRecoveryPixels,
   recoveryAgeLabel,
   recoverySummary,
-  saveRecoverySession,
+  saveTiledRecoverySession,
   type StoredSession,
+  type StoredTiledSession,
 } from '@/lib/sessionRecovery';
 import {
   canvasHudToggleLabel,
@@ -43,7 +48,32 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effectComparison';
 import { navigatorFitRectViewport } from '@/lib/navigator';
-import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { viewportForPinch } from '@/lib/touchGesture';
+import {
+  canAddDocumentTab as hasDocumentTabCapacity,
+  createEmptyDocumentTab,
+  documentTabSessionCapacityError,
+  documentTabLimitMessage,
+  documentTabTitle,
+  estimateDocumentSessionBytes,
+  formatDocumentTabsMemory,
+  nextDocumentTabIdAfterClose,
+  toDocumentTabSummary,
+  type DocumentTabSession,
+} from '@/lib/documentTabs';
+import {
+  documentToSourcePoint,
+  layerContainsDocumentPoint,
+  layerDocumentBounds,
+  layerHasVisibleAncestry,
+  sourceSelectionToDocument,
+  sourceToDocumentPoint,
+  nearestLayerGroup,
+} from '@/lib/layerTransform';
+import { textToSelection } from '@/lib/textSelection';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { DOCUMENT_SIZE_PRESETS } from '@/lib/documentPresets';
 import {
@@ -142,7 +172,16 @@ import {
   projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
-import { useCanvasActionsRegistry, type CanvasActionOutcome, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import {
+  OPEN_RASTER_MIME_TYPE,
+  createFlattenedOpenRasterArchive,
+  createOpenRasterArchive,
+  isOpenRasterFile,
+  openRasterDownloadName,
+  openRasterWarningSummary,
+  parseOpenRasterFile,
+} from '@/lib/project/openRaster';
+import { useCanvasActionsRegistry, type CanvasActionOutcome, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
 import { PerfHud } from './PerfHud';
 
 interface LocalPoint {
@@ -156,6 +195,13 @@ interface PanState {
   startY: number;
   panX: number;
   panY: number;
+}
+
+interface PinchGesture {
+  anchor: LocalPoint;
+  pointerIds: [number, number];
+  startDistance: number;
+  startZoom: number;
 }
 
 interface StrokeSession {
@@ -178,6 +224,8 @@ interface CloneSession {
   sourcePixels: ExportPixelBuffer;
   outputPixels: Uint8Array;
   sampleOffset: LocalPoint;
+  sampleSpace: 'document' | 'layer';
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
 }
 
 interface LiquifySession {
@@ -198,6 +246,20 @@ interface MoveSession {
   layerId: string;
   start: LocalPoint;
   offset: LocalPoint;
+  offsets: Record<string, LocalPoint>;
+}
+
+interface LayerPickerState {
+  x: number;
+  y: number;
+  layerIds: string[];
+}
+
+interface InlineTextEditState {
+  bounds: SelectionBounds;
+  draft: string;
+  layerId: string;
+  original: string;
 }
 
 interface GuideDragSession {
@@ -261,6 +323,14 @@ interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
 }
 
+interface OpenProjectRuntimeOptions {
+  dirty?: boolean;
+  savedProjectName?: string | null;
+  startContext?: 'blank-canvas' | null;
+  rememberRecent?: boolean;
+  announce?: boolean;
+}
+
 interface ToastMessage {
   id: number;
   message: string;
@@ -312,11 +382,23 @@ function canvasActionApplied(
 }
 
 function firstImageFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find(isSupportedImageFile) ?? null;
+  return Array.from(fileList).find((file) => !isPhotoshopFileCandidate(file) && isSupportedImageFile(file)) ?? null;
 }
 
 function firstOpenableFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find((file) => isGimpshopProjectFile(file) || isSupportedImageFile(file)) ?? null;
+  return Array.from(fileList).find((file) => (
+    isGimpshopProjectFile(file)
+    || isOpenRasterFile(file)
+    || isPhotoshopFileCandidate(file)
+    || isSupportedImageFile(file)
+  )) ?? null;
+}
+
+const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
+
+function isPhotoshopFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
 }
 
 function normalizeProjectFileName(name: string): string {
@@ -327,6 +409,78 @@ function normalizeProjectFileName(name: string): string {
 function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
   const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp)$/i, '');
   return sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
+}
+
+function remapImportedProjectIds(document: EditorDocument): {
+  document: EditorDocument;
+  sourceLayerIdByRuntimeId: Map<string, string>;
+} {
+  const layerIdMap = new Map(document.layers.map((layer) => [layer.id, createId('layer')]));
+  const sourceLayerIdByRuntimeId = new Map<string, string>();
+  const layers = document.layers.map((layer) => {
+    const id = layerIdMap.get(layer.id) ?? createId('layer');
+    sourceLayerIdByRuntimeId.set(id, layer.id);
+    return {
+      ...layer,
+      id,
+      parentId: layer.parentId ? layerIdMap.get(layer.parentId) ?? null : null,
+      effects: layer.effects.map((effect) => ({ ...effect, id: createId('effect') })),
+      styles: layer.styles.map((style) => ({ ...style, id: createId('style') })),
+    };
+  });
+
+  return {
+    sourceLayerIdByRuntimeId,
+    document: {
+      ...document,
+      id: createId('doc'),
+      layers,
+      activeLayerId: document.activeLayerId ? layerIdMap.get(document.activeLayerId) ?? null : null,
+      guides: document.guides.map((guide) => ({ ...guide, id: createId('guide') })),
+      selection: document.selection ? { ...document.selection, id: createId('selection') } : null,
+    },
+  };
+}
+
+const CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES = 384 * 1024 * 1024;
+const checkpointObjectIds = new WeakMap<object, number>();
+let nextCheckpointObjectId = 1;
+
+function checkpointObjectId(value: object | null): number {
+  if (!value) {
+    return 0;
+  }
+
+  const existing = checkpointObjectIds.get(value);
+
+  if (existing) {
+    return existing;
+  }
+
+  const id = nextCheckpointObjectId;
+  nextCheckpointObjectId += 1;
+  checkpointObjectIds.set(value, id);
+  return id;
+}
+
+function resourceCheckpointSignature(tabs: readonly DocumentTabSession[]): string {
+  return tabs.map((tab) => {
+    const session = tab.session;
+
+    if (!session?.document) {
+      return `${tab.id}:empty`;
+    }
+
+    return [
+      tab.id,
+      checkpointObjectId(session.document),
+      session.document.revision,
+      checkpointObjectId(session.history),
+      session.history.undoStack.length,
+      session.history.redoStack.length,
+      session.history.estimatedMemoryBytes,
+    ].join(':');
+  }).join('|');
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -372,9 +526,124 @@ function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   }
 }
 
+function recoveryRgbaToMask(pixels: Uint8Array, width: number, height: number): Float32Array {
+  if (pixels.byteLength !== width * height * 4) {
+    throw new Error('A recovery mask tile set has an invalid byte length.');
+  }
+
+  const mask = new Float32Array(width * height);
+
+  for (let index = 0; index < mask.length; index += 1) {
+    mask[index] = (pixels[index * 4] ?? 0) / 255;
+  }
+
+  return mask;
+}
+
 function activeRasterLayer(document: EditorDocument | null): Layer | null {
   const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
   return layer?.type === 'raster' && !layer.locked ? layer : null;
+}
+
+function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
+  if (!layer.text || !layerContainsDocumentPoint(layer, point)) {
+    return false;
+  }
+
+  const localPoint = documentToSourcePoint(layer, point);
+  const sourceSize = layerSourceSize(layer);
+  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+  const exactCoverage = selectionValue(selection, localPoint.x, localPoint.y);
+
+  if (exactCoverage > 0.02) {
+    return true;
+  }
+
+  const bounds = selection.bounds;
+  const padding = Math.max(4, layer.text.fontSize * 0.15);
+  return Boolean(
+    bounds &&
+    localPoint.x >= bounds.x - padding &&
+    localPoint.y >= bounds.y - padding &&
+    localPoint.x <= bounds.x + bounds.w + padding &&
+    localPoint.y <= bounds.y + bounds.h + padding,
+  );
+}
+
+function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
+  const matches: Layer[] = [];
+
+  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
+    const layer = document.layers[index];
+
+    if (
+      !layer ||
+      layer.type !== 'raster' ||
+      !layerHasVisibleAncestry(document, layer) ||
+      !layerContainsDocumentPoint(layer, point)
+    ) {
+      continue;
+    }
+
+    if (layer.text && !textLayerContainsDocumentPoint(layer, point)) {
+      continue;
+    }
+
+    matches.push(layer);
+  }
+
+  return matches;
+}
+
+function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
+}
+
+function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
+  if (mode === 'off') {
+    return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  }
+
+  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
+
+  if (!hit || mode === 'layer') {
+    return hit;
+  }
+
+  return nearestLayerGroup(document, hit) ?? hit;
+}
+
+function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
+  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  const offsets: Record<string, LocalPoint> = {};
+
+  for (const layer of document.layers) {
+    if (ids.has(layer.id)) {
+      offsets[layer.id] = { ...layer.offset };
+    }
+  }
+
+  return offsets;
+}
+
+function updateMovedLayerOffsets(
+  document: EditorDocument,
+  offsets: Record<string, LocalPoint>,
+  dx: number,
+  dy: number,
+): EditorDocument {
+  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) {
+    return document;
+  }
+
+  return replaceLayers(
+    document,
+    document.layers.map((layer) => {
+      const offset = offsets[layer.id];
+      return offset ? { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } } : layer;
+    }),
+    document.activeLayerId,
+  );
 }
 
 function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
@@ -664,8 +933,9 @@ function coverageFromSelection(
 
   for (let y = 0; y < target.height; y += 1) {
     for (let x = 0; x < target.width; x += 1) {
-      const docX = target.offset.x + x;
-      const docY = target.offset.y + y;
+      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
+      const docX = documentPoint.x;
+      const docY = documentPoint.y;
       const regionValue = regionIsDocumentSized
         ? selectionValue(region, docX, docY)
         : selectionValue(region, x, y);
@@ -707,18 +977,45 @@ function fillSelectionRegion(
   if (!selection.bounds) {
     return { skip: { message: 'Make a selection first.', tone: 'info' } };
   }
-  const layerW = layer.size.w;
-  const layerH = layer.size.h;
+  const sourceSize = layerSourceSize(layer);
+  const layerW = sourceSize.w;
+  const layerH = sourceSize.h;
 
-  const hit = intersectRects({ x: layer.offset.x, y: layer.offset.y, w: layerW, h: layerH }, selection.bounds);
+  const displayedBounds = layerDocumentBounds(layer);
+  const hit = intersectRects(displayedBounds, selection.bounds);
   if (!hit || hit.w < 1 || hit.h < 1) {
     return { skip: { message: 'The selection does not overlap the active layer.', tone: 'info' } };
   }
-  const margin = config.margin(hit.w, hit.h);
-  const rx0 = Math.max(0, Math.floor(hit.x - layer.offset.x) - margin);
-  const ry0 = Math.max(0, Math.floor(hit.y - layer.offset.y) - margin);
-  const rx1 = Math.min(layerW, Math.ceil(hit.x - layer.offset.x + hit.w) + margin);
-  const ry1 = Math.min(layerH, Math.ceil(hit.y - layer.offset.y + hit.h) + margin);
+
+  let selectedX0 = layerW;
+  let selectedY0 = layerH;
+  let selectedX1 = -1;
+  let selectedY1 = -1;
+
+  for (let y = 0; y < layerH; y += 1) {
+    for (let x = 0; x < layerW; x += 1) {
+      const documentPoint = sourceToDocumentPoint(layer, { x: x + 0.5, y: y + 0.5 });
+
+      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
+        selectedX0 = Math.min(selectedX0, x);
+        selectedY0 = Math.min(selectedY0, y);
+        selectedX1 = Math.max(selectedX1, x);
+        selectedY1 = Math.max(selectedY1, y);
+      }
+    }
+  }
+
+  if (selectedX1 < selectedX0 || selectedY1 < selectedY0) {
+    return { skip: { message: 'No selected pixels on the active layer.', tone: 'info' } };
+  }
+
+  const selectedWidth = selectedX1 - selectedX0 + 1;
+  const selectedHeight = selectedY1 - selectedY0 + 1;
+  const margin = config.margin(selectedWidth, selectedHeight);
+  const rx0 = Math.max(0, selectedX0 - margin);
+  const ry0 = Math.max(0, selectedY0 - margin);
+  const rx1 = Math.min(layerW, selectedX1 + 1 + margin);
+  const ry1 = Math.min(layerH, selectedY1 + 1 + margin);
   const regionW = rx1 - rx0;
   const regionH = ry1 - ry0;
   if (regionW < 3 || regionH < 3) {
@@ -738,7 +1035,8 @@ function fillSelectionRegion(
       region.data[di + 1] = sourcePixels.data[si + 1];
       region.data[di + 2] = sourcePixels.data[si + 2];
       region.data[di + 3] = sourcePixels.data[si + 3];
-      if (selectionValue(selection, layer.offset.x + lx, layer.offset.y + ly) > 0.5) {
+      const documentPoint = sourceToDocumentPoint(layer, { x: lx + 0.5, y: ly + 0.5 });
+      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
         holeMask[y * regionW + x] = 1;
         holeCount += 1;
       }
@@ -803,11 +1101,12 @@ function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelB
     return null;
   }
 
+  const displayedBounds = layerDocumentBounds(layer);
   const layerDocBounds = {
-    x: layer.offset.x,
-    y: layer.offset.y,
-    w: layer.size.w,
-    h: layer.size.h,
+    x: Math.floor(displayedBounds.x),
+    y: Math.floor(displayedBounds.y),
+    w: Math.max(1, Math.ceil(displayedBounds.x + displayedBounds.w) - Math.floor(displayedBounds.x)),
+    h: Math.max(1, Math.ceil(displayedBounds.y + displayedBounds.h) - Math.floor(displayedBounds.y)),
   };
   const region = documentSelection?.bounds
     ? intersectRects(layerDocBounds, documentSelection.bounds)
@@ -823,8 +1122,9 @@ function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelB
     for (let x = 0; x < region.w; x += 1) {
       const docX = region.x + x;
       const docY = region.y + y;
-      const localX = docX - layer.offset.x;
-      const localY = docY - layer.offset.y;
+      const localPoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
+      const localX = Math.floor(localPoint.x);
+      const localY = Math.floor(localPoint.y);
       const coverage = selectionValue(documentSelection, docX, docY);
 
       if (coverage <= 0 || localX < 0 || localY < 0 || localX >= source.width || localY >= source.height) {
@@ -843,19 +1143,155 @@ function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelB
   return { width: region.w, height: region.h, data };
 }
 
+function scopedExportPixels(compositor: Compositor, document: EditorDocument, scope: ExportScope): ReadbackPixels {
+  if (scope === 'document') {
+    return compositor.readCompositePixelsSrgb(document);
+  }
+
+  if (scope === 'selection') {
+    const selection = document.selection;
+
+    if (!selection?.bounds) {
+      throw new Error('Make a selection before exporting the selection.');
+    }
+
+    const composite = compositor.readCompositePixelsSrgb(document);
+    const bounds = clippedIntegerBounds(selection.bounds, document.width, document.height);
+    const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+    for (let y = 0; y < bounds.h; y += 1) {
+      for (let x = 0; x < bounds.w; x += 1) {
+        const documentX = bounds.x + x;
+        const documentY = bounds.y + y;
+        const sourceOffset = (documentY * composite.width + documentX) * 4;
+        const targetOffset = (y * bounds.w + x) * 4;
+        const coverage = selectionValue(selection, documentX, documentY);
+        data[targetOffset] = composite.data[sourceOffset] ?? 0;
+        data[targetOffset + 1] = composite.data[sourceOffset + 1] ?? 0;
+        data[targetOffset + 2] = composite.data[sourceOffset + 2] ?? 0;
+        data[targetOffset + 3] = Math.round((composite.data[sourceOffset + 3] ?? 0) * coverage);
+      }
+    }
+
+    return { width: bounds.w, height: bounds.h, data };
+  }
+
+  const active = document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+
+  if (!active) {
+    throw new Error('Select a layer before exporting the active layer.');
+  }
+
+  if (active.type === 'adjustment') {
+    throw new Error('Adjustment layers need a backdrop and cannot be exported as standalone pixels.');
+  }
+
+  const includedIds = active.type === 'group'
+    ? getLayerAndDescendantIds(document, active.id)
+    : new Set([active.id]);
+  const layers = document.layers
+    .filter((layer) => includedIds.has(layer.id))
+    .map((layer) => layer.id === active.id
+      ? { ...layer, clipToBelow: false, parentId: null }
+      : layer);
+  const isolated: EditorDocument = {
+    ...document,
+    activeLayerId: active.id,
+    layers,
+    revision: document.revision + 1_000_013,
+    selection: null,
+  };
+  const pixels = compositor.readCompositePixelsSrgb(isolated);
+  const alphaBounds = opaquePixelBounds(pixels);
+  const geometryBounds = layerBoundsForExport(document, includedIds);
+  return cropReadbackPixels(pixels, alphaBounds ?? geometryBounds);
+}
+
+function clippedIntegerBounds(rect: RectShape, width: number, height: number): { x: number; y: number; w: number; h: number } {
+  const x = Math.max(0, Math.min(width - 1, Math.floor(rect.x)));
+  const y = Math.max(0, Math.min(height - 1, Math.floor(rect.y)));
+  const right = Math.max(x + 1, Math.min(width, Math.ceil(rect.x + rect.w)));
+  const bottom = Math.max(y + 1, Math.min(height, Math.ceil(rect.y + rect.h)));
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+function opaquePixelBounds(pixels: ReadbackPixels): RectShape | null {
+  let minX = pixels.width;
+  let minY = pixels.height;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < pixels.height; y += 1) {
+    for (let x = 0; x < pixels.width; x += 1) {
+      if ((pixels.data[(y * pixels.width + x) * 4 + 3] ?? 0) === 0) {
+        continue;
+      }
+
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+
+  return maxX >= minX && maxY >= minY
+    ? { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 }
+    : null;
+}
+
+function layerBoundsForExport(document: EditorDocument, includedIds: ReadonlySet<string>): RectShape {
+  const bounds = document.layers
+    .filter((layer) => includedIds.has(layer.id) && layer.type === 'raster')
+    .map(layerDocumentBounds);
+
+  if (bounds.length === 0) {
+    return { x: 0, y: 0, w: 1, h: 1 };
+  }
+
+  const left = Math.min(...bounds.map((rect) => rect.x));
+  const top = Math.min(...bounds.map((rect) => rect.y));
+  const right = Math.max(...bounds.map((rect) => rect.x + rect.w));
+  const bottom = Math.max(...bounds.map((rect) => rect.y + rect.h));
+  return {
+    x: Math.max(0, Math.floor(left)),
+    y: Math.max(0, Math.floor(top)),
+    w: Math.max(1, Math.min(document.width, Math.ceil(right)) - Math.max(0, Math.floor(left))),
+    h: Math.max(1, Math.min(document.height, Math.ceil(bottom)) - Math.max(0, Math.floor(top))),
+  };
+}
+
+function cropReadbackPixels(pixels: ReadbackPixels, rect: RectShape): ReadbackPixels {
+  const bounds = clippedIntegerBounds(rect, pixels.width, pixels.height);
+  const data = new Uint8Array(bounds.w * bounds.h * 4);
+
+  for (let y = 0; y < bounds.h; y += 1) {
+    const start = ((bounds.y + y) * pixels.width + bounds.x) * 4;
+    data.set(pixels.data.subarray(start, start + bounds.w * 4), y * bounds.w * 4);
+  }
+
+  return { width: bounds.w, height: bounds.h, data };
+}
+
 function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selection | null): Uint8Array {
   const data = new Float32Array(target.width * target.height);
 
   for (let y = 0; y < target.height; y += 1) {
     for (let x = 0; x < target.width; x += 1) {
-      data[y * target.width + x] = selectionValue(documentSelection, target.offset.x + x, target.offset.y + y);
+      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
+      data[y * target.width + x] = selectionValue(documentSelection, documentPoint.x, documentPoint.y);
     }
   }
 
   return coverageToTextureBytes(data);
 }
 
-function clonePixelsFromStroke(stroke: BrushStroke, source: ExportPixelBuffer, sampleOffset: LocalPoint): Uint8Array {
+function clonePixelsFromStroke(
+  stroke: BrushStroke,
+  source: ExportPixelBuffer,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer' = 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
+): Uint8Array {
   const data = new Uint8Array(stroke.width * stroke.height * 4);
 
   for (let y = 0; y < stroke.height; y += 1) {
@@ -866,8 +1302,17 @@ function clonePixelsFromStroke(stroke: BrushStroke, source: ExportPixelBuffer, s
         continue;
       }
 
-      const sx = Math.floor(x + sampleOffset.x);
-      const sy = Math.floor(y + sampleOffset.y);
+      const sourcePoint = sampleSpace === 'document' && layerGeometry
+        ? (() => {
+            const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
+            return {
+              x: destinationPoint.x + sampleOffset.x,
+              y: destinationPoint.y + sampleOffset.y,
+            };
+          })()
+        : { x: x + sampleOffset.x, y: y + sampleOffset.y };
+      const sx = Math.floor(sourcePoint.x);
+      const sy = Math.floor(sourcePoint.y);
 
       if (sx < 0 || sy < 0 || sx >= source.width || sy >= source.height) {
         continue;
@@ -1017,27 +1462,7 @@ function guideAccessibleLabel(guide: Guide): string {
 }
 
 function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  const data = new Float32Array(document.width * document.height);
-
-  for (let y = 0; y < selection.height; y += 1) {
-    const docY = Math.floor(layer.offset.y + y);
-
-    if (docY < 0 || docY >= document.height) {
-      continue;
-    }
-
-    for (let x = 0; x < selection.width; x += 1) {
-      const docX = Math.floor(layer.offset.x + x);
-
-      if (docX < 0 || docX >= document.width) {
-        continue;
-      }
-
-      data[docY * document.width + docX] = selection.data[y * selection.width + x] ?? 0;
-    }
-  }
-
-  return createSelectionFromMask(document.width, document.height, data, selection.feather);
+  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
 }
 
 function RulerOverlay({
@@ -1143,11 +1568,37 @@ export function CanvasView() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
   const compositorRef = useRef<Compositor | null>(null);
+  const initialDocumentTabRef = useRef<DocumentTabSession | null>(null);
+
+  if (!initialDocumentTabRef.current) {
+    const initialState = useEditorStore.getState();
+    const initialTab = createEmptyDocumentTab(createId('document-tab'));
+    const initialSession = initialState.captureDocumentSession();
+    initialDocumentTabRef.current = initialSession.document
+      ? {
+          ...initialTab,
+          title: documentTabTitle(initialSession.document.name, initialSession.savedProjectName),
+          kind: 'document',
+          dirty: initialSession.dirty,
+          memoryBytes: estimateDocumentSessionBytes(initialSession),
+          session: initialSession,
+        }
+      : initialTab;
+  }
+
+  const documentTabsRef = useRef<DocumentTabSession[]>([initialDocumentTabRef.current]);
+  const activeDocumentTabIdRef = useRef(initialDocumentTabRef.current.id);
+  const tabTransitionRef = useRef(false);
+  const tabOperationBusyRef = useRef(false);
   const panRef = useRef<PanState | null>(null);
+  const pinchRef = useRef<PinchGesture | null>(null);
+  const touchPointersRef = useRef(new Map<number, LocalPoint>());
+  const touchGesturePointerIdsRef = useRef(new Set<number>());
   const strokeRef = useRef<StrokeSession | null>(null);
   const cloneRef = useRef<CloneSession | null>(null);
   const liquifyRef = useRef<LiquifySession | null>(null);
@@ -1168,6 +1619,12 @@ export function CanvasView() {
   const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
+  const contextRestorePendingRef = useRef(false);
+  const resourceCheckpointRef = useRef<{
+    capturedAt: number;
+    signature: string;
+    snapshot: ResourceManagerSnapshot;
+  } | null>(null);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     viewport: useEditorStore.getState().viewport,
@@ -1179,6 +1636,8 @@ export function CanvasView() {
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
+  const history = useEditorStore((state) => state.history);
+  const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const themeMode = useEditorStore((state) => state.appearance.theme);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const viewport = useEditorStore((state) => state.viewport);
@@ -1243,17 +1702,31 @@ export function CanvasView() {
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
+  const [canvasGeneration, setCanvasGeneration] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
-  const [recoverySession, setRecoverySession] = useState<StoredSession | null>(null);
+  const [documentTabs, setDocumentTabs] = useState<DocumentTabSession[]>(documentTabsRef.current);
+  const [activeDocumentTabId, setActiveDocumentTabId] = useState(activeDocumentTabIdRef.current);
+  const [documentTabsBusy, setDocumentTabsBusy] = useState(false);
+  const [recoverySessions, setRecoverySessions] = useState<StoredSession[]>([]);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
+  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
+  const [inlineTextEdit, setInlineTextEdit] = useState<InlineTextEditState | null>(null);
   const recoveryCheckedRef = useRef(false);
   const currentZoomPercent = formatZoomPercent(viewport.zoom);
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
+
+  const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
+    documentTabsRef.current = tabs;
+    activeDocumentTabIdRef.current = activeTabId;
+    setDocumentTabs(tabs);
+    setActiveDocumentTabId(activeTabId);
+  }, []);
 
   useEffect(() => {
     latestRef.current = {
@@ -1266,6 +1739,59 @@ export function CanvasView() {
     };
     dirtyRef.current = true;
   }, [canvasSize, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+
+  useEffect(() => {
+    if (tabTransitionRef.current) {
+      return;
+    }
+
+    const activeTabId = activeDocumentTabIdRef.current;
+    const currentTab = documentTabsRef.current.find((tab) => tab.id === activeTabId);
+
+    if (!currentTab) {
+      return;
+    }
+
+    const session = useEditorStore.getState().captureDocumentSession();
+    const nextTab: DocumentTabSession = document
+      ? {
+          ...currentTab,
+          title: documentTabTitle(document.name, savedProjectName),
+          kind: 'document',
+          dirty,
+          memoryBytes: estimateDocumentSessionBytes(session),
+          session,
+        }
+      : createEmptyDocumentTab(currentTab.id);
+
+    if (
+      currentTab.title === nextTab.title
+      && currentTab.kind === nextTab.kind
+      && currentTab.dirty === nextTab.dirty
+      && currentTab.session?.document === nextTab.session?.document
+      && currentTab.session?.history === nextTab.session?.history
+      && currentTab.memoryBytes === nextTab.memoryBytes
+    ) {
+      return;
+    }
+
+    commitDocumentTabState(
+      documentTabsRef.current.map((tab) => tab.id === activeTabId ? nextTab : tab),
+      activeTabId,
+    );
+  }, [commitDocumentTabState, dirty, document, history, savedProjectName]);
+
+  useEffect(() => {
+    if (!inlineTextEdit) {
+      return;
+    }
+
+    const layer = document?.layers.find((candidate) => candidate.id === inlineTextEdit.layerId) ?? null;
+
+    if (!layer?.text || layer.locked) {
+      setInlineTextEdit(null);
+    }
+  }, [document, inlineTextEdit]);
 
   useEffect(() => {
     if (compareEffectsPeek) {
@@ -1616,7 +2142,7 @@ export function CanvasView() {
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!useEditorStore.getState().dirty) {
+      if (!useEditorStore.getState().dirty && !documentTabsRef.current.some((tab) => tab.dirty)) {
         return;
       }
 
@@ -1638,14 +2164,25 @@ export function CanvasView() {
     const handleContextLost = (event: Event) => {
       event.preventDefault();
       renderHaltedRef.current = true;
+      contextRestorePendingRef.current = true;
       dirtyRef.current = false;
+      strokeRef.current = null;
+      cloneRef.current = null;
+      liquifyRef.current = null;
+      moveRef.current = null;
+      pinchRef.current = null;
+      touchPointersRef.current.clear();
+      touchGesturePointerIdsRef.current.clear();
+      setInteraction(null);
       compositorRef.current = null;
+      setRenderPrecision(null);
       setResourceBridge(null);
-      setEngineError('WebGL context was lost. Reload the page or reopen the document to continue editing.');
+      setEngineError('WebGL context was lost. Waiting for the browser to restore it…');
     };
     const handleContextRestored = () => {
       renderHaltedRef.current = true;
-      setEngineError('WebGL context was restored, but layer GPU resources need to be rebuilt. Reopen the document to continue editing.');
+      setEngineError('WebGL context restored. Validating the last exact raw GPU checkpoint…');
+      setCanvasGeneration((generation) => generation + 1);
     };
 
     canvas.addEventListener('webglcontextlost', handleContextLost);
@@ -1653,10 +2190,42 @@ export function CanvasView() {
 
     try {
       const compositor = new Compositor(canvas);
+      setRenderPrecision(compositor.caps.colorBufferFloat ? 'float16' : 'uint8');
       compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
-      renderHaltedRef.current = false;
+      const restoringContext = contextRestorePendingRef.current;
+      let exactContextRestore = false;
+      let contextRestoreFailure: string | null = null;
+
+      if (restoringContext) {
+        const checkpoint = resourceCheckpointRef.current;
+        const currentSignature = resourceCheckpointSignature(documentTabsRef.current);
+
+        if (!checkpoint || checkpoint.signature !== currentSignature) {
+          contextRestoreFailure = 'No exact raw checkpoint matches the current editor state.';
+        } else {
+          try {
+            compositor.restoreResourceSnapshot(
+              checkpoint.snapshot,
+              CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
+            );
+            exactContextRestore = true;
+          } catch (error) {
+            contextRestoreFailure = error instanceof Error ? error.message : 'The raw GPU checkpoint could not be restored.';
+          }
+        }
+      }
+
+      renderHaltedRef.current = restoringContext && !exactContextRestore;
       compositorRef.current = compositor;
-      setEngineError(null);
+
+      if (!restoringContext || exactContextRestore) {
+        setEngineError(null);
+      } else {
+        setEngineError(
+          `WebGL context restored, but exact GPU recovery was unavailable: ${contextRestoreFailure ?? 'unknown checkpoint error'} Reload the page to use per-tab crash recovery; recovered tabs use 8-bit pixels and start with empty undo history.`,
+        );
+      }
+      contextRestorePendingRef.current = false;
       setResourceBridge({
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
@@ -1698,6 +2267,7 @@ export function CanvasView() {
       });
     } catch (error) {
       renderHaltedRef.current = true;
+      setRenderPrecision(null);
       setEngineError(error instanceof Error ? error.message : 'Unable to initialize WebGL2.');
     }
 
@@ -1707,8 +2277,9 @@ export function CanvasView() {
       setResourceBridge(null);
       compositorRef.current?.dispose();
       compositorRef.current = null;
+      setRenderPrecision(null);
     };
-  }, [setResourceBridge]);
+  }, [canvasGeneration, setResourceBridge]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1754,7 +2325,7 @@ export function CanvasView() {
       observer.disconnect();
       window.removeEventListener('resize', resize);
     };
-  }, [setCanvasSize]);
+  }, [canvasGeneration, setCanvasSize]);
 
   // Keep the GPU viewport backdrop in sync with the active theme, and force a
   // redraw so the change shows immediately (even with no document open).
@@ -1766,6 +2337,20 @@ export function CanvasView() {
       dirtyRef.current = true;
     }
   }, [themeMode]);
+
+  useEffect(() => {
+    const handleResolvedTheme = () => {
+      const compositor = compositorRef.current;
+
+      if (compositor) {
+        compositor.setBackdrop(canvasBackdropRgb(useEditorStore.getState().appearance.theme));
+        dirtyRef.current = true;
+      }
+    };
+
+    window.addEventListener(APPEARANCE_RESOLVED_EVENT, handleResolvedTheme);
+    return () => window.removeEventListener(APPEARANCE_RESOLVED_EVENT, handleResolvedTheme);
+  }, []);
 
   useEffect(() => {
     let frame = 0;
@@ -2074,6 +2659,7 @@ export function CanvasView() {
         w: sampleSize,
         h: sampleSize,
       };
+      let footprintCorners: LocalPoint[] | null = null;
 
       if (toolOptions.pickerSampleMerged) {
         rect = {
@@ -2089,25 +2675,35 @@ export function CanvasView() {
           return;
         }
 
-        const sampleX = Math.floor(docX - layer.offset.x);
-        const sampleY = Math.floor(docY - layer.offset.y);
+        const samplePoint = documentToSourcePoint(layer, { x: docX + 0.5, y: docY + 0.5 });
+        const sampleX = Math.floor(samplePoint.x);
+        const sampleY = Math.floor(samplePoint.y);
+        const sourceSize = layerSourceSize(layer);
 
-        if (sampleX < 0 || sampleY < 0 || sampleX >= layer.size.w || sampleY >= layer.size.h) {
+        if (sampleX < 0 || sampleY < 0 || sampleX >= sourceSize.w || sampleY >= sourceSize.h) {
           return;
         }
 
         const localRect = {
           x: Math.max(0, sampleX - radius),
           y: Math.max(0, sampleY - radius),
-          w: Math.min(layer.size.w, sampleX + radius + 1) - Math.max(0, sampleX - radius),
-          h: Math.min(layer.size.h, sampleY + radius + 1) - Math.max(0, sampleY - radius),
+          w: Math.min(sourceSize.w, sampleX + radius + 1) - Math.max(0, sampleX - radius),
+          h: Math.min(sourceSize.h, sampleY + radius + 1) - Math.max(0, sampleY - radius),
         };
 
+        footprintCorners = [
+          sourceToDocumentPoint(layer, { x: localRect.x, y: localRect.y }),
+          sourceToDocumentPoint(layer, { x: localRect.x + localRect.w, y: localRect.y }),
+          sourceToDocumentPoint(layer, { x: localRect.x + localRect.w, y: localRect.y + localRect.h }),
+          sourceToDocumentPoint(layer, { x: localRect.x, y: localRect.y + localRect.h }),
+        ];
+        const xs = footprintCorners.map((point) => point.x);
+        const ys = footprintCorners.map((point) => point.y);
         rect = {
-          x: layer.offset.x + localRect.x,
-          y: layer.offset.y + localRect.y,
-          w: localRect.w,
-          h: localRect.h,
+          x: Math.min(...xs),
+          y: Math.min(...ys),
+          w: Math.max(...xs) - Math.min(...xs),
+          h: Math.max(...ys) - Math.min(...ys),
         };
       }
 
@@ -2115,18 +2711,32 @@ export function CanvasView() {
         return;
       }
 
-      const origin = toScreen({ x: rect.x, y: rect.y });
-      const width = Math.max(5, rect.w * viewport.zoom);
-      const height = Math.max(5, rect.h * viewport.zoom);
-
       context.setLineDash([]);
       context.lineWidth = 1;
       context.fillStyle = 'rgba(59,130,246,0.12)';
       context.strokeStyle = 'rgba(14,14,16,0.9)';
-      context.fillRect(origin.x, origin.y, width, height);
-      context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
-      context.strokeStyle = 'rgba(90,152,255,0.95)';
-      context.strokeRect(origin.x, origin.y, width, height);
+
+      if (footprintCorners) {
+        const screenCorners = footprintCorners.map(toScreen);
+        context.beginPath();
+        context.moveTo(screenCorners[0]?.x ?? 0, screenCorners[0]?.y ?? 0);
+        for (let index = 1; index < screenCorners.length; index += 1) {
+          context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
+        }
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.stroke();
+      } else {
+        const origin = toScreen({ x: rect.x, y: rect.y });
+        const width = Math.max(5, rect.w * viewport.zoom);
+        const height = Math.max(5, rect.h * viewport.zoom);
+        context.fillRect(origin.x, origin.y, width, height);
+        context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
+        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeRect(origin.x, origin.y, width, height);
+      }
     };
 
     const drawPickedColorHud = () => {
@@ -2309,11 +2919,7 @@ export function CanvasView() {
             x: (cursor.x - viewport.panX) / viewport.zoom,
             y: (cursor.y - viewport.panY) / viewport.zoom,
           };
-          const destinationIsValid = layer &&
-            brushPoint.x >= layer.offset.x &&
-            brushPoint.y >= layer.offset.y &&
-            brushPoint.x < layer.offset.x + layer.size.w &&
-            brushPoint.y < layer.offset.y + layer.size.h;
+          const destinationIsValid = Boolean(layer && layerContainsDocumentPoint(layer, brushPoint));
           const metrics = brushCursorMetrics('clone', toolOptions, viewport.zoom);
 
           if (layer && destinationIsValid && metrics) {
@@ -2322,13 +2928,12 @@ export function CanvasView() {
               alignedOffset: cloneAlignedOffsetRef.current,
               sampleMerged: toolOptions.cloneSampleMerged,
               targetOffset: layer.offset,
+              targetRotation: layer.rotation,
+              targetSize: layer.size,
             });
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
-              : previewSource.x >= layer.offset.x &&
-                previewSource.y >= layer.offset.y &&
-                previewSource.x < layer.offset.x + layer.size.w &&
-                previewSource.y < layer.offset.y + layer.size.h;
+              : layerContainsDocumentPoint(layer, previewSource);
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
@@ -2498,7 +3103,61 @@ export function CanvasView() {
     }, tone === 'error' ? 5200 : 3600);
   }, []);
 
+  const beginInlineTextEdit = useCallback((layer: Layer) => {
+    if (!layer.text || layer.locked) {
+      return false;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+    const bounds = selection.bounds ?? {
+      x: Math.max(0, layer.text.x),
+      y: Math.max(0, layer.text.y),
+      w: Math.min(sourceSize.w, Math.max(160, layer.text.fontSize * 6)),
+      h: Math.min(sourceSize.h, Math.max(48, layer.text.fontSize * layer.text.lineHeight * 2)),
+    };
+    useEditorStore.getState().setActiveLayer(layer.id);
+    setLayerPicker(null);
+    setInlineTextEdit({
+      bounds,
+      draft: layer.text.content,
+      layerId: layer.id,
+      original: layer.text.content,
+    });
+    window.requestAnimationFrame(() => {
+      inlineTextAreaRef.current?.focus({ preventScroll: true });
+      inlineTextAreaRef.current?.select();
+    });
+    return true;
+  }, []);
+
+  const cancelInlineTextEdit = useCallback(() => {
+    setInlineTextEdit(null);
+  }, []);
+
+  const commitInlineTextEdit = useCallback(() => {
+    const edit = inlineTextEdit;
+
+    if (!edit) {
+      return;
+    }
+
+    const layer = useEditorStore.getState().document?.layers.find((candidate) => candidate.id === edit.layerId) ?? null;
+    setInlineTextEdit(null);
+
+    if (!layer?.text || layer.locked || edit.draft === edit.original) {
+      return;
+    }
+
+    useEditorStore.getState().setTextContent(edit.layerId, { content: edit.draft });
+    showToast('Updated ' + layer.name, 'success');
+  }, [inlineTextEdit, showToast]);
+
   const confirmDiscardIfNeeded = useCallback(async (): Promise<boolean> => {
+    if (tabTransitionRef.current) {
+      return true;
+    }
+
     if (!useEditorStore.getState().dirty) {
       return true;
     }
@@ -2523,7 +3182,7 @@ export function CanvasView() {
     async (file: File, mode: FilePickerMode = 'open', options: OpenImageFileOptions = {}) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || !isSupportedImageFile(file)) {
+      if (!compositor || isPhotoshopFileCandidate(file) || !isSupportedImageFile(file)) {
         return;
       }
 
@@ -2540,9 +3199,19 @@ export function CanvasView() {
           (layerId, source) => {
             compositor.uploadImageToLayer(layerId, source);
           },
-          { maxTextureSize: compositor.caps.maxTextureSize },
+          {
+            maxTextureSize: compositor.caps.maxTextureSize,
+            preserveExistingResources: tabTransitionRef.current,
+          },
         );
-        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
+        try {
+          setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
+        } catch (error) {
+          for (const layer of nextDocument.layers) {
+            compositor.disposeLayerResource(layer.id);
+          }
+          throw error;
+        }
         rememberRecentFile(file.name, 'image');
 
         if (warning) {
@@ -2581,12 +3250,17 @@ export function CanvasView() {
           y: Math.round((currentDocument.height - layer.size.h) * 0.5),
         },
       });
-      commitDocumentChange(
-        'Place image',
-        currentDocument,
-        replaceLayers(currentDocument, layers, layer.id),
-        { consumesFreshCanvas: true },
-      );
+      try {
+        commitDocumentChange(
+          'Place image',
+          currentDocument,
+          replaceLayers(currentDocument, layers, layer.id),
+          { consumesFreshCanvas: true },
+        );
+      } catch (error) {
+        compositor.disposeLayerResource(layer.id);
+        throw error;
+      }
       rememberRecentFile(file.name, 'image');
 
       if (warning) {
@@ -2597,7 +3271,7 @@ export function CanvasView() {
   );
 
   const openProject = useCallback(
-    async (file: File) => {
+    async (file: File, runtimeOptions: OpenProjectRuntimeOptions = {}) => {
       const compositor = compositorRef.current;
 
       if (!compositor) {
@@ -2611,19 +3285,22 @@ export function CanvasView() {
       }
 
       const project = await parseGimpshopProject(file);
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const runtimeProject = remapImportedProjectIds(project.document);
       const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
       const loadedLayers: LoadedProjectLayer[] = [];
       let selection: Selection | null = null;
 
       try {
-        for (const layer of project.document.layers) {
-          if (layer.type !== 'raster') {
+        for (const layer of runtimeProject.document.layers) {
+          if (layer.type !== 'raster' && !layer.hasMask) {
             continue;
           }
 
-          const manifestLayer = layerAssets.get(layer.id);
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const manifestLayer = sourceLayerId ? layerAssets.get(sourceLayerId) : undefined;
           const asset = manifestLayer?.rasterAsset;
-          let bitmap = asset
+          let bitmap = layer.type === 'raster' && asset
             ? await createImageBitmap(projectAssetBlob(project, asset), {
                 colorSpaceConversion: 'none',
                 imageOrientation: 'from-image',
@@ -2632,10 +3309,28 @@ export function CanvasView() {
             : null;
 
           try {
+            const sourceSize = layerSourceSize(layer);
+
+            if (bitmap) {
+              assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
+
+              if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
+                throw new Error(`Project layer "${layer.name}" source dimensions do not match its pixel asset.`);
+              }
+            }
+
             const maskAsset = manifestLayer?.maskAsset;
             const maskImage = layer.hasMask && maskAsset
               ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
               : null;
+
+            if (maskImage) {
+              assertLayerAssetFitsTextureLimit(layer, maskImage, compositor.caps.maxTextureSize, 'mask');
+
+              if (maskImage.width !== sourceSize.w || maskImage.height !== sourceSize.h) {
+                throw new Error(`Project mask "${layer.name}" source dimensions do not match its layer.`);
+              }
+            }
 
             loadedLayers.push({
               layer,
@@ -2655,6 +3350,19 @@ export function CanvasView() {
         }
 
         const selectionManifest = project.manifest.document.selection;
+
+        if (selectionManifest) {
+          const selectionLimitError = textureLimitError(
+            selectionManifest,
+            compositor.caps.maxTextureSize,
+            'Project selection mask',
+          );
+
+          if (selectionLimitError) {
+            throw new Error(selectionLimitError);
+          }
+        }
+
         selection = selectionManifest
           ? createSelectionFromMask(
               selectionManifest.width,
@@ -2668,11 +3376,16 @@ export function CanvasView() {
         throw error;
       }
 
+      const createdResourceIds = new Set<string>();
+
       try {
-        compositor.resources.disposeAll();
+        if (!tabTransitionRef.current) {
+          compositor.resources.disposeAll();
+        }
 
         for (const loadedLayer of loadedLayers) {
-          compositor.resources.createLayerTexture(loadedLayer.layer.id, loadedLayer.layer.size.w, loadedLayer.layer.size.h);
+          createdResourceIds.add(loadedLayer.layer.id);
+          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
 
           if (loadedLayer.bitmap) {
             compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
@@ -2690,15 +3403,236 @@ export function CanvasView() {
           }
         }
 
-        setLoadedDocument({ ...project.document, selection }, { dirty: false, savedProjectName: file.name });
+        setLoadedDocument(
+          { ...runtimeProject.document, selection },
+          {
+            dirty: runtimeOptions.dirty ?? false,
+            savedProjectName: runtimeOptions.savedProjectName === undefined
+              ? file.name
+              : runtimeOptions.savedProjectName,
+            startContext: runtimeOptions.startContext ?? null,
+          },
+        );
         setViewport(project.viewport);
-        rememberRecentFile(file.name, 'project');
-        showToast('Opened ' + file.name, 'success');
+
+        if (runtimeOptions.rememberRecent !== false) {
+          rememberRecentFile(file.name, 'project');
+        }
+
+        if (runtimeOptions.announce !== false) {
+          showToast('Opened ' + file.name, 'success');
+        }
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
       } finally {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
     [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showToast],
+  );
+
+  const openOpenRaster = useCallback(
+    async (file: File) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const project = await parseOpenRasterFile(file);
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const runtimeProject = remapImportedProjectIds(project.document);
+      const loadedLayers: LoadedProjectLayer[] = [];
+
+      try {
+        for (const layer of runtimeProject.document.layers) {
+          if (layer.type !== 'raster') {
+            continue;
+          }
+
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+          if (!asset) {
+            throw new Error(`OpenRaster layer "${layer.name}" is missing its source asset.`);
+          }
+
+          const bytes = project.files[asset];
+
+          if (!bytes) {
+            throw new Error(`OpenRaster asset "${asset}" is missing.`);
+          }
+
+          const bitmap = await decodeBlobToSrgbBitmap(
+            new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'image/png' }),
+          );
+          const sourceSize = layerSourceSize(layer);
+          assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
+
+          if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
+            bitmap.close();
+            throw new Error(`OpenRaster layer "${layer.name}" source dimensions do not match its pixel asset.`);
+          }
+
+          loadedLayers.push({ layer, bitmap, mask: null });
+        }
+      } catch (error) {
+        closeLoadedProjectLayers(loadedLayers);
+        throw error;
+      }
+
+      const createdResourceIds = new Set<string>();
+
+      try {
+        if (!tabTransitionRef.current) {
+          compositor.resources.disposeAll();
+        }
+
+        for (const loadedLayer of loadedLayers) {
+          createdResourceIds.add(loadedLayer.layer.id);
+          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
+
+          if (loadedLayer.bitmap) {
+            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+          }
+        }
+
+        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null });
+        rememberRecentFile(file.name, 'project');
+        const warningSummary = openRasterWarningSummary(project.warnings);
+        showToast(
+          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+          warningSummary ? 'info' : 'success',
+        );
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      } finally {
+        closeLoadedProjectLayers(loadedLayers);
+      }
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
+  );
+
+  const openPhotoshop = useCallback(
+    async (file: File) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor || !isPhotoshopFileCandidate(file)) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const photoshop = await import('@/lib/project/photoshop');
+
+      if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
+        throw new Error('PSD file exceeds the 512MB browser import limit.');
+      }
+
+      const content = await file.arrayBuffer();
+      const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
+      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const sourceProvenance = await sourceProvenancePromise;
+
+      const sourceDocument: EditorDocument = {
+        ...project.document,
+        layers: project.document.layers.map((layer) => (
+          layer.type === 'raster' ? { ...layer, sourceProvenance } : layer
+        )),
+      };
+      const runtimeProject = remapImportedProjectIds(sourceDocument);
+      const nextDocument = runtimeProject.document;
+
+      for (const layer of nextDocument.layers) {
+        if (layer.type !== 'raster') {
+          continue;
+        }
+
+        const sourceSize = layerSourceSize(layer);
+        const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+        const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+        if (!asset) {
+          throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
+        }
+
+        assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+
+        if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
+          throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+        }
+
+        const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
+        if (mask && (mask.width !== sourceSize.w || mask.height !== sourceSize.h)) {
+          throw new Error(`PSD mask "${layer.name}" source dimensions do not match its layer.`);
+        }
+
+        if (mask) {
+          assertLayerAssetFitsTextureLimit(layer, mask, compositor.caps.maxTextureSize, 'mask');
+        }
+      }
+
+      if (!tabTransitionRef.current) {
+        compositor.resources.disposeAll();
+      }
+
+      const createdResourceIds = new Set<string>();
+
+      try {
+        for (const layer of nextDocument.layers) {
+          if (layer.type !== 'raster') {
+            continue;
+          }
+
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+          if (!asset) {
+            continue;
+          }
+
+          createdResourceIds.add(layer.id);
+          compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
+          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
+          if (mask) {
+            compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, mask.data);
+          }
+        }
+
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null });
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      }
+      rememberRecentFile(file.name, 'project');
+      const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
+      showToast(
+        warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+        warningSummary ? 'info' : 'success',
+      );
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
   );
 
   const createNewDocument = useCallback(
@@ -2745,7 +3679,9 @@ export function CanvasView() {
             ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor))
             : [0, 0, 0, 0] as const;
 
-      compositor.resources.disposeAll();
+      if (!tabTransitionRef.current) {
+        compositor.resources.disposeAll();
+      }
       compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
       compositor.clearLayer(layer.id, fillColor);
       setLoadedDocument(nextDocument, {
@@ -2771,7 +3707,9 @@ export function CanvasView() {
       return false;
     }
 
-    compositor.resources.disposeAll();
+    if (!tabTransitionRef.current) {
+      compositor.resources.disposeAll();
+    }
     const nextDocument = await createSampleDocument(compositor.resources, (layerId, source) => {
       compositor.uploadImageToLayer(layerId, source);
     });
@@ -2780,8 +3718,304 @@ export function CanvasView() {
     return true;
   }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
 
+  const syncLiveDocumentTab = useCallback((tabId: string) => {
+    const session = useEditorStore.getState().captureDocumentSession();
+    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!currentTab) return;
+
+    const nextTab = session.document
+      ? {
+          ...currentTab,
+          title: documentTabTitle(session.document.name, session.savedProjectName),
+          kind: 'document' as const,
+          dirty: session.dirty,
+          memoryBytes: estimateDocumentSessionBytes(session),
+          session,
+        }
+      : createEmptyDocumentTab(tabId);
+    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
+  }, [commitDocumentTabState]);
+
+  const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
+    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!currentTab) throw new Error('The current document tab is no longer available.');
+
+    const session = useEditorStore.getState().captureDocumentSession();
+
+    if (!session.document) {
+      const empty = createEmptyDocumentTab(tabId);
+      commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? empty : tab), tabId);
+      return empty;
+    }
+
+    const memoryBytes = estimateDocumentSessionBytes(session);
+    const capacityError = documentTabSessionCapacityError(documentTabsRef.current, memoryBytes, tabId);
+
+    if (capacityError) throw new Error(capacityError);
+
+    const captured: DocumentTabSession = {
+      ...currentTab,
+      title: documentTabTitle(session.document.name, session.savedProjectName),
+      kind: 'document',
+      dirty: session.dirty,
+      memoryBytes,
+      session,
+    };
+    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? captured : tab), tabId);
+    return captured;
+  }, [commitDocumentTabState]);
+
+  const restoreLiveDocumentTab = useCallback((tab: DocumentTabSession) => {
+    if (!tab.session) {
+      setDocument(null);
+      return;
+    }
+
+    useEditorStore.getState().restoreDocumentSession(tab.session);
+    compositorRef.current?.invalidate();
+    dirtyRef.current = true;
+  }, [setDocument]);
+
+  const runAsNewDocumentTab = useCallback(async (
+    suggestedTitle: string,
+    operation: () => Promise<unknown>,
+  ): Promise<boolean> => {
+    if (tabOperationBusyRef.current) {
+      showToast('Another document tab is still loading.', 'info');
+      return false;
+    }
+
+    const previousTabId = activeDocumentTabIdRef.current;
+    const previousTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
+    const documentBefore = useEditorStore.getState().document;
+    const reuseEmptyTab = !documentBefore && previousTab?.kind === 'empty';
+
+    if (!previousTab) {
+      showToast('The current document tab is unavailable.', 'error');
+      return false;
+    }
+
+    if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
+      showToast(documentTabLimitMessage(), 'error');
+      return false;
+    }
+
+    tabOperationBusyRef.current = true;
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+    let nextTabId = previousTabId;
+    let addedTab = false;
+
+    try {
+      if (documentBefore) {
+        captureLiveDocumentTab(previousTabId);
+      }
+
+      if (reuseEmptyTab) {
+        const pendingTab = { ...createEmptyDocumentTab(previousTabId), title: suggestedTitle || 'Untitled' };
+        commitDocumentTabState(
+          documentTabsRef.current.map((tab) => tab.id === previousTabId ? pendingTab : tab),
+          previousTabId,
+        );
+      } else {
+        nextTabId = createId('document-tab');
+        addedTab = true;
+        commitDocumentTabState(
+          [...documentTabsRef.current, { ...createEmptyDocumentTab(nextTabId), title: suggestedTitle || 'Untitled' }],
+          nextTabId,
+        );
+      }
+
+      await operation();
+      const documentAfter = useEditorStore.getState().document;
+
+      if (!documentAfter || documentAfter === documentBefore) {
+        throw new Error('The new document was not created or opened.');
+      }
+
+      captureLiveDocumentTab(nextTabId);
+      return true;
+    } catch (error) {
+      if (addedTab) {
+        const failedSession = useEditorStore.getState().captureDocumentSession();
+        const previousLiveTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
+        if (failedSession.document && failedSession.document !== documentBefore) {
+          useEditorStore.getState().disposeDocumentSession(failedSession);
+        }
+        commitDocumentTabState(
+          documentTabsRef.current.filter((tab) => tab.id !== nextTabId),
+          previousTabId,
+        );
+
+        if (previousLiveTab) restoreLiveDocumentTab(previousLiveTab);
+      } else if (!documentBefore) {
+        compositorRef.current?.resources.disposeAll();
+        setDocument(null);
+        commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
+      }
+
+      showToast(error instanceof Error ? error.message : 'The document tab could not be opened.', 'error');
+      return false;
+    } finally {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      setDocumentTabsBusy(false);
+    }
+  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, showToast]);
+
+  const openImageInDocumentTab = useCallback(async (
+    file: File,
+    mode: FilePickerMode = 'open',
+    options: OpenImageFileOptions = {},
+  ) => {
+    if (mode === 'place') {
+      await openImage(file, mode, options);
+      return;
+    }
+
+    await runAsNewDocumentTab(file.name.replace(/\.[^.]+$/, '') || 'Image', async () => {
+      await openImage(file, 'open', { ...options, confirmDiscard: false });
+    });
+  }, [openImage, runAsNewDocumentTab]);
+
+  const openProjectInDocumentTab = useCallback(async (file: File) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async () => {
+      await openProject(file);
+    });
+  }, [openProject, runAsNewDocumentTab]);
+
+  const openOpenRasterInDocumentTab = useCallback(async (file: File) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async () => {
+      await openOpenRaster(file);
+    });
+  }, [openOpenRaster, runAsNewDocumentTab]);
+
+  const openPhotoshopInDocumentTab = useCallback(async (file: File) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async () => {
+      await openPhotoshop(file);
+    });
+  }, [openPhotoshop, runAsNewDocumentTab]);
+
+  const createNewDocumentInTab = useCallback(async (request: NewDocumentRequest) => {
+    await runAsNewDocumentTab('Untitled', async () => {
+      await createNewDocument(request);
+    });
+  }, [createNewDocument, runAsNewDocumentTab]);
+
+  const createSampleInTab = useCallback(async (): Promise<boolean> => (
+    runAsNewDocumentTab('Layered sample', async () => {
+      await createSample();
+    })
+  ), [createSample, runAsNewDocumentTab]);
+
+  const switchDocumentTab = useCallback(async (targetTabId: string) => {
+    const currentTabId = activeDocumentTabIdRef.current;
+
+    if (targetTabId === currentTabId || tabOperationBusyRef.current) {
+      return;
+    }
+
+    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetTabId);
+
+    if (!targetTab) {
+      showToast('That document tab is no longer open.', 'error');
+      return;
+    }
+
+    tabOperationBusyRef.current = true;
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+
+    try {
+      captureLiveDocumentTab(currentTabId);
+      commitDocumentTabState(documentTabsRef.current, targetTabId);
+      restoreLiveDocumentTab(targetTab);
+      syncLiveDocumentTab(targetTabId);
+      showToast(`Switched to ${targetTab.title}`, 'info');
+    } catch (error) {
+      const currentTab = documentTabsRef.current.find((tab) => tab.id === currentTabId);
+      commitDocumentTabState(documentTabsRef.current, currentTabId);
+
+      if (currentTab) restoreLiveDocumentTab(currentTab);
+
+      showToast(error instanceof Error ? error.message : 'The document tab could not be switched.', 'error');
+    } finally {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      setDocumentTabsBusy(false);
+    }
+  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, showToast, syncLiveDocumentTab]);
+
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<boolean> => {
+    if (!tab.dirty) {
+      return true;
+    }
+
+    return window.confirm(`“${tab.title}” has unsaved changes. Close this tab and discard those changes?`);
+  }, []);
+
+  const closeDocumentTab = useCallback(async (tabId: string) => {
+    if (tabOperationBusyRef.current) {
+      return;
+    }
+
+    const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!closingTab || !(await confirmCloseDocumentTab(closingTab))) {
+      return;
+    }
+
+    if (tabId !== activeDocumentTabIdRef.current) {
+      if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
+      void clearRecoverySession(tabId);
+      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId));
+      return;
+    }
+
+    const targetId = nextDocumentTabIdAfterClose(documentTabsRef.current, tabId);
+
+    if (!targetId) {
+      const live = useEditorStore.getState().captureDocumentSession();
+      useEditorStore.getState().disposeDocumentSession(live);
+      setDocument(null);
+      const emptyTab = createEmptyDocumentTab(createId('document-tab'));
+      void clearRecoverySession(tabId);
+      commitDocumentTabState([emptyTab], emptyTab.id);
+      return;
+    }
+
+    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetId);
+
+    if (!targetTab) {
+      return;
+    }
+
+    tabOperationBusyRef.current = true;
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+
+    try {
+      const live = useEditorStore.getState().captureDocumentSession();
+      commitDocumentTabState(documentTabsRef.current, targetId);
+      restoreLiveDocumentTab(targetTab);
+      useEditorStore.getState().disposeDocumentSession(live);
+      void clearRecoverySession(tabId);
+      syncLiveDocumentTab(targetId);
+      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
+    } catch (error) {
+      commitDocumentTabState(documentTabsRef.current, tabId);
+      showToast(error instanceof Error ? error.message : 'The document tab could not be closed.', 'error');
+    } finally {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      setDocumentTabsBusy(false);
+    }
+  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, showToast, syncLiveDocumentTab]);
+
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
-    const opened = await createSample();
+    const opened = await createSampleInTab();
 
     if (!opened) {
       return;
@@ -2792,7 +4026,7 @@ export function CanvasView() {
       state.togglePanels();
     }
     state.focusPanel(item.targetPanel);
-  }, [createSample]);
+  }, [createSampleInTab]);
 
   const openFilePicker = useCallback(async () => {
     filePickerModeRef.current = 'open';
@@ -2806,7 +4040,9 @@ export function CanvasView() {
 
   const saveProject = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
+    const savingTabId = activeDocumentTabIdRef.current;
+    const savingSession = useEditorStore.getState().captureDocumentSession();
+    const currentDocument = savingSession.document;
 
     if (!compositor || !currentDocument) {
       return;
@@ -2815,80 +4051,380 @@ export function CanvasView() {
     try {
       const archive = await createGimpshopArchive({
         document: currentDocument,
-        viewport: useEditorStore.getState().viewport,
+        viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
       });
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
-        : useEditorStore.getState().savedProjectName ?? projectDownloadName(currentDocument);
+        : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
       downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
-      markDocumentSaved(fileName);
       rememberRecentFile(fileName, 'project');
-      // The work is now on disk; drop the crash-recovery copy (autosave resumes on the next edit).
-      void clearRecoverySession();
-      showToast(`Saved ${fileName}`, 'success');
+      const activeNow = activeDocumentTabIdRef.current === savingTabId;
+      const latestSession = activeNow
+        ? useEditorStore.getState().captureDocumentSession()
+        : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
+      const savedCurrentRevision = latestSession?.document?.id === currentDocument.id
+        && latestSession.document.revision === currentDocument.revision;
+
+      if (latestSession?.document && savedCurrentRevision) {
+        if (activeNow) {
+          markDocumentSaved(fileName);
+          syncLiveDocumentTab(savingTabId);
+        } else {
+          const savedSession = { ...latestSession, dirty: false, savedProjectName: fileName };
+          const savedTab = documentTabsRef.current.find((tab) => tab.id === savingTabId);
+
+          if (savedTab) {
+            commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === savingTabId ? {
+              ...savedTab,
+              dirty: false,
+              title: documentTabTitle(savedSession.document?.name, fileName),
+              session: savedSession,
+            } : tab));
+          }
+        }
+
+        void clearRecoverySession(savingTabId);
+        showToast(`Saved ${fileName}`, 'success');
+      } else {
+        showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Save failed.', 'error');
     }
-  }, [markDocumentSaved, rememberRecentFile, showToast]);
+  }, [commitDocumentTabState, markDocumentSaved, rememberRecentFile, showToast, syncLiveDocumentTab]);
 
-  // Crash-recovery autosave: serialize the dirty document to IndexedDB, debounced
-  // on edit activity. Re-armed by each document revision so it fires ~2.5s after
-  // the user pauses, not on every stroke.
-  const autosaveRecovery = useCallback(async () => {
+  const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
 
-    if (!compositor || !currentDocument || compositor.isContextLost()) {
+    if (!compositor || !currentDocument) {
       return;
     }
 
     try {
-      const archive = await createGimpshopArchive({
+      const result = await createOpenRasterArchive({
         document: currentDocument,
-        viewport: useEditorStore.getState().viewport,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      });
+      const fileName = requestedFileName
+        ? requestedFileName.trim().replace(/(?:\.ora)+$/i, '') + '.ora'
+        : openRasterDownloadName(currentDocument);
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      const warningSummary = openRasterWarningSummary(result.warnings);
+      showToast(
+        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
+        warningSummary ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'OpenRaster export failed.', 'error');
+    }
+  }, [rememberRecentFile, showToast]);
+
+  const exportFlattenedOpenRaster = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const result = await createFlattenedOpenRasterArchive({
+        document: currentDocument,
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      });
+      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
+      const defaultBaseName = `${currentDocument.name || 'Untitled'}-flattened`;
+      const fileName = `${sanitizeFileName(requestedBaseName || defaultBaseName)}.ora`;
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      showToast(`Exported ${fileName} · appearance preserved in one raster layer; source editability was intentionally flattened`, 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Flattened OpenRaster export failed.', 'error');
+    }
+  }, [rememberRecentFile, showToast]);
+
+  const exportPhotoshop = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const photoshop = await import('@/lib/project/photoshop');
+      const result = photoshop.createPhotoshopDocument({
+        document: currentDocument,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
       });
-      await saveRecoverySession(archive, {
-        name: currentDocument.name,
-        width: currentDocument.width,
-        height: currentDocument.height,
-        layerCount: currentDocument.layers.length,
-        savedAt: Date.now(),
+      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
+      const fileName = photoshop.photoshopDownloadName({
+        name: requestedBaseName || currentDocument.name,
       });
-    } catch {
-      /* recovery autosave is best-effort; never interrupt editing */
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.data)], { type: photoshop.PHOTOSHOP_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      const warningSummary = photoshop.photoshopWarningSummary(result.warnings);
+      showToast(
+        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
+        warningSummary ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Photoshop export failed.', 'error');
     }
-  }, []);
+  }, [rememberRecentFile, showToast]);
 
-  const restoreSession = useCallback(
-    async (session: StoredSession) => {
-      setRecoverySession(null);
-      const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
-      const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
+  // Crash recovery is intentionally separate from ordinary live tab switching.
+  // Every dirty tab gets one structured metadata record plus fingerprinted
+  // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
+  // a last-resort 8-bit checkpoint, not the transport used by tab switches.
+  const autosaveRecovery = useCallback(async () => {
+    const compositor = compositorRef.current;
+
+    if (!compositor || compositor.isContextLost()) {
+      return;
+    }
+
+    syncLiveDocumentTab(activeDocumentTabIdRef.current);
+
+    const signatureBeforeCapture = resourceCheckpointSignature(documentTabsRef.current);
+
+    try {
+      const snapshot = compositor.captureResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
+
+      if (signatureBeforeCapture === resourceCheckpointSignature(documentTabsRef.current)) {
+        resourceCheckpointRef.current = {
+          capturedAt: Date.now(),
+          signature: signatureBeforeCapture,
+          snapshot,
+        };
+      }
+    } catch {
+      // Release a stale checkpoint rather than implying an oversized or changed
+      // resource map can be restored exactly.
+      resourceCheckpointRef.current = null;
+    }
+
+    for (const tab of documentTabsRef.current) {
+      const session = tab.session;
+
+      if (!session?.document || !session.dirty) {
+        void clearRecoverySession(tab.id);
+        continue;
+      }
 
       try {
-        await openProject(file);
-        showToast('Restored your previous session', 'success');
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Could not restore the session.', 'error');
-      } finally {
-        void clearRecoverySession();
+        const result = await saveTiledRecoverySession({
+          document: session.document,
+          isCurrent: () => {
+            const latest = tab.id === activeDocumentTabIdRef.current
+              ? useEditorStore.getState().captureDocumentSession()
+              : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
+            return latest?.dirty === true && latest.document === session.document;
+          },
+          tabId: tab.id,
+          viewport: session.viewport,
+          readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+          readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        });
+
+        if (result.status === 'superseded') {
+          const latest = tab.id === activeDocumentTabIdRef.current
+            ? useEditorStore.getState().captureDocumentSession()
+            : documentTabsRef.current.find((candidate) => candidate.id === tab.id)?.session ?? null;
+
+          if (!latest?.dirty) {
+            void clearRecoverySession(tab.id);
+          }
+        }
+      } catch {
+        /* best-effort per tab; one failure must not block the other dirty tabs */
       }
-    },
-    [openProject, showToast],
-  );
+    }
+  }, [syncLiveDocumentTab]);
 
-  const discardRecoverySession = useCallback(() => {
-    setRecoverySession(null);
-    void clearRecoverySession();
-  }, []);
+  const restoreTiledSession = useCallback(async (session: StoredTiledSession) => {
+    const compositor = compositorRef.current;
 
-  // Re-arm the debounced autosave on every document revision while dirty.
+    if (!compositor) {
+      throw new Error('The WebGL compositor is unavailable for tiled recovery.');
+    }
+
+    const storedSelection = session.document.selection;
+    let selection: Selection | null = null;
+
+    if (storedSelection) {
+      if (!session.selectionResource) {
+        throw new Error('The recovery checkpoint is missing its selection tile manifest.');
+      }
+
+      const pixels = await loadTiledRecoveryPixels(session, session.selectionResource);
+
+      if (!pixels) {
+        throw new Error('The recovery selection tiles are incomplete.');
+      }
+
+      selection = createSelectionFromMask(
+        storedSelection.width,
+        storedSelection.height,
+        recoveryRgbaToMask(pixels.data, pixels.width, pixels.height),
+        storedSelection.feather,
+      );
+    }
+
+    const sourceDocument: EditorDocument = {
+      ...session.document,
+      selection,
+    };
+    assertDocumentFitsTextureLimit(sourceDocument, compositor.caps.maxTextureSize);
+    const runtimeProject = remapImportedProjectIds(sourceDocument);
+    const referencesByLayerId = new Map(session.layerResources.map((references) => [references.layerId, references]));
+    const loadedResources: Array<{
+      layer: Layer;
+      mask: Float32Array | null;
+      source: Uint8Array | null;
+    }> = [];
+
+    for (const layer of runtimeProject.document.layers) {
+      const storedLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+      const references = storedLayerId ? referencesByLayerId.get(storedLayerId) : null;
+      const sourceSize = layerSourceSize(layer);
+      let source: Uint8Array | null = null;
+      let mask: Float32Array | null = null;
+
+      if (layer.type === 'raster') {
+        if (!references?.source) {
+          throw new Error(`The recovery checkpoint is missing pixels for layer "${layer.name}".`);
+        }
+
+        const pixels = await loadTiledRecoveryPixels(session, references.source);
+
+        if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+          throw new Error(`The recovery tiles for layer "${layer.name}" are incomplete.`);
+        }
+
+        source = pixels.data;
+      }
+
+      if (layer.hasMask) {
+        if (!references?.mask) {
+          throw new Error(`The recovery checkpoint is missing the mask for layer "${layer.name}".`);
+        }
+
+        const pixels = await loadTiledRecoveryPixels(session, references.mask);
+
+        if (!pixels || pixels.width !== sourceSize.w || pixels.height !== sourceSize.h) {
+          throw new Error(`The recovery mask tiles for layer "${layer.name}" are incomplete.`);
+        }
+
+        mask = recoveryRgbaToMask(pixels.data, pixels.width, pixels.height);
+      }
+
+      if (source || mask) {
+        loadedResources.push({ layer, mask, source });
+      }
+    }
+
+    const createdResourceIds: string[] = [];
+
+    try {
+      for (const loaded of loadedResources) {
+        const sourceSize = layerSourceSize(loaded.layer);
+
+        createdResourceIds.push(loaded.layer.id);
+
+        if (loaded.source) {
+          compositor.uploadPixelsToLayer(loaded.layer.id, sourceSize.w, sourceSize.h, loaded.source);
+        } else if (loaded.mask) {
+          compositor.resources.ensureLayerSourceTexture(loaded.layer);
+        }
+
+        if (loaded.mask) {
+          compositor.resources.uploadMaskData(
+            loaded.layer.id,
+            sourceSize.w,
+            sourceSize.h,
+            loaded.mask,
+          );
+        }
+      }
+
+      compositor.resources.updateSelectionTexture(
+        runtimeProject.document.width,
+        runtimeProject.document.height,
+        runtimeProject.document.selection?.data ?? null,
+      );
+      setLoadedDocument(runtimeProject.document, { dirty: true, savedProjectName: null });
+      setViewport(session.viewport);
+      compositor.invalidate();
+    } catch (error) {
+      for (const resourceId of createdResourceIds) {
+        compositor.disposeLayerResource(resourceId);
+      }
+
+      throw error;
+    }
+  }, [setLoadedDocument, setViewport]);
+
+  const restoreSessions = useCallback(async (sessions: StoredSession[]) => {
+    setRecoverySessions([]);
+    let restored = 0;
+
+    for (const session of sessions) {
+      const opened = await runAsNewDocumentTab(session.name, async () => {
+        if (isTiledRecoverySession(session)) {
+          await restoreTiledSession(session);
+        } else {
+          const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
+          const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
+          await openProject(file, {
+            announce: false,
+            dirty: true,
+            rememberRecent: false,
+            savedProjectName: null,
+          });
+        }
+      });
+
+      if (opened) {
+        restored += 1;
+        void clearRecoverySession(session.tabId ?? 'current');
+      }
+    }
+
+    showToast(
+      restored > 0
+        ? `Recovered ${restored.toString()} dirty ${restored === 1 ? 'tab' : 'tabs'} from 8-bit crash checkpoints. Undo history is unavailable and float precision may have been reduced.`
+        : 'No recovery tabs could be restored.',
+      restored > 0 ? 'info' : 'error',
+    );
+  }, [openProject, restoreTiledSession, runAsNewDocumentTab, showToast]);
+
+  const discardRecoverySessions = useCallback(() => {
+    const sessions = recoverySessions;
+    setRecoverySessions([]);
+    for (const session of sessions) void clearRecoverySession(session.tabId ?? 'current');
+  }, [recoverySessions]);
+
+  // Re-arm the debounced snapshot on every document revision. IndexedDB writes
+  // remain dirty-only inside autosaveRecovery.
   useEffect(() => {
-    if (!document || !dirty) {
+    if (!document) {
       return;
     }
 
@@ -2897,9 +4433,9 @@ export function CanvasView() {
     }, 2500);
 
     return () => window.clearTimeout(timer);
-  }, [document, dirty, autosaveRecovery]);
+  }, [document, dirty, history, autosaveRecovery]);
 
-  // On first load with no open document, offer to restore the last autosaved session.
+  // On first load with no open document, offer every retained dirty tab.
   useEffect(() => {
     if (recoveryCheckedRef.current) {
       return;
@@ -2911,25 +4447,27 @@ export function CanvasView() {
       return;
     }
 
-    void loadRecoverySession().then((session) => {
-      if (session && !useEditorStore.getState().document) {
-        setRecoverySession(session);
+    void loadRecoverySessions().then((sessions) => {
+      if (sessions.length > 0 && !useEditorStore.getState().document) {
+        setRecoverySessions(sessions);
       }
     });
   }, []);
 
   const exportComposite = useCallback(
-    async ({ fileName: requestedFileName, format, quality, scale, background }: ExportRequest) => {
+    async ({ fileName: requestedFileName, format, quality, scale, background, scope = 'document' }: ExportRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
       if (!compositor || !currentDocument) {
-        return;
+        const failure = new Error('The canvas export engine is still starting. Try again in a moment.');
+        showToast(failure.message, 'error');
+        throw failure;
       }
 
       try {
-        checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Export image');
-        const pixels = compositor.readCompositePixelsSrgb(currentDocument);
+        const pixels = scopedExportPixels(compositor, currentDocument, scope);
+        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Export image');
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
         const blob = await encodePixelsToBlob(pixels, { format, quality, matte, scale, flattenAlpha });
@@ -2940,14 +4478,16 @@ export function CanvasView() {
         rememberRecentFile(fileName, 'export');
         showToast(`Exported ${fileName}`, 'success');
       } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+        const failure = error instanceof Error ? error : new Error('Export failed.');
+        showToast(failure.message, 'error');
+        throw failure;
       }
     },
     [rememberRecentFile, showToast],
   );
 
   const snapshotComposite = useCallback(
-    async ({ background, maxEdge }: CompositeSnapshotRequest = {}): Promise<CompositeSnapshot | null> => {
+    async ({ background, maxEdge, scope = 'document' }: CompositeSnapshotRequest = {}): Promise<CompositeSnapshot | null> => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
 
@@ -2956,19 +4496,26 @@ export function CanvasView() {
       }
 
       try {
-        checkedRgba8BufferByteLength(currentDocument.width, currentDocument.height, 'Snapshot image');
-        const pixels = compositor.readCompositePixelsSrgb(currentDocument);
-        const largestEdge = Math.max(currentDocument.width, currentDocument.height);
+        const pixels = scopedExportPixels(compositor, currentDocument, scope);
+        checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
+        const largestEdge = Math.max(pixels.width, pixels.height);
         const safeMaxEdge = Math.max(64, Math.floor(maxEdge ?? 768));
         const scale = Math.min(1, safeMaxEdge / largestEdge);
-        const width = Math.max(1, Math.round(currentDocument.width * scale));
-        const height = Math.max(1, Math.round(currentDocument.height * scale));
+        const width = Math.max(1, Math.round(pixels.width * scale));
+        const height = Math.max(1, Math.round(pixels.height * scale));
         const matte: [number, number, number] = background === 'black' ? [0, 0, 0] : [255, 255, 255];
         const flattenAlpha = background === 'white' || background === 'black';
         const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, matte, flattenAlpha });
         const dataUrl = await blobToDataUrl(blob);
 
-        return { blob, dataUrl, height, width };
+        return {
+          blob,
+          dataUrl,
+          height,
+          sourceHeight: pixels.height,
+          sourceWidth: pixels.width,
+          width,
+        };
       } catch {
         return null;
       }
@@ -2977,7 +4524,12 @@ export function CanvasView() {
   );
 
   const quickExportPng = useCallback(async () => {
-    await exportComposite({ format: 'png', quality: 1 });
+    try {
+      await exportComposite({ format: 'png', quality: 1 });
+    } catch {
+      // exportComposite already reports the failure. Menu-triggered quick
+      // export has no dialog that needs a rejection to remain open.
+    }
   }, [exportComposite]);
 
   const copyCompositeToClipboard = useCallback(async () => {
@@ -3065,17 +4617,18 @@ export function CanvasView() {
 
       const backupId = createId('cut-backup');
       const finalId = createId('cut-final');
+      const sourceSize = layerSourceSize(layer);
       resourceBridge.copyLayer(layer.id, backupId);
       resourceBridge.applyCoverage(
         layer.id,
         'layer',
-        layer.size.w,
-        layer.size.h,
+        sourceSize.w,
+        sourceSize.h,
         eraseCoverageForTarget({
           layer,
           kind: 'layer',
-          width: layer.size.w,
-          height: layer.size.h,
+          width: sourceSize.w,
+          height: sourceSize.h,
           offset: layer.offset,
         }, currentDocument.selection),
         [0, 0, 0, 0],
@@ -3089,7 +4642,7 @@ export function CanvasView() {
         () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
         () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
         [finalId, backupId],
-        layer.size.w * layer.size.h * 8 * 2,
+        sourceSize.w * sourceSize.h * 8 * 2,
       );
       showToast('Cut pixels to clipboard', 'success');
     } catch (error) {
@@ -3228,7 +4781,7 @@ export function CanvasView() {
         const backupId = createId('fill-backup');
         const finalId = createId('fill-final');
         resourceBridge.copyLayer(layer.id, backupId);
-        compositor.uploadPixelsToLayer(layer.id, layer.size.w, layer.size.h, result.output);
+        compositor.uploadPixelsToLayer(layer.id, sourcePixels.width, sourcePixels.height, result.output);
         dirtyRef.current = true;
         resourceBridge.copyLayer(layer.id, finalId);
         commitCompletedResourceCommand(
@@ -3236,7 +4789,7 @@ export function CanvasView() {
           () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
           () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
           [finalId, backupId],
-          layer.size.w * layer.size.h * 8 * 2,
+          sourcePixels.width * sourcePixels.height * 8 * 2,
         );
         showToast(messages.success, 'success');
       });
@@ -3319,7 +4872,7 @@ export function CanvasView() {
           () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
           () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
           [finalId, backupId],
-          layer.size.w * layer.size.h * 8 * 2,
+          sourcePixels.width * sourcePixels.height * 8 * 2,
         );
         showToast(successMsg, 'success');
       });
@@ -3581,7 +5134,7 @@ export function CanvasView() {
       () => useEditorStore.getState().resourceBridge?.restoreLayer(finalId, layer.id),
       () => useEditorStore.getState().resourceBridge?.restoreLayer(backupId, layer.id),
       [finalId, backupId],
-      layer.size.w * layer.size.h * 8 * 2,
+      targetPixels.width * targetPixels.height * 8 * 2,
     );
     showToast(`Matched colour to ${reference.name}`, 'success');
     return canvasActionApplied('Match color', revisionBefore);
@@ -3596,11 +5149,11 @@ export function CanvasView() {
         return;
       }
 
-      await openImage(file, useEditorStore.getState().document ? 'place' : 'open');
+      await openImageInDocumentTab(file, useEditorStore.getState().document ? 'place' : 'open');
     } catch (error) {
       showToast(error instanceof Error ? error.message : 'Paste from clipboard failed.', 'error');
     }
-  }, [openImage, showToast]);
+  }, [openImageInDocumentTab, showToast]);
 
   const resizeCanvasAction = useCallback(
     ({ width, height, anchor }: SizeRequest) => {
@@ -3668,33 +5221,54 @@ export function CanvasView() {
       }
 
       const resample = () => {
+        const currentBridge = useEditorStore.getState().resourceBridge;
+
+        if (!currentBridge) {
+          return;
+        }
+
         for (const entry of backups) {
-          const nextWidth = Math.max(1, Math.round(entry.layer.size.w * scaleX));
-          const nextHeight = Math.max(1, Math.round(entry.layer.size.h * scaleY));
-          bridge.resampleDrawable(entry.layer.id, 'layer', { x: 0, y: 0, w: entry.layer.size.w, h: entry.layer.size.h }, nextWidth, nextHeight);
+          const sourceSize = layerSourceSize(entry.layer);
+          const nextWidth = Math.max(1, Math.round(sourceSize.w * scaleX));
+          const nextHeight = Math.max(1, Math.round(sourceSize.h * scaleY));
+          currentBridge.resampleDrawable(entry.layer.id, 'layer', { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, nextWidth, nextHeight);
 
           if (entry.layer.hasMask) {
-            bridge.resampleDrawable(entry.layer.id, 'mask', { x: 0, y: 0, w: entry.layer.size.w, h: entry.layer.size.h }, nextWidth, nextHeight);
+            currentBridge.resampleDrawable(entry.layer.id, 'mask', { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, nextWidth, nextHeight);
           }
         }
       };
       const restore = () => {
+        const currentBridge = useEditorStore.getState().resourceBridge;
+
+        if (!currentBridge) {
+          return;
+        }
+
         for (const entry of backups) {
-          bridge.replaceLayer(entry.layerBackup, entry.layer.id);
+          currentBridge.replaceLayer(entry.layerBackup, entry.layer.id);
 
           if (entry.maskBackup) {
-            bridge.replaceMask(entry.maskBackup, entry.layer.id);
+            currentBridge.replaceMask(entry.maskBackup, entry.layer.id);
           }
         }
       };
 
       resample();
 
-      const afterLayers = currentDocument.layers.map((layer) => ({
-        ...layer,
-        offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
-        size: { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) },
-      }));
+      const afterLayers = currentDocument.layers.map((layer) => {
+        const size = { w: Math.max(1, Math.round(layer.size.w * scaleX)), h: Math.max(1, Math.round(layer.size.h * scaleY)) };
+        const source = layerSourceSize(layer);
+
+        return {
+          ...layer,
+          offset: { x: Math.round(layer.offset.x * scaleX), y: Math.round(layer.offset.y * scaleY) },
+          sourceSize: layer.type === 'raster'
+            ? { w: Math.max(1, Math.round(source.w * scaleX)), h: Math.max(1, Math.round(source.h * scaleY)) }
+            : { ...size },
+          size,
+        };
+      });
       const after = {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
         width: safeWidth,
@@ -3709,7 +5283,10 @@ export function CanvasView() {
 
       const scaleBackupIds = backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]);
       const scaleBackupBytes = backups.reduce(
-        (sum, entry) => sum + entry.layer.size.w * entry.layer.size.h * 8 * (entry.maskBackup ? 2 : 1),
+        (sum, entry) => {
+          const sourceSize = layerSourceSize(entry.layer);
+          return sum + sourceSize.w * sourceSize.h * 8 * (entry.maskBackup ? 2 : 1);
+        },
         0,
       );
       commitCompletedDocumentResourceCommand('Scale image', currentDocument, after, resample, restore, scaleBackupIds, scaleBackupBytes);
@@ -3784,8 +5361,8 @@ export function CanvasView() {
           'Content-aware scale',
           currentDocument,
           after,
-          () => compositor.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
-          () => compositor.invalidate(),
+          () => compositorRef.current?.uploadPixelsToLayer(layer.id, safeWidth, safeHeight, pixels),
+          () => compositorRef.current?.invalidate(),
         );
         showToast(`Content-aware scaled to ${safeWidth} x ${safeHeight}px`, 'success');
       });
@@ -3871,8 +5448,8 @@ export function CanvasView() {
       'Flatten image',
       currentDocument,
       after,
-      () => compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositor.invalidate(),
+      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+      () => compositorRef.current?.invalidate(),
     );
     showToast('Image flattened', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -3909,8 +5486,8 @@ export function CanvasView() {
       'Stamp visible',
       currentDocument,
       after,
-      () => compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
-      () => compositor.invalidate(),
+      () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+      () => compositorRef.current?.invalidate(),
     );
     showToast('Stamped visible composite', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -3964,8 +5541,8 @@ export function CanvasView() {
       'Merge down',
       currentDocument,
       after,
-      () => compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
-      () => compositor.invalidate(),
+      () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
+      () => compositorRef.current?.invalidate(),
     );
     showToast('Merged layer down', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
@@ -3979,29 +5556,66 @@ export function CanvasView() {
             return;
           }
 
-          await openProject(file);
+          await openProjectInDocumentTab(file);
+          return;
+        }
+
+        if (isOpenRasterFile(file)) {
+          if (mode === 'place') {
+            showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
+            return;
+          }
+
+          await openOpenRasterInDocumentTab(file);
+          return;
+        }
+
+        if (isPhotoshopFileCandidate(file)) {
+          if (mode === 'place') {
+            showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
+            return;
+          }
+
+          await openPhotoshopInDocumentTab(file);
           return;
         }
 
         if (isSupportedImageFile(file)) {
-          await openImage(file, mode);
+          await openImageInDocumentTab(file, mode);
         }
       } catch (error) {
         showToast(error instanceof Error ? error.message : `Could not open ${file.name}.`, 'error');
       }
     },
-    [openImage, openProject, showToast],
+    [openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
   );
+
+  const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
+  const activeDocumentTab = documentTabs.find((tab) => tab.id === activeDocumentTabId) ?? null;
+  const canCreateDocumentTab = activeDocumentTab?.kind === 'empty' || hasDocumentTabCapacity(documentTabs);
 
   useEffect(() => {
     setCanvasActions({
+      renderPrecision,
+      documentTabs: documentTabSummaries,
+      activeDocumentTabId,
+      documentTabsBusy,
+      canAddDocumentTab: canCreateDocumentTab,
+      documentTabsMemoryLabel: formatDocumentTabsMemory(documentTabs),
+      switchDocumentTab,
+      closeDocumentTab,
       openFilePicker,
       placeFilePicker,
-      openImageFile: openImage,
-      openProjectFile: openProject,
-      createNewDocument,
-      createSample,
+      openImageFile: openImageInDocumentTab,
+      openProjectFile: openProjectInDocumentTab,
+      openOpenRasterFile: openOpenRasterInDocumentTab,
+      openPhotoshopFile: openPhotoshopInDocumentTab,
+      createNewDocument: createNewDocumentInTab,
+      createSample: createSampleInTab,
       saveProject,
+      exportOpenRaster,
+      exportFlattenedOpenRaster,
+      exportPhotoshop,
       exportComposite,
       snapshotComposite,
       quickExportPng,
@@ -4051,7 +5665,10 @@ export function CanvasView() {
 
     return () => setCanvasActions(null);
   }, [
+    activeDocumentTabId,
     actualSize,
+    canCreateDocumentTab,
+    closeDocumentTab,
     copyCompositeToClipboard,
     contentAwareScale,
     contentAwareFill,
@@ -4081,29 +5698,38 @@ export function CanvasView() {
     matchColorToBelow,
     extractImagePalette,
     cutPixelsToClipboard,
-    createNewDocument,
-    createSample,
+    createNewDocumentInTab,
+    createSampleInTab,
     cropToSelection,
+    documentTabs,
+    documentTabsBusy,
     exportComposite,
+    exportFlattenedOpenRaster,
+    exportOpenRaster,
+    exportPhotoshop,
     fitToWindow,
     flattenImage,
     stampVisible,
     mergeDown,
     openFilePicker,
-    openImage,
-    openProject,
+    openImageInDocumentTab,
+    openOpenRasterInDocumentTab,
+    openPhotoshopInDocumentTab,
+    openProjectInDocumentTab,
     pasteImageFromClipboard,
     placeFilePicker,
     previewLayerBlendMode,
     previewLookPreset,
     previewEffectSolo,
     quickExportPng,
+    renderPrecision,
     resizeCanvasAction,
     saveProject,
     scaleImage,
     setCanvasActions,
     showToast,
     snapshotComposite,
+    switchDocumentTab,
   ]);
 
   useEffect(() => {
@@ -4160,7 +5786,7 @@ export function CanvasView() {
 
       if (fileFromItems) {
         event.preventDefault();
-        void openImage(fileFromItems, useEditorStore.getState().document ? 'place' : 'open');
+        void openImageInDocumentTab(fileFromItems, useEditorStore.getState().document ? 'place' : 'open');
       }
     };
 
@@ -4173,7 +5799,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [openImage]);
+  }, [openImageInDocumentTab]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -4237,11 +5863,12 @@ export function CanvasView() {
     }
 
     const kind = activeEditTarget?.layerId === layer.id && activeEditTarget.kind === 'mask' && layer.hasMask ? 'mask' : 'layer';
+    const sourceSize = layerSourceSize(layer);
     return {
       layer,
       kind,
-      width: layer.size.w,
-      height: layer.size.h,
+      width: sourceSize.w,
+      height: sourceSize.h,
       offset: layer.offset,
     };
   }, [activeEditTarget, document]);
@@ -4311,7 +5938,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
 
       if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
         return false;
@@ -4333,6 +5960,7 @@ export function CanvasView() {
           kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
         },
         document?.selection ?? null,
+        target.layer,
       );
       strokeRef.current = {
         pointerId: event.pointerId,
@@ -4358,7 +5986,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
       extendBrushStroke(
         session.stroke,
         { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
@@ -4429,7 +6057,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
 
       if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
         return false;
@@ -4445,7 +6073,7 @@ export function CanvasView() {
 
       const sourceBufferPoint = toolOptions.cloneSampleMerged
         ? sourcePoint
-        : { x: sourcePoint.x - target.offset.x, y: sourcePoint.y - target.offset.y };
+        : documentToSourcePoint(target.layer, sourcePoint);
 
       if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
         showToast(toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
@@ -4468,15 +6096,24 @@ export function CanvasView() {
           kind: 'brush',
         },
         currentDocument.selection,
+        target.layer,
       );
+      const destinationBufferPoint = toolOptions.cloneSampleMerged ? docPoint : layerPoint;
       const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
         sourceBufferPoint,
-        layerPoint,
+        destinationBufferPoint,
         cloneAlignedOffsetRef.current,
         toolOptions.cloneAligned,
       );
       cloneAlignedOffsetRef.current = nextAlignedOffset;
-      const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset);
+      const sampleSpace = toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
+      const layerGeometry = {
+        offset: { ...target.layer.offset },
+        rotation: target.layer.rotation,
+        size: { ...target.layer.size },
+        sourceSize: { ...target.layer.sourceSize },
+      };
+      const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
       cloneRef.current = {
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -4487,6 +6124,8 @@ export function CanvasView() {
         sourcePixels,
         outputPixels,
         sampleOffset,
+        sampleSpace,
+        layerGeometry,
       };
       applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
       return true;
@@ -4503,7 +6142,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
       extendBrushStroke(
         session.stroke,
         { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
@@ -4518,7 +6157,13 @@ export function CanvasView() {
         document?.selection ?? null,
       );
       restoreTarget(target, session.backupId);
-      session.outputPixels = clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset);
+      session.outputPixels = clonePixelsFromStroke(
+        session.stroke,
+        session.sourcePixels,
+        session.sampleOffset,
+        session.sampleSpace,
+        session.layerGeometry,
+      );
       applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
@@ -4591,7 +6236,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
 
       if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
         return false;
@@ -4644,7 +6289,7 @@ export function CanvasView() {
         return false;
       }
 
-      const layerPoint = { x: docPoint.x - target.offset.x, y: docPoint.y - target.offset.y };
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
       applyLiquifyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
       session.lastLayerPoint = layerPoint;
       useEditorStore
@@ -4697,8 +6342,9 @@ export function CanvasView() {
         return;
       }
 
-      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(docPoint.x - target.offset.x);
-      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(docPoint.y - target.offset.y);
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
 
       if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
         return;
@@ -4757,8 +6403,9 @@ export function CanvasView() {
         return;
       }
 
-      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(docPoint.x - layer.offset.x);
-      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(docPoint.y - layer.offset.y);
+      const layerPoint = documentToSourcePoint(layer, docPoint);
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
 
       if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
         return;
@@ -4811,7 +6458,8 @@ export function CanvasView() {
             return;
           }
 
-          color = samplePixels(pixels, docPoint.x - layer.offset.x, docPoint.y - layer.offset.y, toolOptions.pickerSampleSize);
+          const layerPoint = documentToSourcePoint(layer, docPoint);
+          color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
         }
       } catch (error) {
         showToast(error instanceof Error ? error.message : 'Could not sample that pixel.', 'error');
@@ -4856,8 +6504,8 @@ export function CanvasView() {
       }
 
       const layerLine = {
-        start: { x: line.start.x - target.offset.x, y: line.start.y - target.offset.y },
-        end: { x: line.end.x - target.offset.x, y: line.end.y - target.offset.y },
+        start: documentToSourcePoint(target.layer, line.start),
+        end: documentToSourcePoint(target.layer, line.end),
       };
       const pixels = createGradientPixels(
         target.width,
@@ -4872,8 +6520,10 @@ export function CanvasView() {
           blendSpace: toolOptions.gradientBlendSpace,
           reverse: toolOptions.gradientReverse,
           dither: toolOptions.gradientDither,
+          stops: toolOptions.gradientStops,
         },
         currentDocument.selection,
+        target.layer,
       );
 
       if (!hasVisibleAlpha(pixels)) {
@@ -4906,12 +6556,11 @@ export function CanvasView() {
     ],
   );
 
-	  const commitCrop = useCallback(
-	    (rect: RectShape) => {
-      const bridge = useEditorStore.getState().resourceBridge;
+  const commitCrop = useCallback(
+    (rect: RectShape) => {
       const currentDocument = useEditorStore.getState().document;
 
-      if (!bridge || !currentDocument) {
+      if (!currentDocument) {
         return;
       }
 
@@ -4927,63 +6576,16 @@ export function CanvasView() {
         && Math.abs(crop.y) < 1e-6
         && Math.abs(crop.w - currentDocument.width) < 1e-6
         && Math.abs(crop.h - currentDocument.height) < 1e-6
-        && currentDocument.selection === null
-        && currentDocument.layers.every((layer) => (
-          layer.offset.x === 0
-          && layer.offset.y === 0
-          && layer.size.w === currentDocument.width
-          && layer.size.h === currentDocument.height
-        ));
+        && currentDocument.selection === null;
 
       if (cropIsUnchanged) {
         setInteraction(null);
         return;
       }
 
-      const backups: Array<{ layer: Layer; layerBackup?: string; maskBackup?: string }> = [];
-
-      for (const layer of currentDocument.layers) {
-        if (layer.type !== 'raster') {
-          continue;
-        }
-
-        const layerBackup = createId('crop-layer-backup');
-        bridge.copyLayer(layer.id, layerBackup);
-        const entry: { layer: Layer; layerBackup?: string; maskBackup?: string } = { layer, layerBackup };
-
-        if (layer.hasMask) {
-          const maskBackup = createId('crop-mask-backup');
-          bridge.copyMask(layer.id, maskBackup);
-          entry.maskBackup = maskBackup;
-        }
-
-        backups.push(entry);
-      }
-
-      for (const entry of backups) {
-        bridge.resampleDrawable(
-          entry.layer.id,
-          'layer',
-          { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-          cropWidth,
-          cropHeight,
-        );
-
-        if (entry.layer.hasMask) {
-          bridge.resampleDrawable(
-            entry.layer.id,
-            'mask',
-            { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-            cropWidth,
-            cropHeight,
-          );
-        }
-      }
-
       const afterLayers = currentDocument.layers.map((layer) => ({
         ...layer,
-        size: { w: cropWidth, h: cropHeight },
-        offset: { x: 0, y: 0 },
+        offset: { x: layer.offset.x - crop.x, y: layer.offset.y - crop.y },
       }));
       const after = {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
@@ -4997,56 +6599,19 @@ export function CanvasView() {
         }),
         selection: null,
       };
-      commitCompletedDocumentResourceCommand(
-        'Crop',
-        currentDocument,
-        after,
-        () => {
-          for (const entry of backups) {
-            if (entry.layerBackup) bridge.replaceLayer(entry.layerBackup, entry.layer.id);
-            if (entry.maskBackup) bridge.replaceMask(entry.maskBackup, entry.layer.id);
-          }
-          for (const entry of backups) {
-            bridge.resampleDrawable(
-              entry.layer.id,
-              'layer',
-              { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-              cropWidth,
-              cropHeight,
-            );
-            if (entry.layer.hasMask) {
-              bridge.resampleDrawable(
-                entry.layer.id,
-                'mask',
-                { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-                cropWidth,
-                cropHeight,
-              );
-            }
-          }
-        },
-        () => {
-          for (const entry of backups) {
-            if (entry.layerBackup) bridge.replaceLayer(entry.layerBackup, entry.layer.id);
-            if (entry.maskBackup) bridge.replaceMask(entry.maskBackup, entry.layer.id);
-          }
-        },
-        backups.flatMap((entry) => [entry.layerBackup, entry.maskBackup].filter(Boolean) as string[]),
-        backups.reduce((sum, entry) => sum + entry.layer.size.w * entry.layer.size.h * 8 * (entry.maskBackup ? 2 : 1), 0),
-      );
+      commitDocumentChange('Crop', currentDocument, after);
       setInteraction(null);
     },
-	    [commitCompletedDocumentResourceCommand],
-	  );
-	  commitCropRef.current = commitCrop;
+    [commitDocumentChange],
+  );
+  commitCropRef.current = commitCrop;
 
-	  const commitTransform = useCallback(
+  const commitTransform = useCallback(
     (rect: RectShape) => {
-      const bridge = useEditorStore.getState().resourceBridge;
       const currentDocument = useEditorStore.getState().document;
       const layer = activeRasterLayer(currentDocument);
 
-      if (!bridge || !currentDocument || !layer || !rectHasArea(rect)) {
+      if (!currentDocument || !layer || !rectHasArea(rect)) {
         return;
       }
 
@@ -5065,47 +6630,15 @@ export function CanvasView() {
         return;
       }
 
-      const layerBackup = createId('transform-layer-backup');
-      const maskBackup = layer.hasMask ? createId('transform-mask-backup') : null;
-      bridge.copyLayer(layer.id, layerBackup);
-
-      if (maskBackup) {
-        bridge.copyMask(layer.id, maskBackup);
-      }
-
-      bridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
-
-      if (layer.hasMask) {
-        bridge.resampleDrawable(layer.id, 'mask', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
-      }
-
       const after = updateLayer(currentDocument, layer.id, (current) => ({
         ...current,
         offset: { x: nextX, y: nextY },
         size: { w: nextWidth, h: nextHeight },
       }));
-      commitCompletedDocumentResourceCommand(
-        'Free transform',
-        currentDocument,
-        after,
-        () => {
-          bridge.replaceLayer(layerBackup, layer.id);
-          if (maskBackup) bridge.replaceMask(maskBackup, layer.id);
-          bridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
-          if (layer.hasMask) {
-            bridge.resampleDrawable(layer.id, 'mask', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
-          }
-        },
-        () => {
-          bridge.replaceLayer(layerBackup, layer.id);
-          if (maskBackup) bridge.replaceMask(maskBackup, layer.id);
-        },
-        maskBackup ? [layerBackup, maskBackup] : [layerBackup],
-        layer.size.w * layer.size.h * 8 * (maskBackup ? 2 : 1),
-      );
+      commitDocumentChange('Free transform', currentDocument, after);
       setInteraction(null);
     },
-    [commitCompletedDocumentResourceCommand],
+    [commitDocumentChange],
   );
 
   const commitRotation = useCallback(
@@ -5145,14 +6678,149 @@ export function CanvasView() {
     setSelectedGuideId(guideId);
   };
 
+  const cancelActiveMutationForTouchGesture = () => {
+    const bridge = useEditorStore.getState().resourceBridge;
+    const stroke = strokeRef.current;
+    const clone = cloneRef.current;
+    const liquify = liquifyRef.current;
+    const move = moveRef.current;
+
+    if (stroke) {
+      if (stroke.targetKind === 'mask') {
+        bridge?.restoreMask(stroke.backupId, stroke.layerId);
+      } else {
+        bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+      }
+      bridge?.disposeBackup(stroke.backupId);
+      strokeRef.current = null;
+    }
+
+    if (clone) {
+      bridge?.restoreLayer(clone.backupId, clone.layerId);
+      bridge?.disposeBackup(clone.backupId);
+      cloneRef.current = null;
+    }
+
+    if (liquify) {
+      bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+      bridge?.disposeBackup(liquify.backupId);
+      liquifyRef.current = null;
+    }
+
+    if (move) {
+      previewDocument(move.before);
+      moveRef.current = null;
+    }
+
+    if (interaction?.type === 'transform') {
+      previewDocument(interaction.before);
+    }
+
+    guideDragRef.current = null;
+    setGuideDraft(null);
+    setInteraction(null);
+    panRef.current = null;
+    setIsPanning(false);
+    dirtyRef.current = true;
+  };
+
+  const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!document) {
+      return;
+    }
+
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+
+    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+      return;
+    }
+
+    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
+
+    if (layerIds.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    setInlineTextEdit(null);
+    setLayerPicker({ x: point.x, y: point.y, layerIds });
+  };
+
+  const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
+      return;
+    }
+
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+    const layer = textLayerAtDocumentPoint(document, docPoint);
+
+    if (layer && beginInlineTextEdit(layer)) {
+      moveRef.current = null;
+      previewDocument(document);
+      event.preventDefault();
+    }
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!document) {
       return;
     }
 
+    if (event.button === 2) {
+      return;
+    }
+
+    setLayerPicker(null);
+
+    if (inlineTextEdit) {
+      commitInlineTextEdit();
+    }
+
     const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
     const point = getLocalPoint(event.clientX, event.clientY);
     const docPoint = screenToDocument(point);
+
+    if (event.pointerType === 'touch') {
+      touchPointersRef.current.set(event.pointerId, point);
+
+      if (pinchRef.current) {
+        touchGesturePointerIdsRef.current.add(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      if (touchPointersRef.current.size >= 2) {
+        const entries = Array.from(touchPointersRef.current.entries()).slice(0, 2);
+        const first = entries[0];
+        const second = entries[1];
+
+        if (first && second) {
+          cancelActiveMutationForTouchGesture();
+          const center = {
+            x: (first[1].x + second[1].x) * 0.5,
+            y: (first[1].y + second[1].y) * 0.5,
+          };
+          const startDistance = Math.max(1, Math.hypot(second[1].x - first[1].x, second[1].y - first[1].y));
+          pinchRef.current = {
+            anchor: {
+              x: (center.x - viewport.panX) / viewport.zoom,
+              y: (center.y - viewport.panY) / viewport.zoom,
+            },
+            pointerIds: [first[0], second[0]],
+            startDistance,
+            startZoom: viewport.zoom,
+          };
+          touchGesturePointerIdsRef.current.add(first[0]);
+          touchGesturePointerIdsRef.current.add(second[0]);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          return;
+        }
+      }
+    }
 
     if (event.button === 0 && !spacePressedRef.current) {
       const rulerOrientation = showRulers && showGuides
@@ -5289,6 +6957,13 @@ export function CanvasView() {
     }
 
     if (activeTool === 'text') {
+      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
+
+      if (existingTextLayer && beginInlineTextEdit(existingTextLayer)) {
+        event.preventDefault();
+        return;
+      }
+
       useEditorStore.getState().addTextLayer({
         align: toolOptions.textAlign,
         bold: toolOptions.textBold,
@@ -5301,7 +6976,12 @@ export function CanvasView() {
         lineHeight: toolOptions.textLineHeight,
         position: docPoint,
       });
-      showToast('Text layer added', 'success');
+      const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
+      const createdLayer = useEditorStore.getState().document?.layers.find((layer) => layer.id === createdLayerId) ?? null;
+      if (createdLayer?.text) {
+        beginInlineTextEdit(createdLayer);
+      }
+      showToast('Text layer added · type on canvas, then commit', 'success');
       event.preventDefault();
       return;
     }
@@ -5315,10 +6995,14 @@ export function CanvasView() {
     }
 
     if (activeTool === 'move') {
-      const layer = activeRasterLayer(document);
+      const layer = moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
 
-      if (!layer) {
+      if (!layer || layer.locked) {
         return;
+      }
+
+      if (document.activeLayerId !== layer.id) {
+        useEditorStore.getState().setActiveLayer(layer.id);
       }
 
       moveRef.current = {
@@ -5327,6 +7011,7 @@ export function CanvasView() {
         layerId: layer.id,
         start: docPoint,
         offset: layer.offset,
+        offsets: moveTargetOffsets(document, layer),
       };
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -5425,6 +7110,29 @@ export function CanvasView() {
 
   const onPointerMove = (event: PointerEvent<HTMLElement>) => {
     const point = getLocalPoint(event.clientX, event.clientY);
+
+    if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
+      touchPointersRef.current.set(event.pointerId, point);
+      const pinch = pinchRef.current;
+
+      if (pinch && touchGesturePointerIdsRef.current.has(event.pointerId)) {
+        const first = touchPointersRef.current.get(pinch.pointerIds[0]);
+        const second = touchPointersRef.current.get(pinch.pointerIds[1]);
+
+        if (first && second) {
+          setViewport(viewportForPinch(pinch, first, second));
+        }
+
+        event.preventDefault();
+        return;
+      }
+
+      if (touchGesturePointerIdsRef.current.has(event.pointerId)) {
+        event.preventDefault();
+        return;
+      }
+    }
+
     const guideDrag = guideDragRef.current;
 
     if (guideDrag && guideDrag.pointerId === event.pointerId) {
@@ -5499,7 +7207,7 @@ export function CanvasView() {
       const movingLayer = move.before.layers.find((layer) => layer.id === move.layerId) ?? null;
       let nextOffset = rawOffset;
 
-      if (movingLayer && showGuides && snapToGuides && !event.altKey) {
+      if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
         const snapped = snapLayerOffsetToGuides(
           rawOffset,
           movingLayer.size,
@@ -5514,7 +7222,12 @@ export function CanvasView() {
         };
       }
 
-      previewDocument(updateLayerOffset(move.before, move.layerId, nextOffset));
+      previewDocument(updateMovedLayerOffsets(
+        move.before,
+        move.offsets,
+        nextOffset.x - move.offset.x,
+        nextOffset.y - move.offset.y,
+      ));
       event.preventDefault();
       return;
     }
@@ -5603,6 +7316,26 @@ export function CanvasView() {
   };
 
   const endPointer = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'touch') {
+      const wasGesturePointer = touchGesturePointerIdsRef.current.has(event.pointerId);
+      touchPointersRef.current.delete(event.pointerId);
+      touchGesturePointerIdsRef.current.delete(event.pointerId);
+
+      if (wasGesturePointer) {
+        const pinch = pinchRef.current;
+        if (pinch?.pointerIds.includes(event.pointerId)) {
+          pinchRef.current = null;
+        }
+
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+
+        event.preventDefault();
+        return;
+      }
+    }
+
     const guideDrag = guideDragRef.current;
 
     if (guideDrag && guideDrag.pointerId === event.pointerId) {
@@ -5653,9 +7386,42 @@ export function CanvasView() {
       return;
     }
 
-    finishPaint(event.pointerId);
-    finishClone(event.pointerId);
-    finishLiquify(event.pointerId);
+    const cancelled = event.type === 'pointercancel';
+
+    if (cancelled) {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const stroke = strokeRef.current;
+      const clone = cloneRef.current;
+      const liquify = liquifyRef.current;
+
+      if (stroke?.pointerId === event.pointerId) {
+        if (stroke.targetKind === 'mask') {
+          bridge?.restoreMask(stroke.backupId, stroke.layerId);
+        } else {
+          bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+        }
+        bridge?.disposeBackup(stroke.backupId);
+        strokeRef.current = null;
+      }
+
+      if (clone?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(clone.backupId, clone.layerId);
+        bridge?.disposeBackup(clone.backupId);
+        cloneRef.current = null;
+      }
+
+      if (liquify?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+        bridge?.disposeBackup(liquify.backupId);
+        liquifyRef.current = null;
+      }
+
+      dirtyRef.current = true;
+    } else {
+      finishPaint(event.pointerId);
+      finishClone(event.pointerId);
+      finishLiquify(event.pointerId);
+    }
 
     const move = moveRef.current;
 
@@ -5663,12 +7429,20 @@ export function CanvasView() {
       const after = useEditorStore.getState().document;
       moveRef.current = null;
 
-      if (after && after !== move.before) {
-        commitDocumentChange('Move layer', move.before, after);
+      if (cancelled) {
+        previewDocument(move.before);
+      } else if (after && after !== move.before) {
+        const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
+        commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, after);
       }
     }
 
-    if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
+    if (cancelled && interaction) {
+      if (interaction.type === 'transform') {
+        previewDocument(interaction.before);
+      }
+      setInteraction(null);
+    } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
       commitRotation(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
       if (rectHasArea(interaction.rect)) {
@@ -5728,6 +7502,12 @@ export function CanvasView() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (isEditableTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === 'Escape' && layerPicker) {
+        setLayerPicker(null);
+        event.preventDefault();
         return;
       }
 
@@ -5838,24 +7618,24 @@ export function CanvasView() {
 
       if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
         const currentDocument = useEditorStore.getState().document;
-        const layer = activeRasterLayer(currentDocument);
+        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
 
-        if (!currentDocument || !layer) {
+        if (!currentDocument || !layer || layer.locked || layer.type === 'adjustment') {
           return;
         }
 
         const amount = event.shiftKey ? 10 : 1;
         const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
         const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateLayerOffset(currentDocument, layer.id, { x: layer.offset.x + dx, y: layer.offset.y + dy });
-        commitDocumentChange('Nudge layer', currentDocument, after);
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy);
+        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
         event.preventDefault();
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     if (!document) {
@@ -5936,6 +7716,21 @@ export function CanvasView() {
   const emptySampleMeta = emptyCanvasActionMeta('sample');
   const sampleTourItems = emptyCanvasSampleTourItems();
   const dropOverlayMeta = emptyCanvasDropOverlayMeta(hasDocument);
+  const inlineTextLayer = inlineTextEdit
+    ? document?.layers.find((layer) => layer.id === inlineTextEdit.layerId && layer.text) ?? null
+    : null;
+  const inlineTextOrigin = inlineTextLayer && inlineTextEdit
+    ? sourceToDocumentPoint(inlineTextLayer, { x: inlineTextEdit.bounds.x, y: inlineTextEdit.bounds.y })
+    : null;
+  const inlineTextSourceSize = inlineTextLayer ? layerSourceSize(inlineTextLayer) : null;
+  const inlineTextScaleX = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.w / inlineTextSourceSize.w : 1;
+  const inlineTextScaleY = inlineTextLayer && inlineTextSourceSize ? inlineTextLayer.size.h / inlineTextSourceSize.h : 1;
+  const inlineTextScreenOrigin = inlineTextOrigin
+    ? {
+        x: viewport.panX + inlineTextOrigin.x * viewport.zoom,
+        y: viewport.panY + inlineTextOrigin.y * viewport.zoom,
+      }
+    : null;
   const zoomOutMeta = {
     label: canvasHudZoomActionLabel('zoom-out', hasDocument),
     tooltip: canvasHudZoomActionTooltip('zoom-out', hasDocument, SHORTCUTS.zoomOut),
@@ -6010,7 +7805,7 @@ export function CanvasView() {
     <section
       aria-describedby="canvas-guide-instructions"
       aria-label="Canvas workspace"
-      className={`relative min-h-0 overflow-hidden bg-canvas ${cursorClass}`}
+      className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-canvas ${cursorClass}`}
       data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
       data-effect-comparison-mode={comparisonMode}
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
@@ -6025,6 +7820,8 @@ export function CanvasView() {
         event.preventDefault();
         setDragActive(true);
       }}
+      onContextMenu={onCanvasContextMenu}
+      onDoubleClick={onCanvasDoubleClick}
       onDragLeave={(event) => {
         if (event.currentTarget === event.target) {
           setDragActive(false);
@@ -6039,7 +7836,15 @@ export function CanvasView() {
         const file = firstOpenableFile(event.dataTransfer.files);
 
         if (file) {
-          void openFileByMode(file, useEditorStore.getState().document && !isGimpshopProjectFile(file) ? 'place' : 'open');
+          void openFileByMode(
+            file,
+            useEditorStore.getState().document
+              && !isGimpshopProjectFile(file)
+              && !isOpenRasterFile(file)
+              && !isPhotoshopFileCandidate(file)
+              ? 'place'
+              : 'open',
+          );
         }
       }}
       onPointerCancel={endPointer}
@@ -6081,9 +7886,110 @@ export function CanvasView() {
         className="absolute inset-0 h-full w-full"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
         data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
+        key={`webgl-canvas-${canvasGeneration.toString()}`}
         ref={canvasRef}
       />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
+      {inlineTextLayer?.text && inlineTextEdit && inlineTextScreenOrigin ? (
+        <div
+          className="absolute z-[26] min-w-[180px]"
+          data-inline-text-editor="true"
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{
+            left: inlineTextScreenOrigin.x,
+            top: inlineTextScreenOrigin.y,
+            transform: 'rotate(' + inlineTextLayer.rotation.toString() + 'rad) scale(' + inlineTextScaleX.toString() + ', ' + inlineTextScaleY.toString() + ')',
+            transformOrigin: '0 0',
+            width: Math.max(180, inlineTextEdit.bounds.w * viewport.zoom + 24),
+          }}
+        >
+          <textarea
+            aria-label={'Edit text on canvas for ' + inlineTextLayer.name}
+            className="focus-ring block min-h-16 w-full resize-y rounded-t border border-accent bg-input/95 px-2 py-1.5 text-primary shadow-xl shadow-black/40"
+            onChange={(event) => setInlineTextEdit((current) => current ? { ...current, draft: event.currentTarget.value } : current)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                cancelInlineTextEdit();
+              } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                commitInlineTextEdit();
+              }
+            }}
+            ref={inlineTextAreaRef}
+            spellCheck
+            style={{
+              color: inlineTextLayer.text.color,
+              fontFamily: inlineTextLayer.text.fontFamily,
+              fontSize: Math.max(12, inlineTextLayer.text.fontSize * viewport.zoom),
+              fontStyle: inlineTextLayer.text.italic ? 'italic' : 'normal',
+              fontWeight: inlineTextLayer.text.fontWeight ?? (inlineTextLayer.text.bold ? 700 : 400),
+              fontStretch: (inlineTextLayer.text.fontStretch ?? 100).toString() + '%',
+              letterSpacing: inlineTextLayer.text.letterSpacing * viewport.zoom,
+              lineHeight: inlineTextLayer.text.lineHeight,
+              minHeight: Math.max(64, inlineTextEdit.bounds.h * viewport.zoom + 20),
+              textAlign: inlineTextLayer.text.align,
+            }}
+            value={inlineTextEdit.draft}
+          />
+          <div className="flex items-center justify-between gap-2 rounded-b border-x border-b border-accent-muted bg-panel/95 px-2 py-1 shadow-xl shadow-black/40">
+            <span className="text-[10px] text-muted">Esc cancels · ⌘Enter commits</span>
+            <span className="flex gap-1">
+              <button
+                className="focus-ring h-6 rounded border border-border bg-input px-2 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                onClick={cancelInlineTextEdit}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="focus-ring h-6 rounded border border-accent bg-accent px-2 text-[10px] font-medium text-white hover:brightness-110"
+                onClick={commitInlineTextEdit}
+                type="button"
+              >
+                Commit
+              </button>
+            </span>
+          </div>
+        </div>
+      ) : null}
+      {layerPicker && document ? (
+        <div
+          aria-label="Layers under pointer"
+          className="absolute z-[35] w-56 overflow-hidden rounded border border-border bg-panel/98 p-1 shadow-xl shadow-black/50"
+          onPointerDown={(event) => event.stopPropagation()}
+          role="menu"
+          style={{
+            left: Math.min(layerPicker.x, Math.max(8, canvasSize.width - 232)),
+            top: Math.min(layerPicker.y, Math.max(8, canvasSize.height - Math.min(280, layerPicker.layerIds.length * 38 + 12))),
+          }}
+        >
+          <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-normal text-muted">Layers under pointer</div>
+          {layerPicker.layerIds.map((layerId) => {
+            const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+            if (!layer) {
+              return null;
+            }
+
+            return (
+              <button
+                className="focus-ring flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-[11px] text-secondary hover:bg-hover hover:text-primary"
+                key={layer.id}
+                onClick={() => {
+                  useEditorStore.getState().setActiveLayer(layer.id);
+                  setLayerPicker(null);
+                }}
+                role="menuitem"
+                type="button"
+              >
+                <span className="truncate">{layer.name}</span>
+                <span className="shrink-0 text-[9px] uppercase text-muted">{layer.text ? 'Text' : 'Layer'}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {lookPresetPreviewVisible && lookPresetPreviewState ? (
         <div
           aria-hidden="true"
@@ -6322,7 +8228,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <input
-        accept=".gimpshop,image/png,image/jpeg,image/webp,image/*"
+        accept=".gimpshop,.ora,.psd,.psb,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/*"
         className="hidden"
         onChange={(event) => {
           const mode = filePickerModeRef.current;
@@ -6346,7 +8252,7 @@ export function CanvasView() {
             <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-2.5">
               <div>
                 <h1 className="text-[15px] font-semibold text-primary">Open an image to start</h1>
-                <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a .gimpshop project.</p>
+                <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a layered .gimpshop / .ora / .psd document.</p>
               </div>
               <Maximize2 aria-hidden="true" className="h-4 w-4 text-muted" />
             </div>
@@ -6355,7 +8261,7 @@ export function CanvasView() {
                 <button
                   aria-label={emptyNewMeta.ariaLabel}
                   className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={() => void createNewDocument({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
+                  onClick={() => void createNewDocumentInTab({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
                   type="button"
                 >
                   <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
@@ -6393,7 +8299,7 @@ export function CanvasView() {
                     <button
                       aria-label={emptySampleMeta.ariaLabel}
                       className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                      onClick={() => void createSample()}
+                      onClick={() => void createSampleInTab()}
                       type="button"
                     >
                       <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
@@ -6418,7 +8324,7 @@ export function CanvasView() {
                 <button
                   aria-label={emptySampleMeta.ariaLabel}
                   className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => void createSample()}
+                  onClick={() => void createSampleInTab()}
                   type="button"
                 >
                   <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
@@ -6493,7 +8399,7 @@ export function CanvasView() {
                       <button
                         aria-label={presetMeta.ariaLabel}
                         className="focus-ring rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                        onClick={() => void createNewDocument({ width: preset.width, height: preset.height, dpi: 72, fill: 'transparent' })}
+                        onClick={() => void createNewDocumentInTab({ width: preset.width, height: preset.height, dpi: 72, fill: 'transparent' })}
                         type="button"
                       >
                         <span className="block text-[12px] font-medium text-primary">{presetMeta.label}</span>
@@ -6534,7 +8440,7 @@ export function CanvasView() {
               </div>
             ) : null}
             <div className="flex flex-col items-center gap-1.5 border-t border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary">
-              <span>Drop an image or .gimpshop project anywhere on the canvas</span>
+              <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
               <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
                 <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
                 <span>command palette</span>
@@ -6555,36 +8461,36 @@ export function CanvasView() {
           {dropOverlayMeta.label}
         </div>
       ) : null}
-      {recoverySession && !document ? (
+      {recoverySessions.length > 0 && recoverySessions[0] && !document ? (
         <Dialog
           onOpenChange={(next) => {
             if (!next) {
-              discardRecoverySession();
+              discardRecoverySessions();
             }
           }}
           open
-          title="Restore previous session?"
+          title="Restore previous tabs?"
         >
           <div className="space-y-4">
             <div className="rounded border border-border bg-input px-3 py-2.5 text-[12px] leading-5 text-secondary">
-              A document from your last session was recovered automatically.
-              <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySession)}</div>
-              <div className="mt-0.5 text-[11px] text-muted">Autosaved {recoveryAgeLabel(recoverySession.savedAt, Date.now())}</div>
+              {recoverySessions.length.toString()} dirty {recoverySessions.length === 1 ? 'tab was' : 'tabs were'} recovered from the last session. Recovery checkpoints preserve visible 8-bit pixels, masks, and selection, but not undo history or full float precision.
+              <div className="numeric mt-1.5 text-primary">{recoverySummary(recoverySessions[0])}</div>
+              <div className="mt-0.5 text-[11px] text-muted">Newest autosave {recoveryAgeLabel(recoverySessions[0].savedAt, Date.now())}</div>
             </div>
             <div className={DIALOG_FOOTER_CLASS}>
               <button
                 className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={discardRecoverySession}
+                onClick={discardRecoverySessions}
                 type="button"
               >
                 Discard
               </button>
               <button
                 className="focus-ring h-8 rounded border border-accent bg-accent px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
-                onClick={() => void restoreSession(recoverySession)}
+                onClick={() => void restoreSessions(recoverySessions)}
                 type="button"
               >
-                Restore
+                Restore {recoverySessions.length === 1 ? 'Tab' : 'All Tabs'}
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, Italic, Maximize2, Plus, SlidersHorizontal, ZoomIn, ZoomOut } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, GripVertical, Italic, Maximize2, Plus, RotateCcw, SlidersHorizontal, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
@@ -8,7 +9,7 @@ import type { LiquifyMode } from '@/tools/paint/liquify';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { TextContent } from '@/model/Layer';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
-import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops, type GradientBlendSpace, type GradientColorMode, type GradientShape, type GradientStop } from '@/tools/paint/gradient';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/textStylePresets';
@@ -54,7 +55,7 @@ import {
   wandScopeToggleItems,
   wandToolGuideText,
 } from '@/lib/toolStatus';
-import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
+import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
@@ -506,10 +507,17 @@ export function ToolOptionsBar() {
               options={[
                 { value: 'fg-bg', label: 'FG to BG' },
                 { value: 'fg-transparent', label: 'FG to transparent' },
+                { value: 'custom', label: 'Custom ramp' },
               ]}
               value={options.gradientColorMode}
             />
           </div>
+          {options.gradientColorMode === 'custom' ? (
+            <GradientRampEditor
+              onChange={(gradientStops) => updateToolOptions({ gradientStops })}
+              stops={options.gradientStops}
+            />
+          ) : null}
           <ToggleGroup
             items={gradientBlendSpaceToggleItems()}
             label="Gradient blend space"
@@ -537,13 +545,27 @@ export function ToolOptionsBar() {
       ) : null}
 
       {activeTool === 'move' || activeTool === 'transform' ? (
-        <LayerPositionControls
-          disabled={!canPositionLayer}
-          offset={activeLayer?.offset ?? { x: 0, y: 0 }}
-          onChange={updateActiveLayerOffset}
-          xMeta={positionXMeta}
-          yMeta={positionYMeta}
-        />
+        <>
+          {activeTool === 'move' ? (
+            <ToggleGroup
+              items={[
+                { label: 'Off', value: 'off' },
+                { label: 'Layer', value: 'layer' },
+                { label: 'Group', value: 'group' },
+              ]}
+              label="Move auto-select"
+              onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
+              value={options.moveAutoSelect}
+            />
+          ) : null}
+          <LayerPositionControls
+            disabled={!canPositionLayer}
+            offset={activeLayer?.offset ?? { x: 0, y: 0 }}
+            onChange={updateActiveLayerOffset}
+            xMeta={positionXMeta}
+            yMeta={positionYMeta}
+          />
+        </>
       ) : null}
 
       {activeTool === 'transform' ? (
@@ -655,6 +677,147 @@ export function ToolOptionsBar() {
         <div className="text-[11px] text-muted">Ready</div>
       ) : null}
     </section>
+  );
+}
+
+function GradientRampEditor({
+  onChange,
+  stops,
+}: {
+  onChange: (stops: GradientStop[]) => void;
+  stops: readonly GradientStop[];
+}) {
+  const normalized = normalizeGradientStops(stops);
+  const cssGradient = normalized
+    .map((stop) => `${stop.color}${Math.round(stop.opacity * 255).toString(16).padStart(2, '0')} ${Math.round(stop.offset * 100).toString()}%`)
+    .join(', ');
+  const updateStop = (id: string, patch: Partial<GradientStop>) => {
+    onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
+  };
+  const addStop = () => {
+    let widestStart = 0;
+    let widestEnd = 1;
+    let widestGap = -1;
+
+    for (let index = 1; index < normalized.length; index += 1) {
+      const left = normalized[index - 1];
+      const right = normalized[index];
+
+      if (left && right && right.offset - left.offset > widestGap) {
+        widestStart = left.offset;
+        widestEnd = right.offset;
+        widestGap = right.offset - left.offset;
+      }
+    }
+
+    onChange(normalizeGradientStops([
+      ...normalized,
+      {
+        id: `gradient-stop-${Date.now().toString(36)}`,
+        offset: (widestStart + widestEnd) / 2,
+        color: '#ffffff',
+        opacity: 1,
+      },
+    ]));
+  };
+
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          aria-label={`Edit custom gradient with ${normalized.length.toString()} color stops`}
+          className="focus-ring flex h-7 w-28 items-center gap-2 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          type="button"
+        >
+          <span className="h-3 flex-1 rounded-sm border border-white/10" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
+          {normalized.length.toString()} stops
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          className="z-50 w-[330px] rounded-md border border-border bg-panel p-3 shadow-2xl shadow-black/40"
+          sideOffset={6}
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[12px] font-semibold text-primary">Custom gradient</div>
+              <div className="text-[10px] text-muted">Color, opacity, and exact stop position</div>
+            </div>
+            <button
+              aria-label="Reset custom gradient"
+              className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-primary"
+              onClick={() => onChange(DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })))}
+              type="button"
+            >
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div className="mb-2 h-8 rounded border border-border" style={{ backgroundImage: `linear-gradient(90deg, ${cssGradient})` }} />
+          <div className="mb-3 flex flex-wrap gap-1">
+            {GRADIENT_PRESETS.map((preset) => (
+              <button
+                className="focus-ring rounded border border-border bg-input px-2 py-1 text-[10px] text-secondary hover:bg-hover hover:text-primary"
+                key={preset.id}
+                onClick={() => onChange(instantiateGradientPreset(preset))}
+                type="button"
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+            {normalized.map((stop) => (
+              <div className="grid grid-cols-[16px_34px_1fr_58px_28px] items-center gap-1.5" key={stop.id}>
+                <GripVertical aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
+                <input
+                  aria-label="Gradient stop color"
+                  className="h-6 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
+                  onChange={(event) => updateStop(stop.id, { color: event.currentTarget.value })}
+                  type="color"
+                  value={stop.color}
+                />
+                <input
+                  aria-label="Gradient stop position"
+                  className="accent-accent"
+                  max={100}
+                  min={0}
+                  onChange={(event) => updateStop(stop.id, { offset: Number(event.currentTarget.value) / 100 })}
+                  type="range"
+                  value={Math.round(stop.offset * 100)}
+                />
+                <input
+                  aria-label="Gradient stop opacity"
+                  className="focus-ring numeric h-6 rounded border border-border bg-input px-1 text-right text-[10px] text-primary"
+                  max={100}
+                  min={0}
+                  onChange={(event) => updateStop(stop.id, { opacity: Number(event.currentTarget.value) / 100 })}
+                  type="number"
+                  value={Math.round(stop.opacity * 100)}
+                />
+                <button
+                  aria-label="Delete gradient stop"
+                  className="focus-ring rounded p-1 text-muted hover:bg-hover hover:text-danger disabled:cursor-not-allowed disabled:opacity-30"
+                  disabled={normalized.length <= 2}
+                  onClick={() => onChange(normalized.filter((candidate) => candidate.id !== stop.id))}
+                  type="button"
+                >
+                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <button
+            className="focus-ring mt-3 inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary hover:bg-hover hover:text-primary"
+            onClick={addStop}
+            type="button"
+          >
+            <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Add stop
+          </button>
+          <Popover.Arrow className="fill-border" />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

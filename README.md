@@ -9,8 +9,8 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1810_passing-22c55e)](#testing--quality)
-[![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-2067_passing-22c55e)](#testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-91.6%25_statements-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
 [![No backend](https://img.shields.io/badge/100%25-client--side-6366f1)](#why-this-is-hard)
@@ -40,9 +40,9 @@ color operations, spatial filters, selections, and color management all follow d
 | **54** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
-| **100%** client-side · installable PWA · works offline | Native .gimpshop project round-trip |
+| **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
-<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full Vitest suite.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 160-file Vitest suite.</sub>
 
 The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
 workspace with every precision and automation surface visible. This is progressive disclosure, not
@@ -82,8 +82,10 @@ the real thing, and the interesting engineering is underneath:
   covered by tests that prove snapshots free on trim/redo-clear but never during ordinary undo/redo.
 - **Selections that actually clip.** A document-wide float selection mask (feather + antialias)
   drives paint, fill, and *filters* — adjustments mix `original → adjusted` by selection coverage.
-- **A native project format.** `.gimpshop` is a zipped manifest + per-layer PNG assets that
-  round-trips layers, masks, adjustment stacks, layer styles, text, and color labels.
+- **A native project format.** `.gimpshop` is a bounded ZIP manifest plus per-layer PNG assets that
+  round-trips canonical source pixels separately from displayed geometry, masks, adjustment stacks,
+  clipping/scopes, layer styles, editable text, source provenance, and ICC metadata. Layered OpenRaster
+  and the common PSD subset are explicit interchange paths, with fidelity warnings instead of silent loss.
 - **Textbook computer-vision algorithms, from scratch.** The flagship retouching features are the
   same algorithms shipped in GIMP's marquee plugins and Photoshop — implemented here in plain
   TypeScript with no libraries, fully unit-tested:
@@ -136,12 +138,39 @@ estimated working-set size, so regressions are visible while you edit.
 ## Highlights
 
 - **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
+- **Source-preserving geometry and compositing** — raster `sourceSize` remains the canonical texture grid while
+  display size, offset, scale, and rotation stay metadata. Free Transform and canvas Crop preserve hidden pixels;
+  Image Size is the explicit resampling boundary. Same-parent clipping runs, adjustment scopes, and transformed
+  layer styles are planned and rendered without leaking into unrelated backdrop content.
+- **Desktop-grade direct manipulation** — Move can auto-select a layer or group under the pointer, right-click lists
+  layers under the cursor, groups move as a unit, text edits inline, and cancelled drags roll back cleanly. Touch uses
+  two-finger pan/zoom while paint and transform tools retain their own pointer ownership.
 - **Essentials / Pro workspaces** — Essentials keeps the core tools, a four-destination Focus Dock, guided
   start choices, a contextual canvas action bar, a concise hint line, and an outcome-first command center in view; Pro
   discloses the complete toolbar, dense command palette, Automation, Scopes, Navigator, full diagnostics,
-  and the top-bar handoff control. Fresh installs start
+  a resizable split dock, and a progressively disclosed Inspector that becomes a narrow-screen drawer.
+  Dark, Light, and System appearance modes update both semantic UI tokens and the WebGL backdrop. Fresh installs start
   in Essentials, while existing GIMPshop browser profiles migrate conservatively to Pro so established
   workflows do not lose visible controls.
+- **True multi-document tabs** — up to eight documents stay live with their own GPU resources, history, viewport,
+  active layer, and dirty state. Imported ids are remapped to avoid cross-document collisions, while per-tab and
+  aggregate retained-memory bounds prevent runaway sessions. Dirty tabs receive separate, atomic IndexedDB recovery
+  checkpoints whose 256px source/mask/selection tiles rewrite only when their content fingerprints change. These
+  restart checkpoints preserve 8-bit visible data but intentionally do not promise float precision or undo history.
+  A separate exact raw WebGL checkpoint restores live texture precision and GPU-backed history after context loss only
+  when its state signature still matches.
+- **Export for Web** — preview the actual document, feathered selection, or active layer/group bounds; inspect encoded
+  size against grid, white, or black; choose PNG/JPEG/WebP, quality, alpha/matte, and persisted presets; then queue up
+  to eight exact, aspect-linked output dimensions without changing the canvas.
+- **Layered interchange and color honesty** — OpenRaster import/export preserves its baseline layer/group subset and
+  also offers an explicit appearance-first flattened export. PSD support is lazy-loaded and covers common raster,
+  group, clipping, mask, text-preview, guide, and blend metadata with structured compatibility/fidelity warnings.
+  PNG iCCP/sRGB, JPEG APP2 ICC, and WebP ICCP metadata are inspected with bounded decoding; browser-managed import
+  normalizes pixels to sRGB for the linear-sRGB working pipeline while retaining the source profile in `.gimpshop`.
+- **Professional creative controls** — editable multi-stop custom gradients include position, color, opacity, presets,
+  reverse, dither, and blend-space controls. The permission-gated local-font browser adds search plus numeric weight
+  and width axes. Named history bookmarks point truthfully into the retained undo timeline, and pinned picker samples
+  remain labeled static references instead of pretending to resample changed pixels.
 - **Automation recipes** — repeatable designer loops for social variants, product cleanup, thumbnails,
   watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
   and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live
@@ -245,8 +274,9 @@ estimated working-set size, so regressions are visible while you edit.
   guidance, and shortcut/group hints.
 - **Guided sample tour** — first-run cards plus File / command-palette sample variants open the bundled
   layered demo directly into editable type, live-stack, or text-handoff workflows.
-- **Import / export** — open/place/paste images, export PNG/JPEG/WebP with scale, background/matte and
-  quality controls, copy-to-clipboard, and the native `.gimpshop` project format.
+- **Import / export** — open/place/paste PNG/JPEG/WebP; round-trip the native `.gimpshop` archive with source geometry,
+  profiles, provenance, and editor-only state; exchange layered OpenRaster and common-subset PSD with visible warnings;
+  or use appearance-first flattened OpenRaster and queued PNG/JPEG/WebP web exports when exact rendering matters most.
 - **Installable PWA** — add it to your dock/home screen and it runs **fully offline**.
 
 ## Install as an app (PWA)
@@ -296,8 +326,8 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
 | UI | React 18, Tailwind CSS, Radix UI primitives, lucide-react |
 | State | Zustand + a custom undo/redo command-history layer |
 | Rendering | WebGL2 (RGBA16F), hand-written GLSL shaders — no canvas2d compositing |
-| Files | `fflate` (zip), native File/Clipboard/Drag-drop APIs |
-| Tests | Vitest + V8 coverage |
+| Files | `fflate` (ZIP), `ag-psd` (lazy PSD adapter), native File/Clipboard/Drag-drop APIs |
+| Tests | Vitest + V8 coverage, Playwright browser canaries |
 
 No backend, no WASM toolchain, no native dependencies — the entire editor is static assets.
 
@@ -310,6 +340,7 @@ npm install
 npm run dev        # start the Vite dev server
 npm run build      # tsc -b + production build (also what CI/Pages run)
 npm test           # run the Vitest suite once
+npm run test:e2e   # run the five Playwright browser canaries
 ```
 
 ### Useful scripts
@@ -323,7 +354,9 @@ npm test           # run the Vitest suite once
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
+| `npm run test:e2e` | Run the five Chromium Playwright canaries |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
+| `npm run automation:check` | Validate the generated automation manifest contract |
 
 ### Feature stats
 
@@ -342,7 +375,11 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **1810 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **2,067 tests across 160 Vitest files** cover the pure-function core and integration contracts: color management
+  (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
+  layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
+  raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
+  pinned samplers, in addition to the existing
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
@@ -351,7 +388,10 @@ Layer-style presets            11
   harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
   the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
   quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
-  **Bowyer–Watson Delaunay** triangulation. **~82% statement / 90% branch coverage** on that core.
+  **Bowyer–Watson Delaunay** triangulation. **91.6% statement / 86.79% branch coverage** on that core.
+- **5 Playwright canaries** exercise desktop and narrow responsive workspaces, rendered project round-trip,
+  multi-document pixel/history continuity and close confirmation, exact WebGL context restoration, and lazy PSD
+  layered import/export. Failure artifacts retain the browser report and test results for diagnosis.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.
@@ -362,8 +402,9 @@ Layer-style presets            11
   audits; findings (an unbounded GPU-texture leak, a flood-fill queue overflow, a `.gimpshop`
   layer-style allowlist that dropped three style types, command-palette a11y issues) are fixed and
   regression-tested.
-- **CI** (`.github/workflows/ci.yml`) runs type-check, the full test suite, and a production build on
-  every push and PR. **Deploy** (`.github/workflows/deploy.yml`) publishes to GitHub Pages on `main`.
+- **CI** (`.github/workflows/ci.yml`) runs strict type-check, coverage, automation validation, all five Playwright
+  canaries, feature stats, and a production build on every push and PR. **Deploy**
+  (`.github/workflows/deploy.yml`) publishes to GitHub Pages on `main`.
 - TypeScript runs in **strict** mode with no `any` in committed code.
 
 ## Project structure

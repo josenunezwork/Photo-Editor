@@ -2,7 +2,7 @@ import type { TextContent } from '@/model/Layer';
 
 import { DEFAULT_TEXT_FONT_FAMILY, TEXT_FONT_OPTIONS } from './textOptions';
 
-export type TextStylePatch = Pick<TextContent, 'align' | 'bold' | 'color' | 'fontFamily' | 'fontSize' | 'italic' | 'letterSpacing' | 'lineHeight'>;
+export type TextStylePatch = Pick<TextContent, 'align' | 'bold' | 'color' | 'fontFamily' | 'fontSize' | 'fontStretch' | 'fontWeight' | 'italic' | 'letterSpacing' | 'lineHeight'>;
 
 export interface TextToolStyleOptions {
   textAlign: TextContent['align'];
@@ -310,6 +310,8 @@ function parseTextStylePatch(value: unknown): TextStylePatch | null {
     color: patch.color,
     fontFamily: patch.fontFamily,
     fontSize: patch.fontSize,
+    fontWeight: typeof patch.fontWeight === 'number' && Number.isFinite(patch.fontWeight) ? patch.fontWeight : undefined,
+    fontStretch: typeof patch.fontStretch === 'number' && Number.isFinite(patch.fontStretch) ? patch.fontStretch : undefined,
     italic: patch.italic,
     letterSpacing: patch.letterSpacing,
     lineHeight: patch.lineHeight,

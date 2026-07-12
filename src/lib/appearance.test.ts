@@ -9,6 +9,7 @@ import {
   isThemeMode,
   loadAppearance,
   normalizeAppearance,
+  resolveThemeMode,
   saveAppearance,
 } from './appearance';
 
@@ -32,11 +33,21 @@ describe('normalizeAppearance', () => {
 });
 
 describe('isThemeMode', () => {
-  it('recognizes the two theme modes only', () => {
+  it('recognizes dark, light, and system theme modes', () => {
     expect(isThemeMode('dark')).toBe(true);
     expect(isThemeMode('light')).toBe(true);
+    expect(isThemeMode('system')).toBe(true);
     expect(isThemeMode('auto')).toBe(false);
     expect(isThemeMode(undefined)).toBe(false);
+  });
+});
+
+describe('resolveThemeMode', () => {
+  it('keeps explicit themes and resolves system from the media preference', () => {
+    expect(resolveThemeMode('dark', false)).toBe('dark');
+    expect(resolveThemeMode('light', true)).toBe('light');
+    expect(resolveThemeMode('system', true)).toBe('dark');
+    expect(resolveThemeMode('system', false)).toBe('light');
   });
 });
 
@@ -67,6 +78,10 @@ describe('appearanceSummary', () => {
 
   it('shows the hex for a custom accent and the theme label', () => {
     expect(appearanceSummary({ theme: 'light', accent: '#123456' })).toBe('Light · #123456');
+  });
+
+  it('makes a system-selected theme explicit', () => {
+    expect(appearanceSummary({ theme: 'system', accent: '#3b82f6' })).toMatch(/^System \((Dark|Light)\) · Azure$/);
   });
 });
 

@@ -70,10 +70,12 @@ export function textLayerSvg(text: TextContent, layerName: string, width: number
   const tspans = lines.map((line, index) => (
     '    <tspan x="' + cssNumber(text.x) + '" dy="' + (index === 0 ? '0' : cssNumber(text.fontSize * text.lineHeight) + 'px') + '">' + escapeHtmlText(line) + '</tspan>'
   ));
+  const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
+  const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
 
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" width="' + cssNumber(width) + '" height="' + cssNumber(height) + '" viewBox="0 0 ' + cssNumber(width) + ' ' + cssNumber(height) + '">',
-    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(text.fontSize) + '" font-weight="' + (text.bold ? '700' : '400') + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '" text-anchor="' + textAnchor + '">',
+    '  <text class="' + escapeHtmlAttribute(className) + '" x="' + cssNumber(text.x) + '" y="' + cssNumber(text.y) + '" fill="' + escapeHtmlAttribute(text.color) + '" font-family="' + escapeHtmlAttribute(text.fontFamily) + '" font-size="' + cssNumber(text.fontSize) + '" font-weight="' + fontWeight + '" font-stretch="' + fontStretch + '" font-style="' + (text.italic ? 'italic' : 'normal') + '" letter-spacing="' + cssNumber(text.letterSpacing) + '" text-anchor="' + textAnchor + '">',
     ...tspans,
     '  </text>',
     '</svg>',
@@ -128,7 +130,8 @@ export function textLayerClipboardPayload(
 
 export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): string {
   const cleanSelector = selector.trim() || '.gimpshop-text';
-  const fontWeight = text.bold ? '700' : '400';
+  const fontWeight = typeof text.fontWeight === 'number' ? Math.round(text.fontWeight).toString() : text.bold ? '700' : '400';
+  const fontStretch = typeof text.fontStretch === 'number' ? cssNumber(text.fontStretch) + '%' : '100%';
   const fontStyle = text.italic ? 'italic' : 'normal';
 
   return [
@@ -142,6 +145,7 @@ export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): st
     '  line-height: ' + cssNumber(text.lineHeight) + ';',
     '  letter-spacing: ' + cssNumber(text.letterSpacing) + 'px;',
     '  font-weight: ' + fontWeight + ';',
+    '  font-stretch: ' + fontStretch + ';',
     '  font-style: ' + fontStyle + ';',
     '  text-align: ' + text.align + ';',
     '  white-space: pre-wrap;',

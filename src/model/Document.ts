@@ -1,6 +1,8 @@
-import { createId, createRasterLayer, type Layer, type LayerColorLabel } from './Layer';
+import { createId, createRasterLayer, normalizeLayerSourceSizes, type Layer, type LayerColorLabel } from './Layer';
+import { normalizeLayerClipping } from './LayerClipping';
 import type { Guide } from './Guide';
 import type { Selection } from './Selection';
+import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
 
 export interface Document {
   id: string;
@@ -8,6 +10,8 @@ export interface Document {
   width: number;
   height: number;
   dpi: number;
+  colorSettings: DocumentColorSettings;
+  embeddedColorProfile: Uint8Array | null;
   guides: Guide[];
   layers: Layer[];
   activeLayerId: string | null;
@@ -21,6 +25,8 @@ export interface CreateDocumentOptions {
   width: number;
   height: number;
   dpi?: number;
+  colorSettings?: DocumentColorSettings;
+  embeddedColorProfile?: Uint8Array | null;
   guides?: Guide[];
   layers?: Layer[];
   activeLayerId?: string | null;
@@ -32,19 +38,32 @@ export function createDocument({
   width,
   height,
   dpi = 72,
+  colorSettings = createDocumentColorSettings(),
+  embeddedColorProfile = null,
   guides = [],
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
 }: CreateDocumentOptions): Document {
+  const normalizedLayers = normalizeLayerClipping(normalizeLayerSourceSizes(layers));
+
   return {
     id,
     name,
     width,
     height,
     dpi,
+    colorSettings: {
+      ...colorSettings,
+      sourceProfile: { ...colorSettings.sourceProfile },
+    },
+    embeddedColorProfile: embeddedColorProfile ? embeddedColorProfile.slice() : null,
     guides: [...guides],
-    layers,
-    activeLayerId,
+    layers: normalizedLayers,
+    activeLayerId: activeLayerId === null
+      ? null
+      : normalizedLayers.some((layer) => layer.id === activeLayerId)
+        ? activeLayerId
+        : normalizedLayers[normalizedLayers.length - 1]?.id ?? null,
     selection: null,
     revision: 1,
   };
@@ -72,19 +91,17 @@ export function replaceLayers(
   layers: Layer[],
   activeLayerId = document.activeLayerId,
 ): Document {
+  const normalizedLayers = normalizeLayerClipping(normalizeLayerSourceSizes(layers));
+
   return bumpRevision({
     ...document,
-    layers,
-    activeLayerId: activeLayerId && layers.some((layer) => layer.id === activeLayerId) ? activeLayerId : layers[layers.length - 1]?.id ?? null,
+    layers: normalizedLayers,
+    activeLayerId: activeLayerId && normalizedLayers.some((layer) => layer.id === activeLayerId) ? activeLayerId : normalizedLayers[normalizedLayers.length - 1]?.id ?? null,
   });
 }
 
 export function addLayer(document: Document, layer: Layer): Document {
-  return bumpRevision({
-    ...document,
-    layers: [...document.layers, layer],
-    activeLayerId: layer.id,
-  });
+  return replaceLayers(document, [...document.layers, layer], layer.id);
 }
 
 export function updateLayer(document: Document, layerId: string, updater: (layer: Layer) => Layer): Document {
@@ -311,6 +328,14 @@ function layerSearchText(document: Document, layer: Layer): string {
       ? 'mask layer mask ' + (layer.maskEnabled ? 'mask enabled' : 'mask disabled mask off') + ' ' + (layer.maskLinked ? 'mask linked' : 'mask unlinked')
       : 'unmasked bare',
     layer.collapsed ? 'collapsed closed' : 'expanded open',
+    layer.clipToBelow ? 'clipped clipping mask clip to below clipping base' : 'unclipped independent',
+    layer.type === 'adjustment'
+      ? layer.adjustmentScope === 'group'
+        ? 'adjustment scope parent group group only'
+        : layer.adjustmentScope === 'clipping-base'
+          ? 'adjustment scope clipping base clipped'
+          : 'adjustment scope backdrop below all'
+      : '',
     groupCompositingSearchText(layer),
     groupChildCountSearchText(document, layer),
     layerEffectSearchText(layer),
@@ -423,10 +448,7 @@ export function reorderLayer(document: Document, layerId: string, toIndex: numbe
   const boundedIndex = Math.min(Math.max(toIndex, 0), nextLayers.length);
   nextLayers.splice(boundedIndex, 0, layer);
 
-  return bumpRevision({
-    ...document,
-    layers: nextLayers,
-  });
+  return replaceLayers(document, nextLayers, document.activeLayerId);
 }
 
 export function setDocumentActiveLayer(document: Document, layerId: string): Document {

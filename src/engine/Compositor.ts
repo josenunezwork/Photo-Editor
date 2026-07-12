@@ -1,6 +1,7 @@
 import type { Document } from '@/model/Document';
 import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
-import type { Layer } from '@/model/Layer';
+import { layerSourceSize, type Layer } from '@/model/Layer';
+import { buildLayerSequence } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 import type { RgbaColor } from '@/lib/color';
@@ -16,7 +17,11 @@ import {
 
 import { getBlendModeDefinition } from './blendModes';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
-import { ResourceManager } from './ResourceManager';
+import {
+  ResourceManager,
+  type LayerResourceSnapshot,
+  type ResourceManagerSnapshot,
+} from './ResourceManager';
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
@@ -149,12 +154,15 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uBase;
 uniform sampler2D uStyle;
+uniform sampler2D uClipBase;
 uniform vec3 uColor;
 uniform float uOpacity;
+uniform int uHasClipBase;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
-  float a = clamp(texture(uStyle, vUv).a * uOpacity, 0.0, 1.0);
+  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
+  float a = clamp(texture(uStyle, vUv).a * uOpacity * clipBase, 0.0, 1.0);
   float outA = a + base.a * (1.0 - a);
   vec3 outRgb = (outA > 1e-6) ? (uColor * a + base.rgb * base.a * (1.0 - a)) / outA : vec3(0.0);
   outColor = vec4(outRgb, outA);
@@ -296,14 +304,17 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uBase;
 uniform sampler2D uBevel;
+uniform sampler2D uClipBase;
 uniform vec3 uHi;
 uniform vec3 uSh;
 uniform float uOpacity;
+uniform int uHasClipBase;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
   vec4 bev = texture(uBevel, vUv);
-  float op = clamp(uOpacity, 0.0, 1.0);
+  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
+  float op = clamp(uOpacity * clipBase, 0.0, 1.0);
   float hi = clamp(bev.r, 0.0, 1.0) * op;
   float sh = clamp(bev.g, 0.0, 1.0) * op;
   vec3 c = base.rgb;
@@ -322,14 +333,17 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uBase;
 uniform sampler2D uStyle;
+uniform sampler2D uClipBase;
 uniform vec3 uColor1;
 uniform vec3 uColor2;
 uniform float uAngle;
 uniform float uOpacity;
+uniform int uHasClipBase;
 out vec4 outColor;
 void main() {
   vec4 base = texture(uBase, vUv);
-  float a = clamp(texture(uStyle, vUv).a * uOpacity, 0.0, 1.0);
+  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
+  float a = clamp(texture(uStyle, vUv).a * uOpacity * clipBase, 0.0, 1.0);
   float rad = radians(uAngle);
   vec2 dir = vec2(cos(rad), sin(rad));
   float t = clamp(dot(vUv - 0.5, dir) + 0.5, 0.0, 1.0);
@@ -348,12 +362,14 @@ in vec2 vUv;
 uniform sampler2D uBase;
 uniform sampler2D uLayer;
 uniform sampler2D uMask;
+uniform sampler2D uClipBase;
 uniform vec2 uDocumentSize;
 uniform vec2 uLayerOffset;
 uniform vec2 uLayerSize;
 uniform float uLayerRotation;
 uniform float uOpacity;
 uniform int uHasMask;
+uniform int uHasClipBase;
 uniform int uLayerIsDocument;
 uniform int uFIndex;
 uniform int uBlendSpace;
@@ -392,10 +408,11 @@ void main() {
 
   vec4 layer = texture(uLayer, layerUv);
   float mask = (uHasMask == 1) ? texture(uMask, layerUv).r : 1.0;
+  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;
   outColor = blend_rgba(
     base,
     layer,
-    clamp(uOpacity * mask, 0.0, 1.0),
+    clamp(uOpacity * mask * clipBase, 0.0, 1.0),
     uFIndex,
     uBlendSpace,
     uCompositeAtop,
@@ -517,12 +534,15 @@ const adjustmentMixFragmentShader = [
   'in vec2 vUv;',
   'uniform sampler2D uBase;',
   'uniform sampler2D uAdjusted;',
+  'uniform sampler2D uClipBase;',
   'uniform float uOpacity;',
+  'uniform int uHasClipBase;',
   'out vec4 outColor;',
   'void main() {',
   '  vec4 base = texture(uBase, vUv);',
   '  vec4 adjusted = texture(uAdjusted, vUv);',
-  '  outColor = mix(base, adjusted, clamp(uOpacity, 0.0, 1.0));',
+  '  float clipBase = (uHasClipBase == 1) ? texture(uClipBase, vUv).a : 1.0;',
+  '  outColor = mix(base, adjusted, clamp(uOpacity * clipBase, 0.0, 1.0));',
   '}',
 ].join('\n');
 
@@ -738,13 +758,8 @@ export class Compositor {
   }
 
   uploadImageToLayer(layerId: string, source: TexImageSource): void {
-    const destination = this.resources.getTexture(layerId);
-
-    if (!destination) {
-      throw new Error(`Missing destination texture for layer "${layerId}".`);
-    }
-
     const sourceSize = getTexImageSourceSize(source);
+    const destination = this.resources.ensureLayerTexture(layerId, sourceSize.width, sourceSize.height);
     const temp = new Texture(this.gl, {
       width: sourceSize.width,
       height: sourceSize.height,
@@ -1103,6 +1118,38 @@ export class Compositor {
     return this.gl.isContextLost();
   }
 
+  captureLayerResourceSnapshot(layerId: string, maxBytes: number): LayerResourceSnapshot | null {
+    return this.resources.captureLayerResourceSnapshot(layerId, maxBytes);
+  }
+
+  restoreLayerResourceSnapshot(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    this.resources.restoreLayerResourceSnapshot(snapshot, maxBytes);
+    this.bumpLayerSourceRevision(snapshot.id);
+  }
+
+  /**
+   * Captures live layer sources, masks, retained history backup ids, and the
+   * selection texture without color conversion or row flipping.
+   */
+  captureResourceSnapshot(maxBytes: number): ResourceManagerSnapshot {
+    return this.resources.captureSnapshot(maxBytes);
+  }
+
+  /** Restore a complete raw checkpoint after constructing a fresh context. */
+  restoreResourceSnapshot(snapshot: ResourceManagerSnapshot, maxBytes: number): void {
+    this.resources.restoreSnapshot(snapshot, maxBytes);
+    this.sourceRevisions.clear();
+    this.ops.invalidateAll();
+
+    for (const resource of snapshot.resources) {
+      this.sourceRevisions.set(resource.id, 1);
+    }
+
+    this.syncedSelectionId = null;
+    this.releaseComparisonSnapshot();
+    this.invalidate();
+  }
+
   disposeLayerResource(layerId: string): void {
     this.resources.dispose(layerId);
     this.sourceRevisions.delete(layerId);
@@ -1138,38 +1185,55 @@ export class Compositor {
       return;
     }
 
-    this.resources.createLayerTexture(layer.id, layer.size.w, layer.size.h);
+    this.resources.createLayerSourceTexture(layer);
     this.clearLayer(layer.id, fill);
   }
 
   duplicateLayerTexture(sourceId: string, target: Layer): void {
-    if (target.type !== 'raster') {
+    if (target.type !== 'raster' && !target.hasMask) {
       return;
     }
 
     const source = this.resources.getTexture(sourceId);
+    const sourceMask = target.hasMask ? this.resources.getMask(sourceId) : null;
 
-    if (!source) {
-      this.createLayerTexture(target);
-      return;
+    if (target.type === 'raster') {
+      if (source) {
+        const destination = this.resources.createLayerSourceTexture(target);
+        this.copyTexture(source, destination);
+        this.bumpLayerSourceRevision(target.id);
+      } else {
+        this.createLayerTexture(target);
+      }
+    } else {
+      // Group/adjustment masks share a ResourceManager entry with a dummy
+      // source texture. They have no raster source to copy, but the owner entry
+      // must exist before its mask can be recreated below.
+      this.resources.createLayerSourceTexture(target);
     }
 
-    const destination = this.resources.createLayerTexture(target.id, target.size.w, target.size.h);
-    this.copyTexture(source, destination);
-    this.bumpLayerSourceRevision(target.id);
+    if (target.hasMask) {
+      const sourceSize = layerSourceSize(target);
+      const mask = this.resources.createMaskTexture(target.id, sourceSize.w, sourceSize.h);
 
-    const sourceMask = this.resources.getMask(sourceId);
-
-    if (sourceMask) {
-      const mask = this.resources.createMaskTexture(target.id, target.size.w, target.size.h);
-      this.copyTexture(sourceMask, mask);
+      if (sourceMask) {
+        this.copyTexture(sourceMask, mask);
+      } else {
+        // Keep metadata and GPU state coherent even if an older/corrupt source
+        // document declared a mask without retaining its texture.
+        const targetFramebuffer = new Framebuffer(this.gl, mask, false);
+        targetFramebuffer.bind();
+        this.gl.clearColor(1, 1, 1, 1);
+        this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+        targetFramebuffer.destroy();
+      }
     }
 
     this.invalidate();
   }
 
   createMask(layer: Layer, fill: number): void {
-    const resourceLayer = this.resources.ensureLayerTexture(layer.id, layer.size.w, layer.size.h);
+    const resourceLayer = this.resources.ensureLayerSourceTexture(layer);
     const mask = this.resources.createMaskTexture(layer.id, resourceLayer.width, resourceLayer.height);
     const target = new Framebuffer(this.gl, mask, false);
     target.bind();
@@ -1372,7 +1436,8 @@ export class Compositor {
       return null;
     }
 
-    return this.readTextureSrgb(texture, layer.size.w, layer.size.h, false);
+    const sourceSize = layerSourceSize(layer);
+    return this.readTextureSrgb(texture, sourceSize.w, sourceSize.h, false);
   }
 
   readMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
@@ -1564,16 +1629,16 @@ export class Compositor {
     let read = initialRead;
     let write = initialWrite;
 
-    for (const layer of layers) {
+    for (const entry of buildLayerSequence(layers)) {
+      const layer = entry.kind === 'layer' ? entry.layer : entry.base;
+
       if (!layer.visible || layer.opacity <= 0) {
         continue;
       }
 
-      const didDraw = layer.type === 'group'
-        ? this.drawGroup(read, write, layer, document, variant)
-        : layer.type === 'adjustment'
-          ? this.drawAdjustmentLayer(read, write, layer, document, variant)
-          : this.drawLayer(read, write, layer, document, variant);
+      const didDraw = entry.kind === 'clipping-run'
+        ? this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant)
+        : this.drawLayerEntry(read, write, entry.layer, document, variant, null);
 
       if (didDraw) {
         const nextRead = write;
@@ -1585,12 +1650,102 @@ export class Compositor {
     return read;
   }
 
+  private drawLayerEntry(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    document: Document,
+    variant: CompositeVariant,
+    clipBase: Texture | null,
+  ): boolean {
+    if (!layer.visible || layer.opacity <= 0) {
+      return false;
+    }
+
+    return layer.type === 'group'
+      ? this.drawGroup(base, target, layer, document, variant, clipBase)
+      : layer.type === 'adjustment'
+        ? this.drawAdjustmentLayer(base, target, layer, document, variant, clipBase)
+        : this.drawLayer(base, target, layer, document, variant, clipBase);
+  }
+
+  /**
+   * A clipping run is rendered as one isolated document-aligned source. The
+   * base's mask/effects establish the retained alpha, clipped siblings compose
+   * only inside that alpha, and the base blend mode/opacity are applied once
+   * when the completed run meets the real backdrop.
+   */
+  private drawClippingRun(
+    backdrop: Framebuffer,
+    target: Framebuffer,
+    baseLayer: Layer,
+    clippedLayers: readonly Layer[],
+    document: Document,
+    variant: CompositeVariant,
+  ): boolean {
+    const runA = this.pool.acquire(document.width, document.height);
+    const runB = this.pool.acquire(document.width, document.height);
+    const clipBase = this.pool.acquire(document.width, document.height);
+
+    try {
+      runA.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+
+      const isolatedBase: Layer = {
+        ...baseLayer,
+        adjustmentScope: 'backdrop',
+        blendMode: 'normal',
+        clipToBelow: false,
+        opacity: 1,
+      };
+      let read = runA;
+      let write = runB;
+
+      if (!this.drawLayerEntry(read, write, isolatedBase, document, variant, null)) {
+        return false;
+      }
+
+      [read, write] = [write, read];
+      this.copyTexture(read.texture, clipBase.texture);
+
+      for (const clipped of clippedLayers) {
+        if (!this.drawLayerEntry(read, write, clipped, document, variant, clipBase.texture)) {
+          continue;
+        }
+
+        [read, write] = [write, read];
+      }
+
+      const runLayer: Layer = {
+        ...baseLayer,
+        adjustmentScope: 'backdrop',
+        blendMode: baseLayer.blendMode === 'pass-through' ? 'normal' : baseLayer.blendMode,
+        clipToBelow: false,
+        effects: [],
+        hasMask: false,
+        maskEnabled: false,
+        offset: { x: 0, y: 0 },
+        rotation: 0,
+        size: { w: document.width, h: document.height },
+        styles: [],
+      };
+
+      return this.drawTextureLayer(backdrop, target, read.texture, runLayer, document, true, null);
+    } finally {
+      this.pool.release(clipBase);
+      this.pool.release(runB);
+      this.pool.release(runA);
+    }
+  }
+
   private drawGroup(
     base: Framebuffer,
     target: Framebuffer,
     group: Layer,
     document: Document,
     variant: CompositeVariant,
+    clipBase: Texture | null,
   ): boolean {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
@@ -1598,7 +1753,7 @@ export class Compositor {
       return false;
     }
 
-    if (this.passThroughGroupEligible(group, variant)) {
+    if (!clipBase && this.passThroughGroupEligible(group, variant, children)) {
       const groupRead = this.pool.acquire(document.width, document.height);
       const groupWrite = this.pool.acquire(document.width, document.height);
       this.copyTexture(base.texture, groupRead.texture);
@@ -1624,15 +1779,23 @@ export class Compositor {
           this.selectionClip(document, group, true),
         )
       : result.texture;
-    const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true);
+    const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
     this.pool.release(groupRead);
     this.pool.release(groupWrite);
     return didDraw;
   }
 
-  private passThroughGroupEligible(group: Layer, variant: CompositeVariant): boolean {
+  private passThroughGroupEligible(group: Layer, variant: CompositeVariant, children: readonly Layer[]): boolean {
     if (variant === 'full') {
-      return passThroughGroupEligibility(group).eligible;
+      const activeGroupScopedAdjustment = children.some((layer) => (
+        layer.type === 'adjustment'
+        && layer.adjustmentScope === 'group'
+        && layer.visible
+        && layer.opacity > 0
+        && layer.effects.some((effect) => effect.enabled)
+      ));
+
+      return !activeGroupScopedAdjustment && passThroughGroupEligibility(group).eligible;
     }
 
     if (group.type !== 'group' || group.blendMode !== 'pass-through') {
@@ -1650,6 +1813,7 @@ export class Compositor {
     layer: Layer,
     document: Document,
     variant: CompositeVariant,
+    clipBase: Texture | null,
   ): boolean {
     if (variant === 'effects-bypassed') {
       return false;
@@ -1669,6 +1833,15 @@ export class Compositor {
     this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
     this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
     this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
+
+    if (clipBase) {
+      clipBase.bind(2);
+      this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+      this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+    } else {
+      this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+    }
+
     this.quad.drawFullscreen(this.adjustmentMixProgram);
     this.ops.release(result);
     return true;
@@ -1680,6 +1853,7 @@ export class Compositor {
     layer: Layer,
     document: Document,
     variant: CompositeVariant,
+    clipBase: Texture | null,
   ): boolean {
     const layerTexture = this.resources.getTexture(layer.id);
 
@@ -1697,23 +1871,18 @@ export class Compositor {
         )
       : layerTexture;
 
-    if (variant === 'full' && this.hasActiveStyles(layer, document)) {
-      return this.drawLayerWithStyles(base, target, layer, effectedTexture, document);
+    if (variant === 'full' && this.hasActiveStyles(layer)) {
+      return this.drawLayerWithStyles(base, target, layer, effectedTexture, document, clipBase);
     }
 
-    return this.drawTextureLayer(base, target, effectedTexture, layer, document, false);
+    return this.drawTextureLayer(base, target, effectedTexture, layer, document, false, clipBase);
   }
 
-  private hasActiveStyles(layer: Layer, document: Document): boolean {
+  private hasActiveStyles(layer: Layer): boolean {
     return (
       layer.type === 'raster' &&
       Array.isArray(layer.styles) &&
-      layer.styles.some((style) => style.enabled) &&
-      layer.offset.x === 0 &&
-      layer.offset.y === 0 &&
-      Math.abs(layer.rotation) < 1e-6 &&
-      layer.size.w === document.width &&
-      layer.size.h === document.height
+      layer.styles.some((style) => style.enabled)
     );
   }
 
@@ -1805,6 +1974,7 @@ export class Compositor {
     color2: [number, number, number],
     angle: number,
     opacity: number,
+    clipBase: Texture | null,
   ): void {
     target.bind();
     this.styleGradientOverProgram.use();
@@ -1816,6 +1986,15 @@ export class Compositor {
     this.styleGradientOverProgram.setUniform('uColor2', color2);
     this.styleGradientOverProgram.setUniform('uAngle', angle);
     this.styleGradientOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+
+    if (clipBase) {
+      clipBase.bind(2);
+      this.styleGradientOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+      this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+    } else {
+      this.styleGradientOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+    }
+
     this.quad.drawFullscreen(this.styleGradientOverProgram);
   }
 
@@ -1826,6 +2005,7 @@ export class Compositor {
     highlight: [number, number, number],
     shadow: [number, number, number],
     opacity: number,
+    clipBase: Texture | null,
   ): void {
     target.bind();
     this.styleBevelOverProgram.use();
@@ -1836,10 +2016,26 @@ export class Compositor {
     this.styleBevelOverProgram.setUniform('uHi', highlight);
     this.styleBevelOverProgram.setUniform('uSh', shadow);
     this.styleBevelOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+
+    if (clipBase) {
+      clipBase.bind(2);
+      this.styleBevelOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+      this.styleBevelOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+    } else {
+      this.styleBevelOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+    }
+
     this.quad.drawFullscreen(this.styleBevelOverProgram);
   }
 
-  private compositeStyleOver(base: Framebuffer, target: Framebuffer, styleAlpha: Texture, color: [number, number, number], opacity: number): void {
+  private compositeStyleOver(
+    base: Framebuffer,
+    target: Framebuffer,
+    styleAlpha: Texture,
+    color: [number, number, number],
+    opacity: number,
+    clipBase: Texture | null,
+  ): void {
     target.bind();
     this.styleOverProgram.use();
     base.texture.bind(0);
@@ -1848,10 +2044,50 @@ export class Compositor {
     this.styleOverProgram.setUniform('uStyle', { kind: 'sampler2D', value: 1 });
     this.styleOverProgram.setUniform('uColor', color);
     this.styleOverProgram.setUniform('uOpacity', Math.min(1, Math.max(0, opacity)));
+
+    if (clipBase) {
+      clipBase.bind(2);
+      this.styleOverProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
+      this.styleOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+    } else {
+      this.styleOverProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
+    }
+
     this.quad.drawFullscreen(this.styleOverProgram);
   }
 
-  private drawLayerWithStyles(base: Framebuffer, target: Framebuffer, layer: Layer, effected: Texture, document: Document): boolean {
+  private buildDocumentAlignedStyleSource(effected: Texture, layer: Layer, document: Document): Framebuffer {
+    const transparent = this.pool.acquire(document.width, document.height);
+    const aligned = this.pool.acquire(document.width, document.height);
+
+    try {
+      transparent.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      const sourceLayer: Layer = {
+        ...layer,
+        adjustmentScope: 'backdrop',
+        blendMode: 'normal',
+        clipToBelow: false,
+        effects: [],
+        opacity: 1,
+        styles: [],
+      };
+      this.drawTextureLayer(transparent, aligned, effected, sourceLayer, document, false, null);
+      return aligned;
+    } finally {
+      this.pool.release(transparent);
+    }
+  }
+
+  private drawLayerWithStyles(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    effected: Texture,
+    document: Document,
+    clipBase: Texture | null,
+  ): boolean {
     const width = document.width;
     const height = document.height;
     const styles = layer.styles.filter((style) => style.enabled);
@@ -1865,6 +2101,7 @@ export class Compositor {
         style.type === 'color-overlay' ||
         style.type === 'gradient-overlay',
     );
+    const styleSource = this.buildDocumentAlignedStyleSource(effected, layer, document);
 
     let acc: Framebuffer = base;
     const advance = (next: Framebuffer) => {
@@ -1874,56 +2111,61 @@ export class Compositor {
       acc = next;
     };
 
-    for (const style of below) {
-      const styleTex = this.buildShadowOrGlow(effected, width, height, style);
-      const next = this.pool.acquire(width, height);
-      this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#000000')), Number(style.params.opacity ?? 0.55));
-      this.pool.release(styleTex);
-      advance(next);
-    }
-
-    const layerResult = this.pool.acquire(width, height);
-    this.drawTextureLayer(acc, layerResult, effected, layer, document, false);
-    advance(layerResult);
-
-    for (const style of above) {
-      const styleTex = this.buildStrokeOrOverlay(effected, width, height, style);
-      const next = this.pool.acquire(width, height);
-
-      if (style.type === 'gradient-overlay') {
-        this.compositeGradientOver(
-          acc,
-          next,
-          styleTex.texture,
-          this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
-          this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
-          Number(style.params.angle ?? 90),
-          Number(style.params.opacity ?? 0.85),
-        );
-      } else if (style.type === 'bevel-emboss') {
-        this.compositeBevelOver(
-          acc,
-          next,
-          styleTex.texture,
-          this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
-          this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
-          Number(style.params.opacity ?? 0.75),
-        );
-      } else {
-        this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1));
+    try {
+      for (const style of below) {
+        const styleTex = this.buildShadowOrGlow(styleSource.texture, width, height, style);
+        const next = this.pool.acquire(width, height);
+        this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#000000')), Number(style.params.opacity ?? 0.55), clipBase);
+        this.pool.release(styleTex);
+        advance(next);
       }
 
-      this.pool.release(styleTex);
-      advance(next);
+      const layerResult = this.pool.acquire(width, height);
+      this.drawTextureLayer(acc, layerResult, effected, layer, document, false, clipBase);
+      advance(layerResult);
+
+      for (const style of above) {
+        const styleTex = this.buildStrokeOrOverlay(styleSource.texture, width, height, style);
+        const next = this.pool.acquire(width, height);
+
+        if (style.type === 'gradient-overlay') {
+          this.compositeGradientOver(
+            acc,
+            next,
+            styleTex.texture,
+            this.styleColorLinear(String(style.params.color1 ?? '#ff5e7a')),
+            this.styleColorLinear(String(style.params.color2 ?? '#5b8cff')),
+            Number(style.params.angle ?? 90),
+            Number(style.params.opacity ?? 0.85),
+            clipBase,
+          );
+        } else if (style.type === 'bevel-emboss') {
+          this.compositeBevelOver(
+            acc,
+            next,
+            styleTex.texture,
+            this.styleColorLinear(String(style.params.highlightColor ?? '#ffffff')),
+            this.styleColorLinear(String(style.params.shadowColor ?? '#000000')),
+            Number(style.params.opacity ?? 0.75),
+            clipBase,
+          );
+        } else {
+          this.compositeStyleOver(acc, next, styleTex.texture, this.styleColorLinear(String(style.params.color ?? '#ffffff')), Number(style.params.opacity ?? 1), clipBase);
+        }
+
+        this.pool.release(styleTex);
+        advance(next);
+      }
+
+      this.copyTexture(acc.texture, target.texture);
+      return true;
+    } finally {
+      if (acc !== base) {
+        this.pool.release(acc);
+      }
+
+      this.pool.release(styleSource);
     }
-
-    this.copyTexture(acc.texture, target.texture);
-
-    if (acc !== base) {
-      this.pool.release(acc);
-    }
-
-    return true;
   }
 
   private drawTextureLayer(
@@ -1933,13 +2175,18 @@ export class Compositor {
     layer: Layer,
     document: Document,
     layerIsDocument: boolean,
+    clipBase: Texture | null,
   ): boolean {
     const mask = layer.hasMask && layer.maskEnabled ? this.resources.getMask(layer.id) : null;
     const mode = getBlendModeDefinition(layer.blendMode === 'pass-through' ? 'normal' : layer.blendMode);
     target.bind();
     this.compositeProgram.use();
-    const rotated = Math.abs(layer.rotation) > 1e-6 && !layerIsDocument;
-    layerTexture.setFilter(rotated ? this.gl.LINEAR : this.gl.NEAREST);
+    const transformed = !layerIsDocument && (
+      Math.abs(layer.rotation) > 1e-6 ||
+      Math.abs(layer.size.w - layerTexture.width) > 1e-6 ||
+      Math.abs(layer.size.h - layerTexture.height) > 1e-6
+    );
+    layerTexture.setFilter(transformed ? this.gl.LINEAR : this.gl.NEAREST);
     base.texture.bind(0);
     layerTexture.bind(1);
     this.compositeProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
@@ -1957,12 +2204,20 @@ export class Compositor {
     this.compositeProgram.setUniform('uClampBlend', { kind: 'int', value: mode.clampBlend ? 1 : 0 });
 
     if (mask) {
-      mask.setFilter(rotated ? this.gl.LINEAR : this.gl.NEAREST);
+      mask.setFilter(transformed ? this.gl.LINEAR : this.gl.NEAREST);
       mask.bind(2);
       this.compositeProgram.setUniform('uMask', { kind: 'sampler2D', value: 2 });
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
     } else {
       this.compositeProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
+    }
+
+    if (clipBase) {
+      clipBase.bind(3);
+      this.compositeProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 3 });
+      this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
+    } else {
+      this.compositeProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
     }
 
     this.quad.drawFullscreen(this.compositeProgram);

@@ -1,4 +1,5 @@
 import { selectionValueAt, type Selection } from '@/model/Selection';
+import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
 
 export type PaintToolKind = 'brush' | 'pencil' | 'eraser';
 
@@ -24,6 +25,8 @@ export interface BrushStroke {
     x: number;
     y: number;
   };
+  rotation: number;
+  displaySize: { w: number; h: number };
   coverage: Float32Array;
   last: BrushSample;
   distanceSinceLastDab: number;
@@ -42,11 +45,22 @@ export function beginBrushStroke(
   sample: BrushSample,
   options: BrushOptions,
   selection: Selection | null,
+  rotationOrGeometry: number | RasterLayerGeometry = 0,
 ): BrushStroke {
+  const geometry: RasterLayerGeometry = typeof rotationOrGeometry === 'number'
+    ? {
+        offset: documentOffset,
+        rotation: rotationOrGeometry,
+        size: { w: width, h: height },
+        sourceSize: { w: width, h: height },
+      }
+    : rotationOrGeometry;
   const stroke: BrushStroke = {
     width,
     height,
     documentOffset,
+    rotation: geometry.rotation,
+    displaySize: { ...geometry.size },
     coverage: new Float32Array(width * height),
     last: sample,
     distanceSinceLastDab: 0,
@@ -59,7 +73,9 @@ export function beginBrushStroke(
 export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const dx = sample.x - stroke.last.x;
   const dy = sample.y - stroke.last.y;
-  const distance = Math.hypot(dx, dy);
+  const displayDx = dx * stroke.displaySize.w / Math.max(1, stroke.width);
+  const displayDy = dy * stroke.displaySize.h / Math.max(1, stroke.height);
+  const distance = Math.hypot(displayDx, displayDy);
   const pitch = Math.max(0.5, options.size * Math.max(1, options.spacing) / 100);
 
   if (distance <= 0.0001) {
@@ -105,11 +121,13 @@ export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
   const radius = Math.max(0.5, options.size * pressure * 0.5);
+  const radiusX = Math.max(0.5, radius * stroke.width / Math.max(1, stroke.displaySize.w));
+  const radiusY = Math.max(0.5, radius * stroke.height / Math.max(1, stroke.displaySize.h));
   const flow = Math.min(1, Math.max(0, options.flow / 100)) * pressure;
-  const minX = Math.max(0, Math.floor(sample.x - radius - 1));
-  const minY = Math.max(0, Math.floor(sample.y - radius - 1));
-  const maxX = Math.min(stroke.width - 1, Math.ceil(sample.x + radius + 1));
-  const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + radius + 1));
+  const minX = Math.max(0, Math.floor(sample.x - radiusX - 1));
+  const minY = Math.max(0, Math.floor(sample.y - radiusY - 1));
+  const maxX = Math.min(stroke.width - 1, Math.ceil(sample.x + radiusX + 1));
+  const maxY = Math.min(stroke.height - 1, Math.ceil(sample.y + radiusY + 1));
   const hardness = options.kind === 'pencil' ? 1 : Math.min(1, Math.max(0, options.hardness / 100));
   const exponent = 1 - hardness < 4e-7 ? 1e6 : 0.4 / (1 - hardness);
 
@@ -119,16 +137,26 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
     for (let x = minX; x <= maxX; x += 1) {
       const dx = x + 0.5 - sample.x;
       const dy = y + 0.5 - sample.y;
-      const distance = Math.hypot(dx, dy);
+      const distance = Math.hypot(dx / radiusX, dy / radiusY);
+      const edge = 1 / Math.max(0.5, Math.min(radiusX, radiusY));
       const mask = options.kind === 'pencil'
-        ? distance <= radius ? 1 : 0
-        : brushValue(distance, radius, exponent);
+        ? distance <= 1 ? 1 : 0
+        : brushValue(distance, edge, exponent);
 
       if (mask <= 0) {
         continue;
       }
 
-      const selectionValue = selectionValueAt(selection, stroke.documentOffset.x + x, stroke.documentOffset.y + y);
+      const documentPoint = sourceToDocumentPoint(
+        {
+          offset: stroke.documentOffset,
+          rotation: stroke.rotation,
+          size: stroke.displaySize,
+          sourceSize: { w: stroke.width, h: stroke.height },
+        },
+        { x: x + 0.5, y: y + 0.5 },
+      );
+      const selectionValue = selectionValueAt(selection, documentPoint.x, documentPoint.y);
       const dab = mask * selectionValue;
 
       if (dab <= 0) {
@@ -147,12 +175,12 @@ function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOption
   }
 }
 
-function brushValue(distance: number, radius: number, exponent: number): number {
-  if (distance >= radius + 1) {
+function brushValue(normalizedDistance: number, normalizedEdge: number, exponent: number): number {
+  if (normalizedDistance >= 1 + normalizedEdge) {
     return 0;
   }
 
-  const f = Math.min(1, Math.max(0, (distance / radius) ** exponent));
+  const f = Math.min(1, Math.max(0, normalizedDistance ** exponent));
   return f < 0.5 ? 1 - 2 * f * f : 2 * (1 - f) * (1 - f);
 }
 

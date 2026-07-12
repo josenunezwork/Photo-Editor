@@ -273,6 +273,13 @@ So a Multiply layer can darken but never extends the image beyond the backdrop's
 user-selectable composite modes in the layer dialog — "Union", "Clip to backdrop", "Clip to layer",
 "Intersection" — the above two are the defaults.
 
+**Stack clipping is a separate operation.** The editor's Photoshop-style `clipToBelow` relationship must not be
+implemented by merely selecting GEGL `CLIP_TO_BACKDROP` above: that mode sees the entire accumulated backdrop alpha,
+not the alpha of one structural base layer. A contiguous clipping run is isolated, its base source/mask/effects
+establish a retained alpha `clip_a`, and every clipped member uses `effective_opacity *= clip_a`. The completed run
+then meets the real backdrop once through the base layer's ordinary blend/composite metadata. This keeps the blend
+equations above unchanged and prevents a clipped member from leaking into unrelated opaque layers farther below.
+
 **Premultiplied alpha:** GEGL works premultiplied internally, but the formulas above are written in **straight**
 terms with explicit `base_a`/`comp_a` weighting. If your pipeline stores premultiplied, unpremultiply before `f`
 (blend functions assume straight color) and re-premultiply after compositing.

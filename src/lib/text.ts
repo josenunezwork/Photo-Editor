@@ -18,9 +18,15 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.fillStyle = text.color;
   ctx.textBaseline = 'top';
   ctx.textAlign = text.align;
-  const weight = text.bold ? '700' : '400';
+  const weightValue = typeof text.fontWeight === 'number' && Number.isFinite(text.fontWeight)
+    ? Math.min(1000, Math.max(1, text.fontWeight))
+    : text.bold ? 700 : 400;
+  const weight = Math.round(weightValue).toString();
   const style = text.italic ? 'italic' : 'normal';
   ctx.font = `${style} ${weight} ${Math.max(1, text.fontSize)}px ${text.fontFamily}`;
+  if ('fontStretch' in ctx) {
+    (ctx as unknown as { fontStretch: string }).fontStretch = `${Math.min(200, Math.max(50, text.fontStretch || 100)).toString()}%`;
+  }
 
   const lineHeight = text.fontSize * (text.lineHeight || 1.25);
   const letterSpacing = Number.isFinite(text.letterSpacing) ? text.letterSpacing : 0;

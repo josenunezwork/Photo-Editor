@@ -1,4 +1,6 @@
 import type { Point } from '@/model/types';
+import type { Size } from '@/model/types';
+import { documentToLayerPoint, layerToDocumentPoint } from '@/lib/layerTransform';
 
 export interface CloneSampleOffsetResult {
   offset: Point;
@@ -10,6 +12,8 @@ export interface ClonePreviewSourceOptions {
   alignedOffset: Point | null;
   sampleMerged: boolean;
   targetOffset: Point;
+  targetRotation?: number;
+  targetSize?: Size;
 }
 
 export function cloneSampleOffset(
@@ -46,14 +50,19 @@ export function cloneSampleOffset(
 export function clonePreviewSourcePoint(
   sourcePoint: Point,
   brushPoint: Point,
-  { aligned, alignedOffset, sampleMerged, targetOffset }: ClonePreviewSourceOptions,
+  { aligned, alignedOffset, sampleMerged, targetOffset, targetRotation, targetSize }: ClonePreviewSourceOptions,
 ): Point {
+  const targetGeometry = {
+    offset: targetOffset,
+    rotation: targetRotation ?? 0,
+    size: targetSize ?? { w: 0, h: 0 },
+  };
   const sourceBufferPoint = sampleMerged
     ? sourcePoint
-    : { x: sourcePoint.x - targetOffset.x, y: sourcePoint.y - targetOffset.y };
+    : documentToLayerPoint(targetGeometry, sourcePoint);
   const brushBufferPoint = sampleMerged
     ? brushPoint
-    : { x: brushPoint.x - targetOffset.x, y: brushPoint.y - targetOffset.y };
+    : documentToLayerPoint(targetGeometry, brushPoint);
   const offset = cloneSampleOffset(sourceBufferPoint, brushBufferPoint, alignedOffset, aligned).offset;
   const previewBufferPoint = {
     x: brushBufferPoint.x + offset.x,
@@ -62,5 +71,5 @@ export function clonePreviewSourcePoint(
 
   return sampleMerged
     ? previewBufferPoint
-    : { x: previewBufferPoint.x + targetOffset.x, y: previewBufferPoint.y + targetOffset.y };
+    : layerToDocumentPoint(targetGeometry, previewBufferPoint);
 }

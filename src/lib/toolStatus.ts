@@ -172,6 +172,7 @@ const GRADIENT_SHAPE_STATUS_LABELS: Record<GradientToolOptions['gradientShape'],
   reflected: 'Reflected',
 };
 const GRADIENT_COLOR_STATUS_LABELS: Record<GradientToolOptions['gradientColorMode'], string> = {
+  custom: 'Custom ramp',
   'fg-bg': 'FG to BG',
   'fg-transparent': 'FG to transparent',
 };

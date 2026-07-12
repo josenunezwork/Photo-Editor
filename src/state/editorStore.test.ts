@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PANEL_DOCK_DEFAULT_WIDTH, PANEL_DOCK_MAX_WIDTH, PANEL_DOCK_MIN_WIDTH } from '@/lib/panelDock';
 import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
@@ -20,9 +20,282 @@ beforeEach(() => {
     effectSoloTarget: null,
     documentStartContext: null,
     lastPickedColor: null,
+    lastPickedColorContext: null,
+    pinnedColorSamplers: [],
     recentColors: [],
     resourceBridge: null,
     savedColors: [],
+  });
+});
+
+describe('editorStore live document sessions', () => {
+  it('restores the exact document, viewport, undo and redo timeline without serialization', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 50, 'First'), { dirty: true, savedProjectName: 'first.gimpshop' });
+    useEditorStore.getState().addLayer({ name: 'Retained layer' });
+    useEditorStore.getState().setViewport({ zoom: 2, panX: 12, panY: -7 });
+    const retained = useEditorStore.getState().captureDocumentSession();
+
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Second'));
+    useEditorStore.getState().restoreDocumentSession(retained);
+
+    expect(useEditorStore.getState().document).toBe(retained.document);
+    expect(useEditorStore.getState().history).toBe(retained.history);
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 2, panX: 12, panY: -7 });
+    expect(useEditorStore.getState().savedProjectName).toBe('first.gimpshop');
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Add layer');
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+  });
+
+  it('disposes the closed session layer and history resources', () => {
+    const document = createBlankDocument(10, 10, 'Close me');
+    const disposeLayer = vi.fn();
+    const disposeHistory = vi.fn();
+    const bridge = createResourceBridgeMock({ disposeLayer });
+    useEditorStore.getState().setResourceBridge(bridge);
+    useEditorStore.getState().setDocument(document);
+    const session = useEditorStore.getState().captureDocumentSession();
+    session.history.undoStack.push({ label: 'Owned snapshot', do: () => undefined, undo: () => undefined, dispose: disposeHistory });
+
+    useEditorStore.getState().disposeDocumentSession(session);
+
+    expect(disposeLayer).toHaveBeenCalledWith(document.activeLayerId);
+    expect(disposeHistory).toHaveBeenCalledOnce();
+  });
+
+  it('disposes masked group and adjustment backing resources with their session', () => {
+    const raster = createRasterLayer({ name: 'Pixels', width: 10, height: 10 });
+    const group = createGroupLayer({ name: 'Masked group', width: 10, height: 10, hasMask: true });
+    const adjustment = {
+      ...createAdjustmentLayer({ name: 'Masked adjustment', width: 10, height: 10, effects: [] }),
+      hasMask: true,
+    };
+    const document = createDocument({
+      name: 'Close all resources',
+      width: 10,
+      height: 10,
+      layers: [raster, group, adjustment],
+      activeLayerId: adjustment.id,
+    });
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().disposeDocumentSession(useEditorStore.getState().captureDocumentSession());
+
+    expect(disposeLayer.mock.calls.map(([id]) => id)).toEqual([
+      raster.id,
+      group.id,
+      adjustment.id,
+    ]);
+  });
+
+  it('releases an added layer resource on undo and recreates it on redo', () => {
+    const document = createBlankDocument(10, 10, 'Add lifecycle');
+    const createLayer = vi.fn();
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ createLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().addLayer({ name: 'Temporary' });
+    const added = useEditorStore.getState().document?.layers.find((layer) => layer.name === 'Temporary');
+
+    if (!added) {
+      throw new Error('Expected the added layer');
+    }
+
+    expect(createLayer).toHaveBeenCalledTimes(1);
+    useEditorStore.getState().undo();
+    expect(disposeLayer).toHaveBeenCalledWith(added.id);
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === added.id)).toBe(false);
+
+    useEditorStore.getState().redo();
+    expect(createLayer).toHaveBeenCalledTimes(2);
+    expect(useEditorStore.getState().document?.layers.some((layer) => layer.id === added.id)).toBe(true);
+  });
+
+  it('releases every duplicated raster resource on undo and recreates the subtree on redo', () => {
+    const group = createGroupLayer({ name: 'Source group', width: 10, height: 10 });
+    const first = createRasterLayer({ name: 'First', width: 10, height: 10, parentId: group.id });
+    const second = createRasterLayer({ name: 'Second', width: 10, height: 10, parentId: group.id });
+    const document = createDocument({
+      name: 'Duplicate lifecycle',
+      width: 10,
+      height: 10,
+      layers: [group, first, second],
+      activeLayerId: group.id,
+    });
+    const duplicateLayer = vi.fn();
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().duplicateActiveLayer();
+    const sourceIds = new Set(document.layers.map((layer) => layer.id));
+    const duplicatedRasterIds = useEditorStore.getState().document?.layers
+      .filter((layer) => layer.type === 'raster' && !sourceIds.has(layer.id))
+      .map((layer) => layer.id) ?? [];
+
+    expect(duplicatedRasterIds).toHaveLength(2);
+    expect(duplicateLayer).toHaveBeenCalledTimes(2);
+    useEditorStore.getState().undo();
+    expect(disposeLayer.mock.calls.map(([id]) => id)).toEqual(duplicatedRasterIds);
+
+    useEditorStore.getState().redo();
+    expect(duplicateLayer).toHaveBeenCalledTimes(4);
+  });
+
+  it('rolls back every allocated duplicate when a subtree copy fails partway through', () => {
+    const group = createGroupLayer({ name: 'Source group', width: 10, height: 10 });
+    const first = createRasterLayer({ name: 'First', width: 10, height: 10, parentId: group.id });
+    const second = createRasterLayer({ name: 'Second', width: 10, height: 10, parentId: group.id });
+    const document = createDocument({
+      name: 'Failed duplicate',
+      width: 10,
+      height: 10,
+      layers: [group, first, second],
+      activeLayerId: group.id,
+    });
+    const attemptedIds: string[] = [];
+    const duplicateLayer = vi.fn<LayerResourceBridge['duplicateLayer']>((_sourceId, target) => {
+      attemptedIds.push(target.id);
+
+      if (attemptedIds.length === 2) {
+        throw new Error('simulated subtree upload failure');
+      }
+    });
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    expect(() => useEditorStore.getState().duplicateActiveLayer()).toThrow('simulated subtree upload failure');
+
+    expect(disposeLayer.mock.calls.map(([id]) => id)).toEqual(attemptedIds);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('duplicates and releases a masked group resource entry with its subtree', () => {
+    const group = createGroupLayer({ name: 'Masked group', width: 10, height: 10, hasMask: true });
+    const child = createRasterLayer({ name: 'Child', width: 10, height: 10, parentId: group.id });
+    const document = createDocument({
+      name: 'Duplicate masked group',
+      width: 10,
+      height: 10,
+      layers: [group, child],
+      activeLayerId: group.id,
+    });
+    const duplicateLayer = vi.fn();
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ duplicateLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().duplicateActiveLayer();
+    const duplicateGroup = useEditorStore.getState().document?.layers.find((layer) => (
+      layer.type === 'group' && layer.id !== group.id
+    ));
+
+    if (!duplicateGroup) {
+      throw new Error('Expected the duplicated group');
+    }
+
+    expect(duplicateGroup.hasMask).toBe(true);
+    expect(duplicateLayer).toHaveBeenCalledWith(group.id, duplicateGroup);
+    useEditorStore.getState().undo();
+    expect(disposeLayer).toHaveBeenCalledWith(duplicateGroup.id);
+
+    useEditorStore.getState().redo();
+    expect(duplicateLayer.mock.calls.filter(([sourceId]) => sourceId === group.id)).toHaveLength(2);
+  });
+
+  it('restores a deleted non-raster mask through its retained backup', () => {
+    const group = createGroupLayer({ name: 'Masked group', width: 10, height: 10, hasMask: true });
+    const document = createDocument({
+      name: 'Delete masked group',
+      width: 10,
+      height: 10,
+      layers: [group],
+      activeLayerId: group.id,
+    });
+    const copyLayer = vi.fn();
+    const copyMask = vi.fn();
+    const createMask = vi.fn();
+    const disposeLayer = vi.fn();
+    const replaceLayer = vi.fn();
+    const replaceMask = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer,
+      copyMask,
+      createMask,
+      disposeLayer,
+      replaceLayer,
+      replaceMask,
+    }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().deleteActiveLayer();
+    const maskBackupId = copyMask.mock.calls[0]?.[1];
+
+    expect(copyLayer).not.toHaveBeenCalled();
+    expect(maskBackupId).toEqual(expect.any(String));
+    expect(disposeLayer).toHaveBeenCalledWith(group.id);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(0);
+
+    useEditorStore.getState().undo();
+    expect(createMask).toHaveBeenCalledWith(group, 1);
+    expect(replaceLayer).not.toHaveBeenCalled();
+    expect(replaceMask).toHaveBeenCalledWith(maskBackupId, group.id);
+    expect(useEditorStore.getState().document?.layers[0]).toBe(group);
+
+    useEditorStore.getState().redo();
+    expect(copyMask).toHaveBeenCalledTimes(1);
+    expect(disposeLayer.mock.calls.filter(([id]) => id === group.id)).toHaveLength(2);
+  });
+
+  it('rolls back an add-layer texture when allocation throws after creating its id', () => {
+    const document = createBlankDocument(10, 10, 'Failed add');
+    const disposeLayer = vi.fn();
+    let allocatedId: string | null = null;
+    const createLayer = vi.fn<LayerResourceBridge['createLayer']>((layer) => {
+      allocatedId = layer.id;
+      throw new Error('simulated upload failure');
+    });
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ createLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    expect(() => useEditorStore.getState().addLayer({ name: 'Failed layer' })).toThrow('simulated upload failure');
+
+    expect(disposeLayer).toHaveBeenCalledWith(allocatedId);
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('releases a non-raster mask dummy source when adding the mask is undone', () => {
+    const group = createGroupLayer({ name: 'Group', width: 10, height: 10 });
+    const document = createDocument({
+      name: 'Group mask lifecycle',
+      width: 10,
+      height: 10,
+      layers: [group],
+      activeLayerId: group.id,
+    });
+    const createMask = vi.fn();
+    const deleteMask = vi.fn();
+    const disposeLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ createMask, deleteMask, disposeLayer }));
+    useEditorStore.getState().setDocument(document);
+
+    useEditorStore.getState().addLayerMask('white');
+    useEditorStore.getState().undo();
+
+    expect(disposeLayer).toHaveBeenCalledWith(group.id);
+    expect(deleteMask).not.toHaveBeenCalled();
+    useEditorStore.getState().redo();
+    expect(createMask).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -519,6 +792,8 @@ describe('editorStore guides', () => {
       { orientation: 'horizontal', position: 80 },
       { orientation: 'vertical', position: 40 },
     ]);
+    expect(activeLayer().size).toEqual({ w: 50, h: 100 });
+    expect(activeLayer().sourceSize).toEqual({ w: 50, h: 100 });
   });
 });
 
@@ -1231,6 +1506,88 @@ describe('editorStore colors', () => {
       y: 34,
     });
   });
+
+  it('pins the last picker readout with document revision and layer source identity', () => {
+    const document = createBlankDocument(100, 50, 'Portrait');
+    useEditorStore.getState().setDocument(document);
+    useEditorStore.getState().recordPickedColor({
+      hex: '#ABC',
+      target: 'foreground',
+      source: 'layer',
+      sampleSize: 3,
+      x: 12,
+      y: 34,
+    });
+    useEditorStore.setState({ document: { ...document, name: 'Changed after pick', revision: 99 } });
+
+    const id = useEditorStore.getState().pinLastPickedColor('Skin highlight');
+    const record = useEditorStore.getState().pinnedColorSamplers[0];
+
+    expect(id).toBe(record?.id);
+    expect(record).toMatchObject({
+      name: 'Skin highlight',
+      hex: '#aabbcc',
+      source: 'layer',
+      sampleSize: 3,
+      x: 12,
+      y: 34,
+      documentId: document.id,
+      documentName: 'Portrait',
+      documentRevision: document.revision,
+      layerId: document.activeLayerId,
+      layerName: 'Background',
+    });
+  });
+
+  it('renames, refreshes, deletes, and clears pinned picker snapshots explicitly', () => {
+    const document = createBlankDocument(100, 50, 'Portrait');
+    useEditorStore.getState().setDocument(document);
+    expect(useEditorStore.getState().pinLastPickedColor()).toBeNull();
+
+    useEditorStore.getState().recordPickedColor({
+      hex: '#112233',
+      target: 'foreground',
+      source: 'merged',
+      sampleSize: 1,
+      x: 2,
+      y: 4,
+    });
+    const firstId = useEditorStore.getState().pinLastPickedColor();
+    const secondId = useEditorStore.getState().pinLastPickedColor('Second');
+
+    if (!firstId || !secondId) {
+      throw new Error('Expected pinned readouts');
+    }
+
+    useEditorStore.getState().renamePinnedColorSampler(firstId, '  Midtone  ');
+    useEditorStore.getState().recordPickedColor({
+      hex: '#fedcba',
+      target: 'background',
+      source: 'merged',
+      sampleSize: 5,
+      x: 8,
+      y: 10,
+    });
+
+    expect(useEditorStore.getState().refreshPinnedColorSampler(firstId)).toBe(true);
+    expect(useEditorStore.getState().pinnedColorSamplers.find((record) => record.id === firstId)).toMatchObject({
+      name: 'Midtone',
+      hex: '#fedcba',
+      target: 'background',
+      source: 'merged',
+      sampleSize: 5,
+      x: 8,
+      y: 10,
+      layerId: null,
+      layerName: null,
+    });
+
+    useEditorStore.getState().deletePinnedColorSampler(secondId);
+    expect(useEditorStore.getState().pinnedColorSamplers).toHaveLength(1);
+    useEditorStore.getState().clearPinnedColorSamplers();
+    expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]);
+    expect(useEditorStore.getState().refreshPinnedColorSampler('missing')).toBe(false);
+  });
 });
 
 describe('editorStore tool options', () => {
@@ -1301,6 +1658,8 @@ describe('editorStore tool options', () => {
 
 describe('editorStore.resetWorkspace', () => {
   it('restores the default visible workspace chrome', () => {
+    localStorage.setItem('gimpshop:proPanelDockSplit', '61');
+    localStorage.setItem('gimpshop:inspectorDisclosure', JSON.stringify({ looks: true }));
     useEditorStore.getState().setExperienceMode('pro');
     useEditorStore.getState().resetWorkspace();
     useEditorStore.getState().setPanelWidth(360);
@@ -1332,6 +1691,8 @@ describe('editorStore.resetWorkspace', () => {
     expect(useEditorStore.getState().showPanels).toBe(true);
     expect(useEditorStore.getState().showPerfHud).toBe(false);
     expect(useEditorStore.getState().panelWidth).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+    expect(localStorage.getItem('gimpshop:proPanelDockSplit')).toBeNull();
+    expect(localStorage.getItem('gimpshop:inspectorDisclosure')).toBeNull();
   });
 });
 
@@ -1913,8 +2274,9 @@ describe('editorStore layer properties', () => {
     const layer = createRasterLayer({
       id: 'reset-transform-layer',
       name: 'Reset me',
-      width: 20,
-      height: 10,
+      width: 40,
+      height: 20,
+      sourceSize: { w: 20, h: 10 },
       offset: { x: 12, y: -7 },
       rotation: Math.PI / 6,
     });
@@ -1924,12 +2286,15 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
     expect(activeLayer().rotation).toBe(0);
+    expect(activeLayer().size).toEqual({ w: 20, h: 10 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
     const undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Reset layer transform');
 
     useEditorStore.getState().undo();
     expect(activeLayerOffset()).toEqual({ x: 12, y: -7 });
     expect(activeLayer().rotation).toBeCloseTo(Math.PI / 6);
+    expect(activeLayer().size).toEqual({ w: 40, h: 20 });
   });
 
   it('does not align locked, group, missing, or selectionless targets', () => {
@@ -2050,7 +2415,7 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it('fits the active raster layer to canvas and selection bounds through undoable resource commands', () => {
+  it('fits the active raster layer through undoable display metadata without resampling source pixels', () => {
     const resamples: Array<{ layerId: string; kind: 'layer' | 'mask'; nextWidth: number; nextHeight: number }> = [];
     const replacements: Array<{ sourceId: string; targetId: string; kind: 'layer' | 'mask' }> = [];
     const copies: Array<{ sourceId: string; targetId: string; kind: 'layer' | 'mask' }> = [];
@@ -2075,23 +2440,23 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayerOffset()).toEqual({ x: 0, y: 15 });
     expect(activeLayer().size).toEqual({ w: 100, h: 50 });
-    expect(copies.map((entry) => entry.kind)).toEqual(['layer', 'mask']);
-    expect(replacements.map((entry) => entry.kind)).toEqual(['layer', 'mask']);
-    expect(resamples).toEqual([
-      { layerId: layer.id, kind: 'layer', nextWidth: 100, nextHeight: 50 },
-      { layerId: layer.id, kind: 'mask', nextWidth: 100, nextHeight: 50 },
-    ]);
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+    expect(copies).toEqual([]);
+    expect(replacements).toEqual([]);
+    expect(resamples).toEqual([]);
     let undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Fit layer to canvas');
 
     useEditorStore.getState().undo();
     expect(activeLayerOffset()).toEqual({ x: 7, y: 3 });
     expect(activeLayer().size).toEqual({ w: 20, h: 10 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
 
     useEditorStore.getState().redo();
     expect(activeLayerOffset()).toEqual({ x: 0, y: 15 });
     expect(activeLayer().size).toEqual({ w: 100, h: 50 });
-    expect(resamples).toHaveLength(4);
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+    expect(resamples).toHaveLength(0);
 
     const selectionLayer = createRasterLayer({ id: 'fit-selection-layer', name: 'Fit selection', width: 20, height: 10, offset: { x: 0, y: 0 } });
     useEditorStore.getState().setDocument(createDocument({ name: 'Fit selection', width: 100, height: 80, layers: [selectionLayer], activeLayerId: selectionLayer.id }));
@@ -2106,11 +2471,12 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayerOffset()).toEqual({ x: 10, y: 15 });
     expect(activeLayer().size).toEqual({ w: 40, h: 20 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
     undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Fit layer to selection');
   });
 
-  it('does not fit locked, group, text, missing, selectionless, bridge-less, or already fitted layer targets', () => {
+  it('fits without a resource bridge and ignores invalid or already fitted layer targets', () => {
     const calls: string[] = [];
     const locked = createRasterLayer({ id: 'locked-fit-layer', locked: true, name: 'Locked fit', width: 20, height: 10 });
     const textLayer = { ...createRasterLayer({ id: 'text-fit-layer', name: 'Text fit', width: 20, height: 10 }), text: createTextContent(20, 10) };
@@ -2120,7 +2486,17 @@ describe('editorStore layer properties', () => {
       createDocument({ name: 'No fit', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
     );
 
-    useEditorStore.getState().fitLayerToBounds(clean.id);
+    const bridgeLess = createRasterLayer({ id: 'bridge-less-fit-layer', name: 'Bridge-less', width: 20, height: 10 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'Bridge-less fit', width: 100, height: 80, layers: [bridgeLess], activeLayerId: bridgeLess.id }),
+    );
+    useEditorStore.getState().fitLayerToBounds(bridgeLess.id);
+    expect(activeLayer().size).toEqual({ w: 100, h: 50 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No fit', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
+    );
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
       copyLayer: () => calls.push('copyLayer'),
       resampleDrawable: () => calls.push('resampleDrawable'),
@@ -2136,7 +2512,7 @@ describe('editorStore layer properties', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
-  it('fills the active raster layer to canvas and selection bounds with centered source crops', () => {
+  it('fills canvas and selection bounds by scaling display geometry without source crops', () => {
     const resamples: Array<{
       layerId: string;
       kind: 'layer' | 'mask';
@@ -2163,15 +2539,10 @@ describe('editorStore layer properties', () => {
 
     useEditorStore.getState().fillLayerToBounds(layer.id);
 
-    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
-    expect(activeLayer().size).toEqual({ w: 100, h: 80 });
-    expect(resamples).toHaveLength(2);
-    expect(resamples[0]).toMatchObject({ layerId: layer.id, kind: 'layer', nextWidth: 100, nextHeight: 80 });
-    expect(resamples[0]?.sourceRect.x).toBeCloseTo(3.75);
-    expect(resamples[0]?.sourceRect.y).toBeCloseTo(0);
-    expect(resamples[0]?.sourceRect.w).toBeCloseTo(12.5);
-    expect(resamples[0]?.sourceRect.h).toBeCloseTo(10);
-    expect(resamples[1]?.kind).toBe('mask');
+    expect(activeLayerOffset()).toEqual({ x: -30, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 160, h: 80 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+    expect(resamples).toHaveLength(0);
     let undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Fill layer to canvas');
 
@@ -2180,9 +2551,10 @@ describe('editorStore layer properties', () => {
     expect(activeLayer().size).toEqual({ w: 20, h: 10 });
 
     useEditorStore.getState().redo();
-    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
-    expect(activeLayer().size).toEqual({ w: 100, h: 80 });
-    expect(resamples).toHaveLength(4);
+    expect(activeLayerOffset()).toEqual({ x: -30, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 160, h: 80 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+    expect(resamples).toHaveLength(0);
 
     const selectionLayer = createRasterLayer({ id: 'fill-selection-layer', name: 'Fill selection', width: 20, height: 10, offset: { x: 0, y: 0 } });
     useEditorStore.getState().setDocument(createDocument({ name: 'Fill selection', width: 100, height: 80, layers: [selectionLayer], activeLayerId: selectionLayer.id }));
@@ -2195,14 +2567,15 @@ describe('editorStore layer properties', () => {
 
     useEditorStore.getState().fillLayerToBounds(selectionLayer.id, 'selection');
 
-    expect(activeLayerOffset()).toEqual({ x: 10, y: 5 });
-    expect(activeLayer().size).toEqual({ w: 40, h: 40 });
-    expect(resamples[resamples.length - 1]?.sourceRect).toEqual({ x: 5, y: 0, w: 10, h: 10 });
+    expect(activeLayerOffset()).toEqual({ x: -10, y: 5 });
+    expect(activeLayer().size).toEqual({ w: 80, h: 40 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+    expect(resamples).toHaveLength(0);
     undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Fill layer to selection');
   });
 
-  it('does not fill locked, group, text, missing, selectionless, bridge-less, or already filled layer targets', () => {
+  it('fills without a resource bridge and ignores invalid or already filled layer targets', () => {
     const calls: string[] = [];
     const locked = createRasterLayer({ id: 'locked-fill-layer', locked: true, name: 'Locked fill', width: 20, height: 10 });
     const textLayer = { ...createRasterLayer({ id: 'text-fill-layer', name: 'Text fill', width: 20, height: 10 }), text: createTextContent(20, 10) };
@@ -2212,7 +2585,18 @@ describe('editorStore layer properties', () => {
       createDocument({ name: 'No fill', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
     );
 
-    useEditorStore.getState().fillLayerToBounds(clean.id);
+    const bridgeLess = createRasterLayer({ id: 'bridge-less-fill-layer', name: 'Bridge-less', width: 20, height: 10 });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'Bridge-less fill', width: 100, height: 80, layers: [bridgeLess], activeLayerId: bridgeLess.id }),
+    );
+    useEditorStore.getState().fillLayerToBounds(bridgeLess.id);
+    expect(activeLayerOffset()).toEqual({ x: -30, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 160, h: 80 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 10 });
+
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'No fill', width: 100, height: 80, layers: [locked, textLayer, clean, group], activeLayerId: locked.id }),
+    );
     useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
       copyLayer: () => calls.push('copyLayer'),
       resampleDrawable: () => calls.push('resampleDrawable'),
@@ -2257,6 +2641,7 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
     expect(activeLayer().size).toEqual({ w: 70, h: 55 });
+    expect(activeLayer().sourceSize).toEqual({ w: 70, h: 55 });
     expect(resamples).toHaveLength(2);
     expect(resamples[0]).toEqual({
       layerId: layer.id,
@@ -2272,10 +2657,12 @@ describe('editorStore layer properties', () => {
     useEditorStore.getState().undo();
     expect(activeLayerOffset()).toEqual({ x: -10, y: -5 });
     expect(activeLayer().size).toEqual({ w: 80, h: 60 });
+    expect(activeLayer().sourceSize).toEqual({ w: 80, h: 60 });
 
     useEditorStore.getState().redo();
     expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
     expect(activeLayer().size).toEqual({ w: 70, h: 55 });
+    expect(activeLayer().sourceSize).toEqual({ w: 70, h: 55 });
     expect(resamples).toHaveLength(4);
 
     const selectionLayer = createRasterLayer({ id: 'crop-selection-layer', name: 'Crop selection', width: 80, height: 60, offset: { x: 10, y: 10 } });
@@ -2291,9 +2678,53 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayerOffset()).toEqual({ x: 30, y: 20 });
     expect(activeLayer().size).toEqual({ w: 20, h: 30 });
+    expect(activeLayer().sourceSize).toEqual({ w: 20, h: 30 });
     expect(resamples[resamples.length - 1]?.sourceRect).toEqual({ x: 20, y: 10, w: 20, h: 30 });
     undoStack = useEditorStore.getState().history.undoStack;
     expect(undoStack[undoStack.length - 1]?.label).toBe('Crop layer to selection');
+  });
+
+  it('maps a destructive display-space crop onto scaled source pixels', () => {
+    const resamples: Array<{
+      nextWidth: number;
+      nextHeight: number;
+      sourceRect: { x: number; y: number; w: number; h: number };
+    }> = [];
+    const layer = createRasterLayer({
+      id: 'scaled-crop-layer',
+      name: 'Scaled crop',
+      width: 40,
+      height: 30,
+      sourceSize: { w: 80, h: 60 },
+      offset: { x: -10, y: -5 },
+    });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'Scaled crop', width: 100, height: 80, layers: [layer], activeLayerId: layer.id }),
+    );
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      copyLayer: () => {},
+      replaceLayer: () => {},
+      resampleDrawable: (_layerId, kind, sourceRect, nextWidth, nextHeight) => {
+        if (kind === 'layer') {
+          resamples.push({ nextWidth, nextHeight, sourceRect });
+        }
+      },
+    }));
+
+    useEditorStore.getState().cropLayerToBounds(layer.id);
+
+    expect(activeLayerOffset()).toEqual({ x: 0, y: 0 });
+    expect(activeLayer().size).toEqual({ w: 30, h: 25 });
+    expect(activeLayer().sourceSize).toEqual({ w: 60, h: 50 });
+    expect(resamples).toEqual([{
+      nextWidth: 60,
+      nextHeight: 50,
+      sourceRect: { x: 20, y: 10, w: 60, h: 50 },
+    }]);
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().size).toEqual({ w: 40, h: 30 });
+    expect(activeLayer().sourceSize).toEqual({ w: 80, h: 60 });
   });
 
   it('does not crop locked, group, text, missing, selectionless, bridge-less, already cropped, or non-overlapping targets', () => {
@@ -2409,6 +2840,32 @@ describe('editorStore layer properties', () => {
 
     expect(activeLayer().hasMask).toBe(true);
     expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: activeLayer().id });
+  });
+
+  it('resamples a document selection into canonical source pixels when creating a mask', () => {
+    const uploads: Array<{ width: number; height: number; data: number[] }> = [];
+    const layer = createRasterLayer({
+      id: 'scaled-mask-layer',
+      name: 'Scaled mask',
+      width: 4,
+      height: 4,
+      sourceSize: { w: 2, h: 2 },
+      offset: { x: 1, y: 1 },
+    });
+    useEditorStore.getState().setDocument(
+      createDocument({ name: 'Scaled mask', width: 6, height: 6, layers: [layer], activeLayerId: layer.id }),
+    );
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+      uploadMask: (_layerId, width, height, data) => uploads.push({ width, height, data: Array.from(data) }),
+    }));
+    useEditorStore.getState().setSelectionDirect(
+      createSelectionFromMask(6, 6, rectMask(6, 6, 1, 1, 4, 4)),
+      'Seed selection',
+    );
+
+    useEditorStore.getState().addLayerMask('selection');
+
+    expect(uploads).toEqual([{ width: 2, height: 2, data: [1, 1, 1, 1] }]);
   });
 
   it('selects a newly added mask target and restores the prior target on undo', () => {
@@ -2814,6 +3271,19 @@ describe('editorStore.textLayerToSelection', () => {
       expect(undoStack[undoStack.length - 1]?.label).toBe('Intersect text with selection');
     });
   });
+
+  it('maps editable text alpha through the layer offset before selecting', () => {
+    withCanvasDocumentStub(() => {
+      useEditorStore.getState().newDocument(6, 4, 'transparent');
+      useEditorStore.getState().addTextLayer({ content: 'Moved text' });
+      const layerId = activeLayer().id;
+      useEditorStore.getState().setLayerOffset(layerId, { x: 2, y: 1 });
+
+      useEditorStore.getState().textLayerToSelection(layerId);
+
+      expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 2, y: 1, w: 1, h: 1 });
+    });
+  });
 });
 
 describe('editorStore.layerBoundsToSelection', () => {
@@ -2857,6 +3327,26 @@ describe('editorStore.layerBoundsToSelection', () => {
     useEditorStore.getState().layerBoundsToSelection();
 
     expect(useEditorStore.getState().document?.selection?.bounds).toEqual({ x: 0, y: 6, w: 3, h: 2 });
+  });
+
+  it('rasterizes the displayed rotated layer polygon', () => {
+    const layer = createRasterLayer({
+      id: 'rotated-bounds-layer',
+      name: 'Rotated bounds',
+      width: 4,
+      height: 2,
+      offset: { x: 3, y: 3 },
+      rotation: Math.PI / 2,
+    });
+    useEditorStore.getState().setDocument(createDocument({ name: 'Rotated bounds', width: 10, height: 8, layers: [layer] }));
+
+    useEditorStore.getState().layerBoundsToSelection();
+
+    const selection = useEditorStore.getState().document?.selection;
+    expect(selection?.bounds).toEqual({ x: 4, y: 2, w: 2, h: 4 });
+    expect(selection?.data[2 * 10 + 4]).toBe(1);
+    expect(selection?.data[5 * 10 + 5]).toBe(1);
+    expect(selection?.data[3 * 10 + 3]).toBe(0);
   });
 
   it('combines layer bounds with the current selection when requested', () => {
@@ -3186,5 +3676,107 @@ describe('editorStore.customTextStylePresets', () => {
     useEditorStore.getState().saveCurrentTextStyleAsPreset('Nothing');
 
     expect(useEditorStore.getState().customTextStylePresets).toEqual([]);
+  });
+});
+
+describe('editorStore clipping masks and adjustment scope', () => {
+  it('creates and releases a clipping mask as undoable document commands', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const color = createRasterLayer({ id: 'color', name: 'Color', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Clipping',
+      width: 10,
+      height: 10,
+      layers: [base, color],
+      activeLayerId: color.id,
+    }));
+
+    useEditorStore.getState().setLayerClipToBelow(color.id, true);
+
+    expect(activeLayer().clipToBelow).toBe(true);
+    let undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Create clipping mask');
+
+    useEditorStore.getState().undo();
+    expect(activeLayer().clipToBelow).toBe(false);
+
+    useEditorStore.getState().redo();
+    expect(activeLayer().clipToBelow).toBe(true);
+
+    useEditorStore.getState().setLayerClipToBelow(color.id, false);
+    expect(activeLayer().clipToBelow).toBe(false);
+    undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Release clipping mask');
+  });
+
+  it('rejects a clipping mask without a same-parent raster or group base', () => {
+    const adjustment = createAdjustmentLayer({ id: 'adjustment', name: 'Adjustment', width: 10, height: 10, effects: [] });
+    const color = createRasterLayer({ id: 'color', name: 'Color', width: 10, height: 10 });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Invalid clipping',
+      width: 10,
+      height: 10,
+      layers: [adjustment, color],
+      activeLayerId: color.id,
+    }));
+
+    useEditorStore.getState().setLayerClipToBelow(color.id, true);
+
+    expect(activeLayer().clipToBelow).toBe(false);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('switches an adjustment between group and clipping-base scope with undo', () => {
+    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10, parentId: group.id });
+    const grade = createAdjustmentLayer({ id: 'grade', name: 'Grade', width: 10, height: 10, effects: [], parentId: group.id });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Adjustment scope',
+      width: 10,
+      height: 10,
+      layers: [group, base, grade],
+      activeLayerId: grade.id,
+    }));
+
+    useEditorStore.getState().setAdjustmentScope(grade.id, 'group');
+    expect(activeLayer()).toMatchObject({ adjustmentScope: 'group', clipToBelow: false });
+
+    useEditorStore.getState().setAdjustmentScope(grade.id, 'clipping-base');
+    expect(activeLayer()).toMatchObject({ adjustmentScope: 'clipping-base', clipToBelow: true });
+
+    useEditorStore.getState().undo();
+    expect(activeLayer()).toMatchObject({ adjustmentScope: 'group', clipToBelow: false });
+
+    useEditorStore.getState().redo();
+    expect(activeLayer()).toMatchObject({ adjustmentScope: 'clipping-base', clipToBelow: true });
+  });
+
+  it('normalizes clipping safely across reorder, delete, and undo', () => {
+    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const color = createRasterLayer({ id: 'color', name: 'Color', width: 10, height: 10, clipToBelow: true });
+    useEditorStore.getState().setDocument(createDocument({
+      name: 'Structural safety',
+      width: 10,
+      height: 10,
+      layers: [base, color],
+      activeLayerId: color.id,
+    }));
+
+    useEditorStore.getState().moveActiveLayer(-1);
+    expect(layerNames()).toEqual(['Color', 'Base']);
+    expect(layerByName('Color').clipToBelow).toBe(false);
+
+    useEditorStore.getState().undo();
+    expect(layerNames()).toEqual(['Base', 'Color']);
+    expect(layerByName('Color').clipToBelow).toBe(true);
+
+    useEditorStore.getState().setActiveLayer(base.id);
+    useEditorStore.getState().deleteActiveLayer();
+    expect(layerNames()).toEqual(['Color']);
+    expect(layerByName('Color').clipToBelow).toBe(false);
+
+    useEditorStore.getState().undo();
+    expect(layerNames()).toEqual(['Base', 'Color']);
+    expect(layerByName('Color').clipToBelow).toBe(true);
   });
 });
