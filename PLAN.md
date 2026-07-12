@@ -4602,6 +4602,31 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   one-command apply/undo, comparison coexistence, zero-history audition, and responsive 1280×720, 820×700, and 360×640
   in-app browser checks with no body-level overflow.
 
+## PT69 — Live Effect Solo Audition  ✅
+
+- Added a visible, latched **Solo** control for the selected adjustment node. Solo temporarily forces that target on
+  and bypasses its active-layer sibling nodes while preserving every canonical eye state, layer style, mask,
+  transform, opacity, blend mode, other layer, and selection. Disabled targets remain auditionable; an already-sole
+  enabled target exposes a focusable, reason-bearing no-op state instead of pretending another preview is possible.
+- Kept Solo strictly view-only. Zustand stores only the current document/layer/node owner, while Canvas derives a
+  minimal render document and shares the existing monotonically decreasing transient-revision sequence with Look and
+  blend auditions. Parameter and Effect Opacity edits rebase the derived stack live, so tuning in isolation remains
+  sticky without putting preview state into history, dirty/recovery state, project serialization, exports, snapshots,
+  Scopes, Navigator, handoff, or automation.
+- Made Solo, Look, and blend auditions mutually exclusive; Before/After keeps Solo on its After side while held Before
+  hides the Solo HUD. The first Escape restores the full stack, the second can leave comparison, and ordinary numeric
+  inputs also honor Escape while open dialogs, menus, listboxes, and expanded comboboxes retain their local dismissal.
+  Layer/effect selection changes, target disappearance, document replacement, and workspace reset clear ownership.
+- Added explicit row accent/metadata, effect-specific eye labels, a persistent helper, responsive canvas HUD, polite
+  start/restore announcements, truthful duplicate/unsupported-project recovery, and compact 240 px dock behavior. A
+  stale cross-layer effect selection uncovered in live QA now resets at the active-layer boundary before Properties
+  selects the new layer's first node.
+- Verification: focused derivation/store/keymap coverage and the full **142-file / 1,810-test** suite, strict typecheck,
+  production build, feature stats, regenerated artifact parity, and automation-manifest validation. In-app browser QA
+  covered exact A→Solo→Escape canvas hashes, disabled-target audition and canonical eye honesty, zero-history preview,
+  live parameter rebasing, Escape from a numeric input, Solo/Look/blend exclusion, two-stage comparison Escape, active-
+  layer cleanup, focusable no-op copy, 1280×720, 820×700, 360×640, and the 240 px dock minimum with no body overflow.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

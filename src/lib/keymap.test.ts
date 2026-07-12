@@ -7,6 +7,7 @@ import {
   countShortcutRows,
   filterShortcutSections,
   isEditableTarget,
+  isLocalShortcutBoundary,
   shortcutAccessibleLabel,
   shortcutSearchEmptyState,
 } from './keymap';
@@ -107,14 +108,24 @@ describe('TOOL_SHORTCUTS', () => {
 // isEditableTarget relies on browser element constructors plus `closest()` for ARIA widgets.
 // Those constructors do not exist in the Node test environment, so install minimal stand-ins.
 class StubHTMLElement {
+  attributes = new Map<string, string>();
   isContentEditable = false;
   tagName = 'DIV';
   closestResult: StubHTMLElement | null = null;
+  closestResolver: ((selector: string) => StubHTMLElement | null) | null = null;
   closestSelector = '';
 
   closest(selector: string) {
     this.closestSelector = selector;
-    return this.closestResult;
+    return this.closestResolver?.(selector) ?? this.closestResult;
+  }
+
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
   }
 }
 class StubHTMLInputElement extends StubHTMLElement {
@@ -304,10 +315,21 @@ describe('isEditableTarget', () => {
     expect(el.closestSelector).toContain('[role="combobox"]');
     expect(el.closestSelector).toContain('[role="dialog"]');
     expect(el.closestSelector).toContain('[role="menuitem"]');
+    expect(isLocalShortcutBoundary(el as unknown as EventTarget)).toBe(true);
+
+    const combobox = new StubHTMLElement();
+    combobox.closestResolver = (selector) => selector.includes('[role="combobox"]') ? combobox : null;
+    combobox.setAttribute('aria-expanded', 'false');
+    expect(isEditableTarget(combobox as unknown as EventTarget)).toBe(true);
+    expect(isLocalShortcutBoundary(combobox as unknown as EventTarget)).toBe(false);
+
+    combobox.setAttribute('aria-expanded', 'true');
+    expect(isLocalShortcutBoundary(combobox as unknown as EventTarget)).toBe(true);
   });
 
   it('returns false for null', () => {
     expect(isEditableTarget(null)).toBe(false);
+    expect(isLocalShortcutBoundary(null)).toBe(false);
   });
 
   it('returns false for an object that merely looks like an input (no prototype link)', () => {

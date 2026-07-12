@@ -81,6 +81,7 @@ import {
   filterEffectPresets,
 } from '@/lib/effectMeta';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { effectSoloControlMeta } from '@/lib/effectSoloPreview';
 import {
   LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
@@ -127,6 +128,7 @@ const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
 const EMPTY_EFFECT_QUICK_STARTS = emptyEffectQuickStartOptions();
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const LOOK_PRESET_AUDITION_HELP_ID = 'look-preset-audition-help';
+const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
 const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
   { value: 'text', label: 'Text' },
@@ -189,6 +191,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const document = useEditorStore((state) => state.document);
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
   const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
+  const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
   const bridge = useEditorStore((state) => state.resourceBridge);
   const selectEffect = useEditorStore((state) => state.selectEffect);
   const addLayer = useEditorStore((state) => state.addLayer);
@@ -308,6 +311,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }
 
     cancelPendingLookPreview();
+    actions.previewEffectSolo(null);
     const shown = actions.previewLookPreset({ kind: 'show', layerId: activeLayer.id, preset });
 
     if (!shown) {
@@ -526,6 +530,25 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const effectStackToggle = effectStackToggleMeta(activeLayer.name, effectCount, enabledEffectCount);
   const saveLookMeta = effectPresetSaveMeta(effectCount);
   const EffectStackIcon = effectStackToggle.nextEnabled ? Eye : EyeOff;
+  const effectSoloActive = Boolean(
+    document
+    && selectedEffectId
+    && effectSoloTarget?.documentId === document.id
+    && effectSoloTarget.layerId === activeLayer.id
+    && effectSoloTarget.nodeId === selectedEffectId,
+  );
+  const effectSoloMeta = effectSoloControlMeta(activeLayer, selectedEffectId, effectSoloActive);
+  const effectSoloDisabled = !actions || effectSoloMeta.disabled;
+  const toggleEffectSolo = () => {
+    if (effectSoloDisabled || !actions || !document || !selectedEffectId) {
+      return;
+    }
+
+    stopLookPresetPreview();
+    actions.previewEffectSolo(effectSoloActive
+      ? null
+      : { documentId: document.id, layerId: activeLayer.id, nodeId: selectedEffectId });
+  };
   const handleLookPresetPointerEnter = (preset: OpPreset, event: PointerEvent<HTMLButtonElement>) => {
     if ((event.pointerType !== 'mouse' && event.pointerType !== 'pen') || event.buttons !== 0) {
       return;
@@ -617,7 +640,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name}</div>
-            <div className="text-[10px] uppercase tracking-normal text-muted">{layerKindLabel}</div>
+            <div className="truncate text-[10px] uppercase tracking-normal text-muted">{layerKindLabel}</div>
           </div>
           <div className="flex items-center gap-1">
             <TooltipIconButton
@@ -631,6 +654,33 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             >
               <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
+            <Tooltip content={effectSoloMeta.tooltip} side="bottom">
+              <button
+                aria-describedby={EFFECT_SOLO_HELP_ID}
+                aria-disabled={effectSoloDisabled}
+                aria-label={effectSoloMeta.ariaLabel}
+                aria-pressed={effectSoloActive}
+                className={clsx(
+                  'focus-ring inline-flex h-7 min-w-[40px] items-center justify-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro',
+                  effectSoloDisabled
+                    ? 'cursor-not-allowed border-border bg-input text-muted opacity-40'
+                    : effectSoloActive
+                      ? 'border-accent bg-accent-muted text-primary'
+                      : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary',
+                )}
+                data-effect-solo-control="true"
+                data-effect-soloing={effectSoloActive ? 'true' : 'false'}
+                onClick={toggleEffectSolo}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.stopPropagation();
+                  }
+                }}
+                type="button"
+              >
+                Solo
+              </button>
+            </Tooltip>
             <Popover.Root
               open={addPopoverOpen}
               onOpenChange={(open) => {
@@ -770,6 +820,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </Popover.Root>
           </div>
         </div>
+        <p
+          className={clsx(
+            'border-b border-border bg-panel px-3 py-1.5 text-[10px] leading-4',
+            effectSoloActive ? 'text-accent-hover' : 'text-muted',
+          )}
+          id={EFFECT_SOLO_HELP_ID}
+        >
+          Solo previews the selected effect without changing the document · tap again or press Esc to restore
+        </p>
         <div className="border-b border-border bg-panel px-3 py-1.5">
           <div className="flex items-center gap-2">
             <span className="shrink-0 text-[10px] uppercase tracking-normal text-muted">Presets</span>
@@ -942,6 +1001,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 }}
                 onSelect={() => selectEffect(node.id)}
                 onToggle={() => toggleEffect(activeLayer.id, node.id)}
+                soloing={effectSoloActive && effectSoloTarget?.nodeId === node.id}
               />
             ))}
           </div>
@@ -2842,11 +2902,13 @@ interface EffectRowProps {
   onDrop: (event: React.DragEvent<HTMLElement>) => void;
   onSelect: () => void;
   onToggle: () => void;
+  soloing: boolean;
 }
 
-function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle }: EffectRowProps) {
+function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, soloing }: EffectRowProps) {
   const definition = getOpDefinition(node.type);
   const rowMeta = effectRowMetaText(node);
+  const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
   const VisibilityIcon = node.enabled ? Eye : EyeOff;
 
   return (
@@ -2855,8 +2917,10 @@ function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, o
         'grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
+        soloing && 'bg-accent-muted/35 ring-1 ring-inset ring-accent-muted',
         dragging && 'opacity-50',
       )}
+      data-effect-soloing={soloing ? 'true' : 'false'}
       draggable
       onClick={onSelect}
       onDragEnd={onDragEnd}
@@ -2867,12 +2931,12 @@ function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, o
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
       <button className="focus-ring min-w-0 rounded px-1 text-left" type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
-        <span className="block truncate text-[10px] text-muted">{rowMeta}</span>
+        <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
-      <Tooltip content={node.enabled ? 'Disable node' : 'Enable node'} side="left">
+      <Tooltip content={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
         <IconButton
           active={!node.enabled}
-          label={node.enabled ? 'Disable node' : 'Enable node'}
+          label={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'}
           onClick={(event) => {
             event.stopPropagation();
             onToggle();

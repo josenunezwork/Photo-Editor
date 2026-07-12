@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1800_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1810_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -159,6 +159,10 @@ estimated working-set size, so regressions are visible while you edit.
   editable stack directly on the canvas. Escape or leaving restores the exact canonical pixels; click, Enter, or Space
   applies the exact previewed nodes as one undoable command. Preview state never enters project data, history, recovery,
   exports, scopes, Navigator, handoff, or automation, and Before/After keeps the audition on its After side.
+- **Live Effect Solo Audition** — select any effect and use the visible **Solo** control to isolate it on the canvas
+  without changing the stack's eye states. Disabled targets are temporarily enabled, sibling nodes on that layer are
+  bypassed, and parameter tuning remains live in isolation. Tap Solo again or press Escape to restore the exact full
+  stack; history, save state, project data, exports, and other layers remain canonical throughout.
 - **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
   reorder, viewport-bounded render-only blend-mode preview on hover/arrow navigation with single-command apply or Escape restore,
   alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,
@@ -338,7 +342,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **1800 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
+- **1810 unit tests** (Vitest) over the pure-function core: color management (sRGB↔linear, HSV),
   tone/auto-enhance math, the document/layer/selection models, the adjustment-op registry,
   command-history semantics, project serialization, flood-fill selection, gradient sampling,
   command-palette fuzzy matching, the **video-scope synthesis** (waveform/parade/vectorscope), the
