@@ -13,6 +13,9 @@ beforeEach(() => {
     customLayerStylePresets: [],
     customPresets: [],
     customTextStylePresets: [],
+    compareEffectsEnabled: false,
+    compareEffectsPeek: false,
+    compareEffectsSplit: 0.5,
     lastPickedColor: null,
     recentColors: [],
     resourceBridge: null,
@@ -1057,6 +1060,105 @@ describe('editorStore.resetWorkspace', () => {
     expect(useEditorStore.getState().showPanels).toBe(true);
     expect(useEditorStore.getState().showPerfHud).toBe(false);
     expect(useEditorStore.getState().panelWidth).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+  });
+});
+
+describe('editorStore effects comparison view state', () => {
+  it('guards unavailable comparison, clamps the split, and leaves canonical editing state untouched', () => {
+    useEditorStore.getState().setDocument(null);
+    useEditorStore.getState().setCompareEffectsEnabled(true);
+    useEditorStore.getState().toggleCompareEffects();
+    useEditorStore.getState().setCompareEffectsPeek(true);
+    useEditorStore.getState().setCompareEffectsSplit(0.2);
+
+    expect(useEditorStore.getState()).toMatchObject({
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+      compareEffectsSplit: 0.5,
+    });
+
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().toggleCompareEffects();
+    expect(useEditorStore.getState().compareEffectsEnabled).toBe(false);
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().markDocumentSaved('comparison.gimpshop');
+    const before = useEditorStore.getState();
+
+    before.setCompareEffectsEnabled(true);
+    useEditorStore.getState().setCompareEffectsSplit(2);
+    useEditorStore.getState().setCompareEffectsPeek(true);
+
+    const compared = useEditorStore.getState();
+    expect(compared.compareEffectsEnabled).toBe(true);
+    expect(compared.compareEffectsSplit).toBe(1);
+    expect(compared.compareEffectsPeek).toBe(true);
+    expect(compared.document).toBe(before.document);
+    expect(compared.history).toBe(before.history);
+    expect(compared.dirty).toBe(before.dirty);
+    expect(compared.savedProjectName).toBe(before.savedProjectName);
+
+    compared.toggleCompareEffects();
+    useEditorStore.getState().setCompareEffectsPeek(false);
+    expect(useEditorStore.getState().compareEffectsEnabled).toBe(false);
+    expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
+  });
+
+  it('auto-exits comparison when a document mutation removes the last comparable effect', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const layer = activeLayer();
+    const effect = layer.effects[0];
+
+    if (!effect) {
+      throw new Error('Expected an effect node');
+    }
+
+    useEditorStore.getState().setCompareEffectsEnabled(true);
+    useEditorStore.getState().setCompareEffectsPeek(true);
+    useEditorStore.getState().toggleEffect(layer.id, effect.id);
+
+    expect(useEditorStore.getState().compareEffectsEnabled).toBe(false);
+    expect(useEditorStore.getState().compareEffectsPeek).toBe(false);
+  });
+
+  it('resets comparison view state for workspace, replacement, and new-document boundaries', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().setCompareEffectsEnabled(true);
+    useEditorStore.getState().setCompareEffectsSplit(0.25);
+    useEditorStore.getState().setCompareEffectsPeek(true);
+    const beforeReset = useEditorStore.getState();
+
+    beforeReset.resetWorkspace();
+    const workspaceReset = useEditorStore.getState();
+    expect(workspaceReset).toMatchObject({
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+      compareEffectsSplit: 0.5,
+    });
+    expect(workspaceReset.document).toBe(beforeReset.document);
+    expect(workspaceReset.history).toBe(beforeReset.history);
+    expect(workspaceReset.dirty).toBe(beforeReset.dirty);
+
+    workspaceReset.setCompareEffectsEnabled(true);
+    useEditorStore.getState().setCompareEffectsSplit(0.75);
+    const document = useEditorStore.getState().document;
+    useEditorStore.getState().setDocument(document);
+    expect(useEditorStore.getState()).toMatchObject({
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+      compareEffectsSplit: 0.5,
+    });
+
+    useEditorStore.getState().setCompareEffectsEnabled(true);
+    useEditorStore.getState().setCompareEffectsSplit(0.2);
+    useEditorStore.getState().newDocument(80, 40, 'transparent');
+    expect(useEditorStore.getState()).toMatchObject({
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+      compareEffectsSplit: 0.5,
+    });
   });
 });
 

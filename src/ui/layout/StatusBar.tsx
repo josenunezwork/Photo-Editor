@@ -6,6 +6,7 @@ import { getLayerChildren } from '@/model/Document';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
   statusBarColorPipelineMeta,
+  statusBarEffectComparisonMeta,
   statusBarGeometryMeta,
   statusBarLayerMeta,
   statusBarPickerMeta,
@@ -62,6 +63,9 @@ export function StatusBar() {
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
+  const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
+  const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
+  const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const activeGroupChildCount = document && activeLayer?.type === 'group'
     ? getLayerChildren(document, activeLayer.id).length
@@ -82,6 +86,11 @@ export function StatusBar() {
     : null;
   const zoomMeta = statusBarZoomMeta(viewport.zoom, viewSummary?.coverageLabel);
   const colorPipelineMeta = statusBarColorPipelineMeta();
+  const effectComparisonMeta = statusBarEffectComparisonMeta(
+    compareEffectsEnabled,
+    compareEffectsSplit,
+    compareEffectsPeek,
+  );
   const documentStructureMeta = documentStructureStatusMeta(document);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName);
   const memoryMeta = documentMemoryStatusMeta(document, history);
@@ -100,6 +109,7 @@ export function StatusBar() {
       >
         <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
           <StatusValue className="text-secondary" meta={zoomMeta} />
+          {effectComparisonMeta ? <StatusValue className="shrink-0 text-accent-hover" meta={effectComparisonMeta} /> : null}
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
@@ -127,6 +137,7 @@ export function StatusBar() {
       <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
         <StatusValue className="text-secondary" meta={zoomMeta} />
         <StatusValue className="text-muted" meta={colorPipelineMeta} />
+        {effectComparisonMeta ? <StatusValue className="shrink-0 text-accent-hover" meta={effectComparisonMeta} /> : null}
       </div>
       <div className="flex min-w-0 items-center gap-2">
         <span className="truncate text-secondary">{document ? document.name + (dirty ? '*' : '') : 'No document'}</span>

@@ -49,6 +49,8 @@ describe('workspaceResetSummary', () => {
       restoresGuides: false,
       restoresGuideSnapping: false,
       restoresEssentialPanel: false,
+      restoresEffectComparison: false,
+      restoresEffectComparisonSplit: false,
       title: 'Reset Workspace',
     });
   });
@@ -90,6 +92,8 @@ describe('workspaceResetSummary', () => {
       restoresGuides: false,
       restoresGuideSnapping: false,
       restoresEssentialPanel: false,
+      restoresEffectComparison: false,
+      restoresEffectComparisonSplit: false,
       title: 'Reset Workspace',
     });
   });
@@ -130,6 +134,8 @@ describe('workspaceResetSummary', () => {
       restoresGuides: false,
       restoresGuideSnapping: false,
       restoresEssentialPanel: true,
+      restoresEffectComparison: false,
+      restoresEffectComparisonSplit: false,
       title: 'Reset Workspace',
     });
   });
@@ -161,6 +167,8 @@ describe('workspaceResetSummary', () => {
       restoresGuides: false,
       restoresGuideSnapping: false,
       restoresEssentialPanel: false,
+      restoresEffectComparison: false,
+      restoresEffectComparisonSplit: false,
       title: 'Reset Workspace',
     });
   });
@@ -174,6 +182,19 @@ describe('workspaceResetSummary', () => {
       body: 'Reset workspace layout? This will show guides and enable guide snapping. The current document, layers, and history stay unchanged.',
       restoresGuides: true,
       restoresGuideSnapping: true,
+    });
+  });
+
+  it('summarizes active effects comparison view state and a moved split', () => {
+    expect(workspaceResetSummary({
+      ...defaultWorkspace,
+      compareEffectsEnabled: true,
+      compareEffectsPeek: true,
+      compareEffectsSplit: 0.3,
+    })).toMatchObject({
+      body: 'Reset workspace layout? This will turn off the Before/After effects comparison and center the effects comparison split. The current document, layers, and history stay unchanged.',
+      restoresEffectComparison: true,
+      restoresEffectComparisonSplit: true,
     });
   });
 });

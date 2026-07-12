@@ -1,4 +1,5 @@
 import type { ExperienceMode } from './experienceMode';
+import { normalizeEffectComparisonSplit } from './effectComparison';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
   DEFAULT_PANEL_DOCK_LAYOUT,
@@ -21,6 +22,9 @@ export interface WorkspaceResetState {
   showRulers: boolean;
   showGuides?: boolean;
   snapToGuides?: boolean;
+  compareEffectsEnabled?: boolean;
+  compareEffectsSplit?: number;
+  compareEffectsPeek?: boolean;
 }
 
 export interface WorkspaceResetSummary {
@@ -38,6 +42,8 @@ export interface WorkspaceResetSummary {
   restoresGuides: boolean;
   restoresGuideSnapping: boolean;
   restoresEssentialPanel: boolean;
+  restoresEffectComparison: boolean;
+  restoresEffectComparisonSplit: boolean;
   title: string;
 }
 
@@ -96,6 +102,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
   const restoresGuideSnapping = state.snapToGuides === false;
   const restoresPixelGrid = state.showPixelGrid;
   const restoresPerfHud = state.showPerfHud;
+  const restoresEffectComparison = state.compareEffectsEnabled === true || state.compareEffectsPeek === true;
+  const restoresEffectComparisonSplit = normalizeEffectComparisonSplit(state.compareEffectsSplit ?? 0.5) !== 0.5;
   const restoresEssentialPanel = isEssentials &&
     (state.activeEssentialPanel ?? DEFAULT_ACTIVE_ESSENTIAL_PANEL) !== DEFAULT_ACTIVE_ESSENTIAL_PANEL;
 
@@ -109,6 +117,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     !restoresGuideSnapping &&
     !restoresPixelGrid &&
     !restoresPerfHud &&
+    !restoresEffectComparison &&
+    !restoresEffectComparisonSplit &&
     !restoresEssentialPanel
   ) {
     return null;
@@ -125,6 +135,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresGuideSnapping ? 'enable guide snapping' : null,
     restoresPixelGrid ? 'hide the pixel grid' : null,
     restoresPerfHud ? 'hide the performance HUD' : null,
+    restoresEffectComparison ? 'turn off the Before/After effects comparison' : null,
+    restoresEffectComparisonSplit ? 'center the effects comparison split' : null,
   ].filter((action): action is string => action !== null);
 
   return {
@@ -145,6 +157,8 @@ export function workspaceResetSummary(state: WorkspaceResetState): WorkspaceRese
     restoresGuides,
     restoresGuideSnapping,
     restoresEssentialPanel,
+    restoresEffectComparison,
+    restoresEffectComparisonSplit,
     title: 'Reset Workspace',
   };
 }

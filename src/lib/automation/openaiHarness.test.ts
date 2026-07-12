@@ -6,6 +6,7 @@ import {
   buildOpenAiAutomationRequest,
   executeAutomationAgentCommandInBrowser,
   openAiAutomationExecutionSummaries,
+  openAiAutomationCanvasSnapshotEligible,
   openAiAutomationInstructions,
   openAiAutomationMutationProofs,
   openAiAutomationRunVerificationState,
@@ -22,6 +23,24 @@ import { runAutomationRecipe, type AutomationRuntime } from './runtime';
 import { automationToolCallToAgentCommand } from './toolCalls';
 
 describe('OpenAI automation harness', () => {
+  it('never uses a visible split comparison as the DOM snapshot fallback', () => {
+    expect(openAiAutomationCanvasSnapshotEligible({
+      dataset: { effectComparisonActive: 'true' },
+      height: 480,
+      width: 640,
+    })).toBe(false);
+    expect(openAiAutomationCanvasSnapshotEligible({
+      dataset: { effectComparisonActive: 'false' },
+      height: 480,
+      width: 640,
+    })).toBe(true);
+    expect(openAiAutomationCanvasSnapshotEligible({
+      dataset: {},
+      height: 0,
+      width: 640,
+    })).toBe(false);
+  });
+
   it('builds OpenAI function tools without internal manifest extensions', () => {
     const tools = openAiAutomationToolDefinitions();
 
@@ -141,6 +160,98 @@ describe('OpenAI automation harness', () => {
       stepLabels: ['Denoise'],
     });
     expect(openAiAutomationRunVerificationState(result)).toBe('verified');
+  });
+
+  it('keeps a changed effects-comparison view out of document mutation proof', () => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'run-editor-command' },
+        agentCommandJson: '{"command":"run-editor-command"}',
+        capability: null,
+        result: {
+          command: {
+            id: 'editor.view.toggle-before-after-compare',
+            sideEffect: 'view',
+            title: 'Show Before/After Effects',
+          },
+          outcome: 'invoked',
+          status: {
+            document: { name: 'Portrait.png', revision: 8 },
+            effectComparison: { active: true, enabled: true, peek: false, split: 0.5 },
+            hasDocument: true,
+          },
+          statusBefore: {
+            document: { name: 'Portrait.png', revision: 8 },
+            effectComparison: { active: false, enabled: false, peek: false, split: 0.5 },
+            hasDocument: true,
+          },
+        },
+        toolCall: {
+          arguments: { id: 'editor.view.toggle-before-after-compare' },
+          callId: 'call-compare-effects',
+          name: 'gimpshop_run_editor_command',
+        },
+      }],
+      imageContextIncluded: false,
+      model: 'gpt-test',
+      outputText: '',
+      responseIds: ['resp-compare-effects'],
+      rounds: 1,
+      toolCallCount: 1,
+    };
+
+    expect(openAiAutomationMutationProofs(result)[0]).toMatchObject({
+      applied: false,
+      appliedOutcomeCount: 0,
+      documentRevisionAfter: null,
+      documentRevisionBefore: null,
+      mutationVerified: null,
+      outcomeCount: 0,
+      ranStepCount: 0,
+      stepCount: 0,
+      stepLabels: ['Show Before/After Effects'],
+    });
+    expect(openAiAutomationRunVerificationState(result)).toBe('unverified');
+  });
+
+  it('keeps an opened view dialog unverified instead of treating it as a failed mutation', () => {
+    const result: OpenAiAutomationRunResult = {
+      executions: [{
+        agentCommand: { command: 'run-editor-command' },
+        agentCommandJson: '{"command":"run-editor-command"}',
+        capability: null,
+        result: {
+          command: {
+            id: 'editor.help.keyboard-shortcuts',
+            sideEffect: 'view',
+            title: 'Keyboard Shortcuts',
+          },
+          outcome: 'opened-ui',
+          status: { document: { name: 'Portrait.png', revision: 8 }, hasDocument: true },
+          statusBefore: { document: { name: 'Portrait.png', revision: 8 }, hasDocument: true },
+        },
+        toolCall: {
+          arguments: { allowUi: true, id: 'editor.help.keyboard-shortcuts' },
+          callId: 'call-keyboard-shortcuts',
+          name: 'gimpshop_run_editor_command',
+        },
+      }],
+      imageContextIncluded: false,
+      model: 'gpt-test',
+      outputText: '',
+      responseIds: ['resp-keyboard-shortcuts'],
+      rounds: 1,
+      toolCallCount: 1,
+    };
+
+    expect(openAiAutomationMutationProofs(result)[0]).toMatchObject({
+      applied: false,
+      mutationVerified: null,
+      outcomeCount: 0,
+      ranStepCount: 0,
+      stepCount: 0,
+    });
+    expect(openAiAutomationRunVerificationState(result)).toBe('unverified');
   });
 
   it('does not mark read-only OpenAI tool loops as mutation verified', () => {

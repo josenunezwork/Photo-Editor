@@ -44,6 +44,8 @@ describe('SHORTCUTS', () => {
     expect(SHORTCUTS.showRulers).toBe('Cmd+R');
     expect(SHORTCUTS.showGuides).toBe('Cmd+;');
     expect(SHORTCUTS.showPixelGrid).toBe("Cmd+'");
+    expect(SHORTCUTS.compareEffects).toBe('Y');
+    expect(SHORTCUTS.peekBeforeEffects).toBe('\\');
     expect(SHORTCUTS.swapColors).toBe('X');
     expect(SHORTCUTS.defaultColors).toBe('D');
   });
@@ -108,8 +110,10 @@ class StubHTMLElement {
   isContentEditable = false;
   tagName = 'DIV';
   closestResult: StubHTMLElement | null = null;
+  closestSelector = '';
 
-  closest() {
+  closest(selector: string) {
+    this.closestSelector = selector;
     return this.closestResult;
   }
 }
@@ -185,6 +189,14 @@ describe('shortcut search helpers', () => {
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
     ]);
 
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'before and after').flatMap((section) => section.rows)).toEqual([
+      { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
+    ]);
+
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'peek').flatMap((section) => section.rows)).toEqual([
+      { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
+    ]);
+
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([
       { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
     ]);
@@ -228,6 +240,7 @@ describe('shortcut accessibility helpers', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
     expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E');
     expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H');
+    expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
   });
 
   it('builds toolbar labels that include the visible shortcut text', () => {
@@ -283,11 +296,14 @@ describe('isEditableTarget', () => {
     expect(isEditableTarget(el as unknown as EventTarget)).toBe(false);
   });
 
-  it('treats Radix Select combobox, listbox, and option descendants as shortcut boundaries', () => {
+  it('treats Radix selects, dialogs, and menus as global shortcut boundaries', () => {
     const el = new StubHTMLElement();
     el.closestResult = el;
 
     expect(isEditableTarget(el as unknown as EventTarget)).toBe(true);
+    expect(el.closestSelector).toContain('[role="combobox"]');
+    expect(el.closestSelector).toContain('[role="dialog"]');
+    expect(el.closestSelector).toContain('[role="menuitem"]');
   });
 
   it('returns false for null', () => {

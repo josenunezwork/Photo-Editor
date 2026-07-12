@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type WheelEvent } from 'react';
 
-import { Blend, Check, ClipboardPaste, Code2, Copy, FilePlus2, FolderOpen, Grid3X3, Layers3, Maximize2, Ruler, Scan, Sparkles, Type, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Blend, Check, ClipboardPaste, Code2, Columns2, Copy, FilePlus2, FolderOpen, Grid3X3, GripVertical, Layers3, Maximize2, Ruler, Scan, Sparkles, Type, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import { createDocument, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -33,6 +33,15 @@ import {
   canvasHudZoomActionTooltip,
   canvasHudZoomInputMeta,
 } from '@/lib/canvasHud';
+import {
+  effectComparisonControlMeta,
+  effectComparisonOwnsEscape,
+  effectComparisonSliderValueText,
+  effectComparisonSplitFromKey,
+  effectComparisonSplitFromPointer,
+  effectComparisonSummary,
+  effectComparisonVisibleGeometry,
+} from '@/lib/effectComparison';
 import { navigatorFitRectViewport } from '@/lib/navigator';
 import { decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -1097,6 +1106,8 @@ export function CanvasView() {
   const containerRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
+  const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
   const compositorRef = useRef<Compositor | null>(null);
@@ -1123,6 +1134,9 @@ export function CanvasView() {
     document: useEditorStore.getState().document,
     viewport: useEditorStore.getState().viewport,
     canvasSize: useEditorStore.getState().canvasSize,
+    compareEffectsEnabled: useEditorStore.getState().compareEffectsEnabled,
+    compareEffectsPeek: useEditorStore.getState().compareEffectsPeek,
+    compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
   });
   const setCanvasActions = useCanvasActionsRegistry().setActions;
   const document = useEditorStore((state) => state.document);
@@ -1136,8 +1150,15 @@ export function CanvasView() {
   const showGuides = useEditorStore((state) => state.showGuides);
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
+  const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
+  const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
+  const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
+  const setCompareEffectsEnabled = useEditorStore((state) => state.setCompareEffectsEnabled);
+  const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
+  const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
+  const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setDocument = useEditorStore((state) => state.setDocument);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
@@ -1191,9 +1212,55 @@ export function CanvasView() {
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
   useEffect(() => {
-    latestRef.current = { document, viewport, canvasSize };
+    latestRef.current = {
+      document,
+      viewport,
+      canvasSize,
+      compareEffectsEnabled,
+      compareEffectsPeek,
+      compareEffectsSplit,
+    };
     dirtyRef.current = true;
-  }, [document, viewport, canvasSize]);
+  }, [canvasSize, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+
+  useEffect(() => {
+    if (compareEffectsPeek) {
+      return undefined;
+    }
+
+    if (!compareEffectsEnabled) {
+      restoreComparisonDividerFocusRef.current = false;
+      return undefined;
+    }
+
+    if (!restoreComparisonDividerFocusRef.current) {
+      return undefined;
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      comparisonDividerRef.current?.focus({ preventScroll: true });
+      restoreComparisonDividerFocusRef.current = false;
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [compareEffectsEnabled, compareEffectsPeek]);
+
+  const updateEffectComparisonSplitFromClientX = useCallback((clientX: number) => {
+    const container = containerRef.current;
+    const state = useEditorStore.getState();
+
+    if (!container || !state.document) {
+      return;
+    }
+
+    const localX = clientX - container.getBoundingClientRect().left;
+    state.setCompareEffectsSplit(effectComparisonSplitFromPointer(
+      localX,
+      state.viewport.panX,
+      state.document.width * state.viewport.zoom,
+      state.compareEffectsSplit,
+    ));
+  }, []);
 
   const previewLayerBlendMode = useCallback((layerId: string, blendMode: BlendMode | null) => {
     const currentPreview = layerBlendPreviewRef.current;
@@ -1477,7 +1544,16 @@ export function CanvasView() {
               latest.document,
               layerBlendPreviewRef.current,
             );
-            compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+            if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
+              compositor.renderComparison(
+                renderDocument,
+                latest.viewport,
+                latest.canvasSize,
+                latest.compareEffectsPeek ? 1 : latest.compareEffectsSplit,
+              );
+            } else {
+              compositor.render(renderDocument, latest.viewport, latest.canvasSize);
+            }
           } else {
             compositor.clear(latest.canvasSize);
           }
@@ -3777,6 +3853,19 @@ export function CanvasView() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      const state = useEditorStore.getState();
+
+      // The global view-mode handler owns the first Escape while comparison
+      // is active. Guard here as well so listener registration order cannot
+      // also cancel an in-progress crop, transform, lasso, or guide focus.
+      if (effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)) {
+        return;
+      }
+
       if (isEditableTarget(event.target)) {
         return;
       }
@@ -5494,6 +5583,14 @@ export function CanvasView() {
   const selectionBounds = document?.selection?.bounds ?? null;
   const selectedGuide = document?.guides.find((guide) => guide.id === selectedGuideId) ?? null;
   const hasDocument = Boolean(document);
+  const comparisonSummary = effectComparisonSummary(document);
+  const comparisonMeta = effectComparisonControlMeta(document, compareEffectsEnabled, SHORTCUTS.compareEffects);
+  const comparisonActive = compareEffectsEnabled || compareEffectsPeek;
+  const comparisonMode = compareEffectsPeek ? 'peek' : compareEffectsEnabled ? 'split' : 'off';
+  const comparisonGeometry = comparisonActive
+    ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
+    : null;
+  const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
   const recentPreview = recentFiles.slice(0, 3);
   const emptyNewMeta = emptyCanvasActionMeta('new');
   const emptyOpenMeta = emptyCanvasActionMeta('open');
@@ -5576,6 +5673,9 @@ export function CanvasView() {
       aria-describedby="canvas-guide-instructions"
       aria-label="Canvas workspace"
       className={`relative min-h-0 overflow-hidden bg-canvas ${cursorClass}`}
+      data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
+      data-effect-comparison-mode={comparisonMode}
+      data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
       id="canvas-workspace"
       tabIndex={-1}
       onDragEnter={(event) => {
@@ -5618,7 +5718,18 @@ export function CanvasView() {
       <div aria-live="polite" className="sr-only">
         {selectedGuide ? guideAccessibleLabel(selectedGuide) : ''}
       </div>
-      <canvas className="absolute inset-0 h-full w-full" ref={canvasRef} />
+      <div aria-live="polite" className="sr-only">
+        {comparisonActive
+          ? compareEffectsPeek
+            ? 'Showing Before effects. Release Backslash to return to After. ' + comparisonSummary.scope
+            : 'Before effects and After comparison active. ' + comparisonSummary.scope
+          : ''}
+      </div>
+      <canvas
+        className="absolute inset-0 h-full w-full"
+        data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
+        ref={canvasRef}
+      />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
       {document && showGuides ? document.guides.map((guide) => {
         const position = guideDraft?.guideId === guide.id ? guideDraft.position : guide.position;
@@ -5660,6 +5771,134 @@ export function CanvasView() {
           />
         );
       }) : null}
+      {compareEffectsPeek && comparisonGeometry ? (
+        <div
+          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel/90 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
+          data-effect-comparison-label="before"
+          style={{
+            left: (comparisonGeometry.visibleDocumentRect.left + comparisonGeometry.visibleDocumentRect.right) * 0.5,
+            top: comparisonGeometry.visibleDocumentRect.top + 8,
+          }}
+        >
+          Before effects · release \ to return
+        </div>
+      ) : null}
+      {compareEffectsEnabled && !compareEffectsPeek && comparisonGeometry ? (
+        <>
+          {comparisonGeometry.beforeRect.width >= 104 ? (
+            <div
+              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel/85 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              data-effect-comparison-label="before"
+              style={{
+                left: comparisonGeometry.beforeRect.left + 8,
+                top: comparisonGeometry.visibleDocumentRect.top + 8,
+              }}
+            >
+              Before effects
+            </div>
+          ) : null}
+          {comparisonGeometry.afterRect.width >= 72 ? (
+            <div
+              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel/85 px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              data-effect-comparison-label="after"
+              style={{
+                right: canvasSize.width - comparisonGeometry.afterRect.right + 8,
+                top: comparisonGeometry.visibleDocumentRect.top + 8,
+              }}
+            >
+              After
+            </div>
+          ) : null}
+          <div
+              aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Home End Escape"
+              aria-label={comparisonGeometry.divider.visible
+                ? 'Before effects and After comparison divider'
+                : 'Before effects and After comparison divider, outside the visible document'}
+              aria-orientation="horizontal"
+              aria-valuemax={100}
+              aria-valuemin={0}
+              aria-valuenow={Math.round(compareEffectsSplit * 100)}
+              aria-valuetext={comparisonValueText}
+              className="group absolute z-[13] w-9 -translate-x-1/2 touch-none cursor-ew-resize outline-none"
+              data-effect-comparison-divider={comparisonGeometry.divider.visible ? 'ready' : 'offscreen'}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                setCompareEffectsSplit(0.5);
+              }}
+              onKeyDown={(event) => {
+                if (event.code === 'Backslash' && !event.shiftKey && !event.repeat) {
+                  restoreComparisonDividerFocusRef.current = true;
+                }
+
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setCompareEffectsPeek(false);
+                  setCompareEffectsEnabled(false);
+                  return;
+                }
+
+                const nextSplit = effectComparisonSplitFromKey(compareEffectsSplit, event.key, event.shiftKey);
+
+                if (nextSplit !== null) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setCompareEffectsSplit(nextSplit);
+                }
+              }}
+              onPointerCancel={(event) => {
+                event.stopPropagation();
+
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+              }}
+              onPointerDown={(event) => {
+                event.stopPropagation();
+                event.currentTarget.focus();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                updateEffectComparisonSplitFromClientX(event.clientX);
+              }}
+              onPointerMove={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.stopPropagation();
+                  updateEffectComparisonSplitFromClientX(event.clientX);
+                }
+              }}
+              onPointerUp={(event) => {
+                event.stopPropagation();
+                updateEffectComparisonSplitFromClientX(event.clientX);
+
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+              }}
+              role="slider"
+              ref={comparisonDividerRef}
+              style={{
+                height: comparisonGeometry.divider.height,
+                left: comparisonGeometry.divider.visible
+                  ? comparisonGeometry.divider.x
+                  : comparisonGeometry.beforeRect.right,
+                top: comparisonGeometry.divider.top,
+              }}
+              tabIndex={0}
+              title={comparisonGeometry.divider.visible
+                ? 'Drag to compare. Arrow keys move 1%; Shift moves 10%; double-click resets.'
+                : 'The divider is outside the visible document. Use Arrow keys or drag this edge handle to bring it back.'}
+            >
+              {comparisonGeometry.divider.visible ? (
+                <>
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-[3px] -translate-x-1/2 bg-black/50" />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-white/90" />
+                </>
+              ) : null}
+              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded border border-white/60 bg-panel text-primary shadow-lg shadow-black/40 transition-[border-color,box-shadow] duration-150 ease-pro group-focus-visible:border-accent-hover group-focus-visible:ring-2 group-focus-visible:ring-accent-hover group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-canvas">
+                <GripVertical className="h-3.5 w-3.5" />
+              </span>
+            </div>
+        </>
+      ) : null}
       <PerfHud />
       {cropPreview && cropActionPosition ? (
         <div
@@ -6128,6 +6367,26 @@ export function CanvasView() {
           <Scan aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
         <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
+        <TooltipIconButton
+          active={comparisonActive}
+          aria-keyshortcuts={compareEffectsPeek ? undefined : SHORTCUTS.compareEffects}
+          disabled={comparisonMeta.disabled}
+          label={compareEffectsPeek ? 'Release Before-effects peek' : comparisonMeta.hudLabel}
+          onClick={() => {
+            if (compareEffectsPeek) {
+              setCompareEffectsPeek(false);
+            } else {
+              toggleCompareEffects();
+            }
+          }}
+          side="top"
+          size="sm"
+          tooltip={compareEffectsPeek
+            ? 'Showing Before effects. Release \\ to return to After.'
+            : comparisonMeta.hudTooltip}
+        >
+          <Columns2 aria-hidden="true" className="h-3.5 w-3.5" />
+        </TooltipIconButton>
         <TooltipIconButton active={showRulers} disabled={!document} label={rulersMeta.label} onClick={toggleRulers} side="top" size="sm" tooltip={rulersMeta.tooltip}>
           <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>

@@ -204,6 +204,18 @@ There are 54 operations across eight categories:
 
 Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
 
+**Compare effects.** Use the split-view button in the canvas controls, choose **View > Show Before/After Effects**,
+or press `Y` to judge the current composite against the same document with its live adjustment nodes and layer styles
+bypassed. The left side is labeled **Before effects** and the right side **After**. Drag the divider, focus it and use
+Arrow keys for one-percent steps, hold Shift for ten-percent steps, or press Home/End to move to an edge. Hold `\` at
+any time for a full-canvas Before-effects peek; releasing the key restores the exact prior After or split view. Escape
+leaves comparison.
+
+“Before effects” is intentionally precise rather than claiming to be the imported original: paint, fill, crop,
+liquify, text, masks, transforms, visibility, opacity, and blend-mode decisions remain on both sides. Only enabled live
+effect stacks, adjustment layers, and layer styles are bypassed. Comparing, peeking, and moving the divider are view
+operations—they do not change the document revision, dirty state, history, recovery data, or project format.
+
 Every numeric parameter readout is a scrubby control: drag it left/right to change the value (hold Shift for ×10 coarse steps, Alt for ×0.1 fine steps), double-click to reset to the parameter default, or focus it and use the arrow keys. The Layers-panel opacity value works the same way.
 
 Each effect node's header has a Reset button that returns every parameter (and its Effect Opacity) to the operation's defaults in one undoable step. The Properties histogram can isolate a single channel (RGB, R, G, or B) and switch between linear and log scale so detail hidden beneath tall spikes stays readable.
@@ -487,6 +499,8 @@ View:
 - Cmd++: zoom in.
 - Cmd+-: zoom out.
 - Cmd+;: show or hide guides.
+- Y: toggle the Before/After effects split.
+- Hold `\`: peek at the full Before-effects view; release to restore.
 - F: toggle zen (distraction-free) mode; Esc exits it.
 
 Tools:
@@ -536,6 +550,9 @@ the Layers panel context menu use the same target-fit behavior. Like Scopes, it 
 while open. Command-palette searches such as minimap panel focus the Navigator panel. The status-bar zoom tooltip
 also includes the same visible coverage percentage when a document is open.
 
+Scopes, Navigator, composite snapshots, and copied handoff data continue to inspect the canonical **After** composite
+while the on-canvas effects comparison is active.
+
 View ▸ Show Performance HUD opens an opt-in overlay with live frame timing, document size, layer
 count, and estimated memory. Its Run benchmark button measures true sustained composite throughput
 (a `gl.finish()`-synchronized loop) and reports average milliseconds per frame, implied FPS, measured frame count,
@@ -553,6 +570,9 @@ Use Export for flattened output formats:
 - WebP for modern compressed output.
 
 Use Quick Export PNG when you want the fastest flattened PNG output.
+
+Save, Export, Quick Export, Copy Composite, Stamp Visible, Flatten, and recovery snapshots always use the canonical
+**After** result. The temporary Before-effects side and divider are never written into a project or flattened output.
 
 **Automatic session recovery.** While you have unsaved changes, the editor autosaves a private snapshot of the whole
 project to your browser's local storage a couple of seconds after you pause editing. If a tab crashes or is closed by

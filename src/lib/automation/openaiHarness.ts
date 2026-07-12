@@ -272,27 +272,30 @@ function editorCommandRunResultLike(candidate: Record<string, unknown>): Automat
   const explicitNoOp = receipt?.status === 'no-op';
   const hasRevisionPair = documentRevisionBefore !== null && documentRevisionAfter !== null;
   const stateChanged = recordsDiffer(candidate.statusBefore, candidate.status);
-  const mutationVerified = explicitNoOp || outcome === 'opened-ui'
-    ? false
-    : receipt?.sideEffect === 'document' && hasRevisionPair
-      ? documentRevisionBefore !== documentRevisionAfter
-      : (sideEffect === 'reversible-edit' || sideEffect === 'destructive' || sideEffect === 'view') && stateChanged
-        ? true
-        : null;
-  const ranStepCount = explicitNoOp || outcome === 'opened-ui' ? 0 : 1;
+  const mutationExpected = receipt?.sideEffect === 'document'
+    || sideEffect === 'reversible-edit'
+    || sideEffect === 'destructive';
+  const mutationVerified = !mutationExpected
+    ? null
+    : explicitNoOp || outcome === 'opened-ui'
+      ? false
+      : receipt?.sideEffect === 'document' && hasRevisionPair
+        ? documentRevisionBefore !== documentRevisionAfter
+        : stateChanged;
+  const ranStepCount = !mutationExpected || explicitNoOp || outcome === 'opened-ui' ? 0 : 1;
   const status = isRecord(candidate.status) ? candidate.status : null;
   const documentValue = status && isRecord(status.document) ? status.document : null;
 
   return {
-    appliedOutcomeCount: receipt?.status === 'applied' ? 1 : 0,
-    documentRevisionAfter,
-    documentRevisionBefore,
+    appliedOutcomeCount: mutationExpected && receipt?.status === 'applied' ? 1 : 0,
+    documentRevisionAfter: mutationExpected ? documentRevisionAfter : null,
+    documentRevisionBefore: mutationExpected ? documentRevisionBefore : null,
     documentName: documentValue && typeof documentValue.name === 'string' ? documentValue.name : null,
     exportFiles: [],
     mutationVerified,
-    outcomeCount: 1,
+    outcomeCount: mutationExpected ? 1 : 0,
     ranStepCount,
-    stepCount: 1,
+    stepCount: mutationExpected ? 1 : 0,
     stepLabels: [title],
   };
 }
@@ -503,6 +506,16 @@ export function openAiAutomationUserInput(
   };
 }
 
+export function openAiAutomationCanvasSnapshotEligible(canvas: {
+  dataset: { effectComparisonActive?: string };
+  height: number;
+  width: number;
+}): boolean {
+  return canvas.width > 0
+    && canvas.height > 0
+    && canvas.dataset.effectComparisonActive !== 'true';
+}
+
 export function captureOpenAiAutomationCanvasSnapshot(
   options: OpenAiAutomationCanvasSnapshotOptions = {},
 ): OpenAiAutomationImageContext | null {
@@ -514,7 +527,13 @@ export function captureOpenAiAutomationCanvasSnapshot(
 
   const canvas = documentRef.querySelector(options.selector ?? OPENAI_AUTOMATION_SNAPSHOT_SELECTOR);
 
-  if (!(canvas instanceof HTMLCanvasElement) || canvas.width <= 0 || canvas.height <= 0) {
+  if (
+    !(canvas instanceof HTMLCanvasElement)
+    || !openAiAutomationCanvasSnapshotEligible(canvas)
+    // The primary compositor snapshot path always captures canonical After.
+    // If that path fails during a split comparison, do not silently send an
+    // unlabeled half-Before/half-After DOM canvas to the model.
+  ) {
     return null;
   }
 

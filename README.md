@@ -9,7 +9,7 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
 
-[![Tests](https://img.shields.io/badge/tests-1746_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-1782_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-82%25_core-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -148,6 +148,9 @@ estimated working-set size, so regressions are visible while you edit.
 - **54 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
   blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
   glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope…).
+- **Live Before/After effects comparison** — drag a GPU-backed split directly over the document, nudge its accessible
+  slider from the keyboard, or hold `\` for a full Before-effects peek. The view bypasses live adjustments and styles
+  without touching pixels, project data, save state, history, exports, or canonical composite readbacks.
 - **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
   reorder, viewport-bounded render-only blend-mode preview on hover/arrow navigation with single-command apply or Escape restore,
   alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,

@@ -11,6 +11,7 @@ import {
 import { getPreset, loadCustomPresets, persistCustomPresets, type OpPreset } from '@/engine/ops/presets';
 import { createAdjustmentNode, getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
+import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import {
   flipGuides,
   normalizeGuidePosition,
@@ -884,8 +885,11 @@ function canvasAnchorOffset(anchor: CanvasAnchor, widthDelta: number, heightDelt
 
 function setDocumentForLayerMutation(
   document: Document,
-  state: Pick<EditorState, 'activeEditTarget'>,
-): Pick<EditorState, 'document' | 'activeLayerId' | 'activeEditTarget' | 'pendingInitialFit'> {
+  state: Pick<EditorState, 'activeEditTarget' | 'compareEffectsEnabled' | 'compareEffectsPeek'>,
+): Pick<
+  EditorState,
+  'document' | 'activeLayerId' | 'activeEditTarget' | 'compareEffectsEnabled' | 'compareEffectsPeek' | 'pendingInitialFit'
+> {
   const targetLayer = state.activeEditTarget
     ? document.layers.find((layer) => layer.id === state.activeEditTarget?.layerId) ?? null
     : null;
@@ -894,11 +898,14 @@ function setDocumentForLayerMutation(
     : document.activeLayerId
       ? { kind: 'layer' as const, layerId: document.activeLayerId }
       : null;
+  const comparisonAvailable = effectComparisonSummary(document).available;
 
   return {
     document,
     activeLayerId: document.activeLayerId,
     activeEditTarget,
+    compareEffectsEnabled: comparisonAvailable && state.compareEffectsEnabled,
+    compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
     pendingInitialFit: false,
   };
 }
@@ -1321,6 +1328,9 @@ interface EditorState {
   showPanels: boolean;
   showPerfHud: boolean;
   zenMode: boolean;
+  compareEffectsEnabled: boolean;
+  compareEffectsSplit: number;
+  compareEffectsPeek: boolean;
   document: Document | null;
   dirty: boolean;
   savedProjectName: string | null;
@@ -1369,6 +1379,10 @@ interface EditorState {
   togglePerfHud: () => void;
   toggleZenMode: () => void;
   setZenMode: (zenMode: boolean) => void;
+  setCompareEffectsEnabled: (enabled: boolean) => void;
+  toggleCompareEffects: () => void;
+  setCompareEffectsSplit: (split: number) => void;
+  setCompareEffectsPeek: (peek: boolean) => void;
   resetWorkspace: () => void;
   setDocument: (document: Document | null, options?: { dirty?: boolean; savedProjectName?: string | null }) => void;
   previewDocument: (document: Document) => void;
@@ -1659,6 +1673,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
     showPanels: panelDockLayout.showPanels,
     showPerfHud: false,
     zenMode: false,
+    compareEffectsEnabled: false,
+    compareEffectsSplit: 0.5,
+    compareEffectsPeek: false,
     document: null,
     dirty: false,
     savedProjectName: null,
@@ -1910,6 +1927,45 @@ export const useEditorStore = create<EditorState>((set, get) => {
     togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
     toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
     setZenMode: (zenMode) => set({ zenMode }),
+    setCompareEffectsEnabled: (enabled) => set((state) => {
+      if (enabled === state.compareEffectsEnabled) {
+        return {};
+      }
+
+      if (enabled && !effectComparisonSummary(state.document).available) {
+        return {};
+      }
+
+      return { compareEffectsEnabled: enabled };
+    }),
+    toggleCompareEffects: () => set((state) => {
+      if (state.compareEffectsEnabled) {
+        return { compareEffectsEnabled: false };
+      }
+
+      return effectComparisonSummary(state.document).available
+        ? { compareEffectsEnabled: true }
+        : {};
+    }),
+    setCompareEffectsSplit: (split) => set((state) => {
+      if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) {
+        return {};
+      }
+
+      const compareEffectsSplit = normalizeEffectComparisonSplit(split);
+      return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit };
+    }),
+    setCompareEffectsPeek: (peek) => set((state) => {
+      if (peek === state.compareEffectsPeek) {
+        return {};
+      }
+
+      if (peek && !effectComparisonSummary(state.document).available) {
+        return {};
+      }
+
+      return { compareEffectsPeek: peek };
+    }),
     resetWorkspace: () => set((state) => {
       const collapsedPanels = state.experienceMode === 'pro'
         ? { ...state.collapsedPanels }
@@ -1938,6 +1994,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         showPanels: true,
         showPerfHud: false,
         zenMode: false,
+        compareEffectsEnabled: false,
+        compareEffectsSplit: 0.5,
+        compareEffectsPeek: false,
       };
     }),
     setDocument: (document, options) =>
@@ -1957,6 +2016,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: document?.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           lastPickedColor: null,
+          compareEffectsEnabled: false,
+          compareEffectsSplit: 0.5,
+          compareEffectsPeek: false,
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
@@ -2028,6 +2090,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           lastPickedColor: null,
+          compareEffectsEnabled: false,
+          compareEffectsSplit: 0.5,
+          compareEffectsPeek: false,
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
