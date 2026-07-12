@@ -265,6 +265,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'hide panels': 'workspace docks ui',
   'show performance hud': 'run benchmark fps performance frame timing profiler overlay',
   'hide performance hud': 'run benchmark fps performance frame timing profiler overlay',
+  'compare effects': 'before after compare edit split preview preview without effects peek before original view live adjustments styles',
   'use essentials workspace': 'simple focused beginner normal easy clean minimal workspace mode experience mode',
   'use pro workspace': 'advanced expert professional full precision automation workspace mode experience mode',
 

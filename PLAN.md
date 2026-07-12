@@ -4383,8 +4383,7 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   matches on macOS (Option+S composes 'ß'); fixed to `event.code === 'KeyS'`. No other confirmed defects.
 - **Docs**: `docs/USER_GUIDE.md` gained Appearance, Zen mode, and Automatic session recovery sections plus the `F`
   shortcut. Verified throughout: `tsc --noEmit` clean, `vite build` clean, suite green (1531 baseline → **1565**).
-- **Deferred backlog** (from the audit, for future loops): solo a single adjustment node; before/after split compare;
-  multi-stop gradient editor;
+- **Deferred backlog** (from the audit, for future loops): solo a single adjustment node; multi-stop gradient editor;
   clipping masks; named history snapshots; system/auto theme; persistent color samplers; Properties reorder drop-indicator.
 
 ## PT59 — Persistent ruler guides + universal LLM editor-command harness  ✅
@@ -4534,6 +4533,35 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   360×640, exact canonical/preview canvas screenshot hashes, pointer and keyboard preview, Escape/outside restore,
   single-command apply, undo/redo, same-mode no-op, group Pass-through, fixed adjustment controls, clean console, and
   documentation/diff hygiene.
+
+## PT66 — Render-only Before/After effects comparison  ✅
+
+- Added a document-anchored, GPU-backed split that presents **Before effects** on the left and canonical **After** on
+  the right. The compositor runs an internal effects-bypassed traversal that skips adjustment layers, live node stacks,
+  and layer styles while preserving pixels, text, masks, selection behavior, transforms, hierarchy, visibility,
+  opacity, and blend modes. A drawing-buffer-sized RGBA8 capture and overlay shader make divider motion a present-only
+  operation instead of a second full recomposite.
+- Added a canvas HUD control, **View > Show Before/After Effects**, stable automation command id, `Y` toggle, and `\`
+  hold-to-peek shortcut in both Essentials and Pro. The accessible horizontal slider supports pointer drag, 1% Arrow
+  steps, 10% Shift+Arrow steps, Home/End, double-click reset, Escape exit, focus restoration after momentary peek, and
+  a clamped edge handle that keeps an offscreen document-space split keyboard reachable after zooming or panning.
+- Kept the feature strictly session/view-only: it never changes document revision, dirty state, history, recovery, or
+  project serialization. Save, export, copy, compositor snapshots, Scopes, Navigator, handoff, and OpenAI image context
+  remain full/After-only. Automation status reports comparison state, while view/read/external editor commands cannot be
+  misreported as verified image mutations and the DOM-canvas fallback refuses an unlabeled split snapshot.
+- Made availability mirror current compositor behavior, including visible ancestry, renderable raster styles, adjustment
+  layers, pass-through-group isolation, zero-strength structural modifiers, and empty groups. Workspace reset, summary,
+  status-bar, and editor-handoff surfaces report or clear the view consistently without losing a confirmation dialog to
+  a transient peek release.
+- Adversarial hardening blocks shortcut repeat flicker, reserves the first Escape for comparison without also cancelling
+  an active crop/transform/lasso/guide operation, restores divider focus after peek, scopes the focus ring to the handle,
+  advertises honest effects-specific terminology, and preserves exact After pixels when comparison closes.
+- Verification: focused comparison/store/keymap/status/workspace/OpenAI coverage and the full **140-file / 1,782-test**
+  suite pass with strict typecheck, production build, feature stats, regenerated automation-artifact checks, and manifest
+  validation. In-app browser QA at desktop, 820×700, and 360×720 covered Essentials/Pro continuity, HUD/View/shortcut
+  entry, pointer hit testing, keyboard increments/reset/exit, momentary-peek focus restoration, offscreen-divider return,
+  history/save invariance, exact split-vs-After and After-restore screenshot hashes, truthful labels, and no new console
+  warnings or errors.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

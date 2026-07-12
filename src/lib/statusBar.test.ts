@@ -5,6 +5,7 @@ import type { Selection } from '@/model/Selection';
 import type { ToolOptionsState } from '@/state/editorStore';
 import {
   statusBarColorPipelineMeta,
+  statusBarEffectComparisonMeta,
   statusBarGeometryMeta,
   statusBarLayerMeta,
   statusBarPickerMeta,
@@ -74,6 +75,28 @@ describe('statusBarColorPipelineMeta', () => {
       ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
       label: 'RGB/Linear',
       tooltip: 'RGB pipeline - compositing and filters use linear-light RGB, then convert to sRGB for display',
+    });
+  });
+});
+
+describe('statusBarEffectComparisonMeta', () => {
+  it('stays absent when neither comparison view is active', () => {
+    expect(statusBarEffectComparisonMeta(false, 0.5, false)).toBeNull();
+  });
+
+  it('labels the Before/After split and normalizes its percentage', () => {
+    expect(statusBarEffectComparisonMeta(true, 1.4, false)).toEqual({
+      ariaLabel: 'Before and After effects comparison, split at 100%',
+      label: 'Before 100% · After',
+      tooltip: 'Before effects on the left and After on the right - split at 100%',
+    });
+  });
+
+  it('gives the momentary Before preview precedence over the retained split', () => {
+    expect(statusBarEffectComparisonMeta(true, 0.35, true)).toEqual({
+      ariaLabel: 'Before effects preview is active',
+      label: 'Before effects',
+      tooltip: 'Before effects preview - eligible effects and layer styles are temporarily bypassed',
     });
   });
 });

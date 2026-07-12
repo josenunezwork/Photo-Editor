@@ -78,6 +78,16 @@ describe('editor automation commands', () => {
       requiresInput: false,
       sideEffect: 'view',
     });
+    for (const title of ['Show Before/After Effects', 'Hide Before/After Effects']) {
+      expect(editorCommandAutomationMeta('View', title, {
+        id: 'editor.view.toggle-before-after-compare',
+      })).toMatchObject({
+        id: 'editor.view.toggle-before-after-compare',
+        requiresConfirmation: false,
+        requiresInput: false,
+        sideEffect: 'view',
+      });
+    }
     expect(editorCommandAutomationMeta('Window', 'Open Scopes Panel in Pro Workspace', {
       id: 'editor.window.toggle-scopes-panel',
     })).toMatchObject({

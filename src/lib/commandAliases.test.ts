@@ -25,6 +25,7 @@ describe('commandAliasKeywords', () => {
     expect(commandAliasKeywords('Copy LLM Automation Prompt')).toContain('bridge');
     expect(commandAliasKeywords('Toggle Scopes Panel')).toContain('waveform');
     expect(commandAliasKeywords('Toggle Navigator Panel')).toContain('minimap');
+    expect(commandAliasKeywords('Compare Effects')).toContain('before after');
   });
 
   it('normalizes case and surrounding whitespace', () => {
@@ -99,6 +100,7 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Fit Active Layer', 'View', commandAliasKeywords('Fit Active Layer')),
     makeCommand('Copy Navigator View Summary', 'View', commandAliasKeywords('Copy Navigator View Summary')),
     makeCommand('Show Performance HUD', 'View', commandAliasKeywords('Show Performance HUD')),
+    makeCommand('Show Before/After Effects', 'View', commandAliasKeywords('Compare Effects')),
     makeCommand('Use Essentials Workspace', 'View', commandAliasKeywords('Use Essentials Workspace')),
     makeCommand('Use Pro Workspace', 'View', commandAliasKeywords('Use Pro Workspace')),
     makeCommand('New Layer', 'Layer', commandAliasKeywords('New Layer')),
@@ -196,6 +198,12 @@ describe('alias-driven palette ranking', () => {
     makeCommand('Copy Workspace Summary', 'Window', commandAliasKeywords('Copy Workspace Summary')),
     makeCommand('Reset Workspace', 'Window', commandAliasKeywords('Reset Workspace')),
   ];
+
+  it('finds the comparison view from natural before/after language', () => {
+    const result = rankPaletteCommands(commands, 'split preview')[0]?.command;
+
+    expect(result?.title).toBe('Show Before/After Effects');
+  });
 
   function titlesFor(query: string): string[] {
     return rankPaletteCommands(commands, query).map((match) => match.command.title);

@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore, type ToolId } from '@/state/editorStore';
 import { nextZoomPercent } from '@/lib/viewportZoom';
+import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 
 export const SHORTCUTS = {
   commandPalette: 'Cmd+K',
@@ -31,6 +32,8 @@ export const SHORTCUTS = {
   showRulers: 'Cmd+R',
   showGuides: 'Cmd+;',
   showPixelGrid: "Cmd+'",
+  compareEffects: 'Y',
+  peekBeforeEffects: '\\',
   brushSizeDown: '[',
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
@@ -161,6 +164,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide rulers', shortcut: SHORTCUTS.showRulers },
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
+      { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
+      { action: 'Hold to peek before effects', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
   },
@@ -271,7 +276,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
       target instanceof HTMLElement
       && (
         target.isContentEditable
-        || Boolean(target.closest?.('[role="combobox"], [role="listbox"], [role="option"]'))
+        || Boolean(target.closest?.('[role="combobox"], [role="listbox"], [role="option"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'))
       )
     )
   );
@@ -298,18 +303,27 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
         return;
       }
 
-      // Escape leaves zen (distraction-free) mode; when zen is off it falls
-      // through so the canvas tools keep their own Escape handling.
-      if (event.key === 'Escape' && useEditorStore.getState().zenMode) {
-        useEditorStore.getState().setZenMode(false);
-        event.preventDefault();
-        return;
-      }
-
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       const store = useEditorStore.getState();
       const hasDocument = store.document !== null;
+
+      // Comparison is the most local canvas viewing mode, so Escape leaves it
+      // before it leaves Zen. A second Escape can then exit Zen itself.
+      if (effectComparisonOwnsEscape(event.key, store.compareEffectsEnabled, store.compareEffectsPeek)) {
+        store.setCompareEffectsPeek(false);
+        store.setCompareEffectsEnabled(false);
+        event.preventDefault();
+        return;
+      }
+
+      // Escape leaves zen (distraction-free) mode; when zen is off it falls
+      // through so the canvas tools keep their own Escape handling.
+      if (event.key === 'Escape' && store.zenMode) {
+        store.setZenMode(false);
+        event.preventDefault();
+        return;
+      }
 
       if (command) {
         if (key === 'z') {
@@ -484,6 +498,35 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
         return;
       }
 
+      if (key === 'y' && !event.shiftKey) {
+        if (event.repeat) {
+          return;
+        }
+
+        const wasEnabled = store.compareEffectsEnabled;
+        store.toggleCompareEffects();
+
+        if (useEditorStore.getState().compareEffectsEnabled !== wasEnabled) {
+          event.preventDefault();
+        }
+
+        return;
+      }
+
+      if (event.code === 'Backslash' && !event.shiftKey) {
+        if (event.repeat) {
+          return;
+        }
+
+        store.setCompareEffectsPeek(true);
+
+        if (useEditorStore.getState().compareEffectsPeek) {
+          event.preventDefault();
+        }
+
+        return;
+      }
+
       // Bare digit keys set the active layer's opacity (1–9 → 10–90%, 0 → 100%),
       // matching the Photoshop/GIMP shortcut.
       if (/^[0-9]$/.test(event.key)) {
@@ -538,8 +581,35 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
       }
     };
 
+    const clearBeforeEffectsPeek = () => {
+      const store = useEditorStore.getState();
+
+      if (store.compareEffectsPeek) {
+        store.setCompareEffectsPeek(false);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Backslash') {
+        clearBeforeEffectsPeek();
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        clearBeforeEffectsPeek();
+      }
+    };
+
+    window.addEventListener('blur', clearBeforeEffectsPeek);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('blur', clearBeforeEffectsPeek);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      clearBeforeEffectsPeek();
+    };
   }, [actions, dialogs]);
 }
 

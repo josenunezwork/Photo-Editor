@@ -13,6 +13,7 @@ import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoff
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import { flattenImageSummary } from '@/lib/flattenImage';
+import { effectComparisonControlMeta } from '@/lib/effectComparison';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
 import { historySummaryPayload } from '@/lib/historySummary';
 import { guidePositionInBounds } from '@/lib/guides';
@@ -85,7 +86,7 @@ import { TEXT_STYLE_PRESETS } from '@/lib/textStylePresets';
 import { pickerLastPickMeta, textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/navigator';
 import { nextZoomPercent } from '@/lib/viewportZoom';
-import { workspaceResetSummary } from '@/lib/workspaceReset';
+import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/workspaceReset';
 import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
@@ -348,6 +349,10 @@ export function MenuBar() {
   const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
+  const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
+  const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
+  const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
+  const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
 
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
@@ -373,7 +378,7 @@ export function MenuBar() {
   const [clearRecentDialogOpen, setClearRecentDialogOpen] = useState(false);
   const [cropToSelectionDialogOpen, setCropToSelectionDialogOpen] = useState(false);
   const [flattenImageDialogOpen, setFlattenImageDialogOpen] = useState(false);
-  const [resetWorkspaceDialogOpen, setResetWorkspaceDialogOpen] = useState(false);
+  const [pendingResetWorkspace, setPendingResetWorkspace] = useState<WorkspaceResetSummary | null>(null);
   const [handoffFallbackText, setHandoffFallbackText] = useState<string | null>(null);
   const [deleteLayerId, setDeleteLayerId] = useState<string | null>(null);
   const [deleteMaskLayerId, setDeleteMaskLayerId] = useState<string | null>(null);
@@ -435,6 +440,11 @@ export function MenuBar() {
   }, []);
 
   const hasDocument = document !== null;
+  const effectComparisonMeta = effectComparisonControlMeta(
+    document,
+    compareEffectsEnabled,
+    SHORTCUTS.compareEffects,
+  );
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const activeLayerIndex = activeLayer && document ? document.layers.findIndex((layer) => layer.id === activeLayer.id) : -1;
   const hasActiveLayer = activeLayer !== null;
@@ -481,10 +491,9 @@ export function MenuBar() {
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ activeEssentialPanel, collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
-    [activeEssentialPanel, collapsedPanels, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    () => workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+    [activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
-  const pendingResetWorkspace = resetWorkspaceDialogOpen ? currentWorkspaceResetSummary : null;
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
   const pendingClearRecent = useMemo(
     () => (clearRecentDialogOpen ? recentFilesClearSummary(recentFiles) : null),
@@ -677,10 +686,12 @@ export function MenuBar() {
 
   const openResetWorkspaceDialog = useCallback(() => {
     const state = useEditorStore.getState();
-
-    if (!workspaceResetSummary({
+    const summary = workspaceResetSummary({
       activeEssentialPanel: state.activeEssentialPanel,
       collapsedPanels: state.collapsedPanels,
+      compareEffectsEnabled: state.compareEffectsEnabled,
+      compareEffectsPeek: state.compareEffectsPeek,
+      compareEffectsSplit: state.compareEffectsSplit,
       experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
@@ -689,11 +700,13 @@ export function MenuBar() {
       showRulers: state.showRulers,
       showGuides: state.showGuides,
       snapToGuides: state.snapToGuides,
-    })) {
+    });
+
+    if (!summary) {
       return;
     }
 
-    setResetWorkspaceDialogOpen(true);
+    setPendingResetWorkspace(summary);
   }, []);
 
   const openFlattenImageDialog = useCallback(() => {
@@ -767,7 +780,7 @@ export function MenuBar() {
 
   const confirmResetWorkspace = () => {
     resetWorkspace();
-    setResetWorkspaceDialogOpen(false);
+    setPendingResetWorkspace(null);
   };
 
   const confirmFlattenImage = () => {
@@ -1186,6 +1199,9 @@ export function MenuBar() {
       workspace: {
         activeEssentialPanel: state.activeEssentialPanel,
         collapsedPanels: state.collapsedPanels,
+        compareEffectsEnabled: state.compareEffectsEnabled,
+        compareEffectsPeek: state.compareEffectsPeek,
+        compareEffectsSplit: state.compareEffectsSplit,
         experienceMode: state.experienceMode,
         panelWidth: state.panelWidth,
         showPanels: state.showPanels,
@@ -1335,6 +1351,9 @@ export function MenuBar() {
     const payload = workspaceSummaryPayload({
       activeEssentialPanel: state.activeEssentialPanel,
       collapsedPanels: state.collapsedPanels,
+      compareEffectsEnabled: state.compareEffectsEnabled,
+      compareEffectsPeek: state.compareEffectsPeek,
+      compareEffectsSplit: state.compareEffectsSplit,
       experienceMode: state.experienceMode,
       panelWidth: state.panelWidth,
       showPanels: state.showPanels,
@@ -2284,6 +2303,15 @@ export function MenuBar() {
           onSelect: clearGuides,
         },
         { label: showPixelGrid ? 'Hide Pixel Grid' : 'Show Pixel Grid', shortcut: SHORTCUTS.showPixelGrid, disabled: !hasDocument, onSelect: togglePixelGrid },
+        {
+          commandAliasTitle: 'Compare Effects',
+          commandId: 'editor.view.toggle-before-after-compare',
+          label: compareEffectsEnabled ? 'Hide Before/After Effects' : 'Show Before/After Effects',
+          shortcut: SHORTCUTS.compareEffects,
+          disabled: effectComparisonMeta.disabled,
+          disabledReason: effectComparisonMeta.disabledReason ?? undefined,
+          onSelect: toggleCompareEffects,
+        },
         { label: showPanels ? 'Hide Panels' : 'Show Panels', onSelect: togglePanels },
         { label: showPerfHud ? 'Hide Performance HUD' : 'Show Performance HUD', onSelect: togglePerfHud },
         { label: zenMode ? 'Exit Zen Mode' : 'Zen Mode', shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
@@ -3050,7 +3078,7 @@ export function MenuBar() {
           onConfirm={confirmResetWorkspace}
           onOpenChange={(open) => {
             if (!open) {
-              setResetWorkspaceDialogOpen(false);
+              setPendingResetWorkspace(null);
             }
           }}
           open={true}

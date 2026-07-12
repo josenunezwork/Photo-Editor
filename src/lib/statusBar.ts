@@ -3,6 +3,7 @@ import { selectionBoundsFootprintPercent } from '@/lib/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
+import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/state/editorStore';
 
 export interface StatusBarMeta {
@@ -135,6 +136,32 @@ export function statusBarColorPipelineMeta(): StatusBarMeta {
     ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
     label: 'RGB/Linear',
     tooltip: 'RGB pipeline - compositing and filters use linear-light RGB, then convert to sRGB for display',
+  };
+}
+
+export function statusBarEffectComparisonMeta(
+  enabled: boolean,
+  split: number,
+  peek: boolean,
+): StatusBarMeta | null {
+  if (!enabled && !peek) {
+    return null;
+  }
+
+  if (peek) {
+    return {
+      ariaLabel: 'Before effects preview is active',
+      label: 'Before effects',
+      tooltip: 'Before effects preview - eligible effects and layer styles are temporarily bypassed',
+    };
+  }
+
+  const splitPercent = Math.round(normalizeEffectComparisonSplit(split) * 100).toString() + '%';
+
+  return {
+    ariaLabel: 'Before and After effects comparison, split at ' + splitPercent,
+    label: 'Before ' + splitPercent + ' · After',
+    tooltip: 'Before effects on the left and After on the right - split at ' + splitPercent,
   };
 }
 

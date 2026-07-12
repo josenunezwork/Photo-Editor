@@ -5,6 +5,7 @@ import type { BlendMode } from '@/model/types';
 import type { CanvasSize, Viewport } from '@/state/editorStore';
 import type { RgbaColor } from '@/lib/color';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { effectComparisonCaptureKey } from '@/lib/effectComparison';
 import {
   createPerfAccumulator,
   pushPerfSample,
@@ -14,7 +15,7 @@ import {
 } from '@/lib/perfStats';
 
 import { getBlendModeDefinition } from './blendModes';
-import { passThroughGroupEligibility } from './groupCompositing';
+import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
 import { ResourceManager } from './ResourceManager';
 import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
@@ -477,6 +478,38 @@ void main() {
 }
 `;
 
+// Repaint the captured, display-referred Before frame only on the left side of
+// the document split. The full After frame is presented first; discarded
+// fragments therefore leave its pixels untouched. Keeping this snapshot at
+// drawing-buffer resolution avoids retaining another document-sized RGBA16F
+// target just to support an on-screen comparison affordance.
+const comparisonOverlayFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+
+in vec2 vUv;
+uniform sampler2D uBeforeScreen;
+uniform vec2 uCanvasSize;
+uniform vec2 uDocumentSize;
+uniform vec2 uPan;
+uniform float uZoom;
+uniform float uDevicePixelRatio;
+uniform float uSplit;
+out vec4 outColor;
+
+void main() {
+  vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
+  vec2 imagePx = (screenPx - uPan) / uZoom;
+  bool outsideDocument = imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y;
+
+  if (outsideDocument || imagePx.x >= uDocumentSize.x * uSplit) {
+    discard;
+  }
+
+  outColor = texture(uBeforeScreen, vUv);
+}
+`;
+
 const adjustmentMixFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -616,6 +649,8 @@ export interface ReadbackPixels {
   data: Uint8Array;
 }
 
+type CompositeVariant = 'full' | 'effects-bypassed';
+
 export class Compositor {
   readonly gl: WebGL2RenderingContext;
   readonly caps: GLCaps;
@@ -641,6 +676,7 @@ export class Compositor {
   private readonly applyMaskProgram: Program;
   private readonly thumbnailProgram: Program;
   private readonly presentProgram: Program;
+  private readonly comparisonOverlayProgram: Program;
   private readonly adjustmentMixProgram: Program;
   private readonly histogramProgram: Program;
   private readonly paintCoverageProgram: Program;
@@ -650,9 +686,15 @@ export class Compositor {
   private accumulatorA: Framebuffer | null = null;
   private accumulatorB: Framebuffer | null = null;
   private cachedComposite: Framebuffer | null = null;
+  private cachedDocumentId: string | null = null;
   private cachedRevision = -1;
+  private cachedVariant: CompositeVariant = 'full';
   private cachedWidth = 0;
   private cachedHeight = 0;
+  private comparisonSnapshot: Texture | null = null;
+  private comparisonCaptureKey: string | null = null;
+  private contentGeneration = 0;
+  private backdropGeneration = 0;
   private readonly sourceRevisions = new Map<string, number>();
   private syncedSelectionId: string | null = null;
   private readonly perf = createPerfAccumulator(120);
@@ -686,6 +728,7 @@ export class Compositor {
     this.applyMaskProgram = new Program(this.gl, fullscreenVertexShader, applyMaskFragmentShader);
     this.thumbnailProgram = new Program(this.gl, fullscreenVertexShader, thumbnailFragmentShader);
     this.presentProgram = new Program(this.gl, fullscreenVertexShader, presentFragmentShader);
+    this.comparisonOverlayProgram = new Program(this.gl, fullscreenVertexShader, comparisonOverlayFragmentShader);
     this.adjustmentMixProgram = new Program(this.gl, fullscreenVertexShader, adjustmentMixFragmentShader);
     this.histogramProgram = new Program(this.gl, fullscreenVertexShader, histogramFragmentShader);
     this.paintCoverageProgram = new Program(this.gl, fullscreenVertexShader, paintCoverageFragmentShader);
@@ -823,11 +866,50 @@ export class Compositor {
 
   render(document: Document, viewport: Viewport, canvasSize: CanvasSize): void {
     const start = performance.now();
+    this.releaseComparisonSnapshot();
     this.syncSelection(document);
     const accumulator = this.composite(document);
     this.present(accumulator, viewport, canvasSize, document);
     // CPU-submit time per frame. Cheap to record every frame; the perf HUD reads
     // it via getPerfStats(). True end-to-end GPU time comes from runBenchmark().
+    pushPerfSample(this.perf, performance.now() - start);
+  }
+
+  /**
+   * Presents a draggable Before/After split without changing the canonical
+   * document or any layer resource. The Before side bypasses only live effect
+   * stacks and layer styles; all ordinary layer composition remains intact.
+   */
+  renderComparison(document: Document, viewport: Viewport, canvasSize: CanvasSize, split: number): void {
+    const start = performance.now();
+    const safeSplit = Number.isFinite(split) ? Math.min(1, Math.max(0, split)) : 0.5;
+    const pixelWidth = Math.max(1, this.gl.drawingBufferWidth);
+    const pixelHeight = Math.max(1, this.gl.drawingBufferHeight);
+    const snapshot = this.ensureComparisonSnapshot(pixelWidth, pixelHeight);
+    const captureKey = effectComparisonCaptureKey({
+      documentId: document.id,
+      documentRevision: document.revision,
+      contentGeneration: this.contentGeneration,
+      backdropGeneration: this.backdropGeneration,
+      viewport,
+      canvasSize,
+      drawingBuffer: { width: pixelWidth, height: pixelHeight },
+    });
+
+    this.syncSelection(document);
+
+    if (this.comparisonCaptureKey !== captureKey) {
+      const before = this.compositeVariant(document, 'effects-bypassed');
+      this.present(before, viewport, canvasSize, document);
+      snapshot.bind(0);
+      this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
+      this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
+      this.comparisonCaptureKey = captureKey;
+    }
+
+    const after = this.compositeVariant(document, 'full');
+    this.present(after, viewport, canvasSize, document);
+    this.presentComparisonOverlay(snapshot, viewport, canvasSize, document, safeSplit);
     pushPerfSample(this.perf, performance.now() - start);
   }
 
@@ -873,12 +955,18 @@ export class Compositor {
   }
 
   composite(document: Document): Framebuffer {
+    return this.compositeVariant(document, 'full');
+  }
+
+  private compositeVariant(document: Document, variant: CompositeVariant): Framebuffer {
     this.syncSelection(document);
     this.ensureCompositeTargets(document.width, document.height);
 
     if (
       this.cachedComposite &&
+      this.cachedDocumentId === document.id &&
       this.cachedRevision === document.revision &&
+      this.cachedVariant === variant &&
       this.cachedWidth === document.width &&
       this.cachedHeight === document.height
     ) {
@@ -896,10 +984,12 @@ export class Compositor {
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
 
     const roots = document.layers.filter((layer) => layer.parentId === null);
-    read = this.renderLayerSequence(roots, document, read, write);
+    read = this.renderLayerSequence(roots, document, read, write, variant);
 
     this.cachedComposite = read;
+    this.cachedDocumentId = document.id;
     this.cachedRevision = document.revision;
+    this.cachedVariant = variant;
     this.cachedWidth = document.width;
     this.cachedHeight = document.height;
 
@@ -908,6 +998,15 @@ export class Compositor {
 
   /** Set the sRGB backdrop color drawn around the document (theme-aware). */
   setBackdrop(color: readonly [number, number, number]): void {
+    if (
+      this.backdrop[0] !== color[0]
+      || this.backdrop[1] !== color[1]
+      || this.backdrop[2] !== color[2]
+    ) {
+      this.backdropGeneration += 1;
+      this.comparisonCaptureKey = null;
+    }
+
     this.backdrop = color;
   }
 
@@ -929,7 +1028,29 @@ export class Compositor {
     this.quad.drawFullscreen(this.presentProgram);
   }
 
+  private presentComparisonOverlay(
+    snapshot: Texture,
+    viewport: Viewport,
+    canvasSize: CanvasSize,
+    document: Document,
+    split: number,
+  ): void {
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
+    this.comparisonOverlayProgram.use();
+    snapshot.bind(0);
+    this.comparisonOverlayProgram.setUniform('uBeforeScreen', { kind: 'sampler2D', value: 0 });
+    this.comparisonOverlayProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
+    this.comparisonOverlayProgram.setUniform('uDocumentSize', [document.width, document.height]);
+    this.comparisonOverlayProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+    this.comparisonOverlayProgram.setUniform('uZoom', viewport.zoom);
+    this.comparisonOverlayProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
+    this.comparisonOverlayProgram.setUniform('uSplit', split);
+    this.quad.drawFullscreen(this.comparisonOverlayProgram);
+  }
+
   clear(canvasSize: CanvasSize): void {
+    this.releaseComparisonSnapshot();
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, Math.max(1, Math.round(canvasSize.width * canvasSize.dpr)), Math.max(1, Math.round(canvasSize.height * canvasSize.dpr)));
     this.gl.clearColor(this.backdrop[0], this.backdrop[1], this.backdrop[2], 1);
@@ -937,10 +1058,14 @@ export class Compositor {
   }
 
   invalidate(): void {
+    this.contentGeneration += 1;
     this.cachedRevision = -1;
+    this.cachedDocumentId = null;
+    this.comparisonCaptureKey = null;
   }
 
   dispose(): void {
+    this.releaseComparisonSnapshot();
     this.resources.disposeAll();
     this.pool.dispose();
     this.accumulatorA?.destroy();
@@ -964,6 +1089,7 @@ export class Compositor {
     this.applyMaskProgram.destroy();
     this.thumbnailProgram.destroy();
     this.presentProgram.destroy();
+    this.comparisonOverlayProgram.destroy();
     this.adjustmentMixProgram.destroy();
     this.histogramProgram.destroy();
     this.paintCoverageProgram.destroy();
@@ -1428,7 +1554,13 @@ export class Compositor {
     return histogramFromPixels(pixels, bins);
   }
 
-  private renderLayerSequence(layers: Layer[], document: Document, initialRead: Framebuffer, initialWrite: Framebuffer): Framebuffer {
+  private renderLayerSequence(
+    layers: Layer[],
+    document: Document,
+    initialRead: Framebuffer,
+    initialWrite: Framebuffer,
+    variant: CompositeVariant,
+  ): Framebuffer {
     let read = initialRead;
     let write = initialWrite;
 
@@ -1438,10 +1570,10 @@ export class Compositor {
       }
 
       const didDraw = layer.type === 'group'
-        ? this.drawGroup(read, write, layer, document)
+        ? this.drawGroup(read, write, layer, document, variant)
         : layer.type === 'adjustment'
-          ? this.drawAdjustmentLayer(read, write, layer, document)
-          : this.drawLayer(read, write, layer, document);
+          ? this.drawAdjustmentLayer(read, write, layer, document, variant)
+          : this.drawLayer(read, write, layer, document, variant);
 
       if (didDraw) {
         const nextRead = write;
@@ -1453,18 +1585,24 @@ export class Compositor {
     return read;
   }
 
-  private drawGroup(base: Framebuffer, target: Framebuffer, group: Layer, document: Document): boolean {
+  private drawGroup(
+    base: Framebuffer,
+    target: Framebuffer,
+    group: Layer,
+    document: Document,
+    variant: CompositeVariant,
+  ): boolean {
     const children = document.layers.filter((layer) => layer.parentId === group.id);
 
     if (children.length === 0) {
       return false;
     }
 
-    if (passThroughGroupEligibility(group).eligible) {
+    if (this.passThroughGroupEligible(group, variant)) {
       const groupRead = this.pool.acquire(document.width, document.height);
       const groupWrite = this.pool.acquire(document.width, document.height);
       this.copyTexture(base.texture, groupRead.texture);
-      const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
+      const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
       this.copyTexture(result.texture, target.texture);
       this.pool.release(groupRead);
       this.pool.release(groupWrite);
@@ -1476,21 +1614,47 @@ export class Compositor {
     groupRead.bind();
     this.gl.clearColor(0, 0, 0, 0);
     this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    const result = this.renderLayerSequence(children, document, groupRead, groupWrite);
-    const effectedTexture = this.ops.applyLayerEffects(
-      group.id,
-      result.texture,
-      group.effects,
-      document.revision,
-      this.selectionClip(document, group, true),
-    );
+    const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
+    const effectedTexture = variant === 'full'
+      ? this.ops.applyLayerEffects(
+          group.id,
+          result.texture,
+          group.effects,
+          document.revision,
+          this.selectionClip(document, group, true),
+        )
+      : result.texture;
     const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true);
     this.pool.release(groupRead);
     this.pool.release(groupWrite);
     return didDraw;
   }
 
-  private drawAdjustmentLayer(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document): boolean {
+  private passThroughGroupEligible(group: Layer, variant: CompositeVariant): boolean {
+    if (variant === 'full') {
+      return passThroughGroupEligibility(group).eligible;
+    }
+
+    if (group.type !== 'group' || group.blendMode !== 'pass-through') {
+      return false;
+    }
+
+    return passThroughGroupIsolationReasons(group).every(
+      (reason) => reason === 'has-effects' || reason === 'has-styles',
+    );
+  }
+
+  private drawAdjustmentLayer(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    document: Document,
+    variant: CompositeVariant,
+  ): boolean {
+    if (variant === 'effects-bypassed') {
+      return false;
+    }
+
     const enabledEffects = layer.effects.filter((effect) => effect.enabled);
 
     if (enabledEffects.length === 0) {
@@ -1510,22 +1674,30 @@ export class Compositor {
     return true;
   }
 
-  private drawLayer(base: Framebuffer, target: Framebuffer, layer: Layer, document: Document): boolean {
+  private drawLayer(
+    base: Framebuffer,
+    target: Framebuffer,
+    layer: Layer,
+    document: Document,
+    variant: CompositeVariant,
+  ): boolean {
     const layerTexture = this.resources.getTexture(layer.id);
 
     if (!layerTexture) {
       return false;
     }
 
-    const effectedTexture = this.ops.applyLayerEffects(
-      layer.id,
-      layerTexture,
-      layer.effects,
-      this.sourceRevisions.get(layer.id) ?? 0,
-      this.selectionClip(document, layer, false),
-    );
+    const effectedTexture = variant === 'full'
+      ? this.ops.applyLayerEffects(
+          layer.id,
+          layerTexture,
+          layer.effects,
+          this.sourceRevisions.get(layer.id) ?? 0,
+          this.selectionClip(document, layer, false),
+        )
+      : layerTexture;
 
-    if (this.hasActiveStyles(layer, document)) {
+    if (variant === 'full' && this.hasActiveStyles(layer, document)) {
       return this.drawLayerWithStyles(base, target, layer, effectedTexture, document);
     }
 
@@ -1957,6 +2129,35 @@ export class Compositor {
     this.syncedSelectionId = selection.id;
   }
 
+  private ensureComparisonSnapshot(width: number, height: number): Texture {
+    if (this.comparisonSnapshot) {
+      if (this.comparisonSnapshot.width !== width || this.comparisonSnapshot.height !== height) {
+        this.comparisonSnapshot.resize(width, height);
+        this.comparisonCaptureKey = null;
+      }
+
+      return this.comparisonSnapshot;
+    }
+
+    this.comparisonSnapshot = new Texture(this.gl, {
+      width,
+      height,
+      internalFormat: this.gl.RGBA8,
+      format: this.gl.RGBA,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    this.comparisonCaptureKey = null;
+    return this.comparisonSnapshot;
+  }
+
+  private releaseComparisonSnapshot(): void {
+    this.comparisonSnapshot?.destroy();
+    this.comparisonSnapshot = null;
+    this.comparisonCaptureKey = null;
+  }
+
   private ensureCompositeTargets(width: number, height: number): void {
     if (this.accumulatorA && this.accumulatorB && this.cachedWidth === width && this.cachedHeight === height) {
       return;
@@ -1983,7 +2184,9 @@ export class Compositor {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     this.cachedComposite = null;
+    this.cachedDocumentId = null;
     this.cachedRevision = -1;
+    this.cachedVariant = 'full';
     this.cachedWidth = width;
     this.cachedHeight = height;
   }

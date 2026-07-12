@@ -43,6 +43,7 @@ describe('workspaceSummaryPayload', () => {
         'Rulers: On',
         'Guides: On',
         'Guide snapping: On',
+        'Effects comparison: Off',
         'Pixel grid: Off',
         'Performance HUD: Hidden',
       ].join('\n'),
@@ -88,6 +89,7 @@ describe('workspaceSummaryPayload', () => {
       'Rulers: Off',
       'Guides: On',
       'Guide snapping: On',
+      'Effects comparison: Off',
       'Pixel grid: On',
       'Performance HUD: Shown',
     ].join('\n'));
@@ -99,6 +101,28 @@ describe('workspaceSummaryPayload', () => {
     expect(payload.text).toContain('Reset drift: show guides; enable guide snapping');
     expect(payload.text).toContain('Guides: Off');
     expect(payload.text).toContain('Guide snapping: Off');
+  });
+
+  it('reports active comparison view state and its reset drift', () => {
+    const payload = workspaceSummaryPayload(makeInput({
+      compareEffectsEnabled: true,
+      compareEffectsSplit: 0.35,
+    }));
+
+    expect(payload.text).toContain('Effects comparison: Split · Before 35% / After');
+    expect(payload.text).toContain('Reset drift: turn off effects comparison; center effects comparison split');
+
+    expect(workspaceSummaryPayload(makeInput({
+      compareEffectsEnabled: true,
+      compareEffectsPeek: true,
+      compareEffectsSplit: 0.35,
+    })).text).toContain('Effects comparison: Before effects peek · split 35% retained');
+
+    expect(workspaceSummaryPayload(makeInput({
+      compareEffectsEnabled: false,
+      compareEffectsPeek: true,
+      compareEffectsSplit: 0.35,
+    })).text).toContain('Effects comparison: Before effects peek · split 35% retained');
   });
 
   it('reports the selected Essentials Focus Dock panel without exposing preserved Pro accordion state', () => {

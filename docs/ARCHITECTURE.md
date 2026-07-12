@@ -29,7 +29,7 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 
 - The current Document.
 - Tool options and active tool.
-- Active edit target, workspace experience, panels, rulers, guide visibility/snapping, viewport, canvas size, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
+- Active edit target, workspace experience, panels, rulers, guide visibility/snapping, viewport, canvas size, effects-comparison view state, cursor position, colors, thumbnails, dirty state, custom presets, and recent-file metadata.
 - A LayerResourceBridge supplied by the canvas implementation.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
@@ -43,6 +43,21 @@ safe negative revision (`-2`, `-3`, ...) so both the composite cache and isolate
 export, snapshots, scopes, handoff copy, or automation status. Closing the menu or changing the document/active layer
 clears the ref and redraws the canonical positive revision. Adjustment layers are excluded because their compositor
 path mixes the effected backdrop at opacity and does not apply raster/group blend math.
+
+Before/After effects comparison is another render-only boundary, but it deliberately does not manufacture a second
+`Document`. The session-only store fields describe whether the split or momentary Before peek is visible and retain a
+normalized document-space divider position. They are absent from `Document`, history, local persistence, recovery,
+and `.gimpshop` manifests. The compositor's internal `effects-bypassed` traversal skips adjustment layers, layer/group
+adjustment stacks, and layer styles without calling the normal zero-effect executor path, so it cannot evict canonical
+effect caches. Pixels, text, masks, selection clipping, visibility, opacity, transforms, hierarchy, and blend modes
+remain identical on both sides; this is why the UI says **Before effects**, never **Original**.
+
+The bypassed frame is presented once and copied from the drawing buffer into a canvas-sized RGBA8 screen texture.
+The canonical full frame is then presented, and a small overlay shader restores the captured Before pixels only inside
+the document and to the left of the split. Divider-only movement therefore re-presents instead of recompositing, while
+the capture key follows render-document identity/revision, GPU content invalidations, viewport, drawing-buffer size,
+DPR, and theme backdrop. Normal rendering releases the comparison texture. Public composite readback, save/export,
+snapshots, Scopes, Navigator, automation, and handoff paths remain full/After-only.
 
 The shared Radix `Select` keeps live preview opt-in. A preview-enabled control associates explicit instructions with
 its trigger, announces the focused candidate, keeps the canonical item checkmark intact, and renders a viewport-bounded
@@ -80,6 +95,10 @@ The typical frame:
 5. Apply masks, selections, opacity, transforms, and layer styles.
 6. Blend the result into the accumulator with the selected blend mode.
 7. Final-blit the accumulator into the canvas with viewport pan/zoom and linear-to-sRGB conversion.
+
+In effects-comparison mode, the same traversal first runs its internal bypass variant to refresh the retained Before
+screen only when its capture key changes, then ends on the normal full variant so the compositor cache and every
+downstream readback remain canonical.
 
 The layer model uses straight alpha. Blend/composite code premultiplies only where the GIMP/GEGL math requires it.
 

@@ -12,6 +12,9 @@ describe('automation editor status', () => {
       backgroundColor: '#000000',
       builtInRecipeCount: 5,
       customRecipeCount: 2,
+      compareEffectsEnabled: false,
+      compareEffectsPeek: false,
+      compareEffectsSplit: 0.5,
       dirty: false,
       document: null,
       experienceMode: 'essentials',
@@ -26,6 +29,7 @@ describe('automation editor status', () => {
     expect(status.canRunRecipes).toBe(false);
     expect(status.document).toBeNull();
     expect(status.guides).toEqual({ count: 0, snapping: true, visible: true });
+    expect(status.effectComparison).toEqual({ active: false, enabled: false, peek: false, split: 0.5 });
     expect(status.structure.statusText).toBe('No document');
     expect(status.recipes).toEqual({ builtIn: 5, custom: 2, total: 7 });
   });
@@ -45,6 +49,9 @@ describe('automation editor status', () => {
       backgroundColor: '#111111',
       builtInRecipeCount: 5,
       customRecipeCount: 1,
+      compareEffectsEnabled: true,
+      compareEffectsPeek: true,
+      compareEffectsSplit: 0.375,
       dirty: true,
       document,
       experienceMode: 'pro',
@@ -73,6 +80,7 @@ describe('automation editor status', () => {
     });
     expect(status.history.undoCount).toBe(1);
     expect(status.guides).toEqual({ count: 1, snapping: false, visible: false });
+    expect(status.effectComparison).toEqual({ active: true, enabled: true, peek: true, split: 0.375 });
     expect(status.memory.bytes).toBeGreaterThan(0);
     expect(status.saveStatus).toBe('Unsaved changes');
     expect(status.structure.layerCount).toBe(1);

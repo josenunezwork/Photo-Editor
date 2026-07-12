@@ -4,6 +4,7 @@ import type { Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import type { ExperienceMode } from '@/lib/experienceMode';
+import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 
 export interface AutomationStatusViewport {
   panX: number;
@@ -41,6 +42,9 @@ export interface AutomationEditorStatusInput {
   dirty: boolean;
   document: Document | null;
   experienceMode: ExperienceMode;
+  compareEffectsEnabled: boolean;
+  compareEffectsPeek: boolean;
+  compareEffectsSplit: number;
   foregroundColor: string;
   history: HistoryState;
   savedProjectName: string | null;
@@ -58,6 +62,12 @@ export interface AutomationEditorStatus {
     foreground: string;
   };
   experienceMode: ExperienceMode;
+  effectComparison: {
+    active: boolean;
+    enabled: boolean;
+    peek: boolean;
+    split: number;
+  };
   document: {
     dpi: number;
     height: number;
@@ -152,6 +162,12 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
       foreground: input.foregroundColor,
     },
     experienceMode: input.experienceMode,
+    effectComparison: {
+      active: input.compareEffectsEnabled || input.compareEffectsPeek,
+      enabled: input.compareEffectsEnabled,
+      peek: input.compareEffectsPeek,
+      split: normalizeEffectComparisonSplit(input.compareEffectsSplit),
+    },
     document: document
       ? {
           dpi: document.dpi,

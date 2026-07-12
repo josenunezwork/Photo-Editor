@@ -7,6 +7,7 @@ import {
   type PanelDockPanelId,
 } from './panelDock';
 import { experienceModeOption, type ExperienceMode } from './experienceMode';
+import { normalizeEffectComparisonSplit } from './effectComparison';
 import { workspaceResetSummary } from './workspaceReset';
 
 export interface WorkspaceSummaryInput {
@@ -20,6 +21,9 @@ export interface WorkspaceSummaryInput {
   showPerfHud: boolean;
   showGuides?: boolean;
   snapToGuides?: boolean;
+  compareEffectsEnabled?: boolean;
+  compareEffectsSplit?: number;
+  compareEffectsPeek?: boolean;
 }
 
 export interface WorkspaceSummaryPayload {
@@ -60,6 +64,21 @@ function formatPanelWidth(width: number): string {
   return clampedWidth.toString() + ' px (default ' + PANEL_DOCK_DEFAULT_WIDTH.toString() + ' px)';
 }
 
+function effectComparisonLabel(input: WorkspaceSummaryInput): string {
+  const split = normalizeEffectComparisonSplit(input.compareEffectsSplit ?? 0.5);
+  const splitPercent = Math.round(split * 100).toString() + '%';
+
+  if (input.compareEffectsPeek) {
+    return 'Before effects peek · split ' + splitPercent + ' retained';
+  }
+
+  if (input.compareEffectsEnabled) {
+    return 'Split · Before ' + splitPercent + ' / After';
+  }
+
+  return split === 0.5 ? 'Off' : 'Off · split ' + splitPercent + ' retained';
+}
+
 function resetDriftLabel(input: WorkspaceSummaryInput): string {
   const resetSummary = workspaceResetSummary(input);
 
@@ -78,6 +97,8 @@ function resetDriftLabel(input: WorkspaceSummaryInput): string {
     resetSummary.restoresGuideSnapping ? 'enable guide snapping' : null,
     resetSummary.restoresPixelGrid ? 'hide pixel grid' : null,
     resetSummary.restoresPerfHud ? 'hide performance HUD' : null,
+    resetSummary.restoresEffectComparison ? 'turn off effects comparison' : null,
+    resetSummary.restoresEffectComparisonSplit ? 'center effects comparison split' : null,
   ].filter((item): item is string => item !== null).join('; ');
 }
 
@@ -117,6 +138,7 @@ export function workspaceSummaryPayload(input: WorkspaceSummaryInput): Workspace
       'Rulers: ' + toggleLabel(input.showRulers),
       'Guides: ' + toggleLabel(input.showGuides ?? true),
       'Guide snapping: ' + toggleLabel(input.snapToGuides ?? true),
+      'Effects comparison: ' + effectComparisonLabel(input),
       'Pixel grid: ' + toggleLabel(input.showPixelGrid),
       'Performance HUD: ' + visibilityLabel(input.showPerfHud),
     ].join('\n'),

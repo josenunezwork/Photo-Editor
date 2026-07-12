@@ -13,6 +13,12 @@ function editorStatus(hasDocument: boolean): AutomationEditorStatus {
       background: '#000000',
       foreground: '#ffffff',
     },
+    effectComparison: {
+      active: false,
+      enabled: false,
+      peek: false,
+      split: 0.5,
+    },
     document: hasDocument
       ? {
           dpi: 72,
