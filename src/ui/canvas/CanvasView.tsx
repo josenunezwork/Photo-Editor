@@ -157,6 +157,7 @@ interface CloneSession {
   backupId: string;
   stroke: BrushStroke;
   sourcePixels: ExportPixelBuffer;
+  outputPixels: Uint8Array;
   sampleOffset: LocalPoint;
 }
 
@@ -911,6 +912,16 @@ function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampleSize: 
   };
 }
 
+function hasVisibleAlpha(pixels: Uint8Array): boolean {
+  for (let index = 3; index < pixels.length; index += 4) {
+    if ((pixels[index] ?? 0) > 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function intersectRects(a: RectShape, b: RectShape): RectShape | null {
   const x0 = Math.max(a.x, b.x);
   const y0 = Math.max(a.y, b.y);
@@ -930,7 +941,13 @@ function intersectRects(a: RectShape, b: RectShape): RectShape | null {
 }
 
 function updateLayerOffset(document: EditorDocument, layerId: string, offset: LocalPoint): EditorDocument {
-  return updateLayer(document, layerId, (layer) => ({ ...layer, offset }));
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+  if (!layer || (layer.offset.x === offset.x && layer.offset.y === offset.y)) {
+    return document;
+  }
+
+  return updateLayer(document, layerId, (current) => ({ ...current, offset }));
 }
 
 function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
@@ -2270,7 +2287,10 @@ export function CanvasView() {
   }, []);
 
   const setLoadedDocument = useCallback(
-    (nextDocument: NonNullable<typeof document>, options?: { dirty?: boolean; savedProjectName?: string | null }) => {
+    (
+      nextDocument: NonNullable<typeof document>,
+      options?: { dirty?: boolean; savedProjectName?: string | null; startContext?: 'blank-canvas' | null },
+    ) => {
       setDocument(nextDocument, options);
       dirtyRef.current = true;
     },
@@ -2339,7 +2359,12 @@ export function CanvasView() {
           y: Math.round((currentDocument.height - layer.size.h) * 0.5),
         },
       });
-      commitDocumentChange('Place image', currentDocument, replaceLayers(currentDocument, layers, layer.id));
+      commitDocumentChange(
+        'Place image',
+        currentDocument,
+        replaceLayers(currentDocument, layers, layer.id),
+        { consumesFreshCanvas: true },
+      );
       rememberRecentFile(file.name, 'image');
 
       if (warning) {
@@ -2501,7 +2526,11 @@ export function CanvasView() {
       compositor.resources.disposeAll();
       compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
       compositor.clearLayer(layer.id, fillColor);
-      setLoadedDocument(nextDocument, { dirty: true, savedProjectName: null });
+      setLoadedDocument(nextDocument, {
+        dirty: true,
+        savedProjectName: null,
+        startContext: 'blank-canvas',
+      });
       showToast('Created new document', 'success');
     },
     [confirmDiscardIfNeeded, setLoadedDocument, showToast],
@@ -4130,20 +4159,29 @@ export function CanvasView() {
         return;
       }
 
+      if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
+        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+        strokeRef.current = null;
+        return;
+      }
+
       const finalId = createId('paint-final');
       copyTarget(target, finalId);
       const backupId = session.backupId;
       const label = activeTool === 'eraser' ? 'Erase stroke' : activeTool === 'pencil' ? 'Pencil stroke' : 'Brush stroke';
+      const eraserLeavesVisibleContent = activeTool !== 'eraser'
+        || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
       commitCompletedResourceCommand(
         label,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent },
       );
       strokeRef.current = null;
     },
-    [activeTool, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+    [activeTool, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions.brushOpacity],
   );
 
   const beginClone = useCallback(
@@ -4209,6 +4247,7 @@ export function CanvasView() {
         toolOptions.cloneAligned,
       );
       cloneAlignedOffsetRef.current = nextAlignedOffset;
+      const outputPixels = clonePixelsFromStroke(stroke, sourcePixels, sampleOffset);
       cloneRef.current = {
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -4217,9 +4256,10 @@ export function CanvasView() {
         backupId,
         stroke,
         sourcePixels,
+        outputPixels,
         sampleOffset,
       };
-      applyImage(target, clonePixelsFromStroke(stroke, sourcePixels, sampleOffset), toolOptions.brushOpacity / 100);
+      applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
     [applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
@@ -4249,7 +4289,8 @@ export function CanvasView() {
         document?.selection ?? null,
       );
       restoreTarget(target, session.backupId);
-      applyImage(target, clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset), toolOptions.brushOpacity / 100);
+      session.outputPixels = clonePixelsFromStroke(session.stroke, session.sourcePixels, session.sampleOffset);
+      applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
       return true;
     },
     [applyImage, document, getDrawableTarget, restoreTarget, toolOptions],
@@ -4264,6 +4305,12 @@ export function CanvasView() {
         return;
       }
 
+      if (toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) {
+        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+        cloneRef.current = null;
+        return;
+      }
+
       const finalId = createId('clone-final');
       copyTarget(target, finalId);
       const backupId = session.backupId;
@@ -4273,10 +4320,11 @@ export function CanvasView() {
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: true },
       );
       cloneRef.current = null;
     },
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions.brushOpacity],
   );
 
   const applyLiquifyPath = useCallback(
@@ -4441,6 +4489,11 @@ export function CanvasView() {
             antialias: toolOptions.bucketAntialias,
           });
       const coverage = coverageFromSelection(target, region, currentDocument.selection, sourceIsDocument);
+
+      if (toolOptions.fillOpacity <= 0 || !coverage.some((value) => value > 0)) {
+        return;
+      }
+
       const backupId = createId('bucket-backup');
       const finalId = createId('bucket-final');
       copyTarget(target, backupId);
@@ -4452,6 +4505,7 @@ export function CanvasView() {
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
     [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
@@ -4568,6 +4622,10 @@ export function CanvasView() {
         return;
       }
 
+      if (toolOptions.fillOpacity <= 0) {
+        return;
+      }
+
       const layerLine = {
         start: { x: line.start.x - target.offset.x, y: line.start.y - target.offset.y },
         end: { x: line.end.x - target.offset.x, y: line.end.y - target.offset.y },
@@ -4588,6 +4646,11 @@ export function CanvasView() {
         },
         currentDocument.selection,
       );
+
+      if (!hasVisibleAlpha(pixels)) {
+        return;
+      }
+
       const backupId = createId('gradient-backup');
       const finalId = createId('gradient-final');
       copyTarget(target, backupId);
@@ -4599,6 +4662,7 @@ export function CanvasView() {
         () => restoreTarget(target, backupId),
         [finalId, backupId],
         target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: target.kind === 'layer' },
       );
     },
     [
@@ -4628,6 +4692,25 @@ export function CanvasView() {
         return;
       }
 
+      const cropWidth = Math.max(1, Math.round(crop.w));
+      const cropHeight = Math.max(1, Math.round(crop.h));
+      const cropIsUnchanged = Math.abs(crop.x) < 1e-6
+        && Math.abs(crop.y) < 1e-6
+        && Math.abs(crop.w - currentDocument.width) < 1e-6
+        && Math.abs(crop.h - currentDocument.height) < 1e-6
+        && currentDocument.selection === null
+        && currentDocument.layers.every((layer) => (
+          layer.offset.x === 0
+          && layer.offset.y === 0
+          && layer.size.w === currentDocument.width
+          && layer.size.h === currentDocument.height
+        ));
+
+      if (cropIsUnchanged) {
+        setInteraction(null);
+        return;
+      }
+
       const backups: Array<{ layer: Layer; layerBackup?: string; maskBackup?: string }> = [];
 
       for (const layer of currentDocument.layers) {
@@ -4653,8 +4736,8 @@ export function CanvasView() {
           entry.layer.id,
           'layer',
           { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-          Math.max(1, Math.round(crop.w)),
-          Math.max(1, Math.round(crop.h)),
+          cropWidth,
+          cropHeight,
         );
 
         if (entry.layer.hasMask) {
@@ -4662,26 +4745,26 @@ export function CanvasView() {
             entry.layer.id,
             'mask',
             { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-            Math.max(1, Math.round(crop.w)),
-            Math.max(1, Math.round(crop.h)),
+            cropWidth,
+            cropHeight,
           );
         }
       }
 
       const afterLayers = currentDocument.layers.map((layer) => ({
         ...layer,
-        size: { w: Math.max(1, Math.round(crop.w)), h: Math.max(1, Math.round(crop.h)) },
+        size: { w: cropWidth, h: cropHeight },
         offset: { x: 0, y: 0 },
       }));
       const after = {
         ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: Math.max(1, Math.round(crop.w)),
-        height: Math.max(1, Math.round(crop.h)),
+        width: cropWidth,
+        height: cropHeight,
         guides: cropGuides(currentDocument.guides, {
           x: crop.x,
           y: crop.y,
-          w: Math.max(1, Math.round(crop.w)),
-          h: Math.max(1, Math.round(crop.h)),
+          w: cropWidth,
+          h: cropHeight,
         }),
         selection: null,
       };
@@ -4699,16 +4782,16 @@ export function CanvasView() {
               entry.layer.id,
               'layer',
               { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-              Math.max(1, Math.round(crop.w)),
-              Math.max(1, Math.round(crop.h)),
+              cropWidth,
+              cropHeight,
             );
             if (entry.layer.hasMask) {
               bridge.resampleDrawable(
                 entry.layer.id,
                 'mask',
                 { x: crop.x - entry.layer.offset.x, y: crop.y - entry.layer.offset.y, w: crop.w, h: crop.h },
-                Math.max(1, Math.round(crop.w)),
-                Math.max(1, Math.round(crop.h)),
+                cropWidth,
+                cropHeight,
               );
             }
           }
@@ -4738,6 +4821,21 @@ export function CanvasView() {
         return;
       }
 
+      const nextX = Math.round(rect.x);
+      const nextY = Math.round(rect.y);
+      const nextWidth = Math.max(1, Math.round(rect.w));
+      const nextHeight = Math.max(1, Math.round(rect.h));
+
+      if (
+        nextX === layer.offset.x
+        && nextY === layer.offset.y
+        && nextWidth === layer.size.w
+        && nextHeight === layer.size.h
+      ) {
+        setInteraction(null);
+        return;
+      }
+
       const layerBackup = createId('transform-layer-backup');
       const maskBackup = layer.hasMask ? createId('transform-mask-backup') : null;
       bridge.copyLayer(layer.id, layerBackup);
@@ -4746,8 +4844,6 @@ export function CanvasView() {
         bridge.copyMask(layer.id, maskBackup);
       }
 
-      const nextWidth = Math.max(1, Math.round(rect.w));
-      const nextHeight = Math.max(1, Math.round(rect.h));
       bridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, nextWidth, nextHeight);
 
       if (layer.hasMask) {
@@ -4756,7 +4852,7 @@ export function CanvasView() {
 
       const after = updateLayer(currentDocument, layer.id, (current) => ({
         ...current,
-        offset: { x: Math.round(rect.x), y: Math.round(rect.y) },
+        offset: { x: nextX, y: nextY },
         size: { w: nextWidth, h: nextHeight },
       }));
       commitCompletedDocumentResourceCommand(

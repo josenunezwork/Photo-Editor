@@ -74,7 +74,7 @@ import {
 import { automationReportDetail, type AutomationReportSource } from '@/lib/automation/reports';
 import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 
@@ -181,8 +181,15 @@ function currentAutomationStatus(): AutomationEditorStatus {
 
 function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload): AutomationEditorStatus {
   const document = createBlankDocument(payload.width, payload.height, payload.name ?? 'Untitled', payload.dpi);
+  const state = useEditorStore.getState();
 
-  useEditorStore.getState().setDocument(document, { dirty: true, savedProjectName: null });
+  initializeBlankDocumentResources(document, state.resourceBridge);
+
+  state.setDocument(document, {
+    dirty: true,
+    savedProjectName: null,
+    startContext: 'blank-canvas',
+  });
 
   return currentAutomationStatus();
 }

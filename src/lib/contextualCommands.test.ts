@@ -13,6 +13,7 @@ const cleanRasterContext: ContextualEditorContext = {
   dirty: false,
   hasDocument: true,
   hasSelection: false,
+  isFreshBlankCanvas: false,
 };
 
 function command(id: string, options: { enabled?: boolean; run?: PaletteCommand['run']; title?: string } = {}): PaletteCommand {
@@ -65,6 +66,31 @@ describe('resolveContextualCommands', () => {
       'editor.layer.new-layer',
       'editor.layer.add-text-layer',
       'editor.file.place-as-layer',
+    ]);
+  });
+
+  it('turns a fresh blank canvas into a creative launchpad instead of offering invisible photo corrections', () => {
+    const suggestions = resolveContextualCommands(
+      { ...cleanRasterContext, dirty: true, isFreshBlankCanvas: true },
+      [
+        command('editor.file.save-project'),
+        command('preset:look:vivid'),
+        command('editor.image.auto-contrast'),
+        command('tool:brush', { title: 'Brush' }),
+        command('editor.file.place-as-layer', { title: 'Place as Layer' }),
+        command('editor.layer.add-text-layer', { title: 'Add Text Layer' }),
+      ],
+    );
+
+    expect(suggestions.map((suggestion) => suggestion.command.id)).toEqual([
+      'editor.layer.add-text-layer',
+      'editor.file.place-as-layer',
+      'tool:brush',
+    ]);
+    expect(suggestions.map((suggestion) => suggestion.rationale)).toEqual([
+      'Start with editable type on the blank canvas.',
+      'Bring a photo or design into this canvas.',
+      'Paint directly on the blank canvas.',
     ]);
   });
 

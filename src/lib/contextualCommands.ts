@@ -16,6 +16,8 @@ export interface ContextualEditorContext {
   readonly dirty: boolean;
   readonly hasDocument: boolean;
   readonly hasSelection: boolean;
+  /** A just-created canvas that has not received its first authored content. */
+  readonly isFreshBlankCanvas: boolean;
 }
 
 /** A live command from the canonical palette plus concise, contextual guidance. */
@@ -48,6 +50,21 @@ const NO_DOCUMENT: readonly Candidate[] = [
   {
     id: 'editor.file.try-sample',
     rationale: 'Explore a polished layered project.',
+  },
+];
+
+const FRESH_BLANK_CANVAS: readonly Candidate[] = [
+  {
+    id: 'editor.layer.add-text-layer',
+    rationale: 'Start with editable type on the blank canvas.',
+  },
+  {
+    id: 'editor.file.place-as-layer',
+    rationale: 'Bring a photo or design into this canvas.',
+  },
+  {
+    id: 'tool:brush',
+    rationale: 'Paint directly on the blank canvas.',
   },
 ];
 
@@ -199,6 +216,13 @@ function primaryCandidates(context: ContextualEditorContext): readonly Candidate
 function candidatePlan(context: ContextualEditorContext): readonly Candidate[] {
   if (!context.hasDocument) {
     return NO_DOCUMENT;
+  }
+
+  if (context.isFreshBlankCanvas) {
+    // Saving or applying photo corrections to a canvas with no authored
+    // content is a dead-end first step. Keep the launch choices creative and
+    // visible until the first authored content is committed.
+    return [...FRESH_BLANK_CANVAS, ...FALLBACKS];
   }
 
   const primary = primaryCandidates(context);

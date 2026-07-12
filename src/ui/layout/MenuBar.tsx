@@ -246,6 +246,7 @@ export function MenuBar() {
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
   const dirty = useEditorStore((state) => state.dirty);
+  const documentStartContext = useEditorStore((state) => state.documentStartContext);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
@@ -2483,6 +2484,7 @@ export function MenuBar() {
         dirty,
         hasDocument,
         hasSelection,
+        isFreshBlankCanvas: documentStartContext === 'blank-canvas',
       }, paletteCommands)
     : [];
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
@@ -2589,6 +2591,7 @@ export function MenuBar() {
         contextualSuggestions={contextualSuggestions}
         experienceMode={experienceMode}
         hasDocument={hasDocument}
+        isFreshBlankCanvas={documentStartContext === 'blank-canvas'}
         onOpenChange={setCommandPaletteOpen}
         onReturnFocus={focusCommandPaletteLauncher}
         open={commandPaletteOpen}
