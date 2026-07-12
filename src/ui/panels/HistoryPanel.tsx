@@ -1,4 +1,6 @@
 import {
+  Bookmark,
+  BookmarkPlus,
   CheckCircle2,
   Copy,
   Eraser,
@@ -8,6 +10,7 @@ import {
   MousePointerSquareDashed,
   Paintbrush,
   PaintBucket,
+  Pencil,
   RotateCcw,
   RotateCw,
   Search,
@@ -16,10 +19,25 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { clsx } from 'clsx';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import {
+  MAX_HISTORY_BOOKMARKS,
+  MAX_HISTORY_BOOKMARK_NAME_LENGTH,
+  createHistoryBookmark,
+  deleteHistoryBookmark,
+  historyBookmarkDefaultName,
+  loadHistoryBookmarks,
+  normalizeHistoryBookmarkName,
+  persistHistoryBookmarks,
+  reconcileHistoryBookmarks,
+  renameHistoryBookmark,
+  resolveHistoryBookmark,
+  type HistoryBookmark,
+  type ResolvedHistoryBookmark,
+} from '@/lib/historyBookmarks';
 import {
   historyMemoryUsageMeta,
   historySummaryCopyMeta,
@@ -47,7 +65,17 @@ import {
   type HistoryPanelEmptyState,
 } from '@/state/history';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+
+interface HistoryBookmarkPanelState {
+  documentId: string | null;
+  bookmarks: HistoryBookmark[];
+}
+
+type HistoryBookmarkDialogState =
+  | { kind: 'create' }
+  | { bookmarkId: string; kind: 'rename' }
+  | null;
 
 export function HistoryPanel() {
   const history = useEditorStore((state) => state.history);
@@ -64,6 +92,17 @@ export function HistoryPanel() {
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyKindFilter, setHistoryKindFilter] = useState<HistoryIcon | null>(null);
+  const [bookmarkState, setBookmarkState] = useState<HistoryBookmarkPanelState>({
+    documentId: null,
+    bookmarks: [],
+  });
+  const [bookmarkDialog, setBookmarkDialog] = useState<HistoryBookmarkDialogState>(null);
+  const [bookmarkDraftName, setBookmarkDraftName] = useState('');
+  const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null);
+  const activeBookmarks = document && bookmarkState.documentId === document.id ? bookmarkState.bookmarks : [];
+  const resolvedBookmarks = document
+    ? reconcileHistoryBookmarks(activeBookmarks, history).resolved
+    : [];
   const filteredEntries = filterHistoryTimelineEntries(entries, historySearch, historyKindFilter);
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
   const stats = historyTimelineStats(history);
@@ -80,6 +119,125 @@ export function HistoryPanel() {
   const clearHistoryFilters = () => {
     setHistorySearch('');
     setHistoryKindFilter(null);
+  };
+
+  useEffect(() => {
+    if (!document) {
+      setBookmarkState({ documentId: null, bookmarks: [] });
+      setBookmarkDialog(null);
+      setBookmarkNotice(null);
+      return;
+    }
+
+    const loaded = loadHistoryBookmarks(document.id);
+    const reconciliation = reconcileHistoryBookmarks(loaded, history);
+
+    if (reconciliation.changed) {
+      persistHistoryBookmarks(document.id, reconciliation.bookmarks);
+    }
+
+    setBookmarkState({ documentId: document.id, bookmarks: reconciliation.bookmarks });
+    setBookmarkDialog(null);
+    setBookmarkNotice(reconciliation.prunedCount > 0
+      ? staleBookmarkNotice(reconciliation.prunedCount)
+      : null);
+  }, [document?.id]);
+
+  useEffect(() => {
+    if (!document || bookmarkState.documentId !== document.id) {
+      return;
+    }
+
+    const reconciliation = reconcileHistoryBookmarks(bookmarkState.bookmarks, history);
+
+    if (!reconciliation.changed) {
+      return;
+    }
+
+    persistHistoryBookmarks(document.id, reconciliation.bookmarks);
+    setBookmarkState({ documentId: document.id, bookmarks: reconciliation.bookmarks });
+
+    if (reconciliation.prunedCount > 0) {
+      setBookmarkNotice(staleBookmarkNotice(reconciliation.prunedCount));
+    }
+  }, [bookmarkState, document, history]);
+
+  const commitBookmarks = (bookmarks: HistoryBookmark[]) => {
+    if (!document) {
+      return;
+    }
+
+    persistHistoryBookmarks(document.id, bookmarks);
+    setBookmarkState({ documentId: document.id, bookmarks });
+  };
+
+  const openCreateBookmarkDialog = () => {
+    setBookmarkDraftName(historyBookmarkDefaultName(activeBookmarks));
+    setBookmarkDialog({ kind: 'create' });
+  };
+
+  const openRenameBookmarkDialog = (bookmark: HistoryBookmark) => {
+    setBookmarkDraftName(bookmark.name);
+    setBookmarkDialog({ kind: 'rename', bookmarkId: bookmark.id });
+  };
+
+  const submitBookmarkDialog = () => {
+    if (!document || !bookmarkDialog) {
+      return;
+    }
+
+    if (bookmarkDialog.kind === 'create') {
+      const result = createHistoryBookmark(activeBookmarks, history, bookmarkDraftName);
+
+      if (!result.bookmark) {
+        actions?.showToast(
+          result.reason === 'limit-reached'
+            ? 'History snapshot limit reached.'
+            : 'Enter a snapshot name.',
+          'error',
+        );
+        return;
+      }
+
+      commitBookmarks(result.bookmarks);
+      setBookmarkDialog(null);
+      setBookmarkNotice(null);
+      actions?.showToast('Created history snapshot "' + result.bookmark.name + '".', 'success');
+      return;
+    }
+
+    const renamed = renameHistoryBookmark(activeBookmarks, bookmarkDialog.bookmarkId, bookmarkDraftName);
+    const renamedBookmark = renamed.find((bookmark) => bookmark.id === bookmarkDialog.bookmarkId);
+
+    if (!renamedBookmark || !normalizeHistoryBookmarkName(bookmarkDraftName)) {
+      actions?.showToast('Enter a snapshot name.', 'error');
+      return;
+    }
+
+    commitBookmarks(renamed);
+    setBookmarkDialog(null);
+    setBookmarkNotice(null);
+    actions?.showToast('Renamed history snapshot to "' + renamedBookmark.name + '".', 'success');
+  };
+
+  const jumpToBookmark = (bookmark: HistoryBookmark) => {
+    const resolved = resolveHistoryBookmark(bookmark, history);
+
+    if (!resolved) {
+      const reconciliation = reconcileHistoryBookmarks(activeBookmarks, history);
+      commitBookmarks(reconciliation.bookmarks);
+      setBookmarkNotice(staleBookmarkNotice(Math.max(1, reconciliation.prunedCount)));
+      return;
+    }
+
+    jumpToHistory(resolved.entryIndex);
+    actions?.showToast('Jumped to history snapshot "' + resolved.name + '".', 'success');
+  };
+
+  const removeBookmark = (bookmark: HistoryBookmark) => {
+    commitBookmarks(deleteHistoryBookmark(activeBookmarks, bookmark.id));
+    setBookmarkNotice(null);
+    actions?.showToast('Deleted history snapshot "' + bookmark.name + '".', 'success');
   };
   const copyHistorySummary = async () => {
     if (!document) {
@@ -208,6 +366,18 @@ export function HistoryPanel() {
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
       ) : null}
+      {document ? (
+        <HistoryBookmarks
+          bookmarks={resolvedBookmarks}
+          createDisabled={activeBookmarks.length >= MAX_HISTORY_BOOKMARKS}
+          currentIndex={currentIndex}
+          notice={bookmarkNotice}
+          onCreate={openCreateBookmarkDialog}
+          onDelete={removeBookmark}
+          onJump={jumpToBookmark}
+          onRename={openRenameBookmarkDialog}
+        />
+      ) : null}
       <div className="max-h-[300px] overflow-y-auto rounded border border-border bg-input">
         {emptyState ? (
           <HistoryEmptyState
@@ -230,14 +400,245 @@ export function HistoryPanel() {
         )}
       </div>
       <ConfirmDialog
-        body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged."
+        body="This permanently removes the undo and redo history for the current document. The current canvas stays unchanged. Named snapshots that point into this timeline will also be removed."
         confirmLabel="Clear History"
         onConfirm={clearHistory}
         onOpenChange={setClearDialogOpen}
         open={clearDialogOpen}
         title="Clear History"
       />
+      <HistoryBookmarkNameDialog
+        mode={bookmarkDialog?.kind ?? 'create'}
+        name={bookmarkDraftName}
+        onNameChange={setBookmarkDraftName}
+        onOpenChange={(open) => {
+          if (!open) {
+            setBookmarkDialog(null);
+          }
+        }}
+        onSubmit={submitBookmarkDialog}
+        open={bookmarkDialog !== null}
+      />
     </div>
+  );
+}
+
+function staleBookmarkNotice(count: number): string {
+  return 'Removed ' + count.toString() + ' history ' + (count === 1 ? 'snapshot' : 'snapshots')
+    + ' because the bookmarked state is no longer retained.';
+}
+
+function HistoryBookmarks({
+  bookmarks,
+  createDisabled,
+  currentIndex,
+  notice,
+  onCreate,
+  onDelete,
+  onJump,
+  onRename,
+}: {
+  bookmarks: ResolvedHistoryBookmark[];
+  createDisabled: boolean;
+  currentIndex: number;
+  notice: string | null;
+  onCreate: () => void;
+  onDelete: (bookmark: HistoryBookmark) => void;
+  onJump: (bookmark: HistoryBookmark) => void;
+  onRename: (bookmark: HistoryBookmark) => void;
+}) {
+  const createLabel = createDisabled
+    ? 'History snapshot limit reached (' + MAX_HISTORY_BOOKMARKS.toString() + ')'
+    : 'Create named snapshot at the current history state';
+  const createButtonClass = clsx(
+    'focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary',
+    createDisabled && 'cursor-not-allowed opacity-40 hover:bg-input hover:text-secondary',
+  );
+
+  return (
+    <section aria-labelledby="history-snapshots-heading" className="rounded border border-border bg-panel">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Bookmark aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          <h3 className="text-[11px] font-medium text-primary" id="history-snapshots-heading">Snapshots</h3>
+          <span className="numeric text-[9px] text-muted">{bookmarks.length.toString()}/{MAX_HISTORY_BOOKMARKS.toString()}</span>
+        </div>
+        <Tooltip content={createLabel} side="left">
+          {createDisabled ? (
+            <span
+              aria-disabled="true"
+              aria-label={createLabel}
+              className={createButtonClass}
+              role="button"
+              tabIndex={0}
+            >
+              <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
+              New
+            </span>
+          ) : (
+            <button aria-label={createLabel} className={createButtonClass} onClick={onCreate} type="button">
+              <BookmarkPlus aria-hidden="true" className="h-3.5 w-3.5" />
+              New
+            </button>
+          )}
+        </Tooltip>
+      </div>
+      <p className="px-2 pb-1.5 pt-1 text-[10px] leading-4 text-muted">
+        Bookmarks retained undo states; they do not store independent pixel copies.
+      </p>
+      {notice ? (
+        <p aria-live="polite" className="border-t border-border px-2 py-1.5 text-[10px] leading-4 text-secondary" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {bookmarks.length === 0 ? (
+        <div className="border-t border-border px-2 py-2 text-[10px] leading-4 text-muted">
+          No named snapshots. Create one to return to a retained timeline state quickly.
+        </div>
+      ) : (
+        <ul aria-label="Named history snapshots" className="max-h-[144px] overflow-y-auto border-t border-border">
+          {[...bookmarks].reverse().map((bookmark) => (
+            <HistoryBookmarkRow
+              bookmark={bookmark}
+              current={bookmark.entryIndex === currentIndex}
+              key={bookmark.id}
+              onDelete={onDelete}
+              onJump={onJump}
+              onRename={onRename}
+            />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function HistoryBookmarkRow({
+  bookmark,
+  current,
+  onDelete,
+  onJump,
+  onRename,
+}: {
+  bookmark: ResolvedHistoryBookmark;
+  current: boolean;
+  onDelete: (bookmark: HistoryBookmark) => void;
+  onJump: (bookmark: HistoryBookmark) => void;
+  onRename: (bookmark: HistoryBookmark) => void;
+}) {
+  const stateLabel = 'State ' + (bookmark.entryIndex + 2).toString() + ' · ' + bookmark.targetLabel;
+
+  return (
+    <li className="flex min-w-0 items-center border-b border-border last:border-b-0">
+      <Tooltip content={current ? 'Current history state' : 'Jump to ' + stateLabel} side="left">
+        <button
+          aria-current={current ? 'step' : undefined}
+          aria-label={(current ? 'Current snapshot' : 'Jump to snapshot') + ': ' + bookmark.name + ', ' + stateLabel}
+          className={clsx(
+            'focus-ring flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover',
+            current ? 'bg-active text-primary' : 'text-secondary',
+          )}
+          onClick={() => onJump(bookmark)}
+          type="button"
+        >
+          <Bookmark aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0', current ? 'fill-accent text-accent' : 'text-muted')} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[11px]">{bookmark.name}</span>
+            <span className="block truncate text-[9px] text-muted">{stateLabel}</span>
+          </span>
+          {current ? <span className="text-[9px] text-accent-hover">Current</span> : null}
+        </button>
+      </Tooltip>
+      <Tooltip content={'Rename snapshot ' + bookmark.name} side="left">
+        <button
+          aria-label={'Rename snapshot ' + bookmark.name}
+          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => onRename(bookmark)}
+          type="button"
+        >
+          <Pencil aria-hidden="true" className="h-3 w-3" />
+        </button>
+      </Tooltip>
+      <Tooltip content={'Delete snapshot ' + bookmark.name} side="left">
+        <button
+          aria-label={'Delete snapshot ' + bookmark.name}
+          className="focus-ring inline-flex h-8 w-7 shrink-0 items-center justify-center text-muted transition-colors duration-150 ease-pro hover:bg-danger/15 hover:text-danger"
+          onClick={() => onDelete(bookmark)}
+          type="button"
+        >
+          <Trash2 aria-hidden="true" className="h-3 w-3" />
+        </button>
+      </Tooltip>
+    </li>
+  );
+}
+
+function HistoryBookmarkNameDialog({
+  mode,
+  name,
+  onNameChange,
+  onOpenChange,
+  onSubmit,
+  open,
+}: {
+  mode: 'create' | 'rename';
+  name: string;
+  onNameChange: (name: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  open: boolean;
+}) {
+  const normalizedName = normalizeHistoryBookmarkName(name);
+  const creating = mode === 'create';
+
+  return (
+    <Dialog
+      onOpenChange={onOpenChange}
+      open={open}
+      title={creating ? 'Create History Snapshot' : 'Rename History Snapshot'}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (normalizedName) {
+            onSubmit();
+          }
+        }}
+      >
+        <label className="grid grid-cols-[72px_1fr] items-center gap-2 text-[12px] text-secondary">
+          <span className="text-[11px] text-muted">Name</span>
+          <input
+            aria-label="History snapshot name"
+            autoFocus
+            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            maxLength={MAX_HISTORY_BOOKMARK_NAME_LENGTH}
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
+        </label>
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          This creates a bookmark to the retained undo timeline, not a separate raster copy. If that history state is trimmed or its branch is discarded, the snapshot is removed.
+        </div>
+        <div className="flex justify-end gap-2 border-t border-border pt-3">
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => onOpenChange(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            disabled={!normalizedName}
+            type="submit"
+          >
+            {creating ? 'Create Snapshot' : 'Save Name'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

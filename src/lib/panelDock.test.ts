@@ -4,20 +4,33 @@ import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
+  PANEL_DOCK_NARROW_MAX_WIDTH,
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
+  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
   DEFAULT_PANEL_DOCK_LAYOUT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_PANEL_IDS,
   clampPanelDockWidth,
+  clampProPanelDockSplitPercent,
   essentialPanelDockPanelLabel,
+  inspectorDisclosurePrefsWith,
   isEssentialPanelDockPanelId,
+  isNarrowPanelDockWorkspace,
+  loadInspectorDisclosurePrefs,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
+  loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
+  persistInspectorDisclosurePrefs,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
+  persistProPanelDockSplitPercent,
+  resetPanelDockAuxiliaryPrefs,
   visiblePanelDockPanelIds,
   type PanelDockBadgeInput,
 } from './panelDock';
@@ -104,6 +117,85 @@ describe('clampPanelDockWidth', () => {
     expect(clampPanelDockWidth(PANEL_DOCK_MAX_WIDTH + 100)).toBe(PANEL_DOCK_MAX_WIDTH);
     expect(clampPanelDockWidth(319.6)).toBe(320);
     expect(clampPanelDockWidth(Number.NaN)).toBe(PANEL_DOCK_DEFAULT_WIDTH);
+  });
+});
+
+describe('adaptive panel dock geometry', () => {
+  it('uses a canvas-first drawer at and below the narrow workspace boundary', () => {
+    expect(isNarrowPanelDockWorkspace(PANEL_DOCK_NARROW_MAX_WIDTH - 1)).toBe(true);
+    expect(isNarrowPanelDockWorkspace(PANEL_DOCK_NARROW_MAX_WIDTH)).toBe(true);
+    expect(isNarrowPanelDockWorkspace(PANEL_DOCK_NARROW_MAX_WIDTH + 1)).toBe(false);
+    expect(isNarrowPanelDockWorkspace(Number.NaN)).toBe(false);
+  });
+
+  it('keeps the Pro dock split useful for both independent groups', () => {
+    expect(clampProPanelDockSplitPercent(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT - 20)).toBe(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT);
+    expect(clampProPanelDockSplitPercent(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 20)).toBe(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
+    expect(clampProPanelDockSplitPercent(49.6)).toBe(50);
+    expect(clampProPanelDockSplitPercent(Number.NaN)).toBe(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+  });
+
+  it('loads and persists the sanitized Pro dock split', () => {
+    withStorageMock(createStorageMock(() => '57', () => undefined), () => {
+      expect(loadProPanelDockSplitPercent()).toBe(57);
+    });
+    withStorageMock(createStorageMock(() => '999', () => undefined), () => {
+      expect(loadProPanelDockSplitPercent()).toBe(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT);
+    });
+
+    const writes: string[] = [];
+    withStorageMock(createStorageMock(() => null, (_key, value) => writes.push(value)), () => {
+      persistProPanelDockSplitPercent(5);
+    });
+    expect(writes).toEqual([PRO_PANEL_DOCK_MIN_SPLIT_PERCENT.toString()]);
+  });
+});
+
+describe('adaptive Inspector disclosure preferences', () => {
+  it('keeps large secondary surfaces collapsed by default', () => {
+    expect(DEFAULT_INSPECTOR_DISCLOSURE_PREFS).toEqual({
+      histogram: false,
+      'layer-effects': false,
+      'layer-handoff': false,
+      looks: false,
+      position: false,
+      'source-provenance': false,
+      'text-handoff': false,
+      'text-styles': false,
+    });
+  });
+
+  it('loads partial saved state with safe defaults and persists a complete record', () => {
+    withStorageMock(createStorageMock(() => JSON.stringify({ looks: true, histogram: true, position: 'yes' }), () => undefined), () => {
+      expect(loadInspectorDisclosurePrefs()).toEqual({
+        ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
+        histogram: true,
+        looks: true,
+      });
+    });
+
+    const writes: string[] = [];
+    withStorageMock(createStorageMock(() => null, (_key, value) => writes.push(value)), () => {
+      persistInspectorDisclosurePrefs({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, position: true });
+    });
+    expect(JSON.parse(writes[0] ?? '{}')).toEqual({ ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS, position: true });
+  });
+
+  it('updates one section without allocating for an unchanged value', () => {
+    const next = inspectorDisclosurePrefsWith(DEFAULT_INSPECTOR_DISCLOSURE_PREFS, 'text-styles', true);
+    expect(next).not.toBe(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
+    expect(next['text-styles']).toBe(true);
+    expect(inspectorDisclosurePrefsWith(next, 'text-styles', true)).toBe(next);
+  });
+
+  it('clears both auxiliary preference keys during workspace reset integration', () => {
+    const removed: string[] = [];
+    const storage = createStorageMock(() => null, () => undefined);
+    storage.removeItem = (key) => removed.push(key);
+
+    withStorageMock(storage, () => resetPanelDockAuxiliaryPrefs());
+
+    expect(removed).toEqual(['gimpshop:proPanelDockSplit', 'gimpshop:inspectorDisclosure']);
   });
 });
 

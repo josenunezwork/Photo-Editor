@@ -119,3 +119,35 @@ describe('pencil stamp', () => {
     expect(at(hard, 10, 13)).toBe(1);
   });
 });
+
+describe('non-destructively scaled layer brush geometry', () => {
+  it('keeps the brush circular in displayed space under non-uniform layer scaling', () => {
+    const stroke = beginBrushStroke(
+      40,
+      40,
+      { x: 0, y: 0 },
+      { x: 20, y: 20, pressure: 1 },
+      options({ size: 12, hardness: 100 }),
+      null,
+      {
+        offset: { x: 0, y: 0 },
+        rotation: 0,
+        size: { w: 80, h: 20 },
+        sourceSize: { w: 40, h: 40 },
+      },
+    );
+    const covered: Array<{ x: number; y: number }> = [];
+
+    for (let y = 0; y < stroke.height; y += 1) {
+      for (let x = 0; x < stroke.width; x += 1) {
+        if ((stroke.coverage[y * stroke.width + x] ?? 0) > 0) {
+          covered.push({ x, y });
+        }
+      }
+    }
+
+    const sourceWidth = Math.max(...covered.map((point) => point.x)) - Math.min(...covered.map((point) => point.x)) + 1;
+    const sourceHeight = Math.max(...covered.map((point) => point.y)) - Math.min(...covered.map((point) => point.y)) + 1;
+    expect(Math.abs(sourceWidth * 2 - sourceHeight * 0.5)).toBeLessThanOrEqual(2);
+  });
+});

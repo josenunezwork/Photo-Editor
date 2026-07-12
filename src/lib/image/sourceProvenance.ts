@@ -1,0 +1,208 @@
+import type {
+  RasterSourceFingerprintAlgorithm,
+  RasterSourceImportMode,
+  RasterSourceProvenance,
+} from '@/model/Layer';
+
+const SHA_256_HEX_PATTERN = /^[a-f0-9]{64}$/;
+const FNV1A_32_HEX_PATTERN = /^[a-f0-9]{8}$/;
+const MAX_DATE_TIMESTAMP = 8_640_000_000_000_000;
+
+export async function createRasterSourceProvenance(
+  file: File,
+  importMode: RasterSourceImportMode,
+  content?: ArrayBuffer,
+): Promise<RasterSourceProvenance> {
+  const sourceBytes = content ?? await file.arrayBuffer();
+
+  return {
+    version: 1,
+    importMode,
+    original: {
+      name: file.name || 'Unnamed image',
+      type: sourceMediaType(file),
+      byteSize: file.size,
+      lastModified: validTimestamp(file.lastModified) ? file.lastModified : null,
+      fingerprint: await fingerprintBytes(sourceBytes),
+    },
+    capabilities: {
+      pixelStorage: 'embedded',
+      originalFileBytes: 'not-retained',
+      linkedFile: 'not-linked',
+      refresh: 'reimport-required',
+    },
+  };
+}
+
+/**
+ * Validates untrusted project metadata. Invalid or future descriptors are omitted so a stale
+ * provenance record never makes stronger source/linking claims than the application supports.
+ */
+export function parseRasterSourceProvenance(value: unknown): RasterSourceProvenance | undefined {
+  if (!isRecord(value) || value.version !== 1 || !isImportMode(value.importMode)) {
+    return undefined;
+  }
+
+  const original = value.original;
+  const capabilities = value.capabilities;
+
+  if (!isRecord(original) || !isRecord(capabilities)) {
+    return undefined;
+  }
+
+  const fingerprint = original.fingerprint;
+  const lastModified = original.lastModified;
+
+  if (lastModified !== null && !isValidTimestampValue(lastModified)) {
+    return undefined;
+  }
+
+  if (
+    typeof original.name !== 'string'
+    || original.name.length === 0
+    || typeof original.type !== 'string'
+    || original.type.length === 0
+    || !isNonNegativeSafeInteger(original.byteSize)
+    || !isRecord(fingerprint)
+    || !isFingerprintAlgorithm(fingerprint.algorithm)
+    || typeof fingerprint.value !== 'string'
+    || !validFingerprintValue(fingerprint.algorithm, fingerprint.value)
+    || capabilities.pixelStorage !== 'embedded'
+    || capabilities.originalFileBytes !== 'not-retained'
+    || capabilities.linkedFile !== 'not-linked'
+    || capabilities.refresh !== 'reimport-required'
+  ) {
+    return undefined;
+  }
+
+  return {
+    version: 1,
+    importMode: value.importMode,
+    original: {
+      name: original.name,
+      type: original.type,
+      byteSize: original.byteSize,
+      lastModified,
+      fingerprint: {
+        algorithm: fingerprint.algorithm,
+        value: fingerprint.value,
+      },
+    },
+    capabilities: {
+      pixelStorage: 'embedded',
+      originalFileBytes: 'not-retained',
+      linkedFile: 'not-linked',
+      refresh: 'reimport-required',
+    },
+  };
+}
+
+export function sourceByteSizeLabel(byteSize: number): string {
+  if (byteSize < 1024) {
+    return byteSize.toLocaleString() + ' B';
+  }
+
+  const units = ['KB', 'MB', 'GB', 'TB'] as const;
+  let value = byteSize / 1024;
+  let unitIndex = 0;
+
+  while (value >= 1024 && unitIndex < units.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+
+  return value.toLocaleString(undefined, {
+    maximumFractionDigits: value >= 10 ? 1 : 2,
+    minimumFractionDigits: 0,
+  }) + ' ' + units[unitIndex];
+}
+
+export function sourceFingerprintLabel(provenance: RasterSourceProvenance): string {
+  const { algorithm, value } = provenance.original.fingerprint;
+  return algorithm.toUpperCase() + ' · ' + value.slice(0, 12) + '…';
+}
+
+function sourceMediaType(file: File): string {
+  const declared = file.type.trim().toLowerCase();
+
+  if (declared.length > 0) {
+    return declared;
+  }
+
+  const extension = file.name.toLowerCase().split('.').pop();
+  const inferred: Record<string, string> = {
+    jpeg: 'image/jpeg',
+    jpg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+  };
+
+  return extension && inferred[extension] ? inferred[extension] : 'application/octet-stream';
+}
+
+async function fingerprintBytes(buffer: ArrayBuffer): Promise<RasterSourceProvenance['original']['fingerprint']> {
+  const subtle = globalThis.crypto?.subtle;
+
+  if (subtle) {
+    try {
+      const digest = await subtle.digest('SHA-256', buffer);
+      return { algorithm: 'sha-256', value: bytesToHex(new Uint8Array(digest)) };
+    } catch {
+      // A deterministic, explicitly labelled non-cryptographic fallback is preferable to
+      // losing provenance when SubtleCrypto is unavailable or blocked by the host context.
+    }
+  }
+
+  return { algorithm: 'fnv1a-32', value: fnv1a32(new Uint8Array(buffer)) };
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  let result = '';
+
+  for (const byte of bytes) {
+    result += byte.toString(16).padStart(2, '0');
+  }
+
+  return result;
+}
+
+function fnv1a32(bytes: Uint8Array): string {
+  let hash = 0x811c9dc5;
+
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193);
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function validTimestamp(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0 && value <= MAX_DATE_TIMESTAMP;
+}
+
+function isValidTimestampValue(value: unknown): value is number {
+  return typeof value === 'number' && validTimestamp(value);
+}
+
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isImportMode(value: unknown): value is RasterSourceImportMode {
+  return value === 'open' || value === 'place';
+}
+
+function isFingerprintAlgorithm(value: unknown): value is RasterSourceFingerprintAlgorithm {
+  return value === 'sha-256' || value === 'fnv1a-32';
+}
+
+function validFingerprintValue(algorithm: RasterSourceFingerprintAlgorithm, value: string): boolean {
+  return algorithm === 'sha-256'
+    ? SHA_256_HEX_PATTERN.test(value)
+    : FNV1A_32_HEX_PATTERN.test(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

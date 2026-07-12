@@ -8,7 +8,8 @@ import { hexToRgba, normalizeHexColor, rgbaToHex } from './color';
  * and applied to `document.documentElement` before first paint to avoid a flash.
  */
 
-export type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'light' | 'system';
+export type ResolvedThemeMode = 'dark' | 'light';
 
 export const DEFAULT_ACCENT = '#3b82f6';
 
@@ -38,6 +39,7 @@ export interface AppearanceState {
 export const DEFAULT_APPEARANCE: AppearanceState = { theme: 'dark', accent: DEFAULT_ACCENT };
 
 const STORAGE_KEY = 'gimpshop:appearance';
+export const APPEARANCE_RESOLVED_EVENT = 'gimpshop:appearance-resolved';
 
 function mixHex(a: string, b: string, t: number): string {
   const ca = hexToRgba(a);
@@ -53,7 +55,21 @@ function mixHex(a: string, b: string, t: number): string {
 }
 
 export function isThemeMode(value: unknown): value is ThemeMode {
-  return value === 'dark' || value === 'light';
+  return value === 'dark' || value === 'light' || value === 'system';
+}
+
+export function resolveThemeMode(mode: ThemeMode, systemPrefersDark?: boolean): ResolvedThemeMode {
+  if (mode !== 'system') {
+    return mode;
+  }
+
+  const prefersDark = systemPrefersDark ?? (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+
+  return prefersDark ? 'dark' : 'light';
 }
 
 export function normalizeAppearance(input: unknown): AppearanceState {
@@ -82,11 +98,12 @@ export interface AccentVars {
  */
 export function accentVarsFor(accent: string, theme: ThemeMode): AccentVars {
   const base = normalizeHexColor(accent) ?? DEFAULT_ACCENT;
+  const resolvedTheme = resolveThemeMode(theme);
 
   return {
     accent: base,
-    accentHover: theme === 'light' ? mixHex(base, '#000000', 0.16) : mixHex(base, '#ffffff', 0.3),
-    accentMuted: theme === 'light' ? mixHex(base, '#ffffff', 0.82) : mixHex(base, '#101015', 0.55),
+    accentHover: resolvedTheme === 'light' ? mixHex(base, '#000000', 0.16) : mixHex(base, '#ffffff', 0.3),
+    accentMuted: resolvedTheme === 'light' ? mixHex(base, '#ffffff', 0.82) : mixHex(base, '#101015', 0.55),
   };
 }
 
@@ -127,19 +144,45 @@ export function applyAppearance(state: AppearanceState): void {
   }
 
   const normalized = normalizeAppearance(state);
+  const resolvedTheme = resolveThemeMode(normalized.theme);
   const root = document.documentElement;
-  root.dataset.theme = normalized.theme;
+  root.dataset.theme = resolvedTheme;
+  root.dataset.themePreference = normalized.theme;
   // Native form controls, scrollbars, and the mobile/PWA browser chrome should
   // track the theme too — colorScheme drives UA widgets, theme-color the chrome.
-  root.style.colorScheme = normalized.theme;
+  root.style.colorScheme = resolvedTheme;
 
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  themeColorMeta?.setAttribute('content', normalized.theme === 'light' ? '#e6e7ea' : '#1f1f22');
+  themeColorMeta?.setAttribute('content', resolvedTheme === 'light' ? '#e6e7ea' : '#1f1f22');
 
-  const vars = accentVarsFor(normalized.accent, normalized.theme);
+  const vars = accentVarsFor(normalized.accent, resolvedTheme);
   root.style.setProperty('--accent', vars.accent);
   root.style.setProperty('--accent-hover', vars.accentHover);
   root.style.setProperty('--accent-muted', vars.accentMuted);
+}
+
+/** Re-apply a System theme when the OS preference changes. */
+export function watchSystemAppearance(): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => undefined;
+  }
+
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  const handleChange = () => {
+    const appearance = loadAppearance();
+
+    if (appearance.theme !== 'system') {
+      return;
+    }
+
+    applyAppearance(appearance);
+    window.dispatchEvent(new CustomEvent(APPEARANCE_RESOLVED_EVENT, {
+      detail: { theme: resolveThemeMode('system', query.matches) },
+    }));
+  };
+
+  query.addEventListener('change', handleChange);
+  return () => query.removeEventListener('change', handleChange);
 }
 
 /**
@@ -148,7 +191,7 @@ export function applyAppearance(state: AppearanceState): void {
  * matches the DOM canvas backdrop under both themes.
  */
 export function canvasBackdropRgb(theme: ThemeMode): [number, number, number] {
-  const color = hexToRgba(theme === 'light' ? '#aeb2b9' : '#181818');
+  const color = hexToRgba(resolveThemeMode(theme) === 'light' ? '#aeb2b9' : '#181818');
   return [color.r, color.g, color.b];
 }
 
@@ -157,5 +200,9 @@ export function appearanceSummary(state: AppearanceState): string {
   const preset = ACCENT_PRESETS.find((entry) => entry.value === normalized.accent);
   const accentLabel = preset ? preset.name : normalized.accent.toUpperCase();
 
-  return (normalized.theme === 'light' ? 'Light' : 'Dark') + ' · ' + accentLabel;
+  const themeLabel = normalized.theme === 'system'
+    ? 'System (' + (resolveThemeMode(normalized.theme) === 'light' ? 'Light' : 'Dark') + ')'
+    : normalized.theme === 'light' ? 'Light' : 'Dark';
+
+  return themeLabel + ' · ' + accentLabel;
 }

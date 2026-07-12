@@ -9,9 +9,44 @@ export const PANEL_DOCK_MIN_WIDTH = 240;
 export const PANEL_DOCK_MAX_WIDTH = 420;
 export const PANEL_DOCK_KEYBOARD_STEP = 16;
 export const PANEL_DOCK_KEYBOARD_LARGE_STEP = 48;
+export const PANEL_DOCK_NARROW_MAX_WIDTH = 699;
+
+export const PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT = 46;
+export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
+export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 72;
+export const PRO_PANEL_DOCK_KEYBOARD_STEP = 4;
+export const PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP = 12;
 
 const PANEL_DOCK_WIDTH_KEY = 'gimpshop:panelDockWidth';
 const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
+const PRO_PANEL_DOCK_SPLIT_KEY = 'gimpshop:proPanelDockSplit';
+const INSPECTOR_DISCLOSURE_KEY = 'gimpshop:inspectorDisclosure';
+
+export const PANEL_DOCK_AUXILIARY_RESET_EVENT = 'gimpshop:panel-dock-auxiliary-reset';
+
+export const INSPECTOR_DISCLOSURE_IDS = [
+  'looks',
+  'source-provenance',
+  'position',
+  'text-styles',
+  'text-handoff',
+  'layer-handoff',
+  'histogram',
+  'layer-effects',
+] as const;
+export type InspectorDisclosureId = (typeof INSPECTOR_DISCLOSURE_IDS)[number];
+export type InspectorDisclosurePrefs = Record<InspectorDisclosureId, boolean>;
+
+export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
+  looks: false,
+  'source-provenance': false,
+  position: false,
+  'text-styles': false,
+  'text-handoff': false,
+  'layer-handoff': false,
+  histogram: false,
+  'layer-effects': false,
+};
 
 export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
 
@@ -75,6 +110,105 @@ export function clampPanelDockWidth(width: number): number {
   }
 
   return Math.min(PANEL_DOCK_MAX_WIDTH, Math.max(PANEL_DOCK_MIN_WIDTH, Math.round(width)));
+}
+
+export function isNarrowPanelDockWorkspace(width: number): boolean {
+  return Number.isFinite(width) && width <= PANEL_DOCK_NARROW_MAX_WIDTH;
+}
+
+export function clampProPanelDockSplitPercent(percent: number): number {
+  if (!Number.isFinite(percent)) {
+    return PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
+  }
+
+  return Math.min(
+    PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
+    Math.max(PRO_PANEL_DOCK_MIN_SPLIT_PERCENT, Math.round(percent)),
+  );
+}
+
+export function loadProPanelDockSplitPercent(): number {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PRO_PANEL_DOCK_SPLIT_KEY) : null;
+    return raw ? clampProPanelDockSplitPercent(Number(raw)) : PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
+  } catch {
+    return PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT;
+  }
+}
+
+export function persistProPanelDockSplitPercent(percent: number): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PRO_PANEL_DOCK_SPLIT_KEY, clampProPanelDockSplitPercent(percent).toString());
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+function parseInspectorDisclosurePrefs(value: unknown): InspectorDisclosurePrefs {
+  if (!value || typeof value !== 'object') {
+    return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
+  }
+
+  const candidate = value as Partial<Record<InspectorDisclosureId, unknown>>;
+
+  return INSPECTOR_DISCLOSURE_IDS.reduce<InspectorDisclosurePrefs>(
+    (prefs, section) => ({
+      ...prefs,
+      [section]: typeof candidate[section] === 'boolean'
+        ? candidate[section]
+        : DEFAULT_INSPECTOR_DISCLOSURE_PREFS[section],
+    }),
+    { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS },
+  );
+}
+
+export function loadInspectorDisclosurePrefs(): InspectorDisclosurePrefs {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(INSPECTOR_DISCLOSURE_KEY) : null;
+    return raw ? parseInspectorDisclosurePrefs(JSON.parse(raw)) : { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
+  } catch {
+    return { ...DEFAULT_INSPECTOR_DISCLOSURE_PREFS };
+  }
+}
+
+export function persistInspectorDisclosurePrefs(prefs: InspectorDisclosurePrefs): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(INSPECTOR_DISCLOSURE_KEY, JSON.stringify(parseInspectorDisclosurePrefs(prefs)));
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+}
+
+export function inspectorDisclosurePrefsWith(
+  prefs: InspectorDisclosurePrefs,
+  section: InspectorDisclosureId,
+  open: boolean,
+): InspectorDisclosurePrefs {
+  return prefs[section] === open ? prefs : { ...prefs, [section]: open };
+}
+
+/**
+ * Reset the adaptive Inspector and Pro split preferences alongside Reset Workspace.
+ * The editor-store reset path should call this helper after resetting the primary
+ * panel width/layout preferences so mounted dock surfaces update immediately.
+ */
+export function resetPanelDockAuxiliaryPrefs(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(PRO_PANEL_DOCK_SPLIT_KEY);
+      localStorage.removeItem(INSPECTOR_DISCLOSURE_KEY);
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(PANEL_DOCK_AUXILIARY_RESET_EVENT));
+  }
 }
 
 export function loadPanelDockWidth(): number {

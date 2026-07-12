@@ -40,11 +40,14 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 - `Document` → ordered `Layer[]` (+ groups). Each `Layer` has: pixel source (RGBA16F texture),
   optional **mask** (single-channel texture), `opacity`, `blendMode`, `visible`, `locked`,
   a **non-destructive effect stack** (`AdjustmentNode[]` = the GEGL-style op graph), and a
-  transform (offset/scale/rotation for the layer within the doc).
+  transform (offset/scale/rotation for the layer within the doc). Same-parent clipping runs are
+  persisted with `clipToBelow`; adjustment layers explicitly scope to the backdrop, parent group,
+  or clipping base. Structural edits must normalize invalid/dangling clipping metadata.
 - **Compositor**: bottom→top. For each visible layer: render source → apply its effect-stack
   passes (ping-pong FBOs) → modulate by mask × opacity → blend onto accumulator using the
-  layer's blend mode. Output accumulator → tonemap/sRGB → screen, with viewport (zoom/pan)
-  applied at the final blit.
+  layer's blend mode. Contiguous clipping runs render in isolation against their base layer alpha,
+  then meet the backdrop once with the base blend mode/opacity. Output accumulator → tonemap/sRGB
+  → screen, with viewport (zoom/pan) applied at the final blit.
 - **Adjustments/filters are nodes**, not baked pixels. Each node = `{ type, params, enabled }`
   and compiles to one or more shader passes. Editing a param re-renders live.
 - **Selections**: a document-wide selection **mask** (single-channel float, 0..1 for feather/AA).

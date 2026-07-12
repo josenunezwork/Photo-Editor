@@ -15,13 +15,61 @@ GIMPshop Web is a single-page, offline-capable image editor. The app is designed
 
 The document model lives under src/model/.
 
-- Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, selection mask metadata, and revision tracking.
-- Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state, effect stack, style stack, text content, and group parent/collapsed state.
+- Document: canvas dimensions, DPI, ordered layer list, active layer, persistent ruler guides, selection mask metadata,
+  explicit working-color/profile metadata, and revision tracking.
+- Layer: raster/group/adjustment layer metadata, visibility, lock state, opacity, blend mode, transform, mask state,
+  effect stack, style stack, text content, group parent/collapsed state, clipping membership, explicit adjustment scope,
+  and optional immutable raster-source provenance.
 - AdjustmentNode: a non-destructive operation with type, params, and enabled.
 - Selection: document-wide mask data and bounds, with helpers for combine, feather, grow, shrink, invert, and border operations.
 - HistogramData: histogram readback data used by panels and auto-enhance actions.
 
 The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
+
+### Raster source pixels and display geometry
+
+Raster layers keep two deliberately separate sizes:
+
+- `sourceSize` is the canonical pixel/texture grid. Layer textures, masks, effect passes, native-project
+  assets, readback, and memory estimates use this size.
+- `size` is displayed layer geometry in document coordinates. Offset, rotation, Fit, Fill, and transform
+  previews may change it repeatedly without replacing or resampling the source texture.
+
+`createRasterLayer` initializes both sizes together unless a caller supplies an explicit source size.
+`createDocument` and `replaceLayers` migrate older in-memory layers by falling back to `size`, and the
+version-1 `.gimpshop` parser uses the same fallback when a legacy manifest has no `sourceSize`. The native
+manifest writes both values, so a saved non-destructive scale round-trips without changing the pixel asset.
+
+`ResourceManager.createLayerSourceTexture` and `ensureLayerSourceTexture` are the model-aware allocation
+entry points. The compositor executes effects at the texture's real source resolution, then maps normalized
+source UVs onto `size` during document composition; scaled or rotated sources use linear sampling. The
+document-aligned style source goes through that same mapping, so layer styles follow the displayed transform
+without changing source pixels.
+
+`src/lib/layerTransform.ts` preserves the existing display-coordinate APIs (`layerToDocumentPoint` and
+`documentToLayerPoint`) and adds explicit source mappings (`sourceToLayerPoint`, `layerToSourcePoint`,
+`sourceToDocumentPoint`, `documentToSourcePoint`, and selection-grid conversions). Callers must choose the
+coordinate space rather than treating displayed points as pixel indices. The explicit destructive layer-crop
+command converts its local display rectangle with `layerRectToSourceRect`, resamples only that source region, and
+replaces `sourceSize`. Document quarter-turns rotate pixels and therefore swap both sizes. Metadata-only layer
+rotation leaves `sourceSize` unchanged. Reset Transform restores displayed `size` from the canonical source dimensions.
+
+CanvasView follows the same invariant end-to-end. Drawable targets expose source dimensions; brush, eraser,
+clone, gradient, liquify, bucket, wand, picker, selection coverage, clipboard, and CPU fill paths map through
+explicit source/document helpers. Brush radius remains circular in displayed space under non-uniform scale.
+Free Transform and canvas Crop change metadata only, preserving hidden source pixels and masks; Image Size is
+the explicit resampling boundary and updates both the source and display dimensions. Project load allocates from
+`sourceSize`, and history memory estimates use the bytes actually retained by the GPU resources.
+
+### Document color metadata
+
+Every `Document` records the fixed working contract—linear sRGB, float16 requested precision, sRGB display,
+relative-colorimetric intent—and the assigned source-profile summary. PNG iCCP/sRGB, JPEG APP2 ICC, and WebP
+ICCP metadata are inspected before decode. Browser image decode explicitly requests browser-managed conversion into
+sRGB bytes; the renderer then converts those normalized bytes to linear sRGB. The original ICC bytes and a compact
+fingerprint/description are retained in the native project under `profiles/source.icc`. Older projects migrate to
+explicit sRGB defaults. This is an honest normalized-sRGB import and metadata boundary, not a claim that arbitrary
+working-space transforms or profile-preserving PSD conversion are already implemented.
 
 ## State And Commands
 
@@ -33,6 +81,40 @@ src/state/editorStore.ts is the central Zustand store. It owns:
 - A LayerResourceBridge supplied by the canvas implementation.
 
 Every meaningful mutation should be a named history command. The command helpers in src/state/history.ts keep undo and redo reversible. For model-only changes, commands usually store before/after document snapshots or targeted inverse operations. For pixel changes, the bridge captures/restores affected GPU resources as needed.
+
+### Live document sessions and tabs
+
+`EditorDocumentSession` captures the exact store-owned state for one open tab: `Document`, dirty/saved-name state,
+viewport, active layer/edit target, history (including its live GPU-resource closures), thumbnails, drafts, comparison
+state, and contextual start state. `CanvasView` keeps these sessions in memory and switches them directly; ordinary tab
+changes do not serialize through PNG or `.gimpshop`, so source precision, hidden pixels, and undo/redo remain live.
+GPU resources stay in the shared compositor and are keyed by runtime ids. Every imported document, layer, guide,
+selection, effect, and style id is remapped before installation so two source archives cannot alias each other's
+textures or history backups.
+
+`src/lib/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
+estimate per tab, and 1 GiB across live tabs. Estimates include float16 raster sources, masks, selection storage, and
+history's tracked GPU snapshots. Opening, switching, closing, and asynchronous save paths preserve tab-local dirty
+state; closing dirty work requires confirmation, and a save marks a tab clean only if its document id and revision
+still match the bytes that were written.
+
+Crash recovery is a deliberately different, lossy safety net. Each dirty tab receives its own best-effort IndexedDB
+`.gimpshop` archive; clean or closed tabs remove only their own record. On restart those archives can restore visible
+8-bit raster data, masks, selection, and model metadata, but they do not restore undo history and may reduce float
+precision. This must not be described as the transport behind live tab switching.
+
+`src/lib/historyBookmarks.ts` adds named, per-document bookmarks over retained command identity. They follow
+undo/redo and front trimming, but are deliberately not independent raster snapshots; divergent/coalesced/cleared
+history prunes anchors that can no longer be reached. Pinned picker readouts follow the same honesty boundary:
+`src/lib/colorSamplers.ts` persists the sampled HEX/position/source/document revision as a static reference and
+never claims to re-sample changed pixels.
+
+`src/model/LayerClipping.ts` owns the clipping-stack invariant. A clipped layer resolves only through
+same-parent siblings and must terminate at a raster or group base; adjustment layers cannot anchor a run
+because they do not contribute independent source alpha. `createDocument` and `replaceLayers` normalize
+this metadata, so project migration, reorder, reparent, ungroup, and delete operations cannot leave a
+dangling clip. Adjustment scope is canonical with that structure: `clipping-base` implies membership in a
+valid run, `group` requires a real parent group, and every other adjustment defaults to `backdrop`.
 
 Blend-mode exploration is deliberately outside that mutation path. `src/lib/layerBlendPreview.ts` validates a
 document/layer/mode candidate and derives a shallow render-only `Document`; `CanvasView` keeps that metadata in a ref
@@ -90,11 +172,20 @@ The typical frame:
 
 1. Ensure the active document has GPU resources for each visible drawable layer.
 2. Traverse layers from bottom to top, respecting groups and visibility.
-3. Render a layer source into an intermediate target.
+3. Render a layer source into an intermediate target. Raster layer styles first derive a mask-aware,
+   opacity-neutral source in document coordinates, so offset, rotation, and partial layer size do not
+   disable or stretch the style geometry.
 4. Execute enabled AdjustmentNode passes, using cached outputs where possible.
 5. Apply masks, selections, opacity, transforms, and layer styles.
 6. Blend the result into the accumulator with the selected blend mode.
 7. Final-blit the accumulator into the canvas with viewport pan/zoom and linear-to-sRGB conversion.
+
+Contiguous `clipToBelow` siblings are planned as one clipping run. The compositor renders the base into a
+transparent document-sized pair, retains its post-mask/effect alpha, and constrains every clipped raster,
+group, style, and adjustment mix to that alpha. It then blends the completed run over the real backdrop once
+using the base blend mode and opacity. A `group`-scoped adjustment forces its nearest pass-through parent onto
+the isolated path and therefore cannot leak into content below that group; a `backdrop` adjustment preserves
+the traditional accumulated-backdrop behavior.
 
 In effects-comparison mode, the same traversal first runs its internal bypass variant to refresh the retained Before
 screen only when its capture key changes, then ends on the normal full variant so the compositor cache and every
@@ -110,6 +201,21 @@ Beyond rendering, the compositor also exposes:
   RG32F displacement grid (texelFetch-based bilinear) straight into the live layer texture.
 - getPerfStats / runBenchmark: rolling per-frame timing for the performance HUD and a
   gl.finish()-synchronized throughput benchmark. The frame-time math lives in src/lib/perfStats.ts.
+
+### Exact WebGL context-loss checkpoint
+
+The debounced recovery cycle also captures a separate, in-memory `ResourceManagerSnapshot` for WebGL context loss.
+This is a raw checkpoint, not a PNG archive: RGBA16F color textures are read back as `Float32Array`, RGBA8 layer masks
+and the selection are retained byte-for-byte, and the complete resource map includes live layers plus opaque GPU
+history/redo backup ids. Capture preflights the aggregate byte count before allocating arrays and is capped at
+384 MiB in `CanvasView`; an oversized or partial checkpoint is discarded rather than advertised as recoverable.
+
+The checkpoint carries a signature over every open tab's document/history identity, revision, stack lengths, and
+tracked bytes. After `webglcontextrestored`, a fresh compositor accepts the snapshot only if that signature still
+matches and every texture fits the new context's maximum dimensions and exact storage format. Restore validates and
+uploads transactionally before releasing old resources. A missing, stale, oversized, incompatible, or corrupt
+checkpoint leaves rendering halted with an honest reload path to the per-tab 8-bit tiled crash checkpoints (or a
+legacy archive record); it never silently downgrades an exact float checkpoint.
 
 ## Effects And Filters
 
@@ -142,10 +248,57 @@ File and project IO lives under src/lib/.
 
 - image/open.ts: decode browser images and produce source pixels.
 - export/encode.ts: WebGL readback and PNG/JPEG/WebP encoding.
-- project/gimpshop.ts: native .gimpshop zip format with manifest and image assets.
+- export/workspace.ts: Export-for-Web size queues, aspect-safe dimensions, filename suffixes, estimates, and
+  locally persisted presets. Canvas scoped capture supports the exact document, feathered-selection bounds, and
+  active raster/text/group bounds; the selected scope becomes the source dimensions for every queued target.
+- project/gimpshop.ts: native `.gimpshop` ZIP format with manifest, image assets, source/display geometry, and ICC data.
+- project/openRaster.ts: OpenRaster 0.0.6 layered interchange, required merged image/thumbnail, hierarchy,
+  common blend mappings, an explicit one-layer flattened export, and structured fidelity/compatibility warnings.
+- project/photoshop.ts: lazily imported `ag-psd` adapter for the documented common PSD subset, with size/decode bounds,
+  a capability report, and structured warnings instead of claims of Photoshop-complete round-trip.
+- image/colorProfile.ts: ICC/container inspection plus normalized document color-pipeline metadata.
+- image/sourceProvenance.ts: immutable original name/type/byte size/modified time/fingerprint plus open/place mode and
+  explicit capabilities. The editor embeds working pixels; it does not retain original file bytes, link a path, or
+  offer live refresh, so refresh remains a re-import workflow.
+- tileStore.ts: atomic document checkpoints made from content-fingerprinted 256px source/mask/selection tiles. A full
+  checkpoint replaces stale manifests, retains omitted resources deliberately, verifies every loaded tile's address,
+  dimensions, and fingerprint, and writes only content that changed.
+- sessionRecovery.ts and documentTabs.ts: production per-tab tiled crash recovery and bounded live in-memory sessions,
+  respectively. Recovery revalidates the exact immutable document object immediately before GPU readback, enforces
+  256 MiB per-record / 512 MiB aggregate / eight-record limits, and retains legacy `.gimpshop` archive restore support.
+  Restart recovery is intentionally RGBA8 with empty history; ordinary live tabs and exact context recovery remain the
+  lossless paths.
+- archiveLimits.ts and gpuTextureLimits.ts: shared ZIP-expansion and WebGL-allocation preflight boundaries.
 - recent.ts: local recent-file metadata. Browser security still requires re-picking real files.
 
-Project save/load should preserve document dimensions, layer metadata, masks, selection, ruler guides, effect stacks, layer styles, text layers, and pixel assets. Unknown or missing assets should fail gracefully with a user-facing error instead of corrupting the document.
+Project save/load should preserve document dimensions, color/profile metadata, canonical source/display geometry,
+layer metadata (including clipping membership and adjustment scope), masks, selection, ruler guides, effect stacks,
+layer styles, text layers, source provenance, and pixel assets.
+Version-1 projects written before clipping support load with `clipToBelow: false` and
+`adjustmentScope: backdrop`; malformed structural relationships are normalized. Unknown or missing assets should fail
+gracefully with a user-facing error instead of corrupting the document.
+
+OpenRaster is treated as interchange rather than a native-save replacement. The archive remains baseline compliant,
+while warnings explicitly call out rasterized text, omitted live adjustments/styles/masks/guides/selections, source
+scale/rotation, clipping, and approximate blend mappings. The mandatory merged image preserves the rendered result
+even when an editable OpenRaster concept does not exist. The separate **Flattened OpenRaster** path is deliberately
+appearance-first: it writes the exact merged canvas and alpha as one full-canvas raster layer, preserving dimensions,
+DPI, required merged image, and thumbnail while explicitly sacrificing editable layers, groups, hidden content,
+text, adjustments, masks, transforms, selections, guides, and source metadata.
+
+PSD is also interchange, and its module is loaded only when PSD import/export is requested. The supported common
+subset covers PSD (not PSB) raster layers, nested groups, clipping, bitmap masks, common blend/opacity/visibility
+metadata, guides/resolution, and a limited editable text style alongside the raster preview. Adjustment/vector/smart
+layers import only when a raster preview is available; Photoshop layer effects are reported rather than approximated;
+text export is raster-only; 16/32-bit, embedded-profile, and unsupported-color-mode limitations are surfaced. The
+adapter rejects PSB, unsupported modes, oversized files/decoded buffers, and never dereferences linked-file paths.
+
+File parsing has layered allocation defenses. `.gimpshop` and OpenRaster reject over-limit compressed files before
+reading, then cap ZIP entry count, per-entry expansion, and total expansion during decompression. OpenRaster also
+rejects unsafe asset paths. PNG iCCP extraction caps both compressed input and decompressed profile output; JPEG APP2
+and WebP ICC payloads share the bounded profile limit. Before project/interchange assets become WebGL textures, the
+document canvas, canonical layer sources, masks, and selection are checked against the active GPU's maximum texture
+size. These checks prevent an otherwise valid archive header from forcing unbounded CPU or GPU allocation.
 
 ## UI Layout
 
@@ -153,8 +306,16 @@ The React UI lives under src/ui/.
 
 - layout/: menu bar, toolbar, tool options, dock panels, status bar, and app shell.
 - canvas/: WebGL canvas host, pointer handling, overlays, rulers and draggable guides, dialogs, drag/drop, paste, export, project bridge, and canvas actions context.
+- layout/DocumentTabStrip.tsx: accessible, horizontally scrolling live-document tabs with dirty state,
+  retained-memory labels, bounded creation, middle-click/explicit close, and unsaved-change confirmation.
+- panels/FontBrowser.tsx + lib/fontCatalog.ts: curated stacks plus an explicit, permission-gated Local Font Access
+  flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - panels/: layers, properties, history, color, scopes, and navigator panels.
 - primitives/: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+
+Appearance has three persisted preferences: Dark, Light, and System. `watchSystemAppearance` re-applies semantic
+tokens and the WebGL backdrop when the OS color-scheme media query changes. Essentials and Pro remain presentation
+modes over the same document/resources rather than separate feature or file-format tiers.
 
 UI text should be compact and tool-like. Use lucide icons for icon buttons where possible, keep controls keyboard reachable, and preserve the CSS-token theme in src/theme/tokens.css.
 
@@ -179,8 +340,11 @@ in Essentials. PanelDock renders a Radix tab-based Focus Dock for Layers, Adjust
 Color, force-mounting the four panel bodies so local search/draft state survives tab changes while CSS hides
 inactive content. Expensive visibility-dependent work remains gated: the hidden Adjust panel retains its local
 drafts but does not schedule GPU histogram readback until selected. Each active body owns the remaining height
-through an independent ScrollArea. Pro keeps
-the vertical accordion and additionally renders Automation, Scopes, and Navigator. StatusBar swaps between
+through an independent ScrollArea. Pro uses a persisted, resizable split dock: Layers remains the structural anchor
+while an adaptive Inspector disclosure groups position, provenance, histogram, looks, typography/handoff, effects,
+and other specialist controls. The Inspector becomes a deliberate narrow-screen drawer instead of compressing the
+canvas below a usable width, while Automation, Scopes, Navigator, History, and Color retain independently scrollable
+panel bodies. StatusBar swaps between
 contextual guidance and full diagnostics; CanvasView progressively reveals empty-document presets and sample
 tours; MenuBar owns the top-bar switch, View commands, Preferences cards, and the live contextual-action portal.
 
@@ -196,6 +360,20 @@ shortcuts, command-palette entries, semantic command ids, and `AutomationBridge`
 in both modes. A command that targets a Pro-only Scopes or Navigator panel may switch to Pro before revealing
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
+
+### Export for Web workspace
+
+`MenuBar.tsx` owns an accessible Export-for-Web dialog backed by pure helpers in `src/lib/export/workspace.ts`.
+The canvas supplies a canonical sRGB capture for one of three scopes: full document dimensions, the clipped integer
+bounds of the feathered selection with its coverage multiplied into alpha, or the exact visible bounds of the active
+raster/text/group subtree rendered in isolation. Adjustment layers are not presented as standalone pixel sources.
+The scope's width and height are authoritative; scale, width, and height edits remain aspect-linked and produce exact
+integer outputs rather than relabeling a document-sized capture.
+
+The workspace keeps a live encoded preview and byte measurement, alpha/matte controls, PNG/JPEG/WebP quality,
+checker/white/black inspection backdrops, and locally persisted named presets. A responsive queue holds at most eight
+unique scale targets, gives each an exact filename suffix and dimensions, and exports every queued result from the
+same immutable scoped capture without resizing the document or entering history.
 
 ### Contextual command center
 
@@ -246,6 +424,33 @@ Tools are selected in store as ToolId and exposed by the toolbar, keymap, and ca
 
 Global shortcuts are defined in src/lib/keymap.ts. The keymap avoids triggering commands while focus is inside an editable input, textarea, select, or contenteditable element.
 
+### Direct manipulation and touch ownership
+
+Move-tool auto-select is explicit (`Off | Layer | Group`). Pointer-down hit testing walks the rendered stack from
+topmost to bottommost, respects transformed bounds/alpha and visible ancestry, and can promote a hit to its owning
+group. Right-click exposes the ordered layers under the pointer instead of changing the selection blindly. Moving or
+keyboard-nudging a group applies one reversible metadata delta to the full descendant set. Type-tool click/double-click
+enters the existing inline text editor at the hit text layer. Every drag owns a before-state and `pointercancel`
+restores it, so browser gesture interruption cannot leave a half-applied transform, crop, move, or paint command.
+
+Touch tracking is separate from single-pointer tool state. Once two eligible touches are active, the gesture helper
+anchors their centroid and distance to pan and pinch the viewport without writing pixels or history; ending or
+cancelling either pointer releases gesture ownership cleanly. Paint, clone, liquify, selection, and transform paths
+continue to map document-space input through the explicit source/display helpers, including non-uniform scale.
+
+### Gradients, fonts, bookmarks, and samplers
+
+The Gradient tool supports an editable custom ramp in addition to foreground/background modes. A normalized stop list
+retains stable ids, clamped position, color, and opacity; the tool-options popover can add, delete, reset, and apply
+built-in ramp presets while preserving reverse, dither, blend-space, and shape controls. Sampling evaluates the ramp in
+display space and writes through the layer's source transform.
+
+Font discovery is opt-in because Local Font Access is permission-gated and browser-dependent. The searchable catalog
+keeps curated CSS stacks available everywhere, adds local families only after an explicit user action, and maps numeric
+Weight/Width controls to `fontWeight` and `fontStretch` for rendering and text handoff. History bookmarks and pinned
+color samples intentionally remain reference metadata: bookmarks target commands still retained by the undo timeline,
+and samplers retain their original document/layer/revision/position instead of silently changing when pixels do.
+
 ### CPU image algorithms (readback → process → write-back)
 
 Some operations are inherently CPU algorithms rather than GPU shader passes. They follow a shared
@@ -292,9 +497,17 @@ When adding a tool:
 Before handing off a documentation-adjacent code change, run:
 
 ~~~bash
-npm run build
+npm test
 npm run typecheck
+npm run build
+npm run stats
+npm run automation:check
+npm run test:e2e
 ~~~
+
+The PT70 baseline is **2,067 passing Vitest tests across 160 files** plus **five Chromium Playwright
+canaries**. CI runs that suite with coverage, strict typecheck, automation-contract validation, feature stats,
+the production build, and browser diagnostics on every push and pull request.
 
 For rendering, filter, import/export, or UI work, also run npm run dev and smoke-test in the browser:
 
@@ -302,5 +515,6 @@ For rendering, filter, import/export, or UI work, also run npm run dev and smoke
 - Add or duplicate a layer.
 - Apply an effect and edit its params.
 - Try undo/redo.
-- Export PNG or save/reopen a .gimpshop project.
+- Export PNG, save/reopen a `.gimpshop` project, and exercise affected OpenRaster/PSD paths.
+- Switch between two document tabs and confirm pixels, history, dirty state, and close confirmation remain tab-local.
 - Confirm the console is clean.

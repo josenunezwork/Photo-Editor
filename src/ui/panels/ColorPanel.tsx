@@ -1,10 +1,10 @@
 import { forwardRef, useEffect, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pipette, Plus, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
+import { ArrowDownWideNarrow, Clipboard, ClipboardPaste, Code2, Copy, History, Palette, Pin, Pipette, Plus, RefreshCw, RotateCcw, Shuffle, Sparkles, Trash2, X } from 'lucide-react';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore, type PickedColorReadout } from '@/state/editorStore';
 import { clipboardErrorMessage, copyHexColorToClipboard, copyPaletteToClipboard, copyTextToClipboard, readHexColorFromClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { eyeDropperSupported, isEyeDropperAbort, pickScreenColor } from '@/lib/eyeDropper';
 import {
@@ -29,6 +29,7 @@ import {
   unitFromOffset,
 } from '@/lib/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/colorTones';
+import type { PinnedColorSampler } from '@/lib/colorSamplers';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, recentColorsEmptyState, recentColorSwatchMeta } from '@/lib/recentColors';
 import {
@@ -99,12 +100,15 @@ export function ColorPanel() {
   const actions = useCanvasActions();
   const [activeColorTarget, setActiveColorTarget] = useState<ColorTarget>('foreground');
   const [clearSavedColorsOpen, setClearSavedColorsOpen] = useState(false);
+  const [clearPinnedReadoutsOpen, setClearPinnedReadoutsOpen] = useState(false);
   const [hexDraft, setHexDraft] = useState('');
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
   const hasDocument = useEditorStore((state) => state.document !== null);
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
+  const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
+  const pinnedColorSamplers = useEditorStore((state) => state.pinnedColorSamplers);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const addSavedColor = useEditorStore((state) => state.addSavedColor);
@@ -113,6 +117,11 @@ export function ColorPanel() {
   const clearSavedColors = useEditorStore((state) => state.clearSavedColors);
   const deleteSavedColor = useEditorStore((state) => state.deleteSavedColor);
   const sortSavedColorsByHue = useEditorStore((state) => state.sortSavedColorsByHue);
+  const pinLastPickedColor = useEditorStore((state) => state.pinLastPickedColor);
+  const renamePinnedColorSampler = useEditorStore((state) => state.renamePinnedColorSampler);
+  const deletePinnedColorSampler = useEditorStore((state) => state.deletePinnedColorSampler);
+  const clearPinnedColorSamplers = useEditorStore((state) => state.clearPinnedColorSamplers);
+  const refreshPinnedColorSampler = useEditorStore((state) => state.refreshPinnedColorSampler);
   const swapColors = useEditorStore((state) => state.swapColors);
   const resetColors = useEditorStore((state) => state.resetColors);
   const activeColor = activeColorTarget === 'foreground' ? foregroundColor : backgroundColor;
@@ -346,6 +355,31 @@ export function ColorPanel() {
     actions?.showToast('Cleared ' + count.toString() + ' recent ' + (count === 1 ? 'color' : 'colors'), 'success');
   };
 
+  const pinLastPickerReadout = () => {
+    const id = pinLastPickedColor();
+
+    if (id && lastPickedColor) {
+      actions?.showToast('Pinned ' + lastPickedColor.hex + ' picker readout', 'success');
+    }
+  };
+
+  const refreshPinnedReadout = (id: string) => {
+    if (refreshPinnedColorSampler(id) && lastPickedColor) {
+      actions?.showToast('Updated pinned readout from ' + lastPickedColor.hex, 'success');
+    }
+  };
+
+  const deletePinnedReadout = (id: string) => {
+    deletePinnedColorSampler(id);
+    actions?.showToast('Removed pinned picker readout', 'success');
+  };
+
+  const clearPinnedReadouts = () => {
+    const count = pinnedColorSamplers.length;
+    clearPinnedColorSamplers();
+    actions?.showToast('Cleared ' + count.toString() + ' pinned ' + (count === 1 ? 'readout' : 'readouts'), 'success');
+  };
+
   return (
     <div className="space-y-3 p-3">
       <div className="grid grid-cols-[72px_1fr] gap-3">
@@ -445,6 +479,16 @@ export function ColorPanel() {
         rating={contrast.rating}
         ratioText={contrast.ratioText}
         readableForegroundSuggestion={readableForegroundSuggestion}
+      />
+
+      <PinnedColorReadouts
+        lastPickedColor={lastPickedColor}
+        onClear={() => setClearPinnedReadoutsOpen(true)}
+        onDelete={deletePinnedReadout}
+        onPin={pinLastPickerReadout}
+        onRefresh={refreshPinnedReadout}
+        onRename={renamePinnedColorSampler}
+        records={pinnedColorSamplers}
       />
 
       <ColorSwatchGrid
@@ -624,7 +668,233 @@ export function ColorPanel() {
         open={clearSavedColorsOpen}
         title="Clear Saved Palette"
       />
+      <ConfirmDialog
+        body={
+          pinnedColorSamplers.length === 1
+            ? 'Remove the pinned picker readout? This does not change the canvas or current colors.'
+            : 'Remove all ' + pinnedColorSamplers.length.toString() + ' pinned picker readouts? This does not change the canvas or current colors.'
+        }
+        confirmLabel="Clear Readouts"
+        onConfirm={clearPinnedReadouts}
+        onOpenChange={setClearPinnedReadoutsOpen}
+        open={clearPinnedReadoutsOpen}
+        title="Clear Pinned Picker Readouts"
+      />
     </div>
+  );
+}
+
+function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): string {
+  return sampleSize === 1 ? 'Point sample' : sampleSize.toString() + 'x' + sampleSize.toString() + ' average';
+}
+
+function pickerSourceLabel(source: PickedColorReadout['source']): string {
+  return source === 'merged' ? 'Merged image' : 'Active layer';
+}
+
+function PinnedColorReadouts({
+  lastPickedColor,
+  onClear,
+  onDelete,
+  onPin,
+  onRefresh,
+  onRename,
+  records,
+}: {
+  lastPickedColor: PickedColorReadout | null;
+  onClear: () => void;
+  onDelete: (id: string) => void;
+  onPin: () => void;
+  onRefresh: (id: string) => void;
+  onRename: (id: string, name: string) => void;
+  records: PinnedColorSampler[];
+}) {
+  const headingId = 'color-panel-pinned-readouts-heading';
+
+  return (
+    <section aria-labelledby={headingId} className="rounded border border-border bg-input p-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="text-[10px] uppercase tracking-normal text-muted" id={headingId}>Pinned picker readouts</div>
+          <span
+            aria-label={records.length.toString() + ' pinned picker ' + (records.length === 1 ? 'readout' : 'readouts')}
+            className="numeric rounded border border-border px-1.5 py-0.5 text-[10px] text-muted"
+          >
+            {records.length}
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <TooltipIconButton
+            disabled={records.length === 0}
+            label="Clear pinned picker readouts"
+            onClick={onClear}
+            side="bottom"
+            size="sm"
+            tooltip={records.length === 0 ? 'No pinned readouts to clear' : 'Clear every pinned picker snapshot'}
+          >
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton
+            disabled={!lastPickedColor}
+            label="Pin last picker readout"
+            onClick={onPin}
+            side="bottom"
+            size="sm"
+            tooltip={lastPickedColor ? 'Save the last picker result as a static readout' : 'Use the Color Picker on the canvas before pinning a readout'}
+          >
+            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+
+      <p className="mt-1 text-[10px] leading-4 text-muted">
+        Pinned readouts are saved snapshots. They do not resample when the canvas changes.
+      </p>
+
+      {lastPickedColor ? (
+        <div className="mt-2 flex items-center gap-2 rounded border border-border bg-panel/55 px-2 py-1.5">
+          <span
+            aria-label={'Last picker color ' + lastPickedColor.hex}
+            className="h-5 w-5 shrink-0 rounded border border-border"
+            style={{ backgroundColor: lastPickedColor.hex }}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="numeric truncate text-[11px] font-medium text-primary">{lastPickedColor.hex.toUpperCase()}</div>
+            <div className="truncate text-[10px] text-muted">
+              Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
+            </div>
+          </div>
+          <button
+            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={onPin}
+            type="button"
+          >
+            <Pin aria-hidden="true" className="h-3.5 w-3.5" />
+            Pin
+          </button>
+        </div>
+      ) : (
+        <div className="mt-2 rounded border border-dashed border-border bg-panel/35 px-2 py-2 text-[11px] leading-4 text-muted">
+          Use the Color Picker on the canvas, then pin its last readout here.
+        </div>
+      )}
+
+      {records.length > 0 ? (
+        <ul aria-label="Pinned picker readout snapshots" className="mt-2 space-y-1.5">
+          {records.map((record) => (
+            <PinnedColorReadoutRow
+              canRefresh={lastPickedColor !== null}
+              key={record.id}
+              onDelete={onDelete}
+              onRefresh={onRefresh}
+              onRename={onRename}
+              record={record}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
+function PinnedColorReadoutRow({
+  canRefresh,
+  onDelete,
+  onRefresh,
+  onRename,
+  record,
+}: {
+  canRefresh: boolean;
+  onDelete: (id: string) => void;
+  onRefresh: (id: string) => void;
+  onRename: (id: string, name: string) => void;
+  record: PinnedColorSampler;
+}) {
+  const [nameDraft, setNameDraft] = useState(record.name);
+
+  useEffect(() => {
+    setNameDraft(record.name);
+  }, [record.name]);
+
+  const commitName = () => {
+    const name = nameDraft.trim();
+
+    if (name.length === 0) {
+      setNameDraft(record.name);
+      return;
+    }
+
+    onRename(record.id, name);
+  };
+  const source = record.source === 'merged'
+    ? 'Merged image'
+    : record.layerName
+      ? 'Layer: ' + record.layerName
+      : 'Active layer';
+  const document = record.documentName
+    ? record.documentName + (record.documentRevision === null ? '' : ' · rev ' + record.documentRevision.toString())
+    : 'Document identity unavailable';
+
+  return (
+    <li className="rounded border border-border bg-panel/55 p-2">
+      <div className="flex items-center gap-2">
+        <span
+          aria-label={'Pinned color ' + record.hex}
+          className="h-6 w-6 shrink-0 rounded border border-border"
+          style={{ backgroundColor: record.hex }}
+        />
+        <div className="min-w-0 flex-1">
+          <input
+            aria-label={'Rename pinned readout ' + record.name}
+            className="focus-ring h-6 w-full rounded border border-transparent bg-transparent px-1 text-[11px] font-medium text-primary hover:border-border focus:border-accent focus:bg-input"
+            maxLength={80}
+            onBlur={commitName}
+            onChange={(event) => setNameDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                setNameDraft(record.name);
+                event.currentTarget.blur();
+              }
+            }}
+            spellCheck={false}
+            value={nameDraft}
+          />
+          <div className="numeric px-1 text-[11px] text-secondary">
+            {record.hex.toUpperCase()} · ({record.x}, {record.y})
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <TooltipIconButton
+            disabled={!canRefresh}
+            label={'Update ' + record.name + ' from last picker readout'}
+            onClick={() => onRefresh(record.id)}
+            side="bottom"
+            size="sm"
+            tooltip={canRefresh ? 'Replace this snapshot with the current last picker readout' : 'Use the Color Picker before updating this snapshot'}
+          >
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+          <TooltipIconButton
+            label={'Delete pinned readout ' + record.name}
+            onClick={() => onDelete(record.id)}
+            side="bottom"
+            size="sm"
+            tooltip="Delete this pinned picker snapshot"
+          >
+            <X aria-hidden="true" className="h-3.5 w-3.5" />
+          </TooltipIconButton>
+        </div>
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 px-1 text-[10px] leading-4 text-muted">
+        <span>{source}</span>
+        <span>{pickerSampleSizeLabel(record.sampleSize)}</span>
+        <span>{record.target === 'foreground' ? 'Foreground target' : 'Background target'}</span>
+        <span title={record.documentId ?? undefined}>{document}</span>
+        <span>Snapshot</span>
+      </div>
+    </li>
   );
 }
 

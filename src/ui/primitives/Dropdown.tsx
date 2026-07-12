@@ -106,7 +106,7 @@ export function Dropdown({
                 disabled={item.disabled}
                 key={`${item.label}-${index}`}
                 onSelect={item.onSelect}
-                role={typeof item.checked === 'boolean' ? 'menuitemradio' : undefined}
+                role={typeof item.checked === 'boolean' ? 'menuitemradio' : 'menuitem'}
               >
                 {itemContent}
               </DropdownMenu.Item>

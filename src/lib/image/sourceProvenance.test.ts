@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  createRasterSourceProvenance,
+  parseRasterSourceProvenance,
+  sourceByteSizeLabel,
+  sourceFingerprintLabel,
+} from './sourceProvenance';
+
+describe('raster source provenance', () => {
+  it('records stable file facts without claiming a retained file or live link', async () => {
+    const file = new File(['hello'], 'portrait.PNG', {
+      lastModified: 1_725_000_000_000,
+      type: 'image/png',
+    });
+    const provenance = await createRasterSourceProvenance(file, 'place');
+
+    expect(provenance).toMatchObject({
+      version: 1,
+      importMode: 'place',
+      original: {
+        name: 'portrait.PNG',
+        type: 'image/png',
+        byteSize: 5,
+        lastModified: 1_725_000_000_000,
+      },
+      capabilities: {
+        pixelStorage: 'embedded',
+        originalFileBytes: 'not-retained',
+        linkedFile: 'not-linked',
+        refresh: 'reimport-required',
+      },
+    });
+
+    const fingerprint = provenance.original.fingerprint;
+    expect(fingerprint.value).toMatch(fingerprint.algorithm === 'sha-256' ? /^[a-f0-9]{64}$/ : /^[a-f0-9]{8}$/);
+    expect(await createRasterSourceProvenance(file, 'place')).toEqual(provenance);
+  });
+
+  it('infers a useful media type when the browser did not provide one', async () => {
+    const provenance = await createRasterSourceProvenance(new File(['x'], 'scan.JPEG'), 'open');
+
+    expect(provenance.original.type).toBe('image/jpeg');
+    expect(provenance.importMode).toBe('open');
+  });
+
+  it('accepts the current truthful capability contract and drops malformed claims', async () => {
+    const provenance = await createRasterSourceProvenance(new File(['x'], 'source.webp', { type: 'image/webp' }), 'open');
+
+    expect(parseRasterSourceProvenance(provenance)).toEqual(provenance);
+    expect(parseRasterSourceProvenance({ ...provenance, version: 2 })).toBeUndefined();
+    expect(parseRasterSourceProvenance({
+      ...provenance,
+      capabilities: { ...provenance.capabilities, linkedFile: 'linked' },
+    })).toBeUndefined();
+    expect(parseRasterSourceProvenance({
+      ...provenance,
+      original: {
+        ...provenance.original,
+        fingerprint: { algorithm: 'sha-256', value: 'not-a-digest' },
+      },
+    })).toBeUndefined();
+    expect(parseRasterSourceProvenance({
+      ...provenance,
+      original: { ...provenance.original, lastModified: Number.MAX_SAFE_INTEGER },
+    })).toBeUndefined();
+  });
+
+  it('formats compact inspector labels', async () => {
+    const provenance = await createRasterSourceProvenance(new File([new Uint8Array(1536)], 'source.png'), 'open');
+
+    expect(sourceByteSizeLabel(provenance.original.byteSize)).toBe('1.5 KB');
+    expect(sourceFingerprintLabel(provenance)).toMatch(/^(SHA-256|FNV1A-32) · [a-f0-9]{8,12}…$/);
+  });
+});

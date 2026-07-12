@@ -4,6 +4,7 @@ import type { ExportFormat } from '@/lib/export/encode';
 import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
+import type { DocumentTabSummary } from '@/lib/documentTabs';
 import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
@@ -19,17 +20,23 @@ export interface ExportRequest {
   quality: number;
   scale?: number;
   background?: 'transparent' | 'white' | 'black';
+  scope?: ExportScope;
 }
+
+export type ExportScope = 'active-layer' | 'document' | 'selection';
 
 export interface CompositeSnapshotRequest {
   background?: 'transparent' | 'white' | 'black';
   maxEdge?: number;
+  scope?: ExportScope;
 }
 
 export interface CompositeSnapshot {
   blob: Blob;
   dataUrl: string;
   height: number;
+  sourceHeight: number;
+  sourceWidth: number;
   width: number;
 }
 
@@ -55,13 +62,27 @@ export interface OpenImageFileOptions {
 export type ToastTone = 'info' | 'success' | 'error';
 
 export interface CanvasActions {
+  /** Actual render-target precision negotiated with this browser's WebGL2 context. */
+  renderPrecision: 'float16' | 'uint8' | null;
+  documentTabs: DocumentTabSummary[];
+  activeDocumentTabId: string;
+  documentTabsBusy: boolean;
+  canAddDocumentTab: boolean;
+  documentTabsMemoryLabel: string;
+  switchDocumentTab: (tabId: string) => Promise<void>;
+  closeDocumentTab: (tabId: string) => Promise<void>;
   openFilePicker: () => Promise<void>;
   placeFilePicker: () => void;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
   openProjectFile: (file: File) => Promise<void>;
+  openOpenRasterFile: (file: File) => Promise<void>;
+  openPhotoshopFile: (file: File) => Promise<void>;
   createNewDocument: (request: NewDocumentRequest) => Promise<void>;
   createSample: () => Promise<boolean>;
   saveProject: (fileName?: string) => Promise<void>;
+  exportOpenRaster: (fileName?: string) => Promise<void>;
+  exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
+  exportPhotoshop: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   quickExportPng: () => Promise<void>;

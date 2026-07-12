@@ -1,4 +1,5 @@
 import type { Document } from '@/model/Document';
+import { layerSourceSize } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 
 const RGBA16F_BYTES_PER_PIXEL = 8;
@@ -12,12 +13,14 @@ export function estimateDocumentMemoryBytes(document: Document | null, history?:
   let bytes = 0;
 
   for (const layer of document.layers) {
+    const sourceSize = layerSourceSize(layer);
+
     if (layer.type === 'raster') {
-      bytes += layer.size.w * layer.size.h * RGBA16F_BYTES_PER_PIXEL;
+      bytes += sourceSize.w * sourceSize.h * RGBA16F_BYTES_PER_PIXEL;
     }
 
     if (layer.hasMask) {
-      bytes += layer.size.w * layer.size.h * MASK_BYTES_PER_PIXEL;
+      bytes += sourceSize.w * sourceSize.h * MASK_BYTES_PER_PIXEL;
     }
   }
 

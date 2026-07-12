@@ -6,6 +6,8 @@ import {
   createLayerStyle,
   createRasterLayer,
   createTextContent,
+  layerSourceSize,
+  normalizeLayerSourceSizes,
   type LayerStyleType,
 } from './Layer';
 
@@ -53,6 +55,7 @@ describe('createRasterLayer', () => {
     expect(layer.blendMode).toBe('normal');
     expect(layer.offset).toEqual({ x: 0, y: 0 });
     expect(layer.rotation).toBe(0);
+    expect(layer.sourceSize).toEqual({ w: 800, h: 600 });
     expect(layer.size).toEqual({ w: 800, h: 600 });
     expect(layer.hasMask).toBe(false);
     expect(layer.maskEnabled).toBe(true);
@@ -60,6 +63,8 @@ describe('createRasterLayer', () => {
     expect(layer.effects).toEqual([]);
     expect(layer.styles).toEqual([]);
     expect(layer.parentId).toBeNull();
+    expect(layer.clipToBelow).toBe(false);
+    expect(layer.adjustmentScope).toBe('backdrop');
     expect(layer.collapsed).toBe(false);
     expect(layer.colorLabel).toBe('none');
     expect(layer.text).toBeUndefined();
@@ -81,6 +86,28 @@ describe('createRasterLayer', () => {
     expect(layer.id).toBe('fixed-id');
   });
 
+  it('keeps canonical source pixels distinct from displayed geometry', () => {
+    const layer = createRasterLayer({
+      name: 'Scaled placement',
+      width: 400,
+      height: 200,
+      sourceSize: { w: 1600, h: 800 },
+    });
+
+    expect(layer.size).toEqual({ w: 400, h: 200 });
+    expect(layer.sourceSize).toEqual({ w: 1600, h: 800 });
+    expect(layerSourceSize(layer)).toEqual({ w: 1600, h: 800 });
+  });
+
+  it('normalizes legacy raster source geometry without changing display size', () => {
+    const current = createRasterLayer({ name: 'Legacy', width: 320, height: 180 });
+    const { sourceSize: _sourceSize, ...legacy } = current;
+    const [normalized] = normalizeLayerSourceSizes([legacy as typeof current]);
+
+    expect(normalized?.size).toEqual({ w: 320, h: 180 });
+    expect(normalized?.sourceSize).toEqual({ w: 320, h: 180 });
+  });
+
   it('passes through overrides for every optional field', () => {
     const layer = createRasterLayer({
       name: 'Custom',
@@ -97,6 +124,7 @@ describe('createRasterLayer', () => {
       maskEnabled: false,
       maskLinked: false,
       colorLabel: 'blue',
+      clipToBelow: true,
     });
     expect(layer.offset).toEqual({ x: 7, y: 9 });
     expect(layer.rotation).toBe(45);
@@ -110,6 +138,7 @@ describe('createRasterLayer', () => {
     expect(layer.maskLinked).toBe(false);
     expect(layer.size).toEqual({ w: 50, h: 25 });
     expect(layer.colorLabel).toBe('blue');
+    expect(layer.clipToBelow).toBe(true);
   });
 
   it('preserves zero and negative dimensions verbatim (no clamping)', () => {
@@ -137,6 +166,8 @@ describe('createGroupLayer', () => {
     expect(group.effects).toEqual([]);
     expect(group.styles).toEqual([]);
     expect(group.parentId).toBeNull();
+    expect(group.clipToBelow).toBe(false);
+    expect(group.adjustmentScope).toBe('backdrop');
     expect(group.collapsed).toBe(false);
     expect(group.colorLabel).toBe('none');
   });
@@ -167,6 +198,7 @@ describe('createGroupLayer', () => {
       maskEnabled: false,
       maskLinked: false,
       colorLabel: 'green',
+      clipToBelow: true,
     });
     expect(group.collapsed).toBe(true);
     expect(group.opacity).toBe(0.7);
@@ -179,6 +211,7 @@ describe('createGroupLayer', () => {
     expect(group.maskEnabled).toBe(false);
     expect(group.maskLinked).toBe(false);
     expect(group.colorLabel).toBe('green');
+    expect(group.clipToBelow).toBe(true);
   });
 });
 
@@ -203,6 +236,8 @@ describe('createAdjustmentLayer', () => {
     expect(adj.effects).toBe(effects);
     expect(adj.styles).toEqual([]);
     expect(adj.parentId).toBeNull();
+    expect(adj.clipToBelow).toBe(false);
+    expect(adj.adjustmentScope).toBe('backdrop');
     expect(adj.collapsed).toBe(false);
   });
 
@@ -235,6 +270,8 @@ describe('createAdjustmentLayer', () => {
       visible: false,
       parentId: 'group-9',
       rotation: 30,
+      clipToBelow: true,
+      adjustmentScope: 'clipping-base',
     });
     expect(adj.id).toBe('adj-x');
     expect(adj.opacity).toBe(0.25);
@@ -242,6 +279,8 @@ describe('createAdjustmentLayer', () => {
     expect(adj.visible).toBe(false);
     expect(adj.parentId).toBe('group-9');
     expect(adj.rotation).toBe(30);
+    expect(adj.clipToBelow).toBe(true);
+    expect(adj.adjustmentScope).toBe('clipping-base');
   });
 });
 

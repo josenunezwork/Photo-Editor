@@ -1,0 +1,1550 @@
+import {
+  readPsd,
+  writePsdUint8Array,
+  type BlendMode as PsdBlendMode,
+  type Color as PsdColor,
+  type Layer as PsdLayer,
+  type LayerMaskData as PsdLayerMask,
+  type PixelData as PsdPixelData,
+  type Psd,
+} from 'ag-psd';
+
+import type { ReadbackPixels } from '@/engine/Compositor';
+import {
+  MAX_RGBA8_BUFFER_BYTES,
+  checkedRgba8BufferByteLength,
+  formatBytes,
+  validateProjectDimension,
+} from '@/lib/dimensions';
+import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/colorProfile';
+import { createDocument, type Document } from '@/model/Document';
+import type { Guide } from '@/model/Guide';
+import {
+  createGroupLayer,
+  createRasterLayer,
+  layerSourceSize,
+  type Layer,
+  type LayerColorLabel,
+  type TextContent,
+} from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
+
+export const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
+export const MAX_PHOTOSHOP_FILE_BYTES = 512 * 1024 * 1024;
+export const MAX_PHOTOSHOP_DECODED_BYTES = MAX_RGBA8_BUFFER_BYTES;
+export const MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES = 1024 * 1024 * 1024;
+
+const PSD_SIGNATURE = '8BPS';
+const PSD_VERSION = 1;
+const MAX_LAYER_COORDINATE = 1_000_000;
+const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
+const SUPPORTED_COLOR_MODES = new Set([0, 1, 3]);
+
+export type PhotoshopFidelity = 'full' | 'lossy';
+export type PhotoshopWarningSeverity = 'compatibility' | 'lossy';
+
+export interface PhotoshopWarning {
+  code: string;
+  layerId?: string;
+  layerName?: string;
+  message: string;
+  severity: PhotoshopWarningSeverity;
+}
+
+export interface PhotoshopHeader {
+  bitsPerChannel: number;
+  channels: number;
+  colorMode: number;
+  height: number;
+  version: number;
+  width: number;
+}
+
+/** Straight-alpha, top-to-bottom, perceptual-sRGB RGBA bytes ready for the editor source texture. */
+export interface PhotoshopPixelAsset {
+  data: Uint8Array;
+  height: number;
+  width: number;
+}
+
+/** Layer-local mask coverage. The importer rebases offset PSD masks into the layer source rectangle. */
+export interface PhotoshopMaskAsset {
+  data: Float32Array;
+  height: number;
+  width: number;
+}
+
+export interface ParsePhotoshopOptions {
+  documentName?: string;
+  maxDecodedBytes?: number;
+  maxFileBytes?: number;
+  sourceName?: string;
+}
+
+export interface ParsedPhotoshopDocument {
+  compositeAsset: PhotoshopPixelAsset | null;
+  document: Document;
+  fidelity: PhotoshopFidelity;
+  header: PhotoshopHeader;
+  layerAssets: Record<string, PhotoshopPixelAsset>;
+  maskAssets: Record<string, PhotoshopMaskAsset>;
+  warnings: PhotoshopWarning[];
+}
+
+export interface PhotoshopExportOptions {
+  compress?: boolean;
+  document: Document;
+  maxOutputBytes?: number;
+  maxWorkingSetBytes?: number;
+  readLayerPixels: (layer: Layer) => ReadbackPixels | null;
+  readMaskPixels?: (layer: Layer) => ReadbackPixels | null;
+  readMergedPixels?: () => ReadbackPixels | null;
+}
+
+export interface PhotoshopExportResult {
+  data: Uint8Array;
+  fidelity: PhotoshopFidelity;
+  warnings: PhotoshopWarning[];
+}
+
+export type PhotoshopCapabilityLevel = 'full' | 'partial' | 'none';
+
+export interface PhotoshopCapabilityEntry {
+  area: string;
+  export: PhotoshopCapabilityLevel;
+  import: PhotoshopCapabilityLevel;
+  note: string;
+}
+
+export interface PhotoshopCapabilityReport {
+  entries: readonly PhotoshopCapabilityEntry[];
+  format: 'PSD';
+  library: 'ag-psd';
+  psb: false;
+}
+
+/**
+ * Deliberately explicit product contract. This adapter is layered interchange,
+ * not a claim that every Photoshop feature round-trips.
+ */
+const PHOTOSHOP_CAPABILITY_ENTRIES = [
+  { area: 'Raster layers', import: 'full', export: 'full', note: 'Straight-alpha RGB pixels, bounds, opacity, visibility, and common blend modes.' },
+  { area: 'Groups', import: 'full', export: 'full', note: 'Nested order, visibility, opacity, collapse state, and pass-through/isolation blend mode.' },
+  { area: 'Clipping', import: 'full', export: 'full', note: 'Same-parent clipping runs are preserved and invalid runs are normalized by the document model.' },
+  { area: 'Bitmap masks', import: 'partial', export: 'partial', note: 'Mask pixels and enabled state are preserved; feather, density, vector editability, and independent mask transforms are not.' },
+  { area: 'Text', import: 'partial', export: 'none', note: 'A single editable style plus the PSD raster preview are imported. Export is intentionally raster-only because ag-psd text writing is incomplete.' },
+  { area: 'Adjustment, vector, and smart layers', import: 'partial', export: 'none', note: 'Available raster previews import as ordinary raster layers; source semantics are not reconstructed.' },
+  { area: 'Layer effects', import: 'none', export: 'none', note: 'Photoshop effects are reported, not silently approximated.' },
+  { area: 'Color profiles and precision', import: 'partial', export: 'partial', note: 'Bitmap/Grayscale/RGB PSDs import into sRGB; 16/32-bit data converts to 8-bit sRGB and embedded ICC bytes are not exposed by ag-psd.' },
+  { area: 'PSB and unsupported color modes', import: 'none', export: 'none', note: 'Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error.' },
+] satisfies readonly PhotoshopCapabilityEntry[];
+
+export const PHOTOSHOP_CAPABILITY_REPORT: PhotoshopCapabilityReport = Object.freeze({
+  format: 'PSD',
+  library: 'ag-psd',
+  psb: false,
+  entries: Object.freeze(PHOTOSHOP_CAPABILITY_ENTRIES),
+});
+
+interface ImportContext {
+  idByPsdId: Map<number, string>;
+  layerAssets: Record<string, PhotoshopPixelAsset>;
+  maskAssets: Record<string, PhotoshopMaskAsset>;
+  maxDecodedBytes: number;
+  nextLayerId: number;
+  outputBytes: number;
+  warnings: PhotoshopWarning[];
+}
+
+interface ExportContext {
+  childrenByParent: Map<string | null, Layer[]>;
+  document: Document;
+  exportedLayerIds: Set<string>;
+  numericIdByLayerId: Map<string, number>;
+  readLayerPixels: (layer: Layer) => ReadbackPixels | null;
+  readMaskPixels?: (layer: Layer) => ReadbackPixels | null;
+  warnings: PhotoshopWarning[];
+}
+
+const PSD_TO_EDITOR_BLEND = new Map<PsdBlendMode, BlendMode>([
+  ['pass through', 'pass-through'],
+  ['normal', 'normal'],
+  ['dissolve', 'dissolve'],
+  ['darken', 'darken'],
+  ['multiply', 'multiply'],
+  ['color burn', 'color-burn'],
+  ['linear burn', 'linear-burn'],
+  ['lighten', 'lighten'],
+  ['screen', 'screen'],
+  ['color dodge', 'color-dodge'],
+  ['linear dodge', 'addition'],
+  ['overlay', 'overlay'],
+  ['soft light', 'soft-light'],
+  ['hard light', 'hard-light'],
+  ['vivid light', 'vivid-light'],
+  ['linear light', 'linear-light'],
+  ['pin light', 'pin-light'],
+  ['hard mix', 'hard-mix'],
+  ['difference', 'difference'],
+  ['exclusion', 'exclusion'],
+  ['subtract', 'subtract'],
+  ['subtraction', 'subtract'],
+  ['divide', 'divide'],
+  ['hue', 'hue'],
+  ['saturation', 'saturation'],
+  ['color', 'color'],
+  ['luminosity', 'luminosity'],
+]);
+
+const EDITOR_TO_PSD_BLEND = new Map<BlendMode, PsdBlendMode>(
+  [...PSD_TO_EDITOR_BLEND.entries()]
+    .filter(([psd]) => psd !== 'subtraction')
+    .map(([psd, editor]) => [editor, psd]),
+);
+
+export function photoshopCapabilityReport(): PhotoshopCapabilityReport {
+  return PHOTOSHOP_CAPABILITY_REPORT;
+}
+
+export function isPhotoshopFile(file: Pick<File, 'name' | 'type'>): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
+}
+
+export function photoshopDownloadName(document: Pick<Document, 'name'>): string {
+  return sanitizeBaseName(document.name || 'Untitled') + '.psd';
+}
+
+export function photoshopWarningSummary(warnings: readonly PhotoshopWarning[]): string | null {
+  if (warnings.length === 0) {
+    return null;
+  }
+
+  const lossy = warnings.filter((warning) => warning.severity === 'lossy').length;
+  const compatibility = warnings.length - lossy;
+  const parts = [
+    lossy > 0 ? `${lossy.toString()} fidelity ${lossy === 1 ? 'warning' : 'warnings'}` : null,
+    compatibility > 0 ? `${compatibility.toString()} compatibility ${compatibility === 1 ? 'warning' : 'warnings'}` : null,
+  ].filter((part): part is string => part !== null);
+
+  return parts.join(' · ');
+}
+
+export function readPhotoshopHeader(bytes: Uint8Array): PhotoshopHeader {
+  if (bytes.byteLength < 26) {
+    throw new Error('PSD file is too small to contain a complete header.');
+  }
+
+  const signature = String.fromCharCode(bytes[0] ?? 0, bytes[1] ?? 0, bytes[2] ?? 0, bytes[3] ?? 0);
+
+  if (signature !== PSD_SIGNATURE) {
+    throw new Error('File does not have a valid Photoshop PSD signature.');
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const version = view.getUint16(4, false);
+
+  if (version !== PSD_VERSION) {
+    throw new Error(version === 2 ? 'PSB Large Document files are not supported.' : `Unsupported Photoshop file version ${version.toString()}.`);
+  }
+
+  for (let index = 6; index < 12; index += 1) {
+    if (bytes[index] !== 0) {
+      throw new Error('PSD header contains invalid reserved bytes.');
+    }
+  }
+
+  const header: PhotoshopHeader = {
+    bitsPerChannel: view.getUint16(22, false),
+    channels: view.getUint16(12, false),
+    colorMode: view.getUint16(24, false),
+    height: view.getUint32(14, false),
+    version,
+    width: view.getUint32(18, false),
+  };
+
+  if (header.channels < 1 || header.channels > 56) {
+    throw new Error(`PSD channel count ${header.channels.toString()} is invalid.`);
+  }
+
+  if (![1, 8, 16, 32].includes(header.bitsPerChannel)) {
+    throw new Error(`PSD bit depth ${header.bitsPerChannel.toString()} is not supported.`);
+  }
+
+  if (!SUPPORTED_COLOR_MODES.has(header.colorMode)) {
+    throw new Error(`PSD color mode ${photoshopColorModeName(header.colorMode)} is not supported by the browser interchange library.`);
+  }
+
+  validateProjectDimension(header.width, 'PSD document width');
+  validateProjectDimension(header.height, 'PSD document height');
+  return header;
+}
+
+export async function parsePhotoshopFile(
+  file: File,
+  options: Omit<ParsePhotoshopOptions, 'sourceName'> = {},
+): Promise<ParsedPhotoshopDocument> {
+  const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
+
+  if (file.size > maxFileBytes) {
+    throw new Error(`PSD file is ${formatMegabytes(file.size)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+  }
+
+  return parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), {
+    ...options,
+    maxFileBytes,
+    sourceName: file.name,
+  });
+}
+
+export function parsePhotoshopBuffer(
+  bytes: Uint8Array,
+  options: ParsePhotoshopOptions = {},
+): ParsedPhotoshopDocument {
+  const maxFileBytes = positiveLimit(options.maxFileBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD file byte limit');
+  const maxDecodedBytes = positiveLimit(options.maxDecodedBytes, MAX_PHOTOSHOP_DECODED_BYTES, 'PSD decoded-memory limit');
+
+  if (bytes.byteLength > maxFileBytes) {
+    throw new Error(`PSD file is ${formatMegabytes(bytes.byteLength)}, above the ${formatMegabytes(maxFileBytes)} import limit.`);
+  }
+
+  const header = readPhotoshopHeader(bytes);
+  let psd: Psd;
+
+  try {
+    psd = readPsd(bytes, {
+      logMissingFeatures: false,
+      skipLinkedFilesData: true,
+      skipThumbnail: true,
+      totalMemoryLimit: maxDecodedBytes,
+      useImageData: true,
+    });
+  } catch (error) {
+    throw new Error(`Unable to read PSD: ${errorMessage(error)}`);
+  }
+
+  const warnings: PhotoshopWarning[] = [];
+  const context: ImportContext = {
+    idByPsdId: new Map(),
+    layerAssets: {},
+    maskAssets: {},
+    maxDecodedBytes,
+    nextLayerId: 1,
+    outputBytes: 0,
+    warnings,
+  };
+  const layers: Layer[] = [];
+  const sourceName = options.documentName ?? options.sourceName ?? 'Imported PSD';
+  const documentName = sanitizeBaseName(sourceName.replace(/\.psd$/i, ''));
+  const children = psd.children ?? [];
+
+  appendImportedSiblings(children, null, header.width, header.height, context, layers, 'children');
+
+  const compositeAsset = psd.imageData
+    ? normalizePixelData(psd.imageData, 'PSD composite', header.bitsPerChannel, context)
+    : null;
+
+  if (psd.linkedFiles && psd.linkedFiles.length > 0) {
+    addWarning(warnings, 'linked-files-ignored', `Ignored ${psd.linkedFiles.length.toString()} embedded or linked smart-object file reference(s); no PSD path is dereferenced.`, 'lossy');
+  }
+
+  if (psd.artboards?.count) {
+    addWarning(warnings, 'artboards-flattened-to-canvas', 'PSD artboard metadata is not represented; layer positions remain in the shared document canvas.', 'lossy');
+  }
+
+  if (header.colorMode !== 3) {
+    addWarning(warnings, 'color-mode-converted', `${photoshopColorModeName(header.colorMode)} pixels were converted to RGB by ag-psd.`, 'lossy');
+  }
+
+  if (header.bitsPerChannel !== 8) {
+    addWarning(warnings, 'precision-converted', `${header.bitsPerChannel.toString()}-bit PSD pixels were converted to 8-bit perceptual sRGB for the editor source textures.`, 'lossy');
+  }
+
+  addWarning(warnings, 'color-profile-assumed', 'ag-psd does not expose the document ICC profile bytes; imported RGB values are treated as sRGB.', 'lossy');
+
+  if (!layers.some((layer) => layer.type === 'raster')) {
+    if (!compositeAsset) {
+      throw new Error('PSD contains no importable raster layer or composite image.');
+    }
+
+    const flattened = createRasterLayer({
+      id: nextImportedId(context, 'flattened'),
+      name: 'Flattened composite',
+      width: compositeAsset.width,
+      height: compositeAsset.height,
+    });
+    layers.push(flattened);
+    context.layerAssets[flattened.id] = compositeAsset;
+    addWarning(warnings, 'composite-fallback', 'No editable raster layers were available; imported the PSD composite as one flattened layer.', 'lossy', flattened);
+  }
+
+  const activeLayerId = activeImportedLayerId(psd, layers, context.idByPsdId);
+  const dpi = readResolution(psd, warnings);
+  const guides = readGuides(psd, header.width, header.height, warnings);
+  const profile: ColorProfileSummary = {
+    byteLength: 0,
+    colorSpace: 'RGB',
+    fingerprint: null,
+    name: 'PSD RGB (treated as sRGB)',
+    pcs: null,
+    source: 'unmanaged',
+    version: null,
+  };
+  const document = createDocument({
+    activeLayerId,
+    colorSettings: createDocumentColorSettings(profile),
+    dpi,
+    guides,
+    height: header.height,
+    layers,
+    name: documentName,
+    width: header.width,
+  });
+
+  return {
+    compositeAsset,
+    document,
+    fidelity: fidelityFromWarnings(warnings),
+    header,
+    layerAssets: context.layerAssets,
+    maskAssets: context.maskAssets,
+    warnings,
+  };
+}
+
+export function createPhotoshopDocument({
+  compress = false,
+  document,
+  maxOutputBytes = MAX_PHOTOSHOP_FILE_BYTES,
+  maxWorkingSetBytes = MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES,
+  readLayerPixels,
+  readMaskPixels,
+  readMergedPixels,
+}: PhotoshopExportOptions): PhotoshopExportResult {
+  const width = validateProjectDimension(document.width, 'PSD export document width');
+  const height = validateProjectDimension(document.height, 'PSD export document height');
+  const outputLimit = positiveLimit(maxOutputBytes, MAX_PHOTOSHOP_FILE_BYTES, 'PSD output byte limit');
+  const workingSetLimit = positiveLimit(
+    maxWorkingSetBytes,
+    MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES,
+    'PSD export working-set limit',
+  );
+  assertPhotoshopExportWorkingSet(
+    document,
+    Boolean(readMaskPixels),
+    Boolean(readMergedPixels),
+    workingSetLimit,
+  );
+  const warnings: PhotoshopWarning[] = [];
+  const numericIdByLayerId = new Map(document.layers.map((layer, index) => [layer.id, index + 1]));
+  const context: ExportContext = {
+    childrenByParent: buildExportHierarchy(document.layers, warnings),
+    document,
+    exportedLayerIds: new Set(),
+    numericIdByLayerId,
+    readLayerPixels,
+    readMaskPixels,
+    warnings,
+  };
+  const children = exportSiblings(null, context);
+  const mergedPixels = readMergedPixels?.() ?? null;
+  const composite = mergedPixels ? exportPixelData(mergedPixels, width, height, 'PSD composite') : undefined;
+
+  if (!mergedPixels) {
+    addWarning(warnings, 'composite-preview-omitted', 'The PSD has editable layers but no rendered composite preview; some file browsers may show no thumbnail.', 'compatibility');
+  }
+
+  if (document.selection) {
+    addWarning(warnings, 'selection-not-exported', 'The active document selection is not represented in the PSD export.', 'lossy');
+  }
+
+  if (document.embeddedColorProfile || document.colorSettings.sourceProfile.source === 'embedded') {
+    addWarning(warnings, 'icc-profile-not-exported', 'The source ICC profile cannot be written through ag-psd and was omitted.', 'lossy');
+  }
+
+  const activeNumericId = document.activeLayerId && context.exportedLayerIds.has(document.activeLayerId)
+    ? numericIdByLayerId.get(document.activeLayerId)
+    : undefined;
+  const psd: Psd = {
+    bitsPerChannel: 8,
+    channels: 3,
+    children,
+    colorMode: 3,
+    height,
+    imageData: composite,
+    imageResources: {
+      gridAndGuidesInformation: document.guides.length > 0
+        ? {
+            guides: document.guides.map((guide) => ({
+              direction: guide.orientation,
+              location: guide.position,
+            })),
+          }
+        : undefined,
+      layerSelectionIds: activeNumericId ? [activeNumericId] : undefined,
+      resolutionInfo: {
+        heightUnit: 'Inches',
+        horizontalResolution: finiteDpi(document.dpi),
+        horizontalResolutionUnit: 'PPI',
+        verticalResolution: finiteDpi(document.dpi),
+        verticalResolutionUnit: 'PPI',
+        widthUnit: 'Inches',
+      },
+      versionInfo: {
+        fileVersion: 1,
+        hasRealMergedData: Boolean(composite),
+        readerName: 'GIMPshop Web',
+        writerName: 'GIMPshop Web',
+      },
+    },
+    width,
+  };
+
+  let data: Uint8Array;
+
+  try {
+    data = writePsdUint8Array(psd, {
+      compress,
+      generateThumbnail: false,
+      logMissingFeatures: false,
+      noBackground: true,
+    });
+  } catch (error) {
+    throw new Error(`Unable to write PSD: ${errorMessage(error)}`);
+  }
+
+  if (data.byteLength > outputLimit) {
+    throw new Error(`PSD export is ${formatMegabytes(data.byteLength)}, above the ${formatMegabytes(outputLimit)} output limit.`);
+  }
+
+  return { data, fidelity: fidelityFromWarnings(warnings), warnings };
+}
+
+/**
+ * ag-psd writes synchronously and retains caller readbacks while allocating a
+ * composite staging buffer, a worst-case RLE scratch buffer, and the encoded
+ * file. Estimate that peak from metadata before invoking any readback callback:
+ *
+ *   retained RGBA readbacks + composite staging + writer scratch
+ *   + uncompressed channel/output reserve + 16 MiB structural reserve.
+ *
+ * Masks are deliberately counted as RGBA even though PSD stores one coverage
+ * channel because the compositor readback bridge returns RGBA bytes. The 1 GiB
+ * default keeps ordinary layered documents available while refusing exports
+ * whose synchronous browser working set is likely to exhaust the renderer.
+ */
+function assertPhotoshopExportWorkingSet(
+  document: Document,
+  includeMaskReadbacks: boolean,
+  includeCompositeReadback: boolean,
+  limit: number,
+): void {
+  const documentBytes = checkedRgba8BufferByteLength(
+    document.width,
+    document.height,
+    'PSD export document',
+  );
+  let retainedReadbackBytes = includeCompositeReadback ? documentBytes : 0;
+  let encodedChannelReserveBytes = documentBytes;
+  let writerScratchBytes = checkedByteSum(
+    documentBytes * 2,
+    document.height * 2,
+    'PSD export writer scratch estimate',
+  );
+
+  for (const layer of document.layers) {
+    if (layer.type !== 'raster') {
+      continue;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    const sourceBytes = checkedRgba8BufferByteLength(
+      sourceSize.w,
+      sourceSize.h,
+      `PSD layer "${layer.name}"`,
+    );
+    retainedReadbackBytes = checkedByteSum(
+      retainedReadbackBytes,
+      sourceBytes,
+      'PSD export retained-readback estimate',
+    );
+    encodedChannelReserveBytes = checkedByteSum(
+      encodedChannelReserveBytes,
+      sourceBytes,
+      'PSD export encoded-output estimate',
+    );
+    writerScratchBytes = Math.max(
+      writerScratchBytes,
+      checkedByteSum(
+        Math.ceil(sourceBytes / 2),
+        sourceSize.h * 2,
+        'PSD export layer scratch estimate',
+      ),
+    );
+
+    if (includeMaskReadbacks && layer.hasMask) {
+      retainedReadbackBytes = checkedByteSum(
+        retainedReadbackBytes,
+        sourceBytes,
+        'PSD export retained-mask estimate',
+      );
+      encodedChannelReserveBytes = checkedByteSum(
+        encodedChannelReserveBytes,
+        sourceBytes,
+        'PSD export encoded-mask estimate',
+      );
+    }
+  }
+
+  const outputAndMetadataReserve = checkedByteSum(
+    encodedChannelReserveBytes,
+    PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES,
+    'PSD export output reserve',
+  );
+  const estimatedBytes = [
+    retainedReadbackBytes,
+    documentBytes,
+    writerScratchBytes,
+    outputAndMetadataReserve,
+  ].reduce(
+    (total, bytes) => checkedByteSum(total, bytes, 'PSD export working-set estimate'),
+    0,
+  );
+
+  if (estimatedBytes > limit) {
+    throw new Error(
+      `PSD export requires an estimated ${formatBytes(estimatedBytes)} browser working set, above the ${formatBytes(limit)} limit. `
+      + 'Reduce the canvas dimensions, layer count, or masks before exporting.',
+    );
+  }
+}
+
+function checkedByteSum(left: number, right: number, label: string): number {
+  const sum = left + right;
+
+  if (!Number.isSafeInteger(sum) || sum < 0) {
+    throw new Error(`${label} exceeds JavaScript's safe byte-count range.`);
+  }
+
+  return sum;
+}
+
+function appendImportedSiblings(
+  siblings: readonly PsdLayer[],
+  parentId: string | null,
+  documentWidth: number,
+  documentHeight: number,
+  context: ImportContext,
+  output: Layer[],
+  path: string,
+): void {
+  for (let sourceIndex = siblings.length - 1; sourceIndex >= 0; sourceIndex -= 1) {
+    const source = siblings[sourceIndex];
+
+    if (!source) {
+      continue;
+    }
+
+    const layerPath = `${path}[${sourceIndex.toString()}]`;
+    const name = safeLayerName(source.name, context.nextLayerId);
+    const id = nextImportedId(context, Array.isArray(source.children) ? 'group' : 'layer');
+
+    if (typeof source.id === 'number' && Number.isSafeInteger(source.id)) {
+      context.idByPsdId.set(source.id, id);
+    }
+
+    if (Array.isArray(source.children)) {
+      const group = createGroupLayer({
+        blendMode: importBlendMode(source.blendMode, true, context.warnings, { id, name }),
+        clipToBelow: source.clipping === true,
+        collapsed: source.opened === false,
+        colorLabel: importLayerColor(source.layerColor),
+        height: documentHeight,
+        id,
+        locked: importLocked(source, context.warnings, { id, name }),
+        name,
+        opacity: clampOpacity(source.opacity, context.warnings, { id, name }),
+        parentId,
+        visible: source.hidden !== true,
+        width: documentWidth,
+      });
+
+      if (source.mask || source.realMask || source.vectorMask) {
+        addWarning(context.warnings, 'group-mask-not-imported', 'Group masks are not currently uploadable by the editor resource bridge and were omitted.', 'lossy', group);
+      }
+
+      noteUnsupportedLayerMetadata(source, context.warnings, group, true);
+      output.push(group);
+      appendImportedSiblings(source.children, group.id, documentWidth, documentHeight, context, output, `${layerPath}.children`);
+      continue;
+    }
+
+    const specialKind = photoshopSpecialLayerKind(source);
+    const pixelData = source.imageData;
+
+    if (!pixelData && specialKind !== null && !source.text) {
+      addWarning(context.warnings, `${specialKind}-without-preview-omitted`, `${capitalize(specialKind)} layer "${name}" has no raster preview and was omitted.`, 'lossy', { id, name });
+      continue;
+    }
+
+    const fallbackBounds = importedLayerBounds(source, context.warnings, { id, name });
+    const pixels = pixelData
+      ? normalizePixelData(pixelData, `PSD layer "${name}"`, pixelBitDepth(pixelData, source), context)
+      : transparentPixelAsset(fallbackBounds.width, fallbackBounds.height, `PSD layer "${name}"`, context);
+    const offset = {
+      x: importedCoordinate(source.left, 0, 'left', context.warnings, { id, name }),
+      y: importedCoordinate(source.top, 0, 'top', context.warnings, { id, name }),
+    };
+    const maskSource = source.mask ?? source.realMask;
+    const mask = maskSource?.imageData
+      ? importMask(maskSource, pixels.width, pixels.height, offset.x, offset.y, context, { id, name })
+      : null;
+    const raster = createRasterLayer({
+      blendMode: importBlendMode(source.blendMode, false, context.warnings, { id, name }),
+      clipToBelow: source.clipping === true,
+      colorLabel: importLayerColor(source.layerColor),
+      hasMask: Boolean(mask),
+      height: pixels.height,
+      id,
+      locked: importLocked(source, context.warnings, { id, name }),
+      maskEnabled: maskSource?.disabled !== true,
+      name,
+      offset,
+      opacity: clampOpacity(source.opacity, context.warnings, { id, name }),
+      parentId,
+      visible: source.hidden !== true,
+      width: pixels.width,
+    });
+
+    if (source.text) {
+      raster.text = importTextContent(source, raster, context.warnings);
+    }
+
+    if (!pixelData) {
+      addWarning(
+        context.warnings,
+        'layer-pixels-missing-transparent-placeholder',
+        `Layer "${name}" has no decoded image data and was retained as a ${pixels.width.toString()} × ${pixels.height.toString()} transparent placeholder.`,
+        'lossy',
+        raster,
+      );
+    }
+
+    if (specialKind) {
+      addWarning(context.warnings, `${specialKind}-preview-only`, `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`, 'lossy', raster);
+    }
+
+    if (source.realMask && source.mask) {
+      addWarning(context.warnings, 'secondary-mask-omitted', 'The PSD contains both user and real masks; only the user mask was imported.', 'lossy', raster);
+    }
+
+    if (source.vectorMask) {
+      addWarning(context.warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', raster);
+    }
+
+    if (maskSource && !maskSource.imageData) {
+      addWarning(context.warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', raster);
+    }
+
+    noteUnsupportedLayerMetadata(source, context.warnings, raster, false);
+    output.push(raster);
+    context.layerAssets[raster.id] = pixels;
+
+    if (mask) {
+      context.maskAssets[raster.id] = mask;
+    }
+  }
+}
+
+function normalizePixelData(
+  source: PsdPixelData,
+  label: string,
+  bitDepth: number,
+  context: ImportContext,
+): PhotoshopPixelAsset {
+  const width = validateProjectDimension(source.width, `${label} width`);
+  const height = validateProjectDimension(source.height, `${label} height`);
+  const expectedBytes = checkedRgba8BufferByteLength(width, height, label);
+  const expectedValues = expectedBytes;
+
+  if (source.data.length !== expectedValues) {
+    throw new Error(`${label} pixel buffer has ${source.data.length.toString()} values; expected ${expectedValues.toString()}.`);
+  }
+
+  reserveDecodedBytes(context, expectedBytes, label);
+  let data: Uint8Array;
+
+  if (source.data instanceof Uint16Array) {
+    data = new Uint8Array(expectedBytes);
+
+    for (let index = 0; index < data.length; index += 1) {
+      data[index] = Math.round((source.data[index] ?? 0) / 257);
+    }
+  } else if (source.data instanceof Float32Array) {
+    data = new Uint8Array(expectedBytes);
+
+    for (let index = 0; index < data.length; index += 1) {
+      const value = clamp01(source.data[index] ?? 0);
+      const isAlpha = index % 4 === 3;
+      data[index] = Math.round((isAlpha ? value : Math.pow(value, 1 / 2.2)) * 255);
+    }
+  } else {
+    data = new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength);
+  }
+
+  if (bitDepth === 1 && data.length === expectedBytes) {
+    // ag-psd has already expanded Bitmap mode into RGBA bytes.
+    return { data, height, width };
+  }
+
+  return { data, height, width };
+}
+
+function transparentPixelAsset(width: number, height: number, label: string, context: ImportContext): PhotoshopPixelAsset {
+  const checkedWidth = validateProjectDimension(width, `${label} width`);
+  const checkedHeight = validateProjectDimension(height, `${label} height`);
+  const bytes = checkedRgba8BufferByteLength(checkedWidth, checkedHeight, label);
+  reserveDecodedBytes(context, bytes, label);
+  return { data: new Uint8Array(bytes), height: checkedHeight, width: checkedWidth };
+}
+
+function importMask(
+  source: PsdLayerMask,
+  layerWidth: number,
+  layerHeight: number,
+  layerLeft: number,
+  layerTop: number,
+  context: ImportContext,
+  layer: Pick<Layer, 'id' | 'name'>,
+): PhotoshopMaskAsset {
+  const imageData = source.imageData;
+
+  if (!imageData) {
+    throw new Error('Internal PSD mask import invariant failed.');
+  }
+
+  const maskWidth = validateProjectDimension(imageData.width, `PSD mask "${layer.name}" width`);
+  const maskHeight = validateProjectDimension(imageData.height, `PSD mask "${layer.name}" height`);
+  const expectedValues = checkedRgba8BufferByteLength(maskWidth, maskHeight, `PSD mask "${layer.name}"`);
+
+  if (imageData.data.length !== expectedValues) {
+    throw new Error(`PSD mask "${layer.name}" pixel buffer size does not match its dimensions.`);
+  }
+
+  const outputBytes = layerWidth * layerHeight * Float32Array.BYTES_PER_ELEMENT;
+  reserveDecodedBytes(context, outputBytes, `PSD mask "${layer.name}"`);
+  const defaultColor = finiteByte(source.defaultColor, 0) / 255;
+  const coverage = new Float32Array(layerWidth * layerHeight);
+  coverage.fill(defaultColor);
+  const maskLeft = importedCoordinate(source.left, 0, 'mask left', context.warnings, layer);
+  const maskTop = importedCoordinate(source.top, 0, 'mask top', context.warnings, layer);
+  const localLeft = Math.round((source.positionRelativeToLayer ? maskLeft : maskLeft - layerLeft));
+  const localTop = Math.round((source.positionRelativeToLayer ? maskTop : maskTop - layerTop));
+
+  for (let y = 0; y < maskHeight; y += 1) {
+    const targetY = localTop + y;
+
+    if (targetY < 0 || targetY >= layerHeight) {
+      continue;
+    }
+
+    for (let x = 0; x < maskWidth; x += 1) {
+      const targetX = localLeft + x;
+
+      if (targetX < 0 || targetX >= layerWidth) {
+        continue;
+      }
+
+      const sourceOffset = (y * maskWidth + x) * 4;
+      coverage[targetY * layerWidth + targetX] = maskChannelValue(imageData.data, sourceOffset);
+    }
+  }
+
+  if (
+    source.userMaskDensity !== undefined
+    || source.userMaskFeather !== undefined
+    || source.vectorMaskDensity !== undefined
+    || source.vectorMaskFeather !== undefined
+  ) {
+    addWarning(context.warnings, 'mask-properties-not-editable', 'Mask density and feather metadata are not represented by the editor mask model.', 'lossy', layer);
+  }
+
+  if (source.fromVectorData) {
+    addWarning(context.warnings, 'vector-mask-rasterized', 'A vector-derived PSD mask was imported as raster coverage.', 'lossy', layer);
+  }
+
+  return { data: coverage, height: layerHeight, width: layerWidth };
+}
+
+function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWarning[]): TextContent {
+  const text = source.text;
+
+  if (!text) {
+    throw new Error('Internal PSD text import invariant failed.');
+  }
+
+  const style = text.styleRuns?.[0]?.style ?? text.style ?? {};
+  const paragraph = text.paragraphStyleRuns?.[0]?.style ?? text.paragraphStyle;
+  const fontSize = finitePositive(style.fontSize, Math.max(12, Math.round(layer.size.h / 3)));
+  const fontName = safeFontName(style.font?.name);
+  const bold = style.fauxBold === true || /(?:bold|black|heavy|semibold|demibold)/i.test(fontName);
+  const italic = style.fauxItalic === true || /(?:italic|oblique)/i.test(fontName);
+  const transformX = finiteNumber(text.transform?.[4], source.left ?? 0);
+  const transformY = finiteNumber(text.transform?.[5], source.top ?? 0);
+  const x = finiteNumber(text.left, transformX) - layer.offset.x;
+  const y = finiteNumber(text.top, transformY) - layer.offset.y;
+  const align = importTextAlignment(paragraph?.justification);
+  const color = psdColorToHex(style.fillColor, warnings, layer);
+  const lineHeight = style.leading && style.leading > 0 ? style.leading / fontSize : 1.25;
+  const tracking = finiteNumber(style.tracking, 0);
+
+  if ((text.styleRuns?.length ?? 0) > 1 || (text.paragraphStyleRuns?.length ?? 0) > 1) {
+    addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop character or paragraph runs were reduced to the first editable style; the imported bitmap remains the visual reference.', 'lossy', layer);
+  }
+
+  if (text.orientation === 'vertical') {
+    addWarning(warnings, 'vertical-text-approximated', 'Vertical Photoshop text is editable as horizontal text; the imported bitmap remains the visual reference.', 'lossy', layer);
+  }
+
+  if (text.warp?.style && text.warp.style !== 'none') {
+    addWarning(warnings, 'warped-text-not-editable', 'Photoshop text warp metadata is not editable; the imported bitmap remains the visual reference.', 'lossy', layer);
+  }
+
+  addWarning(warnings, 'text-layout-approximated', 'Editable text uses one CSS font/style and approximate positioning; the PSD raster preview is preserved until the text is changed.', 'lossy', layer);
+
+  return {
+    align,
+    bold,
+    color,
+    content: text.text || '',
+    fontFamily: quoteFontFamily(fontName),
+    fontSize,
+    fontStretch: clamp(finiteNumber(style.horizontalScale, 100), 50, 200),
+    fontWeight: bold ? 700 : 400,
+    italic,
+    letterSpacing: tracking / 1000 * fontSize,
+    lineHeight: clamp(lineHeight, 0.5, 4),
+    x: clamp(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    y: clamp(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+  };
+}
+
+function noteUnsupportedLayerMetadata(
+  source: PsdLayer,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+  group: boolean,
+): void {
+  if (source.effects && source.effects.disabled !== true) {
+    addWarning(warnings, 'layer-effects-not-imported', 'Photoshop layer effects are not reconstructed and may differ from the PSD composite preview.', 'lossy', layer);
+  }
+
+  if (source.knockout) {
+    addWarning(warnings, 'knockout-not-imported', 'Photoshop knockout blending is not represented.', 'lossy', layer);
+  }
+
+  if (source.blendInteriorElements || source.blendClippendElements === false) {
+    addWarning(warnings, 'advanced-blending-not-imported', 'Photoshop advanced blending options are not represented.', 'lossy', layer);
+  }
+
+  if (group && source.artboard) {
+    addWarning(warnings, 'artboard-group-imported', 'A Photoshop artboard was imported as a regular group.', 'lossy', layer);
+  }
+}
+
+function importBlendMode(
+  value: PsdBlendMode | undefined,
+  group: boolean,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): BlendMode {
+  const source = value ?? (group ? 'pass through' : 'normal');
+  const mapped = PSD_TO_EDITOR_BLEND.get(source);
+
+  if (mapped) {
+    if (!group && mapped === 'pass-through') {
+      addWarning(warnings, 'invalid-pass-through-layer', 'Pass-through is only supported on groups; the raster layer was imported as Normal.', 'lossy', layer);
+      return 'normal';
+    }
+
+    return mapped;
+  }
+
+  if (source === 'darker color') {
+    addWarning(warnings, 'darker-color-approximated', 'Photoshop Darker Color was approximated with Darken.', 'lossy', layer);
+    return 'darken';
+  }
+
+  if (source === 'lighter color') {
+    addWarning(warnings, 'lighter-color-approximated', 'Photoshop Lighter Color was approximated with Lighten.', 'lossy', layer);
+    return 'lighten';
+  }
+
+  addWarning(warnings, 'unsupported-blend-mode', `Photoshop blend mode "${source}" was imported as Normal.`, 'lossy', layer);
+  return 'normal';
+}
+
+function exportBlendMode(layer: Layer, warnings: PhotoshopWarning[]): PsdBlendMode {
+  const direct = EDITOR_TO_PSD_BLEND.get(layer.blendMode);
+
+  if (direct) {
+    return direct;
+  }
+
+  if (layer.blendMode.startsWith('legacy-')) {
+    const modern = layer.blendMode.slice('legacy-'.length) as BlendMode;
+    const mapped = EDITOR_TO_PSD_BLEND.get(modern);
+
+    if (mapped) {
+      addWarning(warnings, 'legacy-blend-family-approximated', `Legacy blend mode "${layer.blendMode}" was exported as Photoshop ${mapped}.`, 'lossy', layer);
+      return mapped;
+    }
+  }
+
+  if (layer.blendMode === 'luminance') {
+    addWarning(warnings, 'luminance-blend-approximated', 'Linear Luminance was exported as Photoshop Luminosity.', 'lossy', layer);
+    return 'luminosity';
+  }
+
+  addWarning(warnings, 'unsupported-blend-mode-exported-normal', `Blend mode "${layer.blendMode}" has no faithful PSD equivalent and was exported as Normal.`, 'lossy', layer);
+  return 'normal';
+}
+
+function buildExportHierarchy(layers: readonly Layer[], warnings: PhotoshopWarning[]): Map<string | null, Layer[]> {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+  const children = new Map<string | null, Layer[]>([[null, []]]);
+
+  for (const layer of layers) {
+    let parentId = layer.parentId;
+
+    if (parentId) {
+      const parent = byId.get(parentId);
+      const seen = new Set<string>([layer.id]);
+      let cursor: Layer | undefined = parent;
+      let valid = Boolean(parent && parent.type === 'group');
+
+      while (valid && cursor?.parentId) {
+        if (seen.has(cursor.id)) {
+          valid = false;
+          break;
+        }
+
+        seen.add(cursor.id);
+        cursor = byId.get(cursor.parentId);
+        valid = Boolean(cursor && cursor.type === 'group');
+      }
+
+      if (!valid) {
+        addWarning(warnings, 'invalid-parent-exported-at-root', `Layer "${layer.name}" has a missing, non-group, or cyclic parent and was exported at the root.`, 'lossy', layer);
+        parentId = null;
+      }
+    }
+
+    const siblings = children.get(parentId) ?? [];
+    siblings.push(layer);
+    children.set(parentId, siblings);
+  }
+
+  return children;
+}
+
+function exportSiblings(parentId: string | null, context: ExportContext): PsdLayer[] {
+  const siblings = context.childrenByParent.get(parentId) ?? [];
+  const output: PsdLayer[] = [];
+
+  for (let index = siblings.length - 1; index >= 0; index -= 1) {
+    const layer = siblings[index];
+
+    if (!layer) {
+      continue;
+    }
+
+    if (layer.type === 'adjustment') {
+      addWarning(context.warnings, 'adjustment-layer-not-exported', `Adjustment layer "${layer.name}" is not representable in the common PSD subset and was omitted.`, 'lossy', layer);
+      continue;
+    }
+
+    const common: PsdLayer = {
+      blendMode: exportBlendMode(layer, context.warnings),
+      clipping: layer.clipToBelow,
+      hidden: !layer.visible,
+      id: context.numericIdByLayerId.get(layer.id),
+      layerColor: exportLayerColor(layer.colorLabel),
+      name: safeLayerName(layer.name, index + 1),
+      opacity: clamp01(layer.opacity),
+      protected: layer.locked ? { composite: true, position: true, transparency: false } : undefined,
+      transparencyProtected: layer.locked,
+    };
+
+    if (layer.type === 'group') {
+      output.push({
+        ...common,
+        children: exportSiblings(layer.id, context),
+        opened: !layer.collapsed,
+      });
+      context.exportedLayerIds.add(layer.id);
+      continue;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    const pixels = context.readLayerPixels(layer);
+
+    if (!pixels) {
+      throw new Error(`Unable to read pixels for PSD layer "${layer.name}".`);
+    }
+
+    const imageData = exportPixelData(pixels, sourceSize.w, sourceSize.h, `PSD layer "${layer.name}"`);
+    const left = exportedCoordinate(layer.offset.x, 'left', context.warnings, layer);
+    const top = exportedCoordinate(layer.offset.y, 'top', context.warnings, layer);
+    const exported: PsdLayer = { ...common, imageData, left, top };
+
+    if (layer.hasMask) {
+      const maskPixels = context.readMaskPixels?.(layer) ?? null;
+
+      if (maskPixels) {
+        const maskData = exportPixelData(maskPixels, maskPixels.width, maskPixels.height, `PSD mask "${layer.name}"`);
+        exported.mask = {
+          defaultColor: 255,
+          disabled: !layer.maskEnabled,
+          fromVectorData: false,
+          imageData: maskData,
+          left,
+          positionRelativeToLayer: false,
+          top,
+        };
+      } else {
+        addWarning(context.warnings, 'mask-pixels-not-exported', 'The layer declares a mask, but no readable mask pixels were supplied; the mask was omitted.', 'lossy', layer);
+      }
+    }
+
+    if (layer.text) {
+      addWarning(context.warnings, 'text-rasterized-on-export', 'Editable editor text is exported only through its raster source; PSD text metadata is intentionally omitted.', 'lossy', layer);
+    }
+
+    if (layer.effects.some((effect) => effect.enabled)) {
+      addWarning(context.warnings, 'adjustments-not-exported', 'Non-destructive editor effects are not written as Photoshop adjustments.', 'lossy', layer);
+    }
+
+    if (layer.styles.some((style) => style.enabled)) {
+      addWarning(context.warnings, 'layer-styles-not-exported', 'Editor layer styles are not written as Photoshop layer effects.', 'lossy', layer);
+    }
+
+    if (
+      Math.abs(layer.rotation) > 1e-6
+      || Math.abs(layer.size.w - sourceSize.w) > 1e-6
+      || Math.abs(layer.size.h - sourceSize.h) > 1e-6
+    ) {
+      addWarning(context.warnings, 'display-transform-not-exported', 'Non-destructive scale or rotation has no common raster-layer PSD representation; source pixels and position were exported without that transform.', 'lossy', layer);
+    }
+
+    output.push(exported);
+    context.exportedLayerIds.add(layer.id);
+  }
+
+  return output;
+}
+
+function exportPixelData(
+  pixels: ReadbackPixels,
+  expectedWidth: number,
+  expectedHeight: number,
+  label: string,
+): PsdPixelData {
+  const width = validateProjectDimension(pixels.width, `${label} width`);
+  const height = validateProjectDimension(pixels.height, `${label} height`);
+
+  if (width !== expectedWidth || height !== expectedHeight) {
+    throw new Error(`${label} is ${width.toString()}x${height.toString()}, expected ${expectedWidth.toString()}x${expectedHeight.toString()}.`);
+  }
+
+  const expectedBytes = checkedRgba8BufferByteLength(width, height, label);
+
+  if (pixels.data.byteLength !== expectedBytes) {
+    throw new Error(`${label} pixel buffer size does not match its dimensions.`);
+  }
+
+  return { data: pixels.data, height, width };
+}
+
+function activeImportedLayerId(psd: Psd, layers: readonly Layer[], idMap: Map<number, string>): string | null {
+  for (const id of psd.imageResources?.layerSelectionIds ?? []) {
+    const mapped = idMap.get(id);
+
+    if (mapped) {
+      return mapped;
+    }
+  }
+
+  return [...layers].reverse().find((layer) => layer.type === 'raster')?.id
+    ?? layers[layers.length - 1]?.id
+    ?? null;
+}
+
+function readResolution(psd: Psd, warnings: PhotoshopWarning[]): number {
+  const info = psd.imageResources?.resolutionInfo;
+
+  if (!info) {
+    return 72;
+  }
+
+  const horizontal = resolutionToPpi(info.horizontalResolution, info.horizontalResolutionUnit);
+  const vertical = resolutionToPpi(info.verticalResolution, info.verticalResolutionUnit);
+
+  if (!Number.isFinite(horizontal) || horizontal <= 0 || !Number.isFinite(vertical) || vertical <= 0) {
+    addWarning(warnings, 'invalid-resolution', 'Invalid PSD resolution metadata was replaced with 72 ppi.', 'compatibility');
+    return 72;
+  }
+
+  if (Math.abs(horizontal - vertical) > 0.01) {
+    addWarning(warnings, 'non-square-resolution', `PSD uses ${formatNumber(horizontal)} x ${formatNumber(vertical)} ppi; the editor uses ${formatNumber(horizontal)} ppi for both axes.`, 'lossy');
+  }
+
+  return clamp(horizontal, 1, 12000);
+}
+
+function readGuides(psd: Psd, width: number, height: number, warnings: PhotoshopWarning[]): Guide[] {
+  const info = psd.imageResources?.gridAndGuidesInformation;
+  const output: Guide[] = [];
+
+  for (const [index, guide] of (info?.guides ?? []).entries()) {
+    const max = guide.direction === 'vertical' ? width : height;
+
+    if (!Number.isFinite(guide.location) || guide.location < 0 || guide.location > max) {
+      addWarning(warnings, 'guide-outside-canvas', `PSD guide ${index.toString()} is outside the canvas and was omitted.`, 'compatibility');
+      continue;
+    }
+
+    output.push({ id: `psd-guide-${(index + 1).toString()}`, orientation: guide.direction, position: guide.location });
+  }
+
+  if (info?.grid) {
+    addWarning(warnings, 'grid-settings-not-imported', 'Photoshop grid spacing is not represented by the document model.', 'lossy');
+  }
+
+  return output;
+}
+
+function importedLayerBounds(
+  source: PsdLayer,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): { height: number; width: number } {
+  const left = importedCoordinate(source.left, 0, 'left', warnings, layer);
+  const top = importedCoordinate(source.top, 0, 'top', warnings, layer);
+  const right = importedCoordinate(source.right, left, 'right', warnings, layer);
+  const bottom = importedCoordinate(source.bottom, top, 'bottom', warnings, layer);
+  const width = right > left ? right - left : 1;
+  const height = bottom > top ? bottom - top : 1;
+  return { height: Math.max(1, Math.round(height)), width: Math.max(1, Math.round(width)) };
+}
+
+function importLocked(
+  source: PsdLayer,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): boolean {
+  const states = [
+    source.transparencyProtected === true,
+    source.protected?.transparency === true,
+    source.protected?.composite === true,
+    source.protected?.position === true,
+  ];
+  const locked = states.some(Boolean);
+
+  if (locked && !states.every(Boolean)) {
+    addWarning(warnings, 'partial-lock-collapsed', 'Granular Photoshop lock states were collapsed into the editor all-or-nothing layer lock.', 'lossy', layer);
+  }
+
+  return locked;
+}
+
+function clampOpacity(
+  value: number | undefined,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): number {
+  if (value === undefined) {
+    return 1;
+  }
+
+  if (!Number.isFinite(value)) {
+    addWarning(warnings, 'invalid-opacity', 'Invalid PSD opacity was replaced with 100%.', 'compatibility', layer);
+    return 1;
+  }
+
+  const clamped = clamp01(value);
+
+  if (clamped !== value) {
+    addWarning(warnings, 'opacity-clamped', 'Out-of-range PSD opacity was clamped to 0-100%.', 'compatibility', layer);
+  }
+
+  return clamped;
+}
+
+function importedCoordinate(
+  value: number | undefined,
+  fallback: number,
+  label: string,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): number {
+  if (value === undefined) {
+    return fallback;
+  }
+
+  if (!Number.isFinite(value)) {
+    addWarning(warnings, 'invalid-layer-coordinate', `Invalid PSD ${label} coordinate was replaced with ${fallback.toString()}.`, 'compatibility', layer);
+    return fallback;
+  }
+
+  const rounded = Math.round(value);
+  const bounded = clamp(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+
+  if (bounded !== rounded) {
+    addWarning(warnings, 'layer-coordinate-clamped', `PSD ${label} coordinate was clamped to the safe layer range.`, 'compatibility', layer);
+  }
+
+  return bounded;
+}
+
+function exportedCoordinate(
+  value: number,
+  label: string,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): number {
+  if (!Number.isFinite(value)) {
+    addWarning(warnings, 'invalid-layer-coordinate-exported-zero', `Invalid ${label} coordinate was exported as 0.`, 'lossy', layer);
+    return 0;
+  }
+
+  const rounded = Math.round(value);
+
+  if (rounded !== value) {
+    addWarning(warnings, 'fractional-position-rounded', `Fractional ${label} position was rounded to ${rounded.toString()}px for PSD.`, 'lossy', layer);
+  }
+
+  return clamp(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+}
+
+function importLayerColor(value: PsdLayer['layerColor']): LayerColorLabel {
+  return value === 'violet' ? 'purple' : value ?? 'none';
+}
+
+function exportLayerColor(value: LayerColorLabel): PsdLayer['layerColor'] {
+  return value === 'purple' ? 'violet' : value;
+}
+
+function photoshopSpecialLayerKind(layer: PsdLayer): 'adjustment' | 'smart-object' | 'vector' | null {
+  if (layer.adjustment) {
+    return 'adjustment';
+  }
+
+  if (layer.placedLayer) {
+    return 'smart-object';
+  }
+
+  if (layer.vectorMask || layer.vectorFill) {
+    return 'vector';
+  }
+
+  return null;
+}
+
+function importTextAlignment(value: string | undefined): TextContent['align'] {
+  if (value === 'right' || value === 'justify-right') {
+    return 'right';
+  }
+
+  if (value === 'center' || value === 'justify-center') {
+    return 'center';
+  }
+
+  return 'left';
+}
+
+function psdColorToHex(
+  color: PsdColor | undefined,
+  warnings: PhotoshopWarning[],
+  layer: Pick<Layer, 'id' | 'name'>,
+): string {
+  if (!color) {
+    return '#ffffff';
+  }
+
+  if ('r' in color) {
+    return rgbHex(color.r, color.g, color.b);
+  }
+
+  if ('fr' in color) {
+    return rgbHex(color.fr * 255, color.fg * 255, color.fb * 255);
+  }
+
+  if ('k' in color) {
+    return rgbHex(color.k, color.k, color.k);
+  }
+
+  addWarning(warnings, 'text-color-approximated', 'The Photoshop text color space is not directly representable and was replaced with white.', 'lossy', layer);
+  return '#ffffff';
+}
+
+function rgbHex(r: number, g: number, b: number): string {
+  return '#' + [r, g, b]
+    .map((value) => Math.round(clamp(value, 0, 255)).toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function maskChannelValue(data: PsdPixelData['data'], offset: number): number {
+  const value = data[offset] ?? 0;
+
+  if (data instanceof Uint16Array) {
+    return value / 65535;
+  }
+
+  if (data instanceof Float32Array) {
+    return clamp01(value);
+  }
+
+  return value / 255;
+}
+
+function reserveDecodedBytes(context: ImportContext, bytes: number, label: string): void {
+  if (!Number.isSafeInteger(bytes) || bytes < 0 || context.outputBytes + bytes > context.maxDecodedBytes) {
+    throw new Error(`${label} would exceed the ${formatMegabytes(context.maxDecodedBytes)} decoded-memory limit.`);
+  }
+
+  context.outputBytes += bytes;
+}
+
+function nextImportedId(context: ImportContext, kind: string): string {
+  const id = `psd-${kind}-${context.nextLayerId.toString()}`;
+  context.nextLayerId += 1;
+  return id;
+}
+
+function safeLayerName(value: string | undefined, fallbackIndex: number): string {
+  const cleaned = (value ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim()
+    .slice(0, 255);
+  return cleaned || `Layer ${fallbackIndex.toString()}`;
+}
+
+function sanitizeBaseName(value: string): string {
+  const lastSegment = value.replace(/\\/g, '/').split('/').pop() ?? '';
+  const cleaned = lastSegment
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[^\p{L}\p{N}._ -]/gu, '_')
+    .trim()
+    .slice(0, 160);
+  return cleaned || 'Untitled';
+}
+
+function safeFontName(value: string | undefined): string {
+  const cleaned = (value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160);
+  return cleaned || 'Arial';
+}
+
+function quoteFontFamily(value: string): string {
+  return /[\s,]/.test(value) ? `"${value.replace(/"/g, '\\"')}", sans-serif` : `${value}, sans-serif`;
+}
+
+function readPsdBitDepth(source: PsdPixelData): number {
+  return source.data instanceof Uint16Array ? 16 : source.data instanceof Float32Array ? 32 : 8;
+}
+
+function pixelBitDepth(source: PsdPixelData, _layer: PsdLayer): number {
+  return readPsdBitDepth(source);
+}
+
+function finiteByte(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? clamp(Math.round(value), 0, 255) : fallback;
+}
+
+function finiteNumber(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function finitePositive(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function finiteDpi(value: number): number {
+  return Number.isFinite(value) && value > 0 ? clamp(value, 1, 12000) : 72;
+}
+
+function resolutionToPpi(value: number, unit: 'PPI' | 'PPCM'): number {
+  return unit === 'PPCM' ? value * 2.54 : value;
+}
+
+function positiveLimit(value: number | undefined, fallback: number, label: string): number {
+  const limit = value ?? fallback;
+
+  if (!Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error(`${label} must be a positive safe integer.`);
+  }
+
+  return limit;
+}
+
+function photoshopColorModeName(value: number): string {
+  const names: Record<number, string> = {
+    0: 'Bitmap',
+    1: 'Grayscale',
+    2: 'Indexed',
+    3: 'RGB',
+    4: 'CMYK',
+    7: 'Multichannel',
+    8: 'Duotone',
+    9: 'Lab',
+  };
+  return names[value] ?? value.toString();
+}
+
+function addWarning(
+  warnings: PhotoshopWarning[],
+  code: string,
+  message: string,
+  severity: PhotoshopWarningSeverity,
+  layer?: Pick<Layer, 'id' | 'name'>,
+): void {
+  if (warnings.some((warning) => warning.code === code && warning.layerId === layer?.id)) {
+    return;
+  }
+
+  warnings.push({
+    code,
+    layerId: layer?.id,
+    layerName: layer?.name,
+    message,
+    severity,
+  });
+}
+
+function fidelityFromWarnings(warnings: readonly PhotoshopWarning[]): PhotoshopFidelity {
+  return warnings.some((warning) => warning.severity === 'lossy') ? 'lossy' : 'full';
+}
+
+function clamp01(value: number): number {
+  return clamp(value, 0, 1);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function formatMegabytes(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)}MB`;
+}
+
+function formatNumber(value: number): string {
+  return Number(value.toFixed(2)).toString();
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}

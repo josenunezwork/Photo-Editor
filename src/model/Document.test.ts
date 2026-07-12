@@ -84,6 +84,20 @@ describe('createDocument', () => {
       createDocument({ name: 'x', width: 1, height: 1, layers: [a, b], activeLayerId: null }).activeLayerId,
     ).toBeNull();
   });
+
+  it('migrates legacy raster layers that predate canonical source dimensions', () => {
+    const current = createRasterLayer({ id: 'legacy', name: 'Legacy', width: 640, height: 360 });
+    const { sourceSize: _sourceSize, ...legacy } = current;
+    const doc = createDocument({
+      name: 'Legacy project',
+      width: 640,
+      height: 360,
+      layers: [legacy as Layer],
+    });
+
+    expect(doc.layers[0]?.size).toEqual({ w: 640, h: 360 });
+    expect(doc.layers[0]?.sourceSize).toEqual({ w: 640, h: 360 });
+  });
 });
 
 describe('createBlankDocument', () => {

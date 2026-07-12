@@ -1,11 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { createSelectionFromMask } from '@/model/Selection';
 
 import {
   clearRecoverySession,
+  isTiledRecoverySession,
   loadRecoverySession,
+  loadRecoverySessions,
+  loadTiledRecoveryPixels,
   recoveryAgeLabel,
   recoverySummary,
   saveRecoverySession,
+  saveTiledRecoverySession,
 } from './sessionRecovery';
 
 describe('recoverySummary', () => {
@@ -52,5 +61,244 @@ describe('IndexedDB guards (no IDB in node test env)', () => {
     await expect(saveRecoverySession(new Uint8Array([1, 2, 3]), { name: 'x', width: 1, height: 1, layerCount: 1, savedAt: 0 })).resolves.toBeUndefined();
     await expect(loadRecoverySession()).resolves.toBeNull();
     await expect(clearRecoverySession()).resolves.toBeUndefined();
+  });
+});
+
+describe('IndexedDB recovery persistence', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('persists, loads, and clears a binary recovery session', async () => {
+    const archive = new Uint8Array([0x50, 0x4b, 3, 4, 9, 8, 7]);
+    const meta = { name: 'Recovered poster', width: 1600, height: 1000, layerCount: 7, savedAt: 1234 };
+
+    await saveRecoverySession(archive, meta);
+
+    const stored = await loadRecoverySession();
+    expect(stored).toEqual({ ...meta, archive });
+    expect(stored && !isTiledRecoverySession(stored) ? stored.archive : null).not.toBe(archive);
+
+    await clearRecoverySession();
+    await expect(loadRecoverySession()).resolves.toBeNull();
+  });
+
+  it('serializes rapid saves so the most recent invocation wins', async () => {
+    const first = saveRecoverySession(new Uint8Array([1]), {
+      name: 'first',
+      width: 1,
+      height: 1,
+      layerCount: 1,
+      savedAt: 1,
+    });
+    const second = saveRecoverySession(new Uint8Array([2]), {
+      name: 'second',
+      width: 2,
+      height: 2,
+      layerCount: 2,
+      savedAt: 2,
+    });
+
+    await Promise.all([first, second]);
+
+    await expect(loadRecoverySession()).resolves.toEqual({
+      archive: new Uint8Array([2]),
+      name: 'second',
+      width: 2,
+      height: 2,
+      layerCount: 2,
+      savedAt: 2,
+    });
+  });
+
+  it('orders a clear after an in-flight save', async () => {
+    const save = saveRecoverySession(new Uint8Array([1, 2, 3]), {
+      name: 'stale',
+      width: 10,
+      height: 10,
+      layerCount: 1,
+      savedAt: 1,
+    });
+    const clear = clearRecoverySession();
+
+    await Promise.all([save, clear]);
+
+    await expect(loadRecoverySession()).resolves.toBeNull();
+  });
+
+  it('keeps independent dirty-tab records and clears only the saved tab', async () => {
+    const meta = { width: 10, height: 10, layerCount: 1, savedAt: 1 };
+    await saveRecoverySession(new Uint8Array([1]), { ...meta, name: 'First' }, 'tab-first');
+    await saveRecoverySession(new Uint8Array([2]), { ...meta, name: 'Second', savedAt: 2 }, 'tab-second');
+
+    await expect(loadRecoverySessions()).resolves.toEqual([
+      expect.objectContaining({ tabId: 'tab-second', name: 'Second', archive: new Uint8Array([2]) }),
+      expect.objectContaining({ tabId: 'tab-first', name: 'First', archive: new Uint8Array([1]) }),
+    ]);
+
+    await clearRecoverySession('tab-first');
+    await expect(loadRecoverySession('tab-first')).resolves.toBeNull();
+    await expect(loadRecoverySession('tab-second')).resolves.toEqual(
+      expect.objectContaining({ tabId: 'tab-second', name: 'Second' }),
+    );
+  });
+
+  it('stores structured metadata with tiled source, mask, and selection pixels', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2, hasMask: true });
+    const source = new Uint8Array([
+      255, 0, 0, 255, 0, 255, 0, 255,
+      0, 0, 255, 255, 255, 255, 255, 128,
+    ]);
+    const mask = new Uint8Array([
+      255, 255, 255, 255, 128, 128, 128, 255,
+      64, 64, 64, 255, 0, 0, 0, 255,
+    ]);
+    const selection = createSelectionFromMask(2, 2, new Float32Array([1, 0.5, 0.25, 0]), 3);
+    const document = {
+      ...createDocument({ name: 'Tile recovery', width: 2, height: 2, layers: [layer], activeLayerId: layer.id }),
+      selection,
+    };
+    const readLayerPixels = vi.fn(() => ({ width: 2, height: 2, data: source }));
+    const readMaskPixels = vi.fn(() => ({ width: 2, height: 2, data: mask }));
+
+    await expect(saveTiledRecoverySession({
+      document,
+      readLayerPixels,
+      readMaskPixels,
+      tabId: 'tab-tiled',
+      viewport: { zoom: 1.5, panX: 12, panY: -4 },
+    })).resolves.toMatchObject({ status: 'saved', writtenTiles: 3 });
+
+    const stored = await loadRecoverySession('tab-tiled');
+    expect(stored && isTiledRecoverySession(stored) ? stored : null).toMatchObject({
+      kind: 'tiled-v2',
+      name: 'Tile recovery',
+      tabId: 'tab-tiled',
+      viewport: { zoom: 1.5, panX: 12, panY: -4 },
+      document: { selection: { width: 2, height: 2, feather: 3 } },
+    });
+
+    if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
+    const sourceReference = stored.layerResources[0]?.source;
+    const maskReference = stored.layerResources[0]?.mask;
+    expect(sourceReference ? (await loadTiledRecoveryPixels(stored, sourceReference))?.data : null).toEqual(source);
+    expect(maskReference ? (await loadTiledRecoveryPixels(stored, maskReference))?.data : null).toEqual(mask);
+    const selectionPixels = stored.selectionResource
+      ? await loadTiledRecoveryPixels(stored, stored.selectionResource)
+      : null;
+    expect(Array.from(selectionPixels?.data.filter((_, index) => index % 4 === 0) ?? [])).toEqual([255, 128, 64, 0]);
+  });
+
+  it('skips GPU readback for an unchanged document revision and fingerprints unchanged tiles after a new revision', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 2, height: 2 });
+    const document = createDocument({ name: 'Checkpoint', width: 2, height: 2, layers: [layer] });
+    const pixels = new Uint8Array(16).fill(42);
+    const readLayerPixels = vi.fn(() => ({ width: 2, height: 2, data: pixels }));
+    const options = {
+      document,
+      readLayerPixels,
+      readMaskPixels: vi.fn(() => null),
+      tabId: 'tab-checkpoint',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    };
+
+    await expect(saveTiledRecoverySession(options)).resolves.toMatchObject({ status: 'saved', writtenTiles: 1 });
+    readLayerPixels.mockClear();
+    await expect(saveTiledRecoverySession(options)).resolves.toMatchObject({ status: 'unchanged', writtenTiles: 0 });
+    expect(readLayerPixels).not.toHaveBeenCalled();
+
+    await expect(saveTiledRecoverySession({ ...options, document: { ...document, revision: document.revision + 1 } })).resolves.toMatchObject({
+      status: 'saved',
+      unchangedTiles: 1,
+      writtenTiles: 0,
+    });
+  });
+
+  it('updates a divergent undo branch whose document revision collides with the previous checkpoint', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+    const base = createDocument({ name: 'Branches', width: 1, height: 1, layers: [layer] });
+    const firstBranch = { ...base, revision: 7 };
+    const divergentBranch = { ...base, name: 'Divergent branch', revision: 7 };
+    let pixels = new Uint8Array([10, 20, 30, 255]);
+    const options = {
+      document: firstBranch,
+      readLayerPixels: () => ({ width: 1, height: 1, data: pixels }),
+      readMaskPixels: () => null,
+      tabId: 'tab-divergent',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    };
+    await expect(saveTiledRecoverySession(options)).resolves.toMatchObject({ status: 'saved', writtenTiles: 1 });
+
+    pixels = new Uint8Array([200, 100, 50, 255]);
+    await expect(saveTiledRecoverySession({ ...options, document: divergentBranch })).resolves.toMatchObject({
+      status: 'saved',
+      writtenTiles: 1,
+    });
+    const stored = await loadRecoverySession('tab-divergent');
+    expect(stored && isTiledRecoverySession(stored) ? stored.document.name : null).toBe('Divergent branch');
+
+    if (!stored || !isTiledRecoverySession(stored)) throw new Error('Expected tiled recovery session.');
+    const sourceReference = stored.layerResources[0]?.source;
+    expect(sourceReference ? (await loadTiledRecoveryPixels(stored, sourceReference))?.data : null).toEqual(pixels);
+  });
+
+  it('abandons a superseded document object before reading live GPU pixels', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+    const document = createDocument({ name: 'Superseded', width: 1, height: 1, layers: [layer] });
+    const readLayerPixels = vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) }));
+
+    await expect(saveTiledRecoverySession({
+      document,
+      isCurrent: () => false,
+      readLayerPixels,
+      readMaskPixels: () => null,
+      tabId: 'tab-superseded',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    })).resolves.toMatchObject({ status: 'superseded' });
+    expect(readLayerPixels).not.toHaveBeenCalled();
+    await expect(loadRecoverySession('tab-superseded')).resolves.toBeNull();
+  });
+
+  it('rejects an oversized recovery before reading GPU pixels', async () => {
+    const layer = createRasterLayer({ name: 'Huge', width: 9000, height: 9000 });
+    const document = createDocument({ name: 'Too large', width: 9000, height: 9000, layers: [layer] });
+    const readLayerPixels = vi.fn(() => null);
+
+    await expect(saveTiledRecoverySession({
+      document,
+      readLayerPixels,
+      readMaskPixels: () => null,
+      tabId: 'tab-huge',
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    })).resolves.toMatchObject({ status: 'limit' });
+    expect(readLayerPixels).not.toHaveBeenCalled();
+  });
+
+  it('clears only the requested tiled tab and its tile document', async () => {
+    const layer = createRasterLayer({ name: 'Pixels', width: 1, height: 1 });
+    const document = createDocument({ name: 'One', width: 1, height: 1, layers: [layer] });
+    const save = (tabId: string) => saveTiledRecoverySession({
+      document: { ...document, id: `doc-${tabId}`, name: tabId },
+      readLayerPixels: () => ({ width: 1, height: 1, data: new Uint8Array([1, 2, 3, 255]) }),
+      readMaskPixels: () => null,
+      tabId,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    await save('tab-one');
+    await save('tab-two');
+    const first = await loadRecoverySession('tab-one');
+
+    if (!first || !isTiledRecoverySession(first) || !first.layerResources[0]?.source) {
+      throw new Error('Expected first tiled session.');
+    }
+
+    await clearRecoverySession('tab-one');
+    await expect(loadRecoverySession('tab-one')).resolves.toBeNull();
+    await expect(loadTiledRecoveryPixels(first, first.layerResources[0].source)).resolves.toBeNull();
+    await expect(loadRecoverySession('tab-two')).resolves.toMatchObject({ kind: 'tiled-v2', tabId: 'tab-two' });
   });
 });

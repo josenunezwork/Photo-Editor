@@ -73,6 +73,19 @@ describe('estimateDocumentMemoryBytes', () => {
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(10 * 20 * RGBA16F_BYTES_PER_PIXEL);
   });
 
+  it('estimates raster and mask memory from source pixels rather than display scale', () => {
+    const layer = createRasterLayer({
+      name: 'Non-destructive scale',
+      width: 20,
+      height: 10,
+      sourceSize: { w: 80, h: 40 },
+      hasMask: true,
+    });
+    const expected = 80 * 40 * (RGBA16F_BYTES_PER_PIXEL + MASK_BYTES_PER_PIXEL);
+
+    expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(expected);
+  });
+
   it('sums multiple raster layers of differing sizes', () => {
     const a = createRasterLayer({ name: 'A', width: 4, height: 4 });
     const b = createRasterLayer({ name: 'B', width: 8, height: 2 });

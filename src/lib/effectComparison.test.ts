@@ -142,7 +142,7 @@ describe('effectComparisonSummary', () => {
     expect(summary.affectedLayerCount).toBe(1);
   });
 
-  it('counts styles only where the compositor can currently render them', () => {
+  it('counts styles on offset, rotated, and partial raster layers after document alignment', () => {
     const eligible = createRasterLayer({ id: 'eligible', name: 'Eligible', width: 100, height: 80 });
     eligible.styles = [createLayerStyle('outer-glow')];
     const offset = createRasterLayer({ id: 'offset', name: 'Offset', width: 100, height: 80, offset: { x: 1, y: 0 } });
@@ -157,8 +157,8 @@ describe('effectComparisonSummary', () => {
     expect(effectComparisonSummary(documentWith([eligible, offset, rotated, partial, group]))).toMatchObject({
       available: true,
       effectCount: 0,
-      styleCount: 1,
-      totalCount: 1,
+      styleCount: 4,
+      totalCount: 4,
     });
   });
 

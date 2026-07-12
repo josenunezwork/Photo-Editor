@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createGradientPixels, type GradientLine, type GradientOptions } from './gradient';
+import { createGradientPixels, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops, GRADIENT_PRESETS, type GradientLine, type GradientOptions } from './gradient';
 import { srgbToLinearChannel } from '@/lib/color';
 import { createSelectionFromMask } from '@/model/Selection';
 
@@ -128,6 +128,58 @@ describe('createGradientPixels — blend space', () => {
     // x=width-1 projects past the end -> clamped to white in both spaces.
     expect(pixelAt(perceptual, width, width - 1, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 });
     expect(pixelAt(linear, width, width - 1, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 });
+  });
+});
+
+describe('multi-stop gradients', () => {
+  it('normalizes, clamps, and sorts custom stops without mutating the source', () => {
+    const source = [
+      { id: 'late', offset: 1.4, color: '#ffffff', opacity: 2 },
+      { id: 'early', offset: -0.2, color: '#000000', opacity: -1 },
+      { id: 'middle', offset: 0.4, color: '#ff0000', opacity: 0.5 },
+    ];
+    const normalized = normalizeGradientStops(source);
+
+    expect(normalized.map((stop) => stop.id)).toEqual(['early', 'middle', 'late']);
+    expect(normalized.map((stop) => stop.offset)).toEqual([0, 0.4, 1]);
+    expect(normalized.map((stop) => stop.opacity)).toEqual([0, 0.5, 1]);
+    expect(source[0]?.offset).toBe(1.4);
+  });
+
+  it('samples the segment surrounding the requested position', () => {
+    const sampled = sampleGradientStops([
+      { id: 'black', offset: 0, color: '#000000', opacity: 1 },
+      { id: 'red', offset: 0.5, color: '#ff0000', opacity: 0.5 },
+      { id: 'white', offset: 1, color: '#ffffff', opacity: 0 },
+    ], 0.5, 'linear');
+
+    expect(sampled).toEqual({ r: 1, g: 0, b: 0, a: 0.5 });
+  });
+
+  it('renders custom stop opacity into the pixel alpha', () => {
+    const line: GradientLine = { start: { x: 0, y: 0 }, end: { x: 1, y: 0 } };
+    const pixels = createGradientPixels(1, 1, NO_OFFSET, line, BLACK, WHITE, baseOptions({
+      colorMode: 'custom',
+      stops: [
+        { id: 'start', offset: 0, color: '#ff0000', opacity: 1 },
+        { id: 'middle', offset: 0.5, color: '#00ff00', opacity: 0.25 },
+        { id: 'end', offset: 1, color: '#0000ff', opacity: 0 },
+      ],
+    }), null);
+
+    expect(pixelAt(pixels, 1, 0, 0).a).toBe(Math.round(0.25 * 255));
+  });
+
+  it('instantiates built-in presets with stable independent stop objects', () => {
+    const preset = GRADIENT_PRESETS[0];
+    expect(preset).toBeDefined();
+
+    const first = instantiateGradientPreset(preset!);
+    const second = instantiateGradientPreset(preset!);
+    first[0]!.color = '#000000';
+
+    expect(first).toHaveLength(3);
+    expect(second[0]?.color).not.toBe(first[0]?.color);
   });
 });
 
@@ -329,5 +381,30 @@ describe('createGradientPixels — degenerate / edge inputs', () => {
     for (let x = 0; x < width; x += 1) {
       expect(pixelAt(dithered, width, x, 0).a).toBe(255);
     }
+  });
+});
+
+describe('non-destructively scaled layer gradient geometry', () => {
+  it('samples the document selection through a distinct source/display scale', () => {
+    const selection = createSelectionFromMask(4, 1, new Float32Array([0, 0, 0, 1]));
+    const pixels = createGradientPixels(
+      2,
+      1,
+      NO_OFFSET,
+      { start: { x: 0, y: 0 }, end: { x: 2, y: 0 } },
+      WHITE,
+      WHITE,
+      baseOptions(),
+      selection,
+      {
+        offset: NO_OFFSET,
+        rotation: 0,
+        size: { w: 4, h: 1 },
+        sourceSize: { w: 2, h: 1 },
+      },
+    );
+
+    expect(pixelAt(pixels, 2, 0, 0).a).toBe(0);
+    expect(pixelAt(pixels, 2, 1, 0).a).toBe(255);
   });
 });

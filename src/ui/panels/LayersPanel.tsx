@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  CornerDownRight,
   Eye,
   EyeOff,
   Folder,
@@ -60,7 +61,8 @@ import {
   type Document,
   type LayerColorFilter,
 } from '@/model/Document';
-import type { Layer, LayerColorLabel } from '@/model/Layer';
+import type { AdjustmentScope, Layer, LayerColorLabel } from '@/model/Layer';
+import { canLayerClipToBelow, clippingBaseForLayer } from '@/model/LayerClipping';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/textCss';
 import type { BlendMode } from '@/model/types';
 import { useEditorStore, type LayerAnchor, type LayerDropPosition } from '@/state/editorStore';
@@ -172,7 +174,12 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
       : undefined;
   const selectionLayerAnchorDisabledReason = !hasSelection
     ? 'Make a selection first'
-    : layerAnchorDisabledReason;
+      : layerAnchorDisabledReason;
+  const canClip = canLayerClipToBelow(document.layers, layer.id);
+  const parentIsGroup = Boolean(
+    layer.parentId
+    && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
+  );
 
   return [
     { label: 'Rename', action: 'rename' },
@@ -195,6 +202,32 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
     { label: layer.visible ? 'Hide' : 'Show', action: 'visibility' },
     { label: 'Show only this layer', action: 'solo' },
     { label: 'Show all layers', action: 'show-all' },
+    { label: '-' },
+    ...(layer.type === 'adjustment' ? [
+      {
+        action: 'adjustment-scope-backdrop',
+        disabled: layer.adjustmentScope === 'backdrop',
+        disabledReason: layer.adjustmentScope === 'backdrop' ? 'Current scope' : undefined,
+        label: (layer.adjustmentScope === 'backdrop' ? '✓ ' : '') + 'Scope: Backdrop',
+      },
+      {
+        action: 'adjustment-scope-group',
+        disabled: !parentIsGroup || layer.adjustmentScope === 'group',
+        disabledReason: !parentIsGroup ? 'Move into a group first' : layer.adjustmentScope === 'group' ? 'Current scope' : undefined,
+        label: (layer.adjustmentScope === 'group' ? '✓ ' : '') + 'Scope: Parent Group',
+      },
+      {
+        action: 'adjustment-scope-clipping-base',
+        disabled: !canClip || layer.adjustmentScope === 'clipping-base',
+        disabledReason: !canClip ? 'Needs a raster or group below' : layer.adjustmentScope === 'clipping-base' ? 'Current scope' : undefined,
+        label: (layer.adjustmentScope === 'clipping-base' ? '✓ ' : '') + 'Scope: Clipping Base',
+      },
+    ] : [{
+      action: 'clipping-toggle',
+      disabled: !layer.clipToBelow && !canClip,
+      disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
+      label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+    }]),
     { label: '-' },
     { label: 'Group layer', action: 'group' },
     {
@@ -617,6 +650,8 @@ export function LayersPanel() {
   const previewLayerOpacity = useEditorStore((state) => state.previewLayerOpacity);
   const commitLayerOpacityChange = useEditorStore((state) => state.commitLayerOpacityChange);
   const setLayerBlendMode = useEditorStore((state) => state.setLayerBlendMode);
+  const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
+  const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const toggleGroupCollapsed = useEditorStore((state) => state.toggleGroupCollapsed);
   const setAllGroupsCollapsed = useEditorStore((state) => state.setAllGroupsCollapsed);
   const addLayerMask = useEditorStore((state) => state.addLayerMask);
@@ -655,6 +690,29 @@ export function LayersPanel() {
     () => blendModeOptionGroupsForLayerType(activeLayer?.type ?? null),
     [activeLayer?.type],
   );
+  const adjustmentScopeOptions = useMemo(() => {
+    if (!document || activeLayer?.type !== 'adjustment') {
+      return [];
+    }
+
+    const options: Array<{ label: string; value: AdjustmentScope }> = [
+      { label: 'Backdrop below', value: 'backdrop' },
+    ];
+    const parentIsGroup = Boolean(
+      activeLayer.parentId
+      && document.layers.some((layer) => layer.id === activeLayer.parentId && layer.type === 'group'),
+    );
+
+    if (parentIsGroup) {
+      options.push({ label: 'Parent group only', value: 'group' });
+    }
+
+    if (canLayerClipToBelow(document.layers, activeLayer.id)) {
+      options.push({ label: 'Clipping base', value: 'clipping-base' });
+    }
+
+    return options;
+  }, [activeLayer, document]);
   const hasSelection = Boolean(document?.selection?.bounds);
   const layerSearchResult = useMemo(
     () => (
@@ -914,6 +972,10 @@ export function LayersPanel() {
     if (action === 'visibility') setLayerVisibility(layer.id, !layer.visible);
     if (action === 'solo') isolateLayerVisibility(layer.id);
     if (action === 'show-all') showAllLayers();
+    if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
+    if (action === 'adjustment-scope-backdrop') setAdjustmentScope(layer.id, 'backdrop');
+    if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');
+    if (action === 'adjustment-scope-clipping-base') setAdjustmentScope(layer.id, 'clipping-base');
     if (action === 'rasterize-text') rasterizeTextLayer(layer.id);
     if (action === 'text-to-selection') textLayerToSelection(layer.id);
     if (action === 'text-to-selection-add') textLayerToSelection(layer.id, 'add');
@@ -1071,6 +1133,20 @@ export function LayersPanel() {
           value={activeLayer ? opacity : ''}
         />
       </div>
+
+      {activeLayer?.type === 'adjustment' ? (
+        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
+          <span className="text-[11px] text-muted">Scope</span>
+          <Select
+            className="w-full"
+            label={'Adjustment scope for ' + activeLayer.name}
+            onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
+            options={adjustmentScopeOptions}
+            tooltip="Backdrop affects the stack below. Parent group isolates the nearest group. Clipping base limits the adjustment to the clipping run."
+            value={activeLayer.adjustmentScope}
+          />
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <SearchInput
@@ -1476,6 +1552,7 @@ function LayerRow({
   const visibilityMeta = layerVisibilityActionMeta(layer);
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
+  const clippingBase = layer.clipToBelow ? clippingBaseForLayer(document.layers, layer.id) : null;
 
   return (
     <ContextMenu.Root>
@@ -1494,7 +1571,7 @@ function LayerRow({
           onDragOver={onDragOver}
           onDragStart={onDragStart}
           onDrop={onDrop}
-          style={{ paddingLeft: 8 + depth * 14 }}
+          style={{ paddingLeft: 8 + depth * 14 + (layer.clipToBelow ? 8 : 0) }}
           title={canDrag ? undefined : 'Clear filters to reorder layers'}
         >
           {colorLabel?.color ? (
@@ -1564,6 +1641,17 @@ function LayerRow({
               />
             ) : (
               <div className="flex min-w-0 items-center gap-1">
+                {layer.clipToBelow ? (
+                  <Tooltip content={'Clipped to ' + (clippingBase?.name ?? 'the sibling below')} side="left">
+                    <span
+                      aria-label={'Clipped to ' + (clippingBase?.name ?? 'the sibling below')}
+                      className="grid h-5 w-5 shrink-0 place-items-center text-accent-hover"
+                      role="img"
+                    >
+                      <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
+                    </span>
+                  </Tooltip>
+                ) : null}
                 {layer.type === 'group' ? (
                   <Tooltip content={groupVisuallyExpanded ? 'Collapse group' : 'Expand group'} side="left">
                     <button

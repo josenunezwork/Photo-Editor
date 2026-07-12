@@ -2,16 +2,33 @@ import * as ScrollArea from '@radix-ui/react-scroll-area';
 import * as Tabs from '@radix-ui/react-tabs';
 import { clsx } from 'clsx';
 import { History as HistoryIcon, Layers3, Palette, SlidersHorizontal, type LucideIcon } from 'lucide-react';
-import { useState, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { historyMemoryUsageMeta } from '@/lib/historySummary';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
+  PANEL_DOCK_AUXILIARY_RESET_EVENT,
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP,
+  PRO_PANEL_DOCK_KEYBOARD_STEP,
+  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
+  clampProPanelDockSplitPercent,
   essentialPanelDockPanelLabel,
   isEssentialPanelDockPanelId,
+  loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  persistProPanelDockSplitPercent,
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
@@ -46,6 +63,14 @@ export function PanelDock() {
   const focusPanel = useEditorStore((state) => state.focusPanel);
   const togglePanel = useEditorStore((state) => state.togglePanel);
   const [automationCollapsed, setAutomationCollapsed] = useState(true);
+  const [proSplitPercent, setProSplitPercent] = useState(loadProPanelDockSplitPercent);
+  const proDockRef = useRef<HTMLElement | null>(null);
+  const proSplitDragRef = useRef<{
+    height: number;
+    pointerId: number;
+    startPercent: number;
+    startY: number;
+  } | null>(null);
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const visibleLayerCount = document?.layers.filter((layer) => layer.visible).length ?? 0;
   const hiddenLayerCount = document ? document.layers.length - visibleLayerCount : 0;
@@ -77,6 +102,68 @@ export function PanelDock() {
     togglePanel(panel);
   };
   const toggleAutomationPanel = () => setAutomationCollapsed((collapsed) => !collapsed);
+  const updateProSplitPercent = (percent: number) => {
+    const next = clampProPanelDockSplitPercent(percent);
+    setProSplitPercent(next);
+    persistProPanelDockSplitPercent(next);
+  };
+  const handleProSplitPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const height = proDockRef.current?.getBoundingClientRect().height ?? 0;
+
+    if (height <= 0) {
+      return;
+    }
+
+    event.currentTarget.setPointerCapture(event.pointerId);
+    proSplitDragRef.current = {
+      height,
+      pointerId: event.pointerId,
+      startPercent: proSplitPercent,
+      startY: event.clientY,
+    };
+    event.preventDefault();
+  };
+  const handleProSplitPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = proSplitDragRef.current;
+
+    if (!drag || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    updateProSplitPercent(drag.startPercent + ((event.clientY - drag.startY) / drag.height) * 100);
+  };
+  const endProSplitPointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    proSplitDragRef.current = null;
+  };
+  const handleProSplitKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP : PRO_PANEL_DOCK_KEYBOARD_STEP;
+    let next: number | null = null;
+
+    if (event.key === 'ArrowUp') {
+      next = proSplitPercent - step;
+    } else if (event.key === 'ArrowDown') {
+      next = proSplitPercent + step;
+    } else if (event.key === 'Home') {
+      next = PRO_PANEL_DOCK_MIN_SPLIT_PERCENT;
+    } else if (event.key === 'End') {
+      next = PRO_PANEL_DOCK_MAX_SPLIT_PERCENT;
+    }
+
+    if (next !== null) {
+      updateProSplitPercent(next);
+      event.preventDefault();
+    }
+  };
+
+  useEffect(() => {
+    const resetAuxiliaryLayout = () => setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+    window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+    return () => window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+  }, []);
 
   if (experienceMode === 'essentials') {
     return (
@@ -89,14 +176,17 @@ export function PanelDock() {
   }
 
   return (
-    <aside className="min-h-0 border-l border-strong bg-panel" data-experience-mode={experienceMode}>
-      <ScrollArea.Root className="h-full">
-        <ScrollArea.Viewport className="h-full w-full">
+    <aside
+      aria-label="Pro workspace panel dock"
+      className="grid min-h-0 border-l border-strong bg-panel"
+      data-experience-mode={experienceMode}
+      data-pro-panel-dock="split"
+      ref={proDockRef}
+      style={{ gridTemplateRows: `minmax(0, ${proSplitPercent}fr) 5px minmax(0, ${100 - proSplitPercent}fr)` }}
+    >
+      <ProDockGroup detail="Keep Layers visible while you tune the Inspector" label="Stack & history" name="stack">
           <Panel badge={panelDockBadgeMeta('layers', badgeInput)} collapsed={collapsedPanels.layers} onToggle={togglePanelHeader('layers')} title="Layers">
             <LayersPanel />
-          </Panel>
-          <Panel badge={panelDockBadgeMeta('properties', badgeInput)} collapsed={collapsedPanels.properties} onToggle={togglePanelHeader('properties')} title="Properties">
-            <PropertiesPanel />
           </Panel>
           <Panel badge={panelDockBadgeMeta('history', badgeInput)} collapsed={collapsedPanels.history} onToggle={togglePanelHeader('history')} title="History">
             <HistoryPanel />
@@ -104,35 +194,83 @@ export function PanelDock() {
           <Panel badge={panelDockBadgeMeta('color', badgeInput)} collapsed={collapsedPanels.color} onToggle={togglePanelHeader('color')} title="Color">
             <ColorPanel />
           </Panel>
-          {experienceMode === 'pro' ? (
-            <>
-              <Panel
-                badge={{
-                  ariaLabel: 'Five built-in automation recipes',
-                  label: '5',
-                  tone: 'active',
-                  tooltip: 'Five built-in automation recipes for repeat design loops',
-                }}
-                collapsed={automationCollapsed}
-                onToggle={toggleAutomationPanel}
-                title="Automation"
-              >
-                <AutomationPanel />
-              </Panel>
-              <Panel badge={panelDockBadgeMeta('scopes', badgeInput)} collapsed={collapsedPanels.scopes} onToggle={togglePanelHeader('scopes')} title="Scopes">
-                <ScopesPanel />
-              </Panel>
-              <Panel badge={panelDockBadgeMeta('navigator', badgeInput)} collapsed={collapsedPanels.navigator} onToggle={togglePanelHeader('navigator')} title="Navigator">
-                <NavigatorPanel />
-              </Panel>
-            </>
-          ) : null}
+      </ProDockGroup>
+      <Tooltip content="Drag to resize the two Pro dock groups. Arrow keys adjust the split." side="left">
+        <div
+          aria-label={`Resize Pro dock groups, ${proSplitPercent}% stack and ${100 - proSplitPercent}% Inspector`}
+          aria-orientation="horizontal"
+          aria-valuemax={PRO_PANEL_DOCK_MAX_SPLIT_PERCENT}
+          aria-valuemin={PRO_PANEL_DOCK_MIN_SPLIT_PERCENT}
+          aria-valuenow={proSplitPercent}
+          aria-valuetext={`${proSplitPercent}% stack and history, ${100 - proSplitPercent}% Inspector and precision`}
+          className="group focus-ring relative z-10 grid cursor-row-resize place-items-center border-y border-strong bg-panel-raised transition-colors duration-150 ease-pro hover:bg-accent-muted focus:bg-accent-muted"
+          data-pro-dock-split-handle="true"
+          onDoubleClick={() => updateProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT)}
+          onKeyDown={handleProSplitKeyDown}
+          onPointerCancel={endProSplitPointer}
+          onPointerDown={handleProSplitPointerDown}
+          onPointerMove={handleProSplitPointerMove}
+          onPointerUp={endProSplitPointer}
+          role="separator"
+          tabIndex={0}
+        >
+          <span aria-hidden="true" className="h-0.5 w-10 rounded-full bg-border transition-colors duration-150 ease-pro group-hover:bg-accent group-focus:bg-accent" />
+        </div>
+      </Tooltip>
+      <ProDockGroup detail="Selected-layer controls first; specialist panels stay nearby" label="Inspector & precision" name="inspector">
+        <Panel badge={panelDockBadgeMeta('properties', badgeInput)} collapsed={collapsedPanels.properties} onToggle={togglePanelHeader('properties')} title="Inspector">
+          <PropertiesPanel />
+        </Panel>
+        <Panel
+          badge={{
+            ariaLabel: 'Five built-in automation recipes',
+            label: '5',
+            tone: 'active',
+            tooltip: 'Five built-in automation recipes for repeat design loops',
+          }}
+          collapsed={automationCollapsed}
+          onToggle={toggleAutomationPanel}
+          title="Automation"
+        >
+          <AutomationPanel />
+        </Panel>
+        <Panel badge={panelDockBadgeMeta('scopes', badgeInput)} collapsed={collapsedPanels.scopes} onToggle={togglePanelHeader('scopes')} title="Scopes">
+          <ScopesPanel />
+        </Panel>
+        <Panel badge={panelDockBadgeMeta('navigator', badgeInput)} collapsed={collapsedPanels.navigator} onToggle={togglePanelHeader('navigator')} title="Navigator">
+          <NavigatorPanel />
+        </Panel>
+      </ProDockGroup>
+    </aside>
+  );
+}
+
+function ProDockGroup({
+  children,
+  detail,
+  label,
+  name,
+}: {
+  children: ReactNode;
+  detail: string;
+  label: string;
+  name: 'stack' | 'inspector';
+}) {
+  return (
+    <section className="flex min-h-0 flex-col" data-pro-dock-group={name}>
+      <header className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-app px-2.5">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
+        <span className="min-w-0 truncate text-right text-[9px] text-muted">{detail}</span>
+      </header>
+      <ScrollArea.Root className="min-h-0 flex-1">
+        <ScrollArea.Viewport className="h-full w-full" data-pro-dock-scroll={name}>
+          {children}
         </ScrollArea.Viewport>
         <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none bg-panel p-0.5" orientation="vertical">
           <ScrollArea.Thumb className="relative flex-1 rounded-full bg-hover" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
-    </aside>
+    </section>
   );
 }
 

@@ -37,6 +37,7 @@ import {
   loadPanelDockWidth,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
+  resetPanelDockAuxiliaryPrefs,
   visiblePanelDockPanelIds,
   type EssentialPanelDockPanelId,
   type PanelDockPanelId,
@@ -53,9 +54,11 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
+import { documentSelectionToSource, layerDocumentCorners, layerRectToSourceRect, sourceSelectionToDocument } from '@/lib/layerTransform';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/textOptions';
 import {
   TEXT_STYLE_PRESETS,
@@ -65,7 +68,7 @@ import {
   type TextStylePreset,
 } from '@/lib/textStylePresets';
 import { hexToRgba, normalizeHexColor, rgbaToLinearTuple } from '@/lib/color';
-import { applyAppearance, loadAppearance, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/appearance';
+import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/appearance';
 import {
   applyExperienceMode,
   loadExperienceMode,
@@ -76,7 +79,7 @@ import {
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
 import type { LiquifyMode } from '@/tools/paint/liquify';
-import type { BlendMode, Point } from '@/model/types';
+import type { BlendMode, Point, Size } from '@/model/types';
 import {
   borderSelection,
   combineSelections,
@@ -84,6 +87,7 @@ import {
   featherSelection,
   growSelection,
   invertSelection as invertSelectionMask,
+  rasterizePolygon,
   rasterizeRectangle,
   shrinkSelection,
   type Selection,
@@ -91,7 +95,7 @@ import {
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
-import type { GradientBlendSpace, GradientColorMode, GradientShape } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS, type GradientBlendSpace, type GradientColorMode, type GradientShape, type GradientStop } from '@/tools/paint/gradient';
 import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
 import { MAX_RECENT_COLORS } from '@/lib/recentColors';
 import {
@@ -102,6 +106,17 @@ import {
   savedColorsWithout,
   sortSavedColorsByHue as sortSavedColorsByHueList,
 } from '@/lib/savedColors';
+import {
+  appendPinnedColorSampler,
+  createPinnedColorSampler,
+  loadPinnedColorSamplers,
+  persistPinnedColorSamplers,
+  refreshPinnedColorSampler as refreshPinnedColorSamplerRecord,
+  removePinnedColorSampler,
+  renamePinnedColorSampler as renamePinnedColorSamplerRecord,
+  type ColorSamplerDocumentContext,
+  type PinnedColorSampler,
+} from '@/lib/colorSamplers';
 
 import {
   clearHistory as clearHistoryState,
@@ -171,6 +186,7 @@ export type MarqueeShape = 'rectangle' | 'ellipse';
 export type LassoMode = 'freehand' | 'polygon';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
 export type PickerTarget = 'foreground' | 'background';
+export type MoveAutoSelect = 'off' | 'layer' | 'group';
 export type PickerSampleSource = 'merged' | 'layer';
 export type PickerSampleSize = 1 | 3 | 5;
 
@@ -190,6 +206,8 @@ export interface TextLayerOptions {
   content?: string;
   fontFamily?: string;
   fontSize?: number;
+  fontWeight?: number;
+  fontStretch?: number;
   italic?: boolean;
   letterSpacing?: number;
   lineHeight?: number;
@@ -216,6 +234,7 @@ export interface PickedColorReadout {
 }
 
 export interface ToolOptionsState {
+  moveAutoSelect: MoveAutoSelect;
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
   marqueeAspectRatio: AspectRatioPreset;
@@ -251,6 +270,7 @@ export interface ToolOptionsState {
   gradientBlendSpace: GradientBlendSpace;
   gradientDither: boolean;
   gradientReverse: boolean;
+  gradientStops: GradientStop[];
   pickerTarget: PickerTarget;
   pickerSampleMerged: boolean;
   pickerSampleSize: PickerSampleSize;
@@ -272,6 +292,7 @@ export interface LayerThumbnail {
 
 export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
+  /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
   /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
@@ -349,6 +370,30 @@ interface EffectDraft {
   layerId: string;
   nodeId: string;
   before: Document;
+}
+
+/** Exact in-memory state owned by one open document tab. GPU resources remain
+ * in the shared compositor and history commands keep their live closures. */
+export interface EditorDocumentSession {
+  document: Document | null;
+  dirty: boolean;
+  savedProjectName: string | null;
+  viewport: Viewport;
+  activeLayerId: string | null;
+  history: HistoryState;
+  layerThumbnails: Record<string, LayerThumbnail>;
+  pendingInitialFit: boolean;
+  opacityDraft: OpacityDraft | null;
+  effectDraft: EffectDraft | null;
+  selectedEffectId: string | null;
+  activeEditTarget: ActiveEditTarget | null;
+  lastPickedColor: PickedColorReadout | null;
+  lastPickedColorContext: ColorSamplerDocumentContext | null;
+  compareEffectsEnabled: boolean;
+  compareEffectsSplit: number;
+  compareEffectsPeek: boolean;
+  effectSoloTarget: EffectSoloTarget | null;
+  documentStartContext: 'blank-canvas' | null;
 }
 
 const MIN_ZOOM = 0.02;
@@ -510,6 +555,7 @@ function persistPanelLayout(
 }
 
 const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
+  moveAutoSelect: 'layer',
   selectionMode: 'replace',
   marqueeShape: 'rectangle',
   marqueeAspectRatio: 'free',
@@ -545,6 +591,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   gradientBlendSpace: 'perceptual',
   gradientDither: true,
   gradientReverse: false,
+  gradientStops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })),
   pickerTarget: 'foreground',
   pickerSampleMerged: true,
   pickerSampleSize: 1,
@@ -590,6 +637,35 @@ function fitViewport(document: Document | null, canvasSize: CanvasSize): Viewpor
 
 function activeLayer(document: Document): Layer | null {
   return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+}
+
+function colorSamplerContext(
+  document: Document | null,
+  readout: PickedColorReadout,
+): ColorSamplerDocumentContext {
+  const layer = document && readout.source === 'layer' ? activeLayer(document) : null;
+
+  return {
+    documentId: document?.id ?? null,
+    documentName: document?.name ?? null,
+    documentRevision: document?.revision ?? null,
+    layerId: layer?.id ?? null,
+    layerName: layer?.name ?? null,
+  };
+}
+
+function nextPinnedColorSamplerName(records: readonly PinnedColorSampler[]): string {
+  const names = new Set(records.map((record) => record.name));
+
+  for (let index = 1; index <= records.length + 1; index += 1) {
+    const name = `Pinned readout ${index}`;
+
+    if (!names.has(name)) {
+      return name;
+    }
+  }
+
+  return 'Pinned readout';
 }
 
 interface LayerAlignBounds {
@@ -683,57 +759,35 @@ function fittedLayerRect(layer: Layer, bounds: LayerAlignBounds): { offset: Poin
 function filledLayerRect(
   layer: Layer,
   bounds: LayerAlignBounds,
-): { offset: Point; size: { w: number; h: number }; sourceRect: { x: number; y: number; w: number; h: number } } | null {
+): { offset: Point; size: { w: number; h: number } } | null {
   if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
     return null;
   }
 
-  const targetAspect = bounds.w / bounds.h;
-  const sourceAspect = layer.size.w / layer.size.h;
+  const scale = Math.max(bounds.w / layer.size.w, bounds.h / layer.size.h);
 
-  if (!Number.isFinite(targetAspect) || !Number.isFinite(sourceAspect) || targetAspect <= 0 || sourceAspect <= 0) {
+  if (!Number.isFinite(scale) || scale <= 0) {
     return null;
   }
 
-  let sourceWidth = layer.size.w;
-  let sourceHeight = layer.size.h;
-  let sourceX = 0;
-  let sourceY = 0;
-
-  if (sourceAspect > targetAspect) {
-    sourceWidth = layer.size.h * targetAspect;
-    sourceX = (layer.size.w - sourceWidth) / 2;
-  } else if (sourceAspect < targetAspect) {
-    sourceHeight = layer.size.w / targetAspect;
-    sourceY = (layer.size.h - sourceHeight) / 2;
-  }
-
-  if (sourceWidth <= 0 || sourceHeight <= 0) {
-    return null;
-  }
+  const size = {
+    w: Math.max(1, Math.round(layer.size.w * scale)),
+    h: Math.max(1, Math.round(layer.size.h * scale)),
+  };
 
   return {
     offset: {
-      x: Math.round(bounds.x),
-      y: Math.round(bounds.y),
+      x: Math.round(bounds.x + (bounds.w - size.w) / 2),
+      y: Math.round(bounds.y + (bounds.h - size.h) / 2),
     },
-    size: {
-      w: Math.max(1, Math.round(bounds.w)),
-      h: Math.max(1, Math.round(bounds.h)),
-    },
-    sourceRect: {
-      x: sourceX,
-      y: sourceY,
-      w: sourceWidth,
-      h: sourceHeight,
-    },
+    size,
   };
 }
 
 function croppedLayerRect(
   layer: Layer,
   bounds: LayerAlignBounds,
-): { offset: Point; size: { w: number; h: number }; sourceRect: { x: number; y: number; w: number; h: number } } | null {
+): { offset: Point; size: { w: number; h: number }; sourceSize: Size; sourceRect: LayerAlignBounds } | null {
   if (layer.size.w <= 0 || layer.size.h <= 0 || bounds.w <= 0 || bounds.h <= 0) {
     return null;
   }
@@ -760,6 +814,17 @@ function croppedLayerRect(
     return null;
   }
 
+  const sourceRect = layerRectToSourceRect(layer, {
+    x: cropLeft - layerLeft,
+    y: cropTop - layerTop,
+    w: cropWidth,
+    h: cropHeight,
+  });
+  const sourceSize = {
+    w: Math.max(1, Math.round(sourceRect.w)),
+    h: Math.max(1, Math.round(sourceRect.h)),
+  };
+
   return {
     offset: {
       x: Math.round(cropLeft),
@@ -769,12 +834,8 @@ function croppedLayerRect(
       w: Math.max(1, Math.round(cropWidth)),
       h: Math.max(1, Math.round(cropHeight)),
     },
-    sourceRect: {
-      x: cropLeft - layerLeft,
-      y: cropTop - layerTop,
-      w: cropWidth,
-      h: cropHeight,
-    },
+    sourceSize,
+    sourceRect,
   };
 }
 
@@ -856,6 +917,14 @@ function normalizeTextUpdate(current: TextContent, partial: Partial<TextContent>
     color: partial.color === undefined ? current.color : normalizeHexColor(partial.color) ?? current.color,
     fontFamily: partial.fontFamily === undefined ? current.fontFamily : partial.fontFamily.trim() || current.fontFamily,
     fontSize: clampFiniteNumber(partial.fontSize, current.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE),
+    fontWeight: clampFiniteNumber(
+      partial.fontWeight ?? (partial.bold === undefined ? undefined : partial.bold ? 700 : 400),
+      current.fontWeight ?? (current.bold ? 700 : 400),
+      1,
+      1000,
+    ),
+    fontStretch: clampFiniteNumber(partial.fontStretch, current.fontStretch ?? 100, 50, 200),
+    bold: partial.bold ?? (partial.fontWeight === undefined ? current.bold : partial.fontWeight >= 600),
     letterSpacing: clampFiniteNumber(partial.letterSpacing, current.letterSpacing, MIN_TEXT_LETTER_SPACING, MAX_TEXT_LETTER_SPACING, 10),
     lineHeight: clampFiniteNumber(partial.lineHeight, current.lineHeight, MIN_TEXT_LINE_HEIGHT, MAX_TEXT_LINE_HEIGHT, 100),
     x: clampFiniteNumber(partial.x, current.x, 0, maxX),
@@ -979,7 +1048,7 @@ function insertionIndexAboveActive(document: Document): number {
   return activeIndex >= 0 ? activeIndex + 1 : document.layers.length;
 }
 
-function cloneLayerTree(document: Document, root: Layer, rootName?: string): { clones: Layer[]; rasterPairs: Array<{ sourceId: string; target: Layer }> } {
+function cloneLayerTree(document: Document, root: Layer, rootName?: string): { clones: Layer[]; resourcePairs: Array<{ sourceId: string; target: Layer }> } {
   const ids = getLayerAndDescendantIds(document, root.id);
   const sourceLayers = document.layers.filter((layer) => ids.has(layer.id));
   const idMap = new Map<string, string>();
@@ -1007,9 +1076,12 @@ function cloneLayerTree(document: Document, root: Layer, rootName?: string): { c
 
   return {
     clones,
-    rasterPairs: sourceLayers
+    resourcePairs: sourceLayers
       .map((layer, index) => ({ source: layer, target: clones[index] }))
-      .filter((pair): pair is { source: Layer; target: Layer } => pair.target !== undefined && pair.source.type === 'raster')
+      .filter((pair): pair is { source: Layer; target: Layer } => (
+        pair.target !== undefined
+        && (pair.source.type === 'raster' || pair.source.hasMask)
+      ))
       .map((pair) => ({ sourceId: pair.source.id, target: pair.target })),
   };
 }
@@ -1409,6 +1481,8 @@ interface EditorState {
   selectedEffectId: string | null;
   activeEditTarget: ActiveEditTarget | null;
   lastPickedColor: PickedColorReadout | null;
+  lastPickedColorContext: ColorSamplerDocumentContext | null;
+  pinnedColorSamplers: PinnedColorSampler[];
   resourceBridge: LayerResourceBridge | null;
   setActiveTool: (tool: ToolId) => void;
   setAppearanceTheme: (theme: ThemeMode) => void;
@@ -1425,6 +1499,11 @@ interface EditorState {
   deleteSavedColor: (color: string) => void;
   sortSavedColorsByHue: () => void;
   recordPickedColor: (readout: PickedColorReadout) => void;
+  pinLastPickedColor: (name?: string) => string | null;
+  renamePinnedColorSampler: (id: string, name: string) => void;
+  deletePinnedColorSampler: (id: string) => void;
+  clearPinnedColorSamplers: () => void;
+  refreshPinnedColorSampler: (id: string) => boolean;
   swapColors: () => void;
   resetColors: () => void;
   updateToolOptions: (options: Partial<ToolOptionsState>) => void;
@@ -1447,6 +1526,9 @@ interface EditorState {
   setCompareEffectsPeek: (peek: boolean) => void;
   setEffectSoloTarget: (target: EffectSoloTarget | null) => void;
   resetWorkspace: () => void;
+  captureDocumentSession: () => EditorDocumentSession;
+  restoreDocumentSession: (session: EditorDocumentSession) => void;
+  disposeDocumentSession: (session: EditorDocumentSession) => void;
   setDocument: (
     document: Document | null,
     options?: { dirty?: boolean; savedProjectName?: string | null; startContext?: DocumentStartContext },
@@ -1539,6 +1621,8 @@ interface EditorState {
   previewLayerOpacity: (layerId: string, opacity: number) => void;
   commitLayerOpacityChange: (layerId: string) => void;
   setLayerBlendMode: (layerId: string, blendMode: BlendMode) => void;
+  setLayerClipToBelow: (layerId: string, clipToBelow: boolean) => void;
+  setAdjustmentScope: (layerId: string, scope: AdjustmentScope) => void;
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string) => void;
@@ -1600,6 +1684,22 @@ interface EditorState {
 export const useEditorStore = create<EditorState>((set, get) => {
   const setDocumentFromCommand = (document: Document) => {
     set((state) => setDocumentForLayerMutation(document, state));
+  };
+  const renderTextLayerPixels = (layer: Layer): void => {
+    if (!layer.text) {
+      return;
+    }
+
+    const sourceSize = layerSourceSize(layer);
+    get().resourceBridge?.clearLayer(layer.id);
+    get().resourceBridge?.applyImage(
+      layer.id,
+      'layer',
+      sourceSize.w,
+      sourceSize.h,
+      renderTextToPixels(layer.text, sourceSize.w, sourceSize.h),
+      1,
+    );
   };
 
   const commandWithFreshCanvasLifecycle = (
@@ -1805,6 +1905,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     selectedEffectId: null,
     activeEditTarget: null,
     lastPickedColor: null,
+    lastPickedColorContext: null,
+    pinnedColorSamplers: loadPinnedColorSamplers(),
     resourceBridge: null,
     setActiveTool: (tool) => set({ activeTool: tool }),
     setAppearanceTheme: (theme) => set((state) => {
@@ -1821,7 +1923,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     toggleAppearanceTheme: () => set((state) => {
       const appearance: AppearanceState = {
         ...state.appearance,
-        theme: state.appearance.theme === 'light' ? 'dark' : 'light',
+        theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light',
       };
       saveAppearance(appearance);
       applyAppearance(appearance);
@@ -1922,18 +2024,88 @@ export const useEditorStore = create<EditorState>((set, get) => {
       persistSavedColors(savedColors);
       return { savedColors };
     }),
-    recordPickedColor: (readout) => set(() => {
+    recordPickedColor: (readout) => set((state) => {
       const normalized = normalizeHexColor(readout.hex);
 
-      return normalized
-        ? {
-            lastPickedColor: {
-              ...readout,
-              hex: normalized,
-            },
-          }
-        : {};
+      if (!normalized) {
+        return {};
+      }
+
+      const lastPickedColor = { ...readout, hex: normalized };
+
+      return {
+        lastPickedColor,
+        lastPickedColorContext: colorSamplerContext(state.document, lastPickedColor),
+      };
     }),
+    pinLastPickedColor: (name) => {
+      const state = get();
+
+      if (!state.lastPickedColor) {
+        return null;
+      }
+
+      const record = createPinnedColorSampler(
+        state.lastPickedColor,
+        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
+        { name: name ?? nextPinnedColorSamplerName(state.pinnedColorSamplers) },
+      );
+
+      if (!record) {
+        return null;
+      }
+
+      const pinnedColorSamplers = appendPinnedColorSampler(state.pinnedColorSamplers, record);
+      persistPinnedColorSamplers(pinnedColorSamplers);
+      set({ pinnedColorSamplers });
+      return record.id;
+    },
+    renamePinnedColorSampler: (id, name) => set((state) => {
+      const existing = state.pinnedColorSamplers.find((record) => record.id === id);
+      const normalizedName = name.trim().slice(0, 80);
+
+      if (!existing || normalizedName.length === 0 || normalizedName === existing.name) {
+        return {};
+      }
+
+      const pinnedColorSamplers = renamePinnedColorSamplerRecord(state.pinnedColorSamplers, id, normalizedName);
+      persistPinnedColorSamplers(pinnedColorSamplers);
+      return { pinnedColorSamplers };
+    }),
+    deletePinnedColorSampler: (id) => set((state) => {
+      if (!state.pinnedColorSamplers.some((record) => record.id === id)) {
+        return {};
+      }
+
+      const pinnedColorSamplers = removePinnedColorSampler(state.pinnedColorSamplers, id);
+      persistPinnedColorSamplers(pinnedColorSamplers);
+      return { pinnedColorSamplers };
+    }),
+    clearPinnedColorSamplers: () => set((state) => {
+      if (state.pinnedColorSamplers.length === 0) {
+        return {};
+      }
+
+      persistPinnedColorSamplers([]);
+      return { pinnedColorSamplers: [] };
+    }),
+    refreshPinnedColorSampler: (id) => {
+      const state = get();
+
+      if (!state.lastPickedColor || !state.pinnedColorSamplers.some((record) => record.id === id)) {
+        return false;
+      }
+
+      const pinnedColorSamplers = refreshPinnedColorSamplerRecord(
+        state.pinnedColorSamplers,
+        id,
+        state.lastPickedColor,
+        state.lastPickedColorContext ?? colorSamplerContext(state.document, state.lastPickedColor),
+      );
+      persistPinnedColorSamplers(pinnedColorSamplers);
+      set({ pinnedColorSamplers });
+      return true;
+    },
     swapColors: () => set((state) => ({ foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor })),
     resetColors: () => set({ foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }),
     updateToolOptions: (options) =>
@@ -2111,6 +2283,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH);
       persistPanelLayout(activeEssentialPanel, collapsedPanels, true);
+      resetPanelDockAuxiliaryPrefs();
 
       return {
         activeEssentialPanel,
@@ -2129,6 +2302,69 @@ export const useEditorStore = create<EditorState>((set, get) => {
         effectSoloTarget: null,
       };
     }),
+    captureDocumentSession: () => {
+      const state = get();
+
+      return {
+        document: state.document,
+        dirty: state.dirty,
+        savedProjectName: state.savedProjectName,
+        viewport: state.viewport,
+        activeLayerId: state.activeLayerId,
+        history: state.history,
+        layerThumbnails: state.layerThumbnails,
+        pendingInitialFit: state.pendingInitialFit,
+        opacityDraft: state.opacityDraft,
+        effectDraft: state.effectDraft,
+        selectedEffectId: state.selectedEffectId,
+        activeEditTarget: state.activeEditTarget,
+        lastPickedColor: state.lastPickedColor,
+        lastPickedColorContext: state.lastPickedColorContext,
+        compareEffectsEnabled: state.compareEffectsEnabled,
+        compareEffectsSplit: state.compareEffectsSplit,
+        compareEffectsPeek: state.compareEffectsPeek,
+        effectSoloTarget: state.effectSoloTarget,
+        documentStartContext: state.documentStartContext,
+      };
+    },
+    restoreDocumentSession: (session) => set({
+      document: session.document,
+      dirty: session.dirty,
+      savedProjectName: session.savedProjectName,
+      viewport: session.viewport,
+      activeLayerId: session.activeLayerId,
+      history: session.history,
+      layerThumbnails: session.layerThumbnails,
+      pendingInitialFit: session.pendingInitialFit,
+      opacityDraft: session.opacityDraft,
+      effectDraft: session.effectDraft,
+      selectedEffectId: session.selectedEffectId,
+      activeEditTarget: session.activeEditTarget,
+      lastPickedColor: session.lastPickedColor,
+      lastPickedColorContext: session.lastPickedColorContext,
+      compareEffectsEnabled: session.compareEffectsEnabled,
+      compareEffectsSplit: session.compareEffectsSplit,
+      compareEffectsPeek: session.compareEffectsPeek,
+      effectSoloTarget: session.effectSoloTarget,
+      documentStartContext: session.documentStartContext,
+      cursor: null,
+    }),
+    disposeDocumentSession: (session) => {
+      clearHistoryState(session.history);
+      const bridge = get().resourceBridge;
+
+      if (!bridge || !session.document) {
+        return;
+      }
+
+      for (const layer of session.document.layers) {
+        // disposeLayer is intentionally idempotent. Raster layers own a source
+        // texture, while masked groups/adjustments own a dummy source plus the
+        // mask in the same resource entry. Visiting every model id also cleans
+        // up a non-raster backing texture left by an older document version.
+        bridge.disposeLayer(layer.id);
+      }
+    },
     setDocument: (document, options) =>
       set((state) => {
         const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
@@ -2146,6 +2382,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: document?.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           lastPickedColor: null,
+          lastPickedColorContext: null,
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
@@ -2232,6 +2469,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           selectedEffectId: null,
           activeEditTarget: document.activeLayerId ? { kind: 'layer', layerId: document.activeLayerId } : null,
           lastPickedColor: null,
+          lastPickedColorContext: null,
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
@@ -2253,11 +2491,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
         const offset = canvasAnchorOffset(anchor, safeWidth - document.width, safeHeight - document.height);
         const layers = document.layers.map((layer) => {
           if (layer.type === 'group') {
-            return { ...layer, size: { w: safeWidth, h: safeHeight } };
+            return { ...layer, sourceSize: { w: safeWidth, h: safeHeight }, size: { w: safeWidth, h: safeHeight } };
           }
 
           if (layer.type === 'adjustment') {
-            return { ...layer, offset: { x: 0, y: 0 }, size: { w: safeWidth, h: safeHeight } };
+            return {
+              ...layer,
+              offset: { x: 0, y: 0 },
+              sourceSize: { w: safeWidth, h: safeHeight },
+              size: { w: safeWidth, h: safeHeight },
+            };
           }
 
           return {
@@ -2586,8 +2829,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
       runDocumentCommand(
         'Add layer',
         (document) => insertLayer(document, layer, index),
-        () => get().resourceBridge?.createLayer(layer, fillColor),
-        undefined,
+        () => {
+          const bridge = get().resourceBridge;
+
+          try {
+            bridge?.createLayer(layer, fillColor);
+          } catch (error) {
+            // createLayer may fail after allocating the texture. Keep the
+            // model/history transaction all-or-nothing by releasing its id.
+            bridge?.disposeLayer(layer.id);
+            throw error;
+          }
+        },
+        () => get().resourceBridge?.disposeLayer(layer.id),
         undefined,
         undefined,
         { consumesFreshCanvas: fill !== 'transparent' },
@@ -2620,7 +2874,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       const rootName = options.name?.trim() || duplicateLayerNameDraft(before.layers, active);
-      const { clones, rasterPairs } = cloneLayerTree(before, active, rootName);
+      const { clones, resourcePairs } = cloneLayerTree(before, active, rootName);
       const subtreeIds = getLayerAndDescendantIds(before, active.id);
       const lastSubtreeIndex = before.layers.reduce((lastIndex, layer, index) => (subtreeIds.has(layer.id) ? index : lastIndex), -1);
 
@@ -2632,8 +2886,27 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return replaceLayers(document, layers, clones[0]?.id ?? document.activeLayerId);
         },
         () => {
-          for (const pair of rasterPairs) {
-            get().resourceBridge?.duplicateLayer(pair.sourceId, pair.target);
+          const bridge = get().resourceBridge;
+          const allocatedIds: string[] = [];
+
+          try {
+            for (const pair of resourcePairs) {
+              // Track before the call: a WebGL upload can throw after the
+              // destination texture has already been inserted into the map.
+              allocatedIds.push(pair.target.id);
+              bridge?.duplicateLayer(pair.sourceId, pair.target);
+            }
+          } catch (error) {
+            for (const id of allocatedIds) {
+              bridge?.disposeLayer(id);
+            }
+
+            throw error;
+          }
+        },
+        () => {
+          for (const pair of resourcePairs) {
+            get().resourceBridge?.disposeLayer(pair.target.id);
           }
         },
       );
@@ -2649,11 +2922,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const deletedIds = getLayerAndDescendantIds(document, deletedLayerId);
       const deletedLayers = document.layers.filter((layer) => deletedIds.has(layer.id));
       const effectIds = deletedLayers.flatMap((layer) => layer.effects.map((effect) => effect.id));
-      const rasterBackups = deletedLayers
-        .filter((layer) => layer.type === 'raster')
+      const resourceBackups = deletedLayers
+        .filter((layer) => layer.type === 'raster' || layer.hasMask)
         .map((layer) => ({
           layer,
-          layerBackup: createId('delete-layer-backup'),
+          layerBackup: layer.type === 'raster' ? createId('delete-layer-backup') : null,
           maskBackup: layer.hasMask ? createId('delete-mask-backup') : null,
         }));
       let backupsCaptured = false;
@@ -2663,8 +2936,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (current) => removeLayerTree(current, deletedLayerId),
         () => {
           if (!backupsCaptured) {
-            for (const backup of rasterBackups) {
-              get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
+            for (const backup of resourceBackups) {
+              if (backup.layerBackup) {
+                get().resourceBridge?.copyLayer(backup.layer.id, backup.layerBackup);
+              }
 
               if (backup.maskBackup) {
                 get().resourceBridge?.copyMask(backup.layer.id, backup.maskBackup);
@@ -2681,16 +2956,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
           get().resourceBridge?.invalidateEffectCaches(effectIds);
         },
         () => {
-          for (const backup of rasterBackups) {
-            get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
+          for (const backup of resourceBackups) {
+            if (backup.layerBackup) {
+              get().resourceBridge?.replaceLayer(backup.layerBackup, backup.layer.id);
+            } else if (backup.maskBackup) {
+              // Non-raster masks live beside a dummy source texture. Recreate
+              // that owner entry before copying the retained mask back.
+              get().resourceBridge?.createMask(backup.layer, 1);
+            }
 
             if (backup.maskBackup) {
               get().resourceBridge?.replaceMask(backup.maskBackup, backup.layer.id);
             }
           }
         },
-        rasterBackups.flatMap((backup) => [backup.layerBackup, backup.maskBackup].filter(Boolean) as string[]),
-        rasterBackups.reduce((sum, backup) => sum + backup.layer.size.w * backup.layer.size.h * 8 * (backup.maskBackup ? 2 : 1), 0),
+        resourceBackups.flatMap((backup) => [backup.layerBackup, backup.maskBackup].filter(Boolean) as string[]),
+        resourceBackups.reduce((sum, backup) => {
+          const sourceSize = layerSourceSize(backup.layer);
+          const retainedTextures = Number(backup.layerBackup !== null) + Number(backup.maskBackup !== null);
+          return sum + sourceSize.w * sourceSize.h * 8 * retainedTextures;
+        }, 0),
       );
     },
     moveActiveLayer: (direction) => {
@@ -2863,7 +3148,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return document;
         }
 
-        if (layer.offset.x === 0 && layer.offset.y === 0 && Math.abs(layer.rotation) < 1e-6) {
+        const sourceSize = layerSourceSize(layer);
+
+        if (
+          layer.offset.x === 0 &&
+          layer.offset.y === 0 &&
+          Math.abs(layer.rotation) < 1e-6 &&
+          layer.size.w === sourceSize.w &&
+          layer.size.h === sourceSize.h
+        ) {
           return document;
         }
 
@@ -2871,6 +3164,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           ...current,
           offset: { x: 0, y: 0 },
           rotation: 0,
+          size: { ...layerSourceSize(current) },
         }));
       });
     },
@@ -2904,12 +3198,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     fitLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
-      const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
         return;
       }
 
@@ -2928,71 +3221,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const layerBackup = createId('fit-layer-backup');
-      const maskBackup = layer.hasMask ? createId('fit-mask-backup') : null;
-      bridge.copyLayer(layer.id, layerBackup);
-
-      if (maskBackup) {
-        bridge.copyMask(layer.id, maskBackup);
-      }
-
-      const before = document;
-      const after = updateLayer(document, layer.id, (current) => ({
-        ...current,
+      runDocumentCommand(LAYER_FIT_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
+        ...candidate,
         offset: fitted.offset,
         size: fitted.size,
-      }));
-      const redo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-        currentBridge.resampleDrawable(layer.id, 'layer', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, fitted.size.w, fitted.size.h);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', { x: 0, y: 0, w: layer.size.w, h: layer.size.h }, fitted.size.w, fitted.size.h);
-        }
-      };
-      const undo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-        }
-      };
-
-      executeCommand({
-        label: LAYER_FIT_LABELS[target],
-        do: () => {
-          redo();
-          setDocumentFromCommand(after);
-        },
-        undo: () => {
-          undo();
-          setDocumentFromCommand(before);
-        },
-        dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
-        memoryBytes: layer.size.w * layer.size.h * 8 * (maskBackup ? 2 : 1),
-      });
+      })));
     },
     fillLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
-      const bridge = get().resourceBridge;
       const targetId = layerId ?? document?.activeLayerId ?? undefined;
       const layer = document && targetId ? document.layers.find((candidate) => candidate.id === targetId) ?? null : null;
       const bounds = document ? layerAlignTargetBounds(document, target) : null;
 
-      if (!document || !bridge || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
+      if (!document || !layer || layer.type !== 'raster' || layer.text || layer.locked || !bounds) {
         return;
       }
 
@@ -3006,71 +3247,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
         layer.offset.x === filled.offset.x &&
         layer.offset.y === filled.offset.y &&
         layer.size.w === filled.size.w &&
-        layer.size.h === filled.size.h &&
-        Math.abs(filled.sourceRect.x) < 1e-6 &&
-        Math.abs(filled.sourceRect.y) < 1e-6 &&
-        Math.abs(filled.sourceRect.w - layer.size.w) < 1e-6 &&
-        Math.abs(filled.sourceRect.h - layer.size.h) < 1e-6
+        layer.size.h === filled.size.h
       ) {
         return;
       }
 
-      const layerBackup = createId('fill-layer-backup');
-      const maskBackup = layer.hasMask ? createId('fill-mask-backup') : null;
-      bridge.copyLayer(layer.id, layerBackup);
-
-      if (maskBackup) {
-        bridge.copyMask(layer.id, maskBackup);
-      }
-
-      const before = document;
-      const after = updateLayer(document, layer.id, (current) => ({
-        ...current,
+      runDocumentCommand(LAYER_FILL_LABELS[target], (current) => updateLayer(current, layer.id, (candidate) => ({
+        ...candidate,
         offset: filled.offset,
         size: filled.size,
-      }));
-      const redo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-        currentBridge.resampleDrawable(layer.id, 'layer', filled.sourceRect, filled.size.w, filled.size.h);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', filled.sourceRect, filled.size.w, filled.size.h);
-        }
-      };
-      const undo = () => {
-        const currentBridge = get().resourceBridge;
-
-        if (!currentBridge) {
-          return;
-        }
-
-        currentBridge.replaceLayer(layerBackup, layer.id);
-
-        if (maskBackup) {
-          currentBridge.replaceMask(maskBackup, layer.id);
-        }
-      };
-
-      executeCommand({
-        label: LAYER_FILL_LABELS[target],
-        do: () => {
-          redo();
-          setDocumentFromCommand(after);
-        },
-        undo: () => {
-          undo();
-          setDocumentFromCommand(before);
-        },
-        dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
-        memoryBytes: layer.size.w * layer.size.h * 8 * (maskBackup ? 2 : 1),
-      });
+      })));
     },
     cropLayerToBounds: (layerId, target = 'canvas') => {
       const document = get().document;
@@ -3094,10 +3280,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
         layer.offset.y === cropped.offset.y &&
         layer.size.w === cropped.size.w &&
         layer.size.h === cropped.size.h &&
+        layer.sourceSize.w === cropped.sourceSize.w &&
+        layer.sourceSize.h === cropped.sourceSize.h &&
         Math.abs(cropped.sourceRect.x) < 1e-6 &&
         Math.abs(cropped.sourceRect.y) < 1e-6 &&
-        Math.abs(cropped.sourceRect.w - layer.size.w) < 1e-6 &&
-        Math.abs(cropped.sourceRect.h - layer.size.h) < 1e-6
+        Math.abs(cropped.sourceRect.w - layer.sourceSize.w) < 1e-6 &&
+        Math.abs(cropped.sourceRect.h - layer.sourceSize.h) < 1e-6
       ) {
         return;
       }
@@ -3114,6 +3302,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const after = updateLayer(document, layer.id, (current) => ({
         ...current,
         offset: cropped.offset,
+        sourceSize: cropped.sourceSize,
         size: cropped.size,
       }));
       const redo = () => {
@@ -3124,11 +3313,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         currentBridge.replaceLayer(layerBackup, layer.id);
-        currentBridge.resampleDrawable(layer.id, 'layer', cropped.sourceRect, cropped.size.w, cropped.size.h);
+        currentBridge.resampleDrawable(layer.id, 'layer', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
 
         if (maskBackup) {
           currentBridge.replaceMask(maskBackup, layer.id);
-          currentBridge.resampleDrawable(layer.id, 'mask', cropped.sourceRect, cropped.size.w, cropped.size.h);
+          currentBridge.resampleDrawable(layer.id, 'mask', cropped.sourceRect, cropped.sourceSize.w, cropped.sourceSize.h);
         }
       };
       const undo = () => {
@@ -3156,7 +3345,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before);
         },
         dispose: disposeBackups(maskBackup ? [layerBackup, maskBackup] : [layerBackup]),
-        memoryBytes: layer.size.w * layer.size.h * 8 * (maskBackup ? 2 : 1),
+        memoryBytes: layer.sourceSize.w * layer.sourceSize.h * 8 * (maskBackup ? 2 : 1),
       });
     },
     rotateLayerByDegrees: (layerId, degrees) => {
@@ -3260,6 +3449,55 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         return updateLayer(document, layerId, (current) => ({ ...current, blendMode }));
+      });
+    },
+    setLayerClipToBelow: (layerId, clipToBelow) => {
+      runDocumentCommand(clipToBelow ? 'Create clipping mask' : 'Release clipping mask', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (
+          !layer
+          || layer.clipToBelow === clipToBelow
+          || (clipToBelow && !canLayerClipToBelow(document.layers, layerId))
+        ) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({
+          ...current,
+          adjustmentScope: current.type === 'adjustment'
+            ? clipToBelow ? 'clipping-base' : 'backdrop'
+            : 'backdrop',
+          clipToBelow,
+        }));
+      });
+    },
+    setAdjustmentScope: (layerId, scope) => {
+      runDocumentCommand('Set adjustment scope', (document) => {
+        const layer = document.layers.find((candidate) => candidate.id === layerId);
+
+        if (!layer || layer.type !== 'adjustment') {
+          return document;
+        }
+
+        const parentIsGroup = Boolean(
+          layer.parentId
+          && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
+        );
+        const scopeAvailable = scope === 'backdrop'
+          || (scope === 'group' && parentIsGroup)
+          || (scope === 'clipping-base' && canLayerClipToBelow(document.layers, layerId));
+        const clipToBelow = scope === 'clipping-base';
+
+        if (!scopeAvailable || (layer.adjustmentScope === scope && layer.clipToBelow === clipToBelow)) {
+          return document;
+        }
+
+        return updateLayer(document, layerId, (current) => ({
+          ...current,
+          adjustmentScope: scope,
+          clipToBelow,
+        }));
       });
     },
     selectEffect: (nodeId) => set((state) => ({
@@ -3432,6 +3670,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           guides: rotateGuides90(document.guides, clockwise, { width: document.width, height: document.height }),
           layers: document.layers.map((layer) => ({
             ...layer,
+            sourceSize: { w: layer.sourceSize.h, h: layer.sourceSize.w },
             size: { w: layer.size.h, h: layer.size.w },
             offset: clockwise
               ? { x: document.height - layer.offset.y - layer.size.h, y: layer.offset.x }
@@ -3581,6 +3820,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const color = normalizeHexColor(options.color ?? '') ?? baseText.color;
       const align = options.align ?? baseText.align;
       const bold = typeof options.bold === 'boolean' ? options.bold : baseText.bold;
+      const fontWeight = clampFiniteNumber(options.fontWeight, baseText.fontWeight ?? (bold ? 700 : 400), 1, 1000);
+      const fontStretch = clampFiniteNumber(options.fontStretch, baseText.fontStretch ?? 100, 50, 200);
       const italic = typeof options.italic === 'boolean' ? options.italic : baseText.italic;
       const text = position
         ? {
@@ -3591,13 +3832,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
             color,
             fontFamily,
             fontSize,
+            fontWeight,
+            fontStretch,
             italic,
             letterSpacing,
             lineHeight,
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, align, bold, color, content, fontFamily, fontSize, italic, letterSpacing, lineHeight };
+        : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight };
       const layer = createRasterLayer({
         name: options.name?.trim() || layerName(before, 'Text'),
         width: before.width,
@@ -3612,7 +3855,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (document) => insertLayer(document, layer, index),
         () => {
           get().resourceBridge?.createLayer(layer);
-          get().resourceBridge?.applyImage(layer.id, 'layer', before.width, before.height, renderTextToPixels(text, before.width, before.height), 1);
+          renderTextLayerPixels(layer);
         },
         undefined,
         undefined,
@@ -3632,8 +3875,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const renderTextLayer = (document: Document) => {
         const layer = activeLayer(document);
         if (layer?.text) {
-          get().resourceBridge?.clearLayer(layer.id);
-          get().resourceBridge?.applyImage(layer.id, 'layer', document.width, document.height, renderTextToPixels(layer.text, document.width, document.height), 1);
+          renderTextLayerPixels(layer);
         }
       };
 
@@ -3648,7 +3890,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
           return updateLayer(document, layer.id, (current) => (
             current.text
-              ? { ...current, text: normalizeTextUpdate(current.text, preset.patch, document.width, document.height) }
+              ? (() => {
+                  const sourceSize = layerSourceSize(current);
+                  return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
+                })()
               : current
           ));
         },
@@ -3670,6 +3915,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         color: layer.text.color,
         fontFamily: layer.text.fontFamily,
         fontSize: layer.text.fontSize,
+        fontWeight: layer.text.fontWeight,
+        fontStretch: layer.text.fontStretch,
         italic: layer.text.italic,
         letterSpacing: layer.text.letterSpacing,
         lineHeight: layer.text.lineHeight,
@@ -3714,7 +3961,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const selection = textToSelection(layer.text, document.width, document.height);
+      const sourceSize = layerSourceSize(layer);
+      const localSelection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+      const selection = sourceSelectionToDocument(localSelection, layer, document);
 
       if (!selection.bounds) {
         return;
@@ -3731,14 +3980,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      const selection = rasterizeRectangle(
-        {
-          x: layer.offset.x,
-          y: layer.offset.y,
-          w: layer.size.w,
-          h: layer.size.h,
-        },
-        { width: document.width, height: document.height, antialias: false },
+      const selection = rasterizePolygon(
+        layerDocumentCorners(layer),
+        { width: document.width, height: document.height, antialias: true },
       );
 
       if (!selection.bounds) {
@@ -3774,15 +4018,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (_before, after) => {
           const nextLayer = after.layers.find((entry) => entry.id === targetId);
           if (nextLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', after.width, after.height, renderTextToPixels(nextLayer.text, after.width, after.height), 1);
+            renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
           const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
           if (previousLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', beforeDoc.width, beforeDoc.height, renderTextToPixels(previousLayer.text, beforeDoc.width, beforeDoc.height), 1);
+            renderTextLayerPixels(previousLayer);
           }
         },
       );
@@ -3834,15 +4076,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (_before, after) => {
           const nextLayer = after.layers.find((entry) => entry.id === targetId);
           if (nextLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', after.width, after.height, renderTextToPixels(nextLayer.text, after.width, after.height), 1);
+            renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
           const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
           if (previousLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', beforeDoc.width, beforeDoc.height, renderTextToPixels(previousLayer.text, beforeDoc.width, beforeDoc.height), 1);
+            renderTextLayerPixels(previousLayer);
           }
         },
       );
@@ -3898,15 +4138,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (_before, after) => {
           const nextLayer = after.layers.find((entry) => entry.id === targetId);
           if (nextLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', after.width, after.height, renderTextToPixels(nextLayer.text, after.width, after.height), 1);
+            renderTextLayerPixels(nextLayer);
           }
         },
         (beforeDoc) => {
           const previousLayer = beforeDoc.layers.find((entry) => entry.id === targetId);
           if (previousLayer?.text) {
-            get().resourceBridge?.clearLayer(targetId);
-            get().resourceBridge?.applyImage(targetId, 'layer', beforeDoc.width, beforeDoc.height, renderTextToPixels(previousLayer.text, beforeDoc.width, beforeDoc.height), 1);
+            renderTextLayerPixels(previousLayer);
           }
         },
       );
@@ -3914,19 +4152,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
     setTextContent: (layerId, partial) => {
       runDocumentCommand(
         'Edit text',
-        (document) => updateLayer(document, layerId, (current) => (current.text ? { ...current, text: normalizeTextUpdate(current.text, partial, document.width, document.height) } : current)),
+        (document) => updateLayer(document, layerId, (current) => {
+          if (!current.text) {
+            return current;
+          }
+
+          const sourceSize = layerSourceSize(current);
+          return { ...current, text: normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h) };
+        }),
         (_before, after) => {
           const layer = after.layers.find((entry) => entry.id === layerId);
           if (layer?.text) {
-            get().resourceBridge?.clearLayer(layerId);
-            get().resourceBridge?.applyImage(layerId, 'layer', after.width, after.height, renderTextToPixels(layer.text, after.width, after.height), 1);
+            renderTextLayerPixels(layer);
           }
         },
         (beforeDoc) => {
           const layer = beforeDoc.layers.find((entry) => entry.id === layerId);
           if (layer?.text) {
-            get().resourceBridge?.clearLayer(layerId);
-            get().resourceBridge?.applyImage(layerId, 'layer', beforeDoc.width, beforeDoc.height, renderTextToPixels(layer.text, beforeDoc.width, beforeDoc.height), 1);
+            renderTextLayerPixels(layer);
           }
         },
       );
@@ -4125,14 +4368,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
           get().resourceBridge?.createMask(layer, fillValue);
 
           if (fill === 'selection' && before.selection) {
-            get().resourceBridge?.uploadMask(layer.id, before.selection.width, before.selection.height, before.selection.data);
+            const sourceSelection = documentSelectionToSource(before.selection, layer);
+            get().resourceBridge?.uploadMask(layer.id, sourceSelection.width, sourceSelection.height, sourceSelection.data);
           }
 
           setDocumentFromCommand(after);
           set({ activeEditTarget: { kind: 'mask', layerId: layer.id } });
         },
         undo: () => {
-          get().resourceBridge?.deleteMask(layer.id);
+          if (layer.type === 'raster') {
+            get().resourceBridge?.deleteMask(layer.id);
+          } else {
+            // createMask allocates a dummy source for non-raster owners. The
+            // dummy has no independent document meaning, so undo must release
+            // the entire entry rather than only deleting its mask.
+            get().resourceBridge?.disposeLayer(layer.id);
+          }
           setDocumentFromCommand(before);
           set({ activeEditTarget: beforeTarget });
         },
@@ -4162,7 +4413,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
         () => get().resourceBridge?.restoreMask(maskBackup, layerId),
         [maskBackup],
-        layer.size.w * layer.size.h * 4,
+        layerSourceSize(layer).w * layerSourceSize(layer).h * 4,
       );
     },
     toggleLayerMaskEnabled: (layerId) => {
@@ -4202,7 +4453,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
         () => get().resourceBridge?.restoreLayer(backupId, layerId),
         [backupId],
-        layer.size.w * layer.size.h * 8,
+        layerSourceSize(layer).w * layerSourceSize(layer).h * 8,
       );
     },
     groupActiveLayer: () => {

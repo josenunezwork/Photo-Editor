@@ -5,6 +5,7 @@ import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
 import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/state/editorStore';
+import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
 
 export interface StatusBarMeta {
   ariaLabel: string;
@@ -131,7 +132,28 @@ export function statusBarZoomMeta(zoom: number, coverageLabel?: string | null): 
   };
 }
 
-export function statusBarColorPipelineMeta(): StatusBarMeta {
+export function statusBarColorPipelineMeta(
+  settings?: DocumentColorSettings,
+  renderPrecision: 'float16' | 'uint8' | null = settings ? 'float16' : null,
+): StatusBarMeta {
+  if (settings) {
+    const configuredSummary = colorSettingsSummary(settings);
+    const summary = renderPrecision === 'uint8'
+      ? configuredSummary.replace('16-bit float', '8-bit GPU fallback')
+      : renderPrecision === 'float16'
+        ? configuredSummary
+        : configuredSummary.replace('16-bit float', 'render precision initializing');
+    return {
+      ariaLabel: 'Color pipeline: ' + summary,
+      label: renderPrecision === 'uint8'
+        ? 'RGB/Linear U8'
+        : renderPrecision === 'float16'
+          ? 'RGB/Linear F16'
+          : 'RGB/Linear',
+      tooltip: summary + ' - an embedded document-source profile is browser-converted to sRGB on import and retained in native project metadata; placed-layer originals are not retained',
+    };
+  }
+
   return {
     ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
     label: 'RGB/Linear',

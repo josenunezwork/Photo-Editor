@@ -4627,6 +4627,53 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   live parameter rebasing, Escape from a numeric input, Solo/Look/blend exclusion, two-stage comparison Escape, active-
   layer cleanup, focusable no-op copy, 1280×720, 820×700, 360×640, and the 240 px dock minimum with no body overflow.
 
+## PT70 — Source-faithful pro workspace, layered interchange, and resilient multi-document editing  ✅
+
+- Separated every raster layer's canonical `sourceSize` texture grid from displayed size/offset/scale/rotation.
+  Painting, clone, gradient, liquify, selection, picker, clipboard, masks, and CPU operations now use explicit
+  document↔source mappings; Free Transform and canvas Crop preserve hidden source pixels, while Image Size remains
+  the explicit resampling boundary. Transformed styles follow displayed geometry, and same-parent clipping runs plus
+  backdrop/group/clipping-base adjustment scopes compose without leaking into unrelated content.
+- Completed desktop/touch direct manipulation: Move auto-selects Off/Layer/Group, topmost and context-menu hit testing
+  expose content under the pointer, groups drag/nudge as a unit, text edits inline, cancelled pointers roll back, and
+  two-finger gestures pan/zoom without entering document history.
+- Made Pro genuinely adaptive with a persisted resizable split dock, progressively disclosed Inspector, and a
+  narrow-screen Inspector drawer, while Essentials keeps its focused dock. Dark, Light, and System appearance modes
+  update both semantic tokens and the WebGL backdrop. Export for Web now previews and measures exact document,
+  feathered-selection, or active-layer/group bounds and queues up to eight aspect-linked PNG/JPEG/WebP outputs with
+  exact dimensions, alpha/matte, quality, backdrops, filenames, and reusable presets.
+- Added truthful layered interchange. OpenRaster 0.0.6 import/export preserves the compatible layer/group subset and
+  emits structured warnings; a separate appearance-first flattened OpenRaster path preserves the exact merged canvas
+  in one raster layer while explicitly sacrificing source editability. The lazy `ag-psd` adapter handles the documented
+  common PSD subset—raster layers, groups, clipping, bitmap masks, common blends, guides/resolution, and limited text
+  import—while rejecting PSB/unsupported modes and reporting every known fidelity boundary.
+- Made color and origin metadata explicit: bounded PNG iCCP/sRGB, JPEG APP2 ICC, and WebP ICCP inspection precedes
+  browser-managed normalization into sRGB bytes for the linear-sRGB/float16 pipeline; `.gimpshop` retains the source
+  ICC payload and summary. Raster provenance records original name/type/size/modified time/fingerprint and open/place
+  mode, while clearly stating that original bytes, linked paths, and live refresh are not retained.
+- Added true in-memory document tabs. Up to eight tabs retain independent GPU resources, full live history, viewport,
+  active layer, and dirty state; imported ids are remapped, close/save races are guarded, and 512 MiB per-tab / 1 GiB
+  aggregate retained-memory bounds prevent runaway sessions. Each dirty tab also gets a separate best-effort IndexedDB
+  atomic IndexedDB crash checkpoint with content-fingerprinted 256px source/mask/selection tiles; unchanged tiles are
+  not rewritten, stale manifests are pruned, and 256 MiB per-record / 512 MiB aggregate / eight-record bounds prevent
+  runaway persistence. Restart recovery is honestly 8-bit and has no undo history, while legacy `.gimpshop` recovery
+  archives remain readable. Live tab switching never uses either lossy restart path.
+- Added an exact WebGL context-loss path: a matching state signature gates a 384 MiB-preflighted raw checkpoint of
+  RGBA16F/RGBA8 layer, mask, selection, and GPU-history resources, restored transactionally at the same precision.
+  Missing/stale/incompatible checkpoints halt honestly and direct the user to per-tab crash recovery. ZIP compressed,
+  entry-count, per-entry, and total-expanded bounds; safe OpenRaster paths; bounded iCCP inflation; PSD decode limits;
+  and document/layer/mask/selection GPU texture preflight reject hostile or impossible allocations before installation.
+  The content-fingerprinted 256 px `tileStore` is now the production autosave transport, with atomic document commits,
+  exact-document revalidation before GPU readback, integrity-checked tile reconstruction, and per-tab cleanup.
+- Finished precision workflow polish with editable multi-stop gradients (color/opacity/position, presets, reverse,
+  dither, and blend space), explicit permission-gated local-font discovery plus numeric weight/width axes, retained-
+  timeline history bookmarks, and pinned picker samples that remain revision-labeled static references.
+- Verification: the full **160-file / 2,067-test Vitest suite** with **91.6% statement / 86.79% branch coverage**,
+  strict typecheck, production build, feature stats,
+  automation-contract validation, and **five Chromium Playwright canaries** pass. Browser canaries cover desktop and
+  narrow responsive modes, layered project pixels, multi-document state/history/close confirmation, exact WebGL
+  checkpoint restoration, and lazy PSD import/export; CI runs the same gates and retains browser diagnostics on failure.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
