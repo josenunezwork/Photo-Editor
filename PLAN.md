@@ -4583,6 +4583,25 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   effective-stroke transition, reversible authored-content undo/redo, and ordinary Auto Contrast/Vivid/Save guidance
   after content exists.
 
+## PT68 — Live Look Audition  ✅
+
+- Added render-only preview for all 24 built-in looks and valid saved looks. Mouse/pen hover uses a short debounce,
+  keyboard focus previews immediately, touch remains click-to-apply, Escape/leave/blur restores, and the active chip,
+  canvas HUD, persistent helper copy, tooltip, and polite live region make the transient state explicit.
+- Materialized preset nodes through one deterministic shared path for preview and apply, including collision-resistant
+  stable node ids, deep-cloned parameters, supported-op filtering, clamped Fade opacity, preserved bypass state, and
+  stable procedural seeds. The rendered preview therefore becomes the exact editable result with one apply command and
+  one-step undo instead of changing grain or noise at commit time.
+- Kept audition out of Zustand document state and derived only the document, layer array, active layer, and appended
+  effect stack for the compositor. One shared negative render-revision sequence prevents stale cache reuse when moving
+  between blend and look previews. Project/save/recovery state, history, exports, snapshots, Scopes, Navigator, handoff,
+  and automation stay canonical; Before/After keeps the audition on After while Before still bypasses all effects.
+- Verification: deterministic derivation/apply/undo, malformed saved-look recovery, and shortcut-boundary coverage plus
+  the full **141-file / 1,800-test** suite, strict typecheck, production build, feature stats, regenerated agent-kit and
+  manifest checks, manifest validation, all-24 live preview cycling, exact A→preview→Escape canvas hashes, exact seeded preview→apply pixels,
+  one-command apply/undo, comparison coexistence, zero-history audition, and responsive 1280×720, 820×700, and 360×640
+  in-app browser checks with no body-level overflow.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /

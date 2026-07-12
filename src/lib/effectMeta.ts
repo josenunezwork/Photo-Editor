@@ -1,3 +1,4 @@
+import { isSupportedOpPresetNode } from '@/engine/ops/presets';
 import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
@@ -56,6 +57,10 @@ function matchesEffectPreset(preset: EffectPresetSearchPreset, normalizedQuery: 
   }
 
   return preset.nodes.some((node) => {
+    if (!isSupportedOpPresetNode(node)) {
+      return false;
+    }
+
     const definition = getOpDefinition(node.type);
     const terms = [node.type, definition.label, definition.category];
 

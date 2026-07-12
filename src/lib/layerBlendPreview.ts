@@ -7,7 +7,8 @@ import type { BlendMode } from '@/model/types';
  * The first revision returned by `nextLayerBlendPreviewRevision` is -2 because
  * the compositor reserves -1 for ordinary cache invalidation.
  */
-export const INITIAL_LAYER_BLEND_PREVIEW_REVISION = -1;
+export const INITIAL_TRANSIENT_RENDER_REVISION = -1;
+export const INITIAL_LAYER_BLEND_PREVIEW_REVISION = INITIAL_TRANSIENT_RENDER_REVISION;
 
 export interface LayerBlendPreview {
   documentId: string;
@@ -17,7 +18,7 @@ export interface LayerBlendPreview {
   renderRevision: number;
 }
 
-function isTransientRenderRevision(revision: number): boolean {
+export function isTransientRenderRevision(revision: number): boolean {
   return Number.isSafeInteger(revision) && revision <= -2;
 }
 
@@ -47,10 +48,10 @@ function previewTarget(
  * Returns strictly decreasing, safe negative revisions for transient renders.
  * Invalid input or exhaustion resets the sequence to its first emitted value.
  */
-export function nextLayerBlendPreviewRevision(currentRevision: number): number {
+export function nextTransientRenderRevision(currentRevision: number): number {
   if (
     !Number.isSafeInteger(currentRevision)
-    || currentRevision >= INITIAL_LAYER_BLEND_PREVIEW_REVISION
+    || currentRevision >= INITIAL_TRANSIENT_RENDER_REVISION
     || currentRevision === Number.MIN_SAFE_INTEGER
   ) {
     return -2;
@@ -58,6 +59,8 @@ export function nextLayerBlendPreviewRevision(currentRevision: number): number {
 
   return currentRevision - 1;
 }
+
+export const nextLayerBlendPreviewRevision = nextTransientRenderRevision;
 
 export function createLayerBlendPreview(
   document: Document,
