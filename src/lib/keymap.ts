@@ -4,6 +4,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore, type ToolId } from '@/state/editorStore';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
+import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
 
 export const SHORTCUTS = {
   commandPalette: 'Cmd+K',
@@ -267,6 +268,21 @@ interface KeymapDialogs {
   copyEditorHandoffPack: () => void;
 }
 
+const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
+const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
+
+export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+
+  const combobox = target.closest?.('[role="combobox"]');
+  return Boolean(
+    target.closest?.(LOCAL_SHORTCUT_BOUNDARY_SELECTOR)
+    || combobox?.getAttribute('aria-expanded') === 'true',
+  );
+}
+
 export function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -276,7 +292,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
       target instanceof HTMLElement
       && (
         target.isContentEditable
-        || Boolean(target.closest?.('[role="combobox"], [role="listbox"], [role="option"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'))
+        || Boolean(target.closest?.(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR))
       )
     )
   );
@@ -288,6 +304,20 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
       // The command palette is reachable from anywhere, including text fields.
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         dialogs.toggleCommandPalette();
+        event.preventDefault();
+        return;
+      }
+
+      const store = useEditorStore.getState();
+      if (
+        effectSoloOwnsEscape(event.key, store.effectSoloTarget)
+        && !isLocalShortcutBoundary(event.target)
+      ) {
+        if (actions) {
+          actions.previewEffectSolo(null);
+        } else {
+          store.setEffectSoloTarget(null);
+        }
         event.preventDefault();
         return;
       }
@@ -305,11 +335,10 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
 
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
-      const store = useEditorStore.getState();
       const hasDocument = store.document !== null;
 
-      // Comparison is the most local canvas viewing mode, so Escape leaves it
-      // before it leaves Zen. A second Escape can then exit Zen itself.
+      // Solo is handled first above. Comparison is the next local canvas view,
+      // so a later Escape leaves it before it leaves Zen.
       if (effectComparisonOwnsEscape(event.key, store.compareEffectsEnabled, store.compareEffectsPeek)) {
         store.setCompareEffectsPeek(false);
         store.setCompareEffectsEnabled(false);

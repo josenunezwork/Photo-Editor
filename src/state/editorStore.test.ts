@@ -17,6 +17,7 @@ beforeEach(() => {
     compareEffectsEnabled: false,
     compareEffectsPeek: false,
     compareEffectsSplit: 0.5,
+    effectSoloTarget: null,
     documentStartContext: null,
     lastPickedColor: null,
     recentColors: [],
@@ -781,6 +782,73 @@ describe('editorStore.setEffectStackEnabled', () => {
     useEditorStore.getState().setEffectStackEnabled(layerId, true);
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+  });
+});
+
+describe('editorStore effect solo target', () => {
+  it('stores only view ownership and keeps it while the selected effect is tuned', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('film-grain');
+    const before = useEditorStore.getState();
+    const layerId = before.document?.activeLayerId;
+    const node = activeLayer().effects.find((effect) => effect.type === 'film-grain');
+
+    if (!before.document || !layerId || !node) {
+      throw new Error('Expected an active film-grain effect');
+    }
+
+    const target = { documentId: before.document.id, layerId, nodeId: node.id };
+    const historyLength = before.history.undoStack.length;
+    const dirty = before.dirty;
+    useEditorStore.getState().setEffectSoloTarget(target);
+
+    expect(useEditorStore.getState().effectSoloTarget).toEqual(target);
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+    expect(useEditorStore.getState().dirty).toBe(dirty);
+
+    useEditorStore.getState().setActiveLayer(layerId);
+    expect(useEditorStore.getState().effectSoloTarget).toEqual(target);
+
+    useEditorStore.getState().setEffectParam(layerId, node.id, 'intensity', 0.2);
+
+    expect(useEditorStore.getState().effectSoloTarget).toEqual(target);
+  });
+
+  it('clears on effect selection, active-layer, workspace, and document replacement boundaries', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('film-grain');
+    const document = useEditorStore.getState().document;
+    const layer = activeLayer();
+    const first = layer.effects[0];
+    const second = layer.effects[1];
+
+    if (!document || !first || !second) {
+      throw new Error('Expected a two-effect stack');
+    }
+
+    const target = { documentId: document.id, layerId: layer.id, nodeId: second.id };
+    useEditorStore.getState().setEffectSoloTarget(target);
+    useEditorStore.getState().selectEffect(first.id);
+    expect(useEditorStore.getState().effectSoloTarget).toBeNull();
+
+    useEditorStore.getState().selectEffect(second.id);
+    useEditorStore.getState().setEffectSoloTarget(target);
+    useEditorStore.getState().addLayer();
+    expect(useEditorStore.getState().effectSoloTarget).toBeNull();
+
+    useEditorStore.getState().setActiveLayer(layer.id);
+    expect(useEditorStore.getState().selectedEffectId).toBeNull();
+    useEditorStore.getState().selectEffect(second.id);
+    useEditorStore.getState().setEffectSoloTarget(target);
+    useEditorStore.getState().resetWorkspace();
+    expect(useEditorStore.getState().effectSoloTarget).toBeNull();
+
+    useEditorStore.getState().setEffectSoloTarget(target);
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20));
+    expect(useEditorStore.getState().effectSoloTarget).toBeNull();
   });
 });
 

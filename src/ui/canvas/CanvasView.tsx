@@ -123,6 +123,16 @@ import {
   type LookPresetPreviewRequest,
   type LookPresetPreviewSummary,
 } from '@/lib/lookPresetPreview';
+import {
+  createEffectSoloPreview,
+  documentForEffectSoloPreview,
+  effectSoloOwnsEscape,
+  effectSoloPreviewMatches,
+  effectSoloPreviewSummary,
+  type EffectSoloPreview,
+  type EffectSoloPreviewSummary,
+  type EffectSoloTarget,
+} from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import {
   createGimpshopArchive,
@@ -1155,6 +1165,7 @@ export function CanvasView() {
   const dirtyRef = useRef(true);
   const layerBlendPreviewRef = useRef<LayerBlendPreview | null>(null);
   const lookPresetPreviewRef = useRef<LookPresetPreview | null>(null);
+  const effectSoloPreviewRef = useRef<EffectSoloPreview | null>(null);
   const transientRenderRevisionRef = useRef(INITIAL_TRANSIENT_RENDER_REVISION);
   const renderHaltedRef = useRef(false);
   const latestRef = useRef({
@@ -1180,11 +1191,14 @@ export function CanvasView() {
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
+  const effectSoloTarget = useEditorStore((state) => state.effectSoloTarget);
+  const selectedEffectId = useEditorStore((state) => state.selectedEffectId);
   const toggleRulers = useEditorStore((state) => state.toggleRulers);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const setCompareEffectsEnabled = useEditorStore((state) => state.setCompareEffectsEnabled);
   const setCompareEffectsPeek = useEditorStore((state) => state.setCompareEffectsPeek);
   const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
+  const setEffectSoloTarget = useEditorStore((state) => state.setEffectSoloTarget);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
   const setDocument = useEditorStore((state) => state.setDocument);
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
@@ -1232,6 +1246,8 @@ export function CanvasView() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
+  const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
+  const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
   const [recoverySession, setRecoverySession] = useState<StoredSession | null>(null);
   const [showMoreStartOptions, setShowMoreStartOptions] = useState(false);
@@ -1309,6 +1325,84 @@ export function CanvasView() {
     return true;
   }, []);
 
+  const clearEffectSoloPreview = useCallback((announce = true) => {
+    const currentPreview = effectSoloPreviewRef.current;
+
+    if (!currentPreview) {
+      return false;
+    }
+
+    effectSoloPreviewRef.current = null;
+    setEffectSoloPreviewState(null);
+    if (announce) {
+      setEffectSoloAnnouncement(
+        currentPreview.nodeLabel + ' solo preview ended. Full effect stack restored.',
+      );
+    }
+    dirtyRef.current = true;
+    return true;
+  }, []);
+
+  const activateEffectSoloPreview = useCallback((target: EffectSoloTarget, updateStore: boolean) => {
+    const editorState = useEditorStore.getState();
+    const currentDocument = editorState.document;
+
+    if (!currentDocument || editorState.selectedEffectId !== target.nodeId) {
+      return false;
+    }
+
+    const currentPreview = effectSoloPreviewRef.current;
+    if (effectSoloPreviewMatches(currentPreview, currentDocument, target)) {
+      if (updateStore) {
+        setEffectSoloTarget(target);
+      }
+      return true;
+    }
+
+    const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
+    const nextPreview = createEffectSoloPreview(currentDocument, target, renderRevision);
+
+    if (!nextPreview) {
+      return false;
+    }
+
+    clearLookPresetPreview();
+    layerBlendPreviewRef.current = null;
+    transientRenderRevisionRef.current = renderRevision;
+    effectSoloPreviewRef.current = nextPreview;
+    const summary = effectSoloPreviewSummary(nextPreview);
+    setEffectSoloPreviewState(summary);
+    const layerName = currentDocument.layers.find((layer) => layer.id === target.layerId)?.name ?? 'active layer';
+    const bypassedCopy = nextPreview.bypassedEnabledCount === 0
+      ? 'no sibling effect nodes are changed'
+      : nextPreview.bypassedEnabledCount === 1
+        ? '1 other effect node is temporarily bypassed'
+        : nextPreview.bypassedEnabledCount.toString() + ' other effect nodes are temporarily bypassed';
+    setEffectSoloAnnouncement(
+      'Soloing ' + nextPreview.nodeLabel + '. '
+      + (nextPreview.targetWasEnabled
+        ? bypassedCopy.charAt(0).toUpperCase() + bypassedCopy.slice(1) + '. '
+        : nextPreview.nodeLabel + ' is temporarily enabled; ' + bypassedCopy + '. ')
+      + 'No document or history change. Press Escape to restore the full stack on ' + layerName + '.',
+    );
+    dirtyRef.current = true;
+
+    if (updateStore) {
+      setEffectSoloTarget(target);
+    }
+
+    return true;
+  }, [clearLookPresetPreview, setEffectSoloTarget]);
+
+  const previewEffectSolo = useCallback((target: EffectSoloTarget | null): boolean => {
+    if (target === null) {
+      setEffectSoloTarget(null);
+      return clearEffectSoloPreview();
+    }
+
+    return activateEffectSoloPreview(target, true);
+  }, [activateEffectSoloPreview, clearEffectSoloPreview, setEffectSoloTarget]);
+
   const previewLayerBlendMode = useCallback((layerId: string, blendMode: BlendMode | null) => {
     const currentPreview = layerBlendPreviewRef.current;
 
@@ -1342,11 +1436,13 @@ export function CanvasView() {
       return;
     }
 
+    setEffectSoloTarget(null);
+    clearEffectSoloPreview();
     clearLookPresetPreview();
     transientRenderRevisionRef.current = renderRevision;
     layerBlendPreviewRef.current = nextPreview;
     dirtyRef.current = true;
-  }, [clearLookPresetPreview]);
+  }, [clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
 
   const previewLookPreset = useCallback((request: LookPresetPreviewRequest): boolean => {
     if (request.kind === 'clear') {
@@ -1380,6 +1476,8 @@ export function CanvasView() {
       return false;
     }
 
+    setEffectSoloTarget(null);
+    clearEffectSoloPreview();
     clearLookPresetPreview();
     layerBlendPreviewRef.current = null;
     transientRenderRevisionRef.current = renderRevision;
@@ -1387,7 +1485,7 @@ export function CanvasView() {
     setLookPresetPreviewState(lookPresetPreviewSummary(nextPreview));
     dirtyRef.current = true;
     return true;
-  }, [clearLookPresetPreview]);
+  }, [clearEffectSoloPreview, clearLookPresetPreview, setEffectSoloTarget]);
 
   useEffect(() => {
     const blendPreview = layerBlendPreviewRef.current;
@@ -1417,7 +1515,45 @@ export function CanvasView() {
     ) {
       clearLookPresetPreview();
     }
-  }, [clearLookPresetPreview, document?.activeLayerId, document?.id, document?.revision]);
+
+    if (!effectSoloTarget) {
+      clearEffectSoloPreview();
+      return;
+    }
+
+    if (!document || selectedEffectId !== effectSoloTarget.nodeId) {
+      setEffectSoloTarget(null);
+      clearEffectSoloPreview();
+      return;
+    }
+
+    if (effectSoloPreviewMatches(effectSoloPreviewRef.current, document, effectSoloTarget)) {
+      return;
+    }
+
+    const renderRevision = nextTransientRenderRevision(transientRenderRevisionRef.current);
+    const rebasedPreview = createEffectSoloPreview(document, effectSoloTarget, renderRevision);
+
+    if (!rebasedPreview) {
+      setEffectSoloTarget(null);
+      clearEffectSoloPreview();
+      return;
+    }
+
+    clearLookPresetPreview();
+    layerBlendPreviewRef.current = null;
+    transientRenderRevisionRef.current = renderRevision;
+    effectSoloPreviewRef.current = rebasedPreview;
+    setEffectSoloPreviewState(effectSoloPreviewSummary(rebasedPreview));
+    dirtyRef.current = true;
+  }, [
+    clearEffectSoloPreview,
+    clearLookPresetPreview,
+    document,
+    effectSoloTarget,
+    selectedEffectId,
+    setEffectSoloTarget,
+  ]);
 
   // Dispose the GPU backup texture of an in-flight clone/liquify stroke that is
   // being abandoned (document or layer changed mid-stroke, or the clone sample
@@ -1642,9 +1778,11 @@ export function CanvasView() {
 
         try {
           if (latest.document) {
-            const renderDocument = lookPresetPreviewRef.current
-              ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
-              : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
+            const renderDocument = effectSoloPreviewRef.current
+              ? documentForEffectSoloPreview(latest.document, effectSoloPreviewRef.current)
+              : lookPresetPreviewRef.current
+                ? documentForLookPresetPreview(latest.document, lookPresetPreviewRef.current)
+                : documentForLayerBlendPreview(latest.document, layerBlendPreviewRef.current);
             if (latest.compareEffectsEnabled || latest.compareEffectsPeek) {
               compositor.renderComparison(
                 renderDocument,
@@ -3901,6 +4039,7 @@ export function CanvasView() {
       extractImagePalette,
       previewLayerBlendMode,
       previewLookPreset,
+      previewEffectSolo,
       cropToSelection,
       stampVisible,
       flattenImage,
@@ -3957,6 +4096,7 @@ export function CanvasView() {
     placeFilePicker,
     previewLayerBlendMode,
     previewLookPreset,
+    previewEffectSolo,
     quickExportPng,
     resizeCanvasAction,
     saveProject,
@@ -3974,10 +4114,13 @@ export function CanvasView() {
 
       const state = useEditorStore.getState();
 
-      // The global view-mode handler owns the first Escape while comparison
-      // is active. Guard here as well so listener registration order cannot
+      // The global view-mode handler owns the first Escape while Solo or
+      // comparison is active. Guard here as well so listener registration order cannot
       // also cancel an in-progress crop, transform, lasso, or guide focus.
-      if (effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)) {
+      if (
+        effectSoloOwnsEscape(event.key, state.effectSoloTarget)
+        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
+      ) {
         return;
       }
 
@@ -5773,6 +5916,15 @@ export function CanvasView() {
   const lookPresetPreviewNodeLabel = lookPresetPreviewState
     ? lookPresetPreviewState.nodeCount.toString() + ' editable ' + (lookPresetPreviewState.nodeCount === 1 ? 'node' : 'nodes')
     : '';
+  const effectSoloPreviewVisible = effectSoloPreviewState !== null
+    && !compareEffectsPeek
+    && canvasSize.width >= 220;
+  const effectSoloPreviewHudCopy = effectSoloPreviewState
+    ? 'Soloing ' + effectSoloPreviewState.nodeLabel
+      + (effectSoloPreviewState.targetWasEnabled ? '' : ' · temporarily enabled')
+      + (compareEffectsEnabled ? ' · After side' : '')
+      + ' · 1 of ' + effectSoloPreviewState.totalNodeCount.toString() + ' effects'
+    : '';
   const comparisonGeometry = comparisonActive
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
@@ -5864,6 +6016,9 @@ export function CanvasView() {
       data-effect-comparison-split={compareEffectsSplit.toFixed(2)}
       data-look-preview-active={lookPresetPreviewState ? 'true' : 'false'}
       data-look-preview-preset={lookPresetPreviewState?.presetId}
+      data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
+      data-effect-solo-layer={effectSoloPreviewState?.layerId}
+      data-effect-solo-node={effectSoloPreviewState?.nodeId}
       id="canvas-workspace"
       tabIndex={-1}
       onDragEnter={(event) => {
@@ -5919,9 +6074,13 @@ export function CanvasView() {
             + lookPresetPreviewNodeLabel + '. Press Enter or Space to apply, or Escape to restore.'
           : ''}
       </div>
+      <div aria-atomic="true" aria-live="polite" className="sr-only">
+        {effectSoloAnnouncement}
+      </div>
       <canvas
         className="absolute inset-0 h-full w-full"
         data-effect-comparison-active={comparisonActive ? 'true' : 'false'}
+        data-effect-solo-active={effectSoloPreviewState ? 'true' : 'false'}
         ref={canvasRef}
       />
       <canvas className="pointer-events-none absolute inset-0 z-[5] h-full w-full" ref={overlayRef} />
@@ -5935,6 +6094,16 @@ export function CanvasView() {
           <span className="min-w-0 truncate">
             Previewing {lookPresetPreviewState.presetLabel} · {lookPresetPreviewNodeLabel}
           </span>
+        </div>
+      ) : null}
+      {effectSoloPreviewVisible && effectSoloPreviewState ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-3 z-20 flex max-w-[calc(100%_-_24px)] -translate-x-1/2 items-center gap-1.5 rounded-md border border-accent-muted bg-panel/95 px-2.5 py-1.5 text-[11px] text-primary shadow-sm"
+          data-effect-solo-hud="true"
+        >
+          <Scan className="h-3.5 w-3.5 shrink-0 text-accent-hover" />
+          <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
         </div>
       ) : null}
       {document && showGuides ? document.guides.map((guide) => {

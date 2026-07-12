@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
 import type { ExportFormat } from '@/lib/export/encode';
+import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
@@ -98,6 +99,7 @@ export interface CanvasActions {
   extractImagePalette: () => Promise<CanvasActionOutcome>;
   previewLayerBlendMode: (layerId: string, blendMode: BlendMode | null) => void;
   previewLookPreset: (request: LookPresetPreviewRequest) => boolean;
+  previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
   cropToSelection: () => void;
   stampVisible: () => void;
   flattenImage: () => void;

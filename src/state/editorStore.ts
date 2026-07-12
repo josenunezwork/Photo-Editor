@@ -19,6 +19,7 @@ import {
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
+import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
 import {
   flipGuides,
   normalizeGuidePosition,
@@ -908,7 +909,15 @@ function canvasAnchorOffset(anchor: CanvasAnchor, widthDelta: number, heightDelt
 
 function setDocumentForLayerMutation(
   document: Document,
-  state: Pick<EditorState, 'activeEditTarget' | 'compareEffectsEnabled' | 'compareEffectsPeek'>,
+  state: Pick<
+    EditorState,
+    | 'activeEditTarget'
+    | 'activeLayerId'
+    | 'compareEffectsEnabled'
+    | 'compareEffectsPeek'
+    | 'effectSoloTarget'
+    | 'selectedEffectId'
+  >,
 ): Pick<
   EditorState,
   | 'document'
@@ -916,7 +925,9 @@ function setDocumentForLayerMutation(
   | 'activeEditTarget'
   | 'compareEffectsEnabled'
   | 'compareEffectsPeek'
+  | 'effectSoloTarget'
   | 'pendingInitialFit'
+  | 'selectedEffectId'
 > {
   const targetLayer = state.activeEditTarget
     ? document.layers.find((layer) => layer.id === state.activeEditTarget?.layerId) ?? null
@@ -927,6 +938,19 @@ function setDocumentForLayerMutation(
       ? { kind: 'layer' as const, layerId: document.activeLayerId }
       : null;
   const comparisonAvailable = effectComparisonSummary(document).available;
+  const activeLayerChanged = document.activeLayerId !== state.activeLayerId;
+  const selectedEffectId = !activeLayerChanged
+    && state.selectedEffectId
+    && document.layers
+      .find((layer) => layer.id === document.activeLayerId)
+      ?.effects.some((effect) => effect.id === state.selectedEffectId)
+    ? state.selectedEffectId
+    : null;
+  const effectSoloTarget = !activeLayerChanged
+    && selectedEffectId === state.effectSoloTarget?.nodeId
+    && effectSoloTargetAvailable(document, state.effectSoloTarget)
+    ? state.effectSoloTarget
+    : null;
 
   return {
     document,
@@ -934,7 +958,9 @@ function setDocumentForLayerMutation(
     activeEditTarget,
     compareEffectsEnabled: comparisonAvailable && state.compareEffectsEnabled,
     compareEffectsPeek: comparisonAvailable && state.compareEffectsPeek,
+    effectSoloTarget,
     pendingInitialFit: false,
+    selectedEffectId,
   };
 }
 
@@ -1365,6 +1391,7 @@ interface EditorState {
   compareEffectsEnabled: boolean;
   compareEffectsSplit: number;
   compareEffectsPeek: boolean;
+  effectSoloTarget: EffectSoloTarget | null;
   documentStartContext: DocumentStartContext;
   document: Document | null;
   dirty: boolean;
@@ -1418,6 +1445,7 @@ interface EditorState {
   toggleCompareEffects: () => void;
   setCompareEffectsSplit: (split: number) => void;
   setCompareEffectsPeek: (peek: boolean) => void;
+  setEffectSoloTarget: (target: EffectSoloTarget | null) => void;
   resetWorkspace: () => void;
   setDocument: (
     document: Document | null,
@@ -1707,11 +1735,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
       label,
       do: () => {
         setDocumentFromCommand(after);
-        set({ selectedEffectId: node.id });
+        set({ effectSoloTarget: null, selectedEffectId: node.id });
       },
       undo: () => {
         setDocumentFromCommand(before);
-        set({ selectedEffectId: null });
+        set({ effectSoloTarget: null, selectedEffectId: null });
       },
     });
   };
@@ -1756,6 +1784,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     compareEffectsEnabled: false,
     compareEffectsSplit: 0.5,
     compareEffectsPeek: false,
+    effectSoloTarget: null,
     documentStartContext: null,
     document: null,
     dirty: false,
@@ -2047,6 +2076,25 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       return { compareEffectsPeek: peek };
     }),
+    setEffectSoloTarget: (target) => set((state) => {
+      if (target === null) {
+        return state.effectSoloTarget === null ? {} : { effectSoloTarget: null };
+      }
+
+      if (
+        state.effectSoloTarget?.documentId === target.documentId
+        && state.effectSoloTarget.layerId === target.layerId
+        && state.effectSoloTarget.nodeId === target.nodeId
+      ) {
+        return {};
+      }
+
+      return state.document
+        && state.selectedEffectId === target.nodeId
+        && effectSoloTargetAvailable(state.document, target)
+        ? { effectSoloTarget: target }
+        : {};
+    }),
     resetWorkspace: () => set((state) => {
       const collapsedPanels = state.experienceMode === 'pro'
         ? { ...state.collapsedPanels }
@@ -2078,6 +2126,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         compareEffectsEnabled: false,
         compareEffectsSplit: 0.5,
         compareEffectsPeek: false,
+        effectSoloTarget: null,
       };
     }),
     setDocument: (document, options) =>
@@ -2100,6 +2149,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
+          effectSoloTarget: null,
           documentStartContext: document ? (options?.startContext ?? null) : null,
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
@@ -2185,6 +2235,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           compareEffectsEnabled: false,
           compareEffectsSplit: 0.5,
           compareEffectsPeek: false,
+          effectSoloTarget: null,
           documentStartContext: 'blank-canvas',
           pendingInitialFit: !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
@@ -2358,11 +2409,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         const document = setDocumentActiveLayer(state.document, layerId);
+        const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
 
         return {
           document,
           activeLayerId: document.activeLayerId,
           activeEditTarget: { kind: 'layer', layerId },
+          effectSoloTarget: activeLayerChanged ? null : state.effectSoloTarget,
+          selectedEffectId: activeLayerChanged ? null : state.selectedEffectId,
         };
       }),
     setCanvasSize: (canvasSize) =>
@@ -3208,7 +3262,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return updateLayer(document, layerId, (current) => ({ ...current, blendMode }));
       });
     },
-    selectEffect: (nodeId) => set({ selectedEffectId: nodeId }),
+    selectEffect: (nodeId) => set((state) => ({
+      effectSoloTarget: state.effectSoloTarget?.nodeId === nodeId ? state.effectSoloTarget : null,
+      selectedEffectId: nodeId,
+    })),
     addEffectToActiveLayer: (type) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
@@ -3228,11 +3285,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label: 'Add ' + label,
         do: () => {
           setDocumentFromCommand(after);
-          set({ selectedEffectId: node.id });
+          set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
           setDocumentFromCommand(before);
-          set({ selectedEffectId: null });
+          set({ effectSoloTarget: null, selectedEffectId: null });
         },
       });
     },
@@ -3268,11 +3325,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label: 'Apply ' + preset.label,
         do: () => {
           setDocumentFromCommand(after);
-          set({ selectedEffectId: lastId });
+          set({ effectSoloTarget: null, selectedEffectId: lastId });
         },
         undo: () => {
           setDocumentFromCommand(before);
-          set({ selectedEffectId: null });
+          set({ effectSoloTarget: null, selectedEffectId: null });
         },
       });
     },
@@ -3563,7 +3620,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         { consumesFreshCanvas: true },
       );
 
-      set({ activeLayerId: layer.id, selectedEffectId: null });
+      set({ activeLayerId: layer.id, effectSoloTarget: null, selectedEffectId: null });
     },
     applyTextStylePreset: (presetId) => {
       const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
@@ -3897,11 +3954,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label: 'Add ' + label + ' adjustment layer',
         do: () => {
           setDocumentFromCommand(after);
-          set({ selectedEffectId: node.id });
+          set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
           setDocumentFromCommand(before);
-          set({ selectedEffectId: null });
+          set({ effectSoloTarget: null, selectedEffectId: null });
         },
       });
     },
@@ -3928,11 +3985,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label: 'Duplicate ' + label,
         do: () => {
           setDocumentFromCommand(duplicated.document);
-          set({ selectedEffectId: duplicated.node.id });
+          set({ effectSoloTarget: null, selectedEffectId: duplicated.node.id });
         },
         undo: () => {
           setDocumentFromCommand(before);
-          set({ selectedEffectId: nodeId });
+          set({ effectSoloTarget: null, selectedEffectId: nodeId });
         },
       });
     },
@@ -3948,7 +4005,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (document) => removeEffect(document, layerId, nodeId),
         () => get().resourceBridge?.invalidateEffectCache(nodeId),
       );
-      set((state) => ({ selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId }));
+      set((state) => ({
+        effectSoloTarget: state.effectSoloTarget?.nodeId === nodeId ? null : state.effectSoloTarget,
+        selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId,
+      }));
     },
     reorderEffect: (layerId, nodeId, targetNodeId) => {
       runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId));

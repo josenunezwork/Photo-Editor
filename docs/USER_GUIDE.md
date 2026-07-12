@@ -221,6 +221,18 @@ liquify, text, masks, transforms, visibility, opacity, and blend-mode decisions 
 effect stacks, adjustment layers, and layer styles are bypassed. Comparing, peeking, and moving the divider are view
 operations—they do not change the document revision, dirty state, history, recovery data, or project format.
 
+**Solo an effect.** Select an effect row, then use the visible **Solo** button in the effect-stack header to hear and
+see that node by itself. Solo temporarily bypasses the other enabled nodes on the selected layer; it does not bypass
+other layers, layer styles, masks, transforms, opacity, or blending. A disabled target can still be auditioned—Solo
+temporarily enables it while its eye remains visibly off, so the document's canonical stack state stays honest.
+
+Solo is a latched inspection mode: keep it on while tuning Effect Opacity or any parameter and the isolated result
+rebases live on every edit. Tap Solo again or press `Escape` to restore the full stack. Selecting another effect or
+layer, replacing the document, resetting the workspace, or starting a look/blend audition also restores it. When
+Before/After is open, Before still bypasses all effects and After shows the soloed node; the first Escape exits Solo
+and a second Escape exits comparison. Solo itself never adds history, changes save state, enters a project, or affects
+canonical export, snapshot, recovery, Scopes, Navigator, handoff, or automation output.
+
 Every numeric parameter readout is a scrubby control: drag it left/right to change the value (hold Shift for ×10 coarse steps, Alt for ×0.1 fine steps), double-click to reset to the parameter default, or focus it and use the arrow keys. The Layers-panel opacity value works the same way.
 
 Each effect node's header has a Reset button that returns every parameter (and its Effect Opacity) to the operation's defaults in one undoable step. The Properties histogram can isolate a single channel (RGB, R, G, or B) and switch between linear and log scale so detail hidden beneath tall spikes stays readable.
