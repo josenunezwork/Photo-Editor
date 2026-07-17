@@ -59,7 +59,7 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
@@ -398,9 +398,12 @@ interface OpacityDraft {
   before: Document;
 }
 
+type EffectDraftKind = 'param' | 'opacity';
+
 interface EffectDraft {
   layerId: string;
   nodeId: string;
+  kind: EffectDraftKind;
   before: Document;
 }
 
@@ -1350,6 +1353,30 @@ function resetEffectParamsValue(document: Document, layerId: string, nodeId: str
   return updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params }));
 }
 
+function resetLayerStyleParamsValue(document: Document, layerId: string, styleId: string): Document {
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const style = layer?.styles.find((candidate) => candidate.id === styleId);
+
+  if (!layer || !style) {
+    return document;
+  }
+
+  const defaults = layerStyleDefaultParams(style.type);
+  const defaultKeys = Object.keys(defaults);
+  const paramsAtDefault =
+    Object.keys(style.params).length === defaultKeys.length &&
+    defaultKeys.every((key) => style.params[key] === defaults[key]);
+
+  if (paramsAtDefault) {
+    return document;
+  }
+
+  return updateLayer(document, layerId, (current) => ({
+    ...current,
+    styles: current.styles.map((candidate) => (candidate.id === styleId ? { ...candidate, params: defaults } : candidate)),
+  }));
+}
+
 function cloneEffectNode(node: AdjustmentNode): AdjustmentNode {
   return {
     ...node,
@@ -1731,6 +1758,7 @@ interface EditorState {
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
   reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
+  resetLayerStyleParams: (layerId: string, styleId: string) => void;
   deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string) => void;
   customLayerStylePresets: LayerStylePreset[];
@@ -1758,7 +1786,7 @@ interface EditorState {
   resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
-  beginEffectParamChange: (layerId: string, nodeId: string) => void;
+  beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
   toggleGroupCollapsed: (layerId: string) => void;
@@ -3841,6 +3869,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }));
       });
     },
+    resetLayerStyleParams: (layerId, styleId) => {
+      const document = get().document;
+      const style = document
+        ? document.layers.find((layer) => layer.id === layerId)?.styles.find((candidate) => candidate.id === styleId) ?? null
+        : null;
+      const label = style ? 'Reset ' + LAYER_STYLE_LABELS[style.type] : 'Reset layer style';
+      runDocumentCommand(label, (doc) => resetLayerStyleParamsValue(doc, layerId, styleId));
+    },
     deleteLayerStyle: (styleId) => {
       runDocumentCommand('Delete layer style', (document) => {
         const layer = activeLayer(document);
@@ -4375,14 +4411,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const staged = get().effectDraft ? withTransientRevision(next) : next;
       set((state) => setDocumentForLayerMutation(staged, state));
     },
-    beginEffectParamChange: (layerId, nodeId) => {
+    beginEffectParamChange: (layerId, nodeId, kind = 'param') => {
       const document = get().document;
 
       if (!document || !findLayerEffect(document, layerId, nodeId)) {
         return;
       }
 
-      set({ effectDraft: { layerId, nodeId, before: document } });
+      set({ effectDraft: { layerId, nodeId, kind, before: document } });
     },
     previewEffectParam: (layerId, nodeId, paramName, value) => {
       const document = get().document;
@@ -4419,7 +4455,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       executeCommand({
-        label: 'Change effect parameter',
+        label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
         do: () => setDocumentFromCommand(committed),
         undo: () => setDocumentFromCommand(draft.before),
       });

@@ -127,7 +127,7 @@ import {
 } from '@/lib/textStylePresets';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
-import { layerSourceSize, type Layer, type LayerStyleType } from '@/model/Layer';
+import { layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
 import {
   useEditorStore,
   type EffectDropPosition,
@@ -2676,6 +2676,54 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
   ],
 };
 
+interface LayerStyleSliderControlProps {
+  spec: StyleParamSpec;
+  value: number;
+  defaultValue?: number;
+  onSet: (value: number) => void;
+}
+
+/** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
+function LayerStyleSliderControl({ spec, value, defaultValue, onSet }: LayerStyleSliderControlProps) {
+  const min = spec.min ?? 0;
+  const max = spec.max ?? 100;
+  const step = spec.step ?? 1;
+  const noop = () => {};
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px] text-muted">
+        <span>{spec.label}</span>
+        <ScrubValue
+          begin={noop}
+          className="-mr-1"
+          commit={noop}
+          defaultValue={defaultValue}
+          format={formatNumber}
+          label={spec.label}
+          max={max}
+          min={min}
+          preview={onSet}
+          step={step}
+          suffix=""
+          value={value}
+        />
+      </div>
+      <div className="grid grid-cols-[1fr_68px] items-center gap-2">
+        <Slider label={spec.label} max={max} min={min} onChange={onSet} step={step} value={value} />
+        <NumberInput
+          label={spec.label}
+          max={max}
+          min={min}
+          onChange={(event) => onSet(clamp(Number(event.currentTarget.value), min, max))}
+          step={step}
+          value={Number(value.toFixed(3))}
+        />
+      </div>
+    </div>
+  );
+}
+
 function LayerStylesSection({ layer }: { layer: Layer }) {
   const addLayerStyle = useEditorStore((state) => state.addLayerStyle);
   const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
@@ -2684,6 +2732,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const setLayerStylesEnabled = useEditorStore((state) => state.setLayerStylesEnabled);
   const reorderLayerStyle = useEditorStore((state) => state.reorderLayerStyle);
   const setLayerStyleParam = useEditorStore((state) => state.setLayerStyleParam);
+  const resetLayerStyleParams = useEditorStore((state) => state.resetLayerStyleParams);
   const deleteLayerStyle = useEditorStore((state) => state.deleteLayerStyle);
   const customLayerStylePresets = useEditorStore((state) => state.customLayerStylePresets);
   const saveCurrentLayerStylesAsPreset = useEditorStore((state) => state.saveCurrentLayerStylesAsPreset);
@@ -3039,6 +3088,11 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           const deleteStyleLabel = 'Delete ' + styleLabel;
           const moveStyleUpLabel = 'Move ' + styleLabel + ' up';
           const moveStyleDownLabel = 'Move ' + styleLabel + ' down';
+          const resetStyleLabel = 'Reset ' + styleLabel + ' to defaults';
+          const styleDefaults = layerStyleDefaultParams(style.type);
+          const styleAtDefault =
+            Object.keys(style.params).length === Object.keys(styleDefaults).length &&
+            Object.keys(styleDefaults).every((key) => style.params[key] === styleDefaults[key]);
           const styleIds = styles.map((candidate) => candidate.id);
           const moveStyleUp = stackMoveTarget(styleIds, index, 'up');
           const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
@@ -3131,6 +3185,17 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                       <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                   </Tooltip>
+                  <Tooltip content={resetStyleLabel} side="left">
+                    <button
+                      aria-label={resetStyleLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      disabled={styleAtDefault}
+                      onClick={() => resetLayerStyleParams(layer.id, style.id)}
+                      type="button"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
@@ -3190,20 +3255,15 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   }
 
                   const numeric = typeof value === 'number' ? value : 0;
+                  const numericDefault = typeof styleDefaults[spec.name] === 'number' ? (styleDefaults[spec.name] as number) : undefined;
                   return (
-                    <div className="grid grid-cols-[64px_1fr_44px] items-center gap-2" key={spec.name}>
-                      <span className="text-[11px] text-muted">{spec.label}</span>
-                      <input
-                        className="h-1.5 w-full cursor-pointer accent-[var(--accent)]"
-                        max={spec.max}
-                        min={spec.min}
-                        onChange={(event) => setLayerStyleParam(style.id, spec.name, Number(event.currentTarget.value))}
-                        step={spec.step}
-                        type="range"
-                        value={numeric}
-                      />
-                      <span className="text-right text-[11px] tabular-nums text-secondary">{spec.step && spec.step < 1 ? numeric.toFixed(2) : Math.round(numeric)}</span>
-                    </div>
+                    <LayerStyleSliderControl
+                      defaultValue={numericDefault}
+                      key={spec.name}
+                      onSet={(next) => setLayerStyleParam(style.id, spec.name, next)}
+                      spec={spec}
+                      value={numeric}
+                    />
                   );
                 })}
               </div>
@@ -3369,7 +3429,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
 }
 
 interface NodeEditorProps {
-  beginEffectParamChange: (layerId: string, nodeId: string) => void;
+  beginEffectParamChange: (layerId: string, nodeId: string, kind?: 'param' | 'opacity') => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
   histogram: HistogramData | null;
   layerId: string;
@@ -3394,7 +3454,8 @@ function NodeEditor({
   setEffectParam,
 }: NodeEditorProps) {
   const definition = getOpDefinition(node.type);
-  const begin = () => beginEffectParamChange(layerId, node.id);
+  const begin = () => beginEffectParamChange(layerId, node.id, 'param');
+  const beginOpacity = () => beginEffectParamChange(layerId, node.id, 'opacity');
   const commit = () => commitEffectParamChange(layerId, node.id);
   const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
@@ -3424,7 +3485,7 @@ function NodeEditor({
         </div>
         <div
           className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2"
-          onPointerDown={begin}
+          onPointerDown={beginOpacity}
         >
           <Slider
             label="Adjustment or filter opacity"
