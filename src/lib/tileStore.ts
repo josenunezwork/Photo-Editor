@@ -593,9 +593,22 @@ async function loadManifests(
   return result;
 }
 
+const TILE_DB_OPEN_TIMEOUT_MS = 8000;
+
 function openTileDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (): void => {
+      settled = true;
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+        timeout = undefined;
+      }
+    };
+
     request.onupgradeneeded = () => {
       const db = request.result;
 
@@ -611,8 +624,37 @@ function openTileDb(): Promise<IDBDatabase> {
         db.createObjectStore(DOCUMENT_STORE);
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Unable to open tile checkpoint database.'));
+    request.onsuccess = () => {
+      if (settled) {
+        // Opened after we already timed out/rejected; close it so the
+        // connection does not linger and re-block future upgrades.
+        request.result.close();
+        return;
+      }
+      finish();
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(request.error ?? new Error('Unable to open tile checkpoint database.'));
+    };
+    request.onblocked = () => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(new Error('Tile checkpoint database upgrade blocked by another open connection.'));
+    };
+    timeout = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(new Error('Timed out opening tile checkpoint database.'));
+    }, TILE_DB_OPEN_TIMEOUT_MS);
   });
 }
 
