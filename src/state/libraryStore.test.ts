@@ -1,10 +1,26 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadProject, loadProjects, loadRecentAsset } from '@/lib/library/libraryDb';
-import type { LibraryDocumentRef, RecentAsset } from '@/lib/library/types';
+import {
+  MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  loadProject,
+  loadProjects,
+  loadRecentAsset,
+} from '@/lib/library/libraryDb';
+import type {
+  LibraryDocumentRef,
+  LibraryProject,
+  LibraryProjectSyncMeta,
+  RecentAsset,
+} from '@/lib/library/types';
 
-import { useLibraryStore } from './libraryStore';
+import {
+  getProjectSyncBackend,
+  registerProjectSyncBackend,
+  useLibraryStore,
+  type ProjectSyncBackend,
+  type RemoteProjectSummary,
+} from './libraryStore';
 
 // The delete cascade must call into the durable tile-snapshot database. Mock the
 // module so we can assert the cascade without allocating real tiles.
@@ -28,13 +44,22 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
 }
 
 function resetStore(): void {
-  useLibraryStore.setState({ hydrated: false, projects: [], recentAssets: {} });
+  useLibraryStore.setState({
+    hydrated: false,
+    projects: [],
+    recentAssets: {},
+    browserOpen: false,
+    browserProjectId: null,
+    remoteProjects: [],
+    syncBusy: {},
+  });
 }
 
 describe('useLibraryStore', () => {
   beforeEach(() => {
     vi.stubGlobal('indexedDB', new IDBFactory());
     deleteProjectDocumentSnapshot.mockClear();
+    registerProjectSyncBackend(null);
     resetStore();
   });
 
@@ -164,5 +189,191 @@ describe('useLibraryStore', () => {
     const cached = useLibraryStore.getState().getRecentAsset('image:canonical.png');
     expect(cached?.id).toBe('image:canonical.png');
     expect((await loadRecentAsset('image:canonical.png'))?.id).toBe('image:canonical.png');
+  });
+
+  it('sets project notes, bumps updatedAt, and round-trips through the DB', async () => {
+    const project = await useLibraryStore.getState().createProject('Notes');
+
+    await useLibraryStore.getState().setProjectNotes(project.id, 'a shoot on the beach');
+
+    const cached = useLibraryStore.getState().projects.find((p) => p.id === project.id);
+    expect(cached?.notes).toBe('a shoot on the beach');
+    expect(cached?.updatedAt).toBeGreaterThanOrEqual(project.updatedAt);
+    expect((await loadProject(project.id))?.notes).toBe('a shoot on the beach');
+  });
+
+  it('trims project notes to the character cap', async () => {
+    const project = await useLibraryStore.getState().createProject('Big notes');
+    const oversized = 'x'.repeat(MAX_LIBRARY_PROJECT_NOTES_CHARS + 500);
+
+    await useLibraryStore.getState().setProjectNotes(project.id, oversized);
+
+    const cached = useLibraryStore.getState().projects.find((p) => p.id === project.id);
+    expect(cached?.notes?.length).toBe(MAX_LIBRARY_PROJECT_NOTES_CHARS);
+    expect((await loadProject(project.id))?.notes?.length).toBe(MAX_LIBRARY_PROJECT_NOTES_CHARS);
+  });
+
+  it('setProjectNotes is a no-op for an unknown id', async () => {
+    await useLibraryStore.getState().setProjectNotes('missing', 'nope');
+    expect(useLibraryStore.getState().projects).toEqual([]);
+  });
+
+  it('sets and clears a project color tag, persisting each change', async () => {
+    const project = await useLibraryStore.getState().createProject('Colored');
+
+    await useLibraryStore.getState().setProjectColor(project.id, 'blue');
+    expect((await loadProject(project.id))?.colorTag).toBe('blue');
+
+    await useLibraryStore.getState().setProjectColor(project.id, null);
+    const cleared = await loadProject(project.id);
+    expect(cleared?.colorTag).toBeUndefined();
+    expect('colorTag' in (cleared ?? {})).toBe(false);
+  });
+
+  it('touchProjectOpened bumps open-tracking without reordering or changing updatedAt', async () => {
+    // Two projects, B newest so it sorts first.
+    let clock = 2_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
+    let a: LibraryProject;
+    let b: LibraryProject;
+    try {
+      a = await useLibraryStore.getState().createProject('A');
+      const ref = snapshotRef({ id: 'doc-open' });
+      await useLibraryStore.getState().addDocumentToProject(a.id, ref);
+      b = await useLibraryStore.getState().createProject('B');
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    const beforeOrder = useLibraryStore.getState().projects.map((p) => p.id);
+    const beforeUpdatedAt = useLibraryStore.getState().projects.find((p) => p.id === a.id)!.updatedAt;
+
+    await useLibraryStore.getState().touchProjectOpened(a.id, 'doc-open');
+
+    const state = useLibraryStore.getState();
+    // Order must be unchanged (opening A must not float it above B).
+    expect(state.projects.map((p) => p.id)).toEqual(beforeOrder);
+    const opened = state.projects.find((p) => p.id === a.id)!;
+    expect(opened.updatedAt).toBe(beforeUpdatedAt);
+    expect(opened.lastOpenedAt).toBeGreaterThan(0);
+    expect(opened.openCount).toBe(1);
+    const doc = opened.documents.find((d) => d.id === 'doc-open')!;
+    expect(doc.lastOpenedAt).toBe(opened.lastOpenedAt);
+    expect(doc.openCount).toBe(1);
+
+    // Persisted, and a second open increments the counters.
+    const persisted = await loadProject(a.id);
+    expect(persisted?.openCount).toBe(1);
+    await useLibraryStore.getState().touchProjectOpened(a.id, 'doc-open');
+    expect(useLibraryStore.getState().projects.find((p) => p.id === a.id)!.openCount).toBe(2);
+  });
+
+  it('touchProjectOpened is a no-op for an unknown project id', async () => {
+    await useLibraryStore.getState().touchProjectOpened('missing', 'doc');
+    expect(useLibraryStore.getState().projects).toEqual([]);
+  });
+
+  it('updateProjectSyncMeta persists sync meta without bumping updatedAt', async () => {
+    const project = await useLibraryStore.getState().createProject('Backed up');
+    const before = project.updatedAt;
+    const sync: LibraryProjectSyncMeta = {
+      enabled: true,
+      syncedAt: 1234,
+      remoteRev: 3,
+      lastError: null,
+      replacedRemoteAt: null,
+    };
+
+    await useLibraryStore.getState().updateProjectSyncMeta(project.id, sync);
+
+    const cached = useLibraryStore.getState().projects.find((p) => p.id === project.id);
+    expect(cached?.sync).toEqual(sync);
+    expect(cached?.updatedAt).toBe(before);
+    expect((await loadProject(project.id))?.sync).toEqual(sync);
+
+    // Clearing removes the field entirely.
+    await useLibraryStore.getState().updateProjectSyncMeta(project.id, undefined);
+    const cleared = await loadProject(project.id);
+    expect(cleared?.sync).toBeUndefined();
+    expect('sync' in (cleared ?? {})).toBe(false);
+  });
+
+  it('applyRemoteProjectMetadata upserts and re-sorts by the given updatedAt', async () => {
+    const older = await useLibraryStore.getState().createProject('Older');
+    const remote: LibraryProject = {
+      id: 'remote-1',
+      name: 'From cloud',
+      createdAt: 1,
+      updatedAt: older.updatedAt + 10_000,
+      documents: [],
+      notes: 'restored',
+    };
+
+    await useLibraryStore.getState().applyRemoteProjectMetadata(remote);
+
+    const state = useLibraryStore.getState();
+    // Newer updatedAt sorts the remote-adopted project first.
+    expect(state.projects[0]?.id).toBe('remote-1');
+    expect(state.projects.map((p) => p.id)).toContain(older.id);
+    expect((await loadProject('remote-1'))?.notes).toBe('restored');
+  });
+
+  it('manages Projects-browser view state without persisting it', () => {
+    const store = useLibraryStore.getState();
+    expect(store.browserOpen).toBe(false);
+
+    store.openProjectsBrowser('proj-7');
+    expect(useLibraryStore.getState().browserOpen).toBe(true);
+    expect(useLibraryStore.getState().browserProjectId).toBe('proj-7');
+
+    store.selectBrowserProject(null);
+    expect(useLibraryStore.getState().browserProjectId).toBeNull();
+
+    store.openProjectsBrowser();
+    expect(useLibraryStore.getState().browserProjectId).toBeNull();
+
+    store.closeProjectsBrowser();
+    expect(useLibraryStore.getState().browserOpen).toBe(false);
+  });
+
+  it('sets remote projects and per-project sync busy labels', () => {
+    const remote: RemoteProjectSummary = {
+      id: 'r-1',
+      name: 'Cloud only',
+      notes: '',
+      colorTag: null,
+      updatedAt: 42,
+      documentCount: 3,
+      thumbnail: null,
+    };
+    useLibraryStore.getState().setRemoteProjects([remote]);
+    expect(useLibraryStore.getState().remoteProjects).toEqual([remote]);
+
+    useLibraryStore.getState().setSyncBusy('p-1', 'Backing up 2 of 5…');
+    expect(useLibraryStore.getState().syncBusy['p-1']).toBe('Backing up 2 of 5…');
+
+    useLibraryStore.getState().setSyncBusy('p-1', null);
+    expect(useLibraryStore.getState().syncBusy['p-1']).toBeUndefined();
+    expect('p-1' in useLibraryStore.getState().syncBusy).toBe(false);
+  });
+
+  it('registers and reads the project sync backend, defaulting to null', () => {
+    expect(getProjectSyncBackend()).toBeNull();
+
+    const backend: ProjectSyncBackend = {
+      refresh: vi.fn(async () => {}),
+      enableBackup: vi.fn(async () => {}),
+      disableBackup: vi.fn(async () => {}),
+      backupNow: vi.fn(async () => {}),
+      downloadRemoteProject: vi.fn(async () => {}),
+      downloadRemoteDocument: vi.fn(async () => {}),
+      deleteRemoteProject: vi.fn(async () => {}),
+    };
+
+    registerProjectSyncBackend(backend);
+    expect(getProjectSyncBackend()).toBe(backend);
+
+    registerProjectSyncBackend(null);
+    expect(getProjectSyncBackend()).toBeNull();
   });
 });

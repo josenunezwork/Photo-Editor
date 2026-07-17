@@ -210,6 +210,56 @@ describe('.gimpshop archive safety', () => {
   });
 });
 
+describe('optional flattened composite entry', () => {
+  it('omits the composite entry on the normal save path and parses legacy archives as null', async () => {
+    const archive = await simpleProjectArchive();
+    const files = unzipSync(archive);
+
+    expect(files['composite.png']).toBeUndefined();
+    const manifest = JSON.parse(strFromU8(files['manifest.json']!)) as MutableProjectManifest;
+    expect((manifest.document as { compositeAsset?: unknown }).compositeAsset).toBeNull();
+
+    // A legacy archive omitting the field entirely must still parse unchanged.
+    delete (manifest.document as { compositeAsset?: unknown }).compositeAsset;
+    files['manifest.json'] = strToU8(JSON.stringify(manifest));
+    const legacy = zipSync(files);
+    const parsed = await parseGimpshopProject(projectFile(legacy));
+
+    expect(parsed.compositeAsset).toBeNull();
+    expect(parsed.manifest.document.compositeAsset).toBeNull();
+  });
+
+  it('writes a composite.png entry and records its path when compositePixels are supplied', async () => {
+    const composite = { width: 2, height: 1, data: new Uint8Array([1, 2, 3, 255, 4, 5, 6, 255]) };
+    const archive = await createGimpshopArchive({
+      document: createDocument({
+        height: 1,
+        layers: [createGroupLayer({ id: 'group', name: 'Group', width: 2, height: 1 })],
+        name: 'Composite project',
+        width: 2,
+      }),
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      compositePixels: composite,
+      encodePixels: async (pixels) => new Uint8Array(pixels.data),
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.compositeAsset).toBe('composite.png');
+    expect(parsed.manifest.document.compositeAsset).toBe('composite.png');
+    expect(parsed.files['composite.png']).toEqual(composite.data);
+  });
+
+  it('rejects a manifest that declares a composite asset the archive is missing', async () => {
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      manifest.document.compositeAsset = 'composite.png';
+    });
+
+    await expect(parseGimpshopProject(projectFile(archive))).rejects.toThrow(/composite\.png.*missing/i);
+  });
+});
+
 describe('cyclic layer parentage guard', () => {
   async function twoGroupArchive(): Promise<Uint8Array> {
     return createGimpshopArchive({
