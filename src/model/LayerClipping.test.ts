@@ -6,10 +6,15 @@ import {
   canLayerClipToBelow,
   clippingBaseForLayer,
   normalizeLayerClipping,
+  normalizeLayerParentage,
 } from './LayerClipping';
 
 function raster(id: string, parentId: string | null = null, clipToBelow = false): Layer {
   return createRasterLayer({ id, name: id, width: 10, height: 10, parentId, clipToBelow });
+}
+
+function group(id: string, parentId: string | null = null): Layer {
+  return createGroupLayer({ id, name: id, width: 10, height: 10, parentId });
 }
 
 function adjustment(id: string, parentId: string | null = null, clipToBelow = false): Layer {
@@ -97,6 +102,43 @@ describe('normalizeLayerClipping', () => {
       adjustmentScope: 'backdrop',
       clipToBelow: false,
     });
+  });
+});
+
+describe('normalizeLayerParentage', () => {
+  it('preserves a valid nested group hierarchy', () => {
+    const outer = group('outer');
+    const inner = group('inner', 'outer');
+    const leaf = raster('leaf', 'inner');
+    const normalized = normalizeLayerParentage([outer, inner, leaf]);
+
+    expect(normalized.map((layer) => layer.parentId)).toEqual([null, 'outer', 'inner']);
+  });
+
+  it('re-roots a layer parented to a missing id', () => {
+    const orphan = raster('orphan', 'ghost');
+    expect(normalizeLayerParentage([orphan])[0]?.parentId).toBeNull();
+  });
+
+  it('re-roots a layer parented to a non-group layer', () => {
+    const base = raster('base');
+    const child = raster('child', 'base');
+    const normalized = normalizeLayerParentage([base, child]);
+
+    expect(normalized[1]?.parentId).toBeNull();
+  });
+
+  it('re-roots a self-referencing parent', () => {
+    const selfParent = group('loop', 'loop');
+    expect(normalizeLayerParentage([selfParent])[0]?.parentId).toBeNull();
+  });
+
+  it('re-roots both members of a mutual parent cycle', () => {
+    const a = group('a', 'b');
+    const b = group('b', 'a');
+    const normalized = normalizeLayerParentage([a, b]);
+
+    expect(normalized.map((layer) => layer.parentId)).toEqual([null, null]);
   });
 });
 

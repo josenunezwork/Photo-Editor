@@ -1,5 +1,5 @@
 import { createId, createRasterLayer, normalizeLayerSourceSizes, type Layer, type LayerColorLabel } from './Layer';
-import { normalizeLayerClipping } from './LayerClipping';
+import { normalizeLayerClipping, normalizeLayerParentage } from './LayerClipping';
 import type { Guide } from './Guide';
 import type { Selection } from './Selection';
 import { createDocumentColorSettings, type DocumentColorSettings } from '@/lib/image/colorProfile';
@@ -44,7 +44,7 @@ export function createDocument({
   layers = [],
   activeLayerId = layers.length > 0 ? layers[layers.length - 1].id : null,
 }: CreateDocumentOptions): Document {
-  const normalizedLayers = normalizeLayerClipping(normalizeLayerSourceSizes(layers));
+  const normalizedLayers = normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)));
 
   return {
     id,
@@ -91,7 +91,7 @@ export function replaceLayers(
   layers: Layer[],
   activeLayerId = document.activeLayerId,
 ): Document {
-  const normalizedLayers = normalizeLayerClipping(normalizeLayerSourceSizes(layers));
+  const normalizedLayers = normalizeLayerClipping(normalizeLayerParentage(normalizeLayerSourceSizes(layers)));
 
   return bumpRevision({
     ...document,
@@ -139,8 +139,17 @@ export function getLayerAndDescendantIds(document: Document, layerId: string): S
 export function getLayerDepth(document: Document, layer: Layer): number {
   let depth = 0;
   let parentId = layer.parentId;
+  // Cycle guard: a self-referencing or mutually cyclic parentId from an
+  // untrusted project file would otherwise spin this loop forever and freeze
+  // the tab, since it runs synchronously per row during LayersPanel render.
+  const seen = new Set<string>([layer.id]);
 
   while (parentId) {
+    if (seen.has(parentId)) {
+      break;
+    }
+
+    seen.add(parentId);
     const parent = document.layers.find((candidate) => candidate.id === parentId);
 
     if (!parent) {
@@ -160,12 +169,21 @@ export function getLayerChildren(document: Document, parentId: string | null): L
 
 export function flattenLayerTreeTopDown(document: Document): Layer[] {
   const result: Layer[] = [];
+  // Defense-in-depth: a cyclic parentId from an untrusted project file could
+  // otherwise drive unbounded recursion. `visited` bounds each layer to one emit.
+  const visited = new Set<string>();
 
   const visit = (parentId: string | null) => {
     const children = getLayerChildren(document, parentId);
 
     for (let index = children.length - 1; index >= 0; index -= 1) {
       const layer = children[index];
+
+      if (visited.has(layer.id)) {
+        continue;
+      }
+
+      visited.add(layer.id);
       result.push(layer);
 
       if (layer.type === 'group' && !layer.collapsed) {
