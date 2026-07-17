@@ -5,7 +5,7 @@ import { clsx } from 'clsx';
 import { numberInputDisabledLabel, numberInputDisplayValue } from './numberInputMeta';
 import { Tooltip } from './Tooltip';
 
-interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
   disabledTooltip?: ReactNode;
   label: string;
   tooltip?: ReactNode;

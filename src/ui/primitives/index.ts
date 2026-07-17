@@ -5,6 +5,8 @@ export type { DropdownItem } from './Dropdown';
 export { IconButton } from './IconButton';
 export { TooltipIconButton } from './TooltipIconButton';
 export { NumberInput } from './NumberInput';
+export type { NumberInputProps } from './NumberInput';
+export { DraftNumberInput } from './DraftNumberInput';
 export { Panel, PanelHeader } from './Panel';
 export { ScrubValue } from './ScrubValue';
 export { SearchInput } from './SearchInput';
