@@ -1,0 +1,71 @@
+/**
+ * Pure view helpers for the Home dashboard recents card grid (IMP6). Kept in a
+ * dedicated module — separate from the React `HomeDashboard` component — so the
+ * relative-time and thumbnail-selection logic is unit-testable in the Node
+ * vitest env. Mirrors the `notificationAgeLabel` style from `notifications.ts`.
+ */
+
+import type { RecentFileEntry } from '@/lib/recent';
+
+import type { RecentAsset } from './types';
+
+/**
+ * A short, human-friendly "time since" label for a recent entry's timestamp,
+ * e.g. "Just now", "5 minutes ago", "3 hours ago", "2 days ago". Falls back to
+ * an em dash for non-finite input. `now` is injectable for deterministic tests.
+ */
+export function formatRecentRelativeTime(timestamp: number, now: number = Date.now()): string {
+  if (!Number.isFinite(timestamp)) {
+    return '—';
+  }
+
+  const ageMs = Math.max(0, now - timestamp);
+
+  if (ageMs < 60_000) {
+    return 'Just now';
+  }
+
+  const minutes = Math.floor(ageMs / 60_000);
+
+  if (minutes < 60) {
+    return `${minutes.toString()} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  }
+
+  const hours = Math.floor(minutes / 60);
+
+  if (hours < 24) {
+    return `${hours.toString()} ${hours === 1 ? 'hour' : 'hours'} ago`;
+  }
+
+  const days = Math.floor(hours / 24);
+
+  if (days < 7) {
+    return `${days.toString()} ${days === 1 ? 'day' : 'days'} ago`;
+  }
+
+  const weeks = Math.floor(days / 7);
+  return `${weeks.toString()} ${weeks === 1 ? 'week' : 'weeks'} ago`;
+}
+
+/**
+ * The preview thumbnail data URL for a recent entry, looked up from the library
+ * `recentAssets` side-table by the entry's stable id, or `undefined` when no
+ * thumbnail was captured (e.g. a downloaded export, or a fallback browser).
+ */
+export function recentAssetThumbnail(
+  recentAssets: Record<string, RecentAsset>,
+  entry: RecentFileEntry,
+): string | undefined {
+  return recentAssets[entry.id]?.thumbnail;
+}
+
+/**
+ * True when a recent entry has a re-grantable file handle cached — i.e. clicking
+ * its card can reopen the file losslessly instead of falling back to the picker.
+ */
+export function recentAssetHasHandle(
+  recentAssets: Record<string, RecentAsset>,
+  entry: RecentFileEntry,
+): boolean {
+  return Boolean(recentAssets[entry.id]?.handle);
+}

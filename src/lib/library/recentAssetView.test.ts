@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+
+import type { RecentFileEntry } from '@/lib/recent';
+
+import {
+  formatRecentRelativeTime,
+  recentAssetHasHandle,
+  recentAssetThumbnail,
+} from './recentAssetView';
+import type { RecentAsset } from './types';
+
+const NOW = 1_700_000_000_000;
+
+function entry(overrides: Partial<RecentFileEntry> = {}): RecentFileEntry {
+  return {
+    id: 'image:cat.png',
+    name: 'cat.png',
+    kind: 'image',
+    timestamp: NOW,
+    ...overrides,
+  };
+}
+
+describe('formatRecentRelativeTime', () => {
+  it('returns an em dash for non-finite timestamps', () => {
+    expect(formatRecentRelativeTime(Number.NaN, NOW)).toBe('—');
+    expect(formatRecentRelativeTime(Number.POSITIVE_INFINITY, NOW)).toBe('—');
+  });
+
+  it('reports sub-minute ages as "Just now"', () => {
+    expect(formatRecentRelativeTime(NOW - 5_000, NOW)).toBe('Just now');
+    expect(formatRecentRelativeTime(NOW, NOW)).toBe('Just now');
+  });
+
+  it('clamps future timestamps to "Just now" rather than going negative', () => {
+    expect(formatRecentRelativeTime(NOW + 10_000, NOW)).toBe('Just now');
+  });
+
+  it('singularizes and pluralizes each unit', () => {
+    expect(formatRecentRelativeTime(NOW - 60_000, NOW)).toBe('1 minute ago');
+    expect(formatRecentRelativeTime(NOW - 5 * 60_000, NOW)).toBe('5 minutes ago');
+    expect(formatRecentRelativeTime(NOW - 60 * 60_000, NOW)).toBe('1 hour ago');
+    expect(formatRecentRelativeTime(NOW - 3 * 60 * 60_000, NOW)).toBe('3 hours ago');
+    expect(formatRecentRelativeTime(NOW - 24 * 60 * 60_000, NOW)).toBe('1 day ago');
+    expect(formatRecentRelativeTime(NOW - 2 * 24 * 60 * 60_000, NOW)).toBe('2 days ago');
+    expect(formatRecentRelativeTime(NOW - 7 * 24 * 60 * 60_000, NOW)).toBe('1 week ago');
+    expect(formatRecentRelativeTime(NOW - 21 * 24 * 60 * 60_000, NOW)).toBe('3 weeks ago');
+  });
+});
+
+describe('recentAssetThumbnail', () => {
+  it('returns the cached thumbnail when present', () => {
+    const assets: Record<string, RecentAsset> = {
+      'image:cat.png': { id: 'image:cat.png', thumbnail: 'data:image/png;base64,AAA', updatedAt: NOW },
+    };
+    expect(recentAssetThumbnail(assets, entry())).toBe('data:image/png;base64,AAA');
+  });
+
+  it('returns undefined when the entry has no side-table record or no thumbnail', () => {
+    expect(recentAssetThumbnail({}, entry())).toBeUndefined();
+    const assets: Record<string, RecentAsset> = {
+      'image:cat.png': { id: 'image:cat.png', updatedAt: NOW },
+    };
+    expect(recentAssetThumbnail(assets, entry())).toBeUndefined();
+  });
+});
+
+describe('recentAssetHasHandle', () => {
+  it('is true only when a handle is cached', () => {
+    const withHandle: Record<string, RecentAsset> = {
+      'image:cat.png': { id: 'image:cat.png', handle: {} as FileSystemFileHandle, updatedAt: NOW },
+    };
+    expect(recentAssetHasHandle(withHandle, entry())).toBe(true);
+    expect(recentAssetHasHandle({}, entry())).toBe(false);
+    const withoutHandle: Record<string, RecentAsset> = {
+      'image:cat.png': { id: 'image:cat.png', updatedAt: NOW },
+    };
+    expect(recentAssetHasHandle(withoutHandle, entry())).toBe(false);
+  });
+});
