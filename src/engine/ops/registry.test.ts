@@ -11,7 +11,7 @@ import {
 import type { OpDefinition } from './registry';
 import { getPreset, opPresetButtonMeta, OP_PRESETS } from './presets';
 
-const SEEDED_OPS = new Set(['noise-rgb', 'noise-hsv', 'film-grain', 'clouds', 'glitch']);
+const SEEDED_OPS = new Set(['noise-rgb', 'noise-hsv', 'film-grain', 'clouds', 'glitch', 'spread']);
 
 describe('OP_DEFINITIONS integrity', () => {
   it('has unique op types', () => {

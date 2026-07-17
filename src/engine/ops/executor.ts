@@ -1183,6 +1183,36 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+// Spread: displace each pixel by a random 2D offset within a per-axis radius (GIMP Noise >
+// Spread). Uses the same hash12 as the point-op noise path (seeded via uSeed for per-instance
+// variety, following the SEED_INJECTED_OPS convention) to draw a uniform [-1,1] offset on each
+// axis, then samples the source at the clamped offset position so edges stay in-bounds.
+const spreadFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmountX;
+uniform float uAmountY;
+uniform float uSeed;
+out vec4 outColor;
+${bilinearGLSL}
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031 + uSeed * 0.017);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+void main() {
+  vec2 px = vUv * uResolution;
+  float rx = hash12(px) * 2.0 - 1.0;
+  float ry = hash12(px + vec2(37.0, 17.0)) * 2.0 - 1.0;
+  vec2 offset = vec2(rx * uAmountX, ry * uAmountY);
+  vec2 uv = clamp(vUv + offset / uResolution, vec2(0.0), vec2(1.0));
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
 const pinchFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1961,6 +1991,8 @@ export class OpExecutor {
         return this.applyPoint(node, source, width, height, 7);
       case 'noise-hsv':
         return this.applyPoint(node, source, width, height, 8);
+      case 'spread':
+        return this.applySpread(node, source, width, height);
       case 'levels':
         return this.applyLevels(node, source, width, height);
       case 'curves':
@@ -2707,6 +2739,22 @@ export class OpExecutor {
     program.setUniform('uEdge', numberParam(node, 'edge', 0));
     program.setUniform('uZoom', numberParam(node, 'zoom', 0));
     program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySpread(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('spread', spreadFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAmountX', Math.max(0, numberParam(node, 'amountX', 5)));
+    program.setUniform('uAmountY', Math.max(0, numberParam(node, 'amountY', 5)));
+    program.setUniform('uSeed', numberParam(node, 'seed', 0));
     this.quad.drawFullscreen(program);
     return target;
   }

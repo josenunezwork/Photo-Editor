@@ -85,6 +85,10 @@ const OP_SEARCH_METADATA = {
     description: 'Perturb hue, saturation, and value for colorful texture and variation.',
     keywords: ['grain', 'static', 'speckle', 'color noise', 'random'],
   },
+  spread: {
+    description: 'Randomly displace each pixel within a radius to scatter and roughen detail.',
+    keywords: ['spread', 'scatter', 'diffuse', 'jitter', 'displace', 'noise'],
+  },
   pixelize: {
     description: 'Block pixels into configurable mosaic cells with offset and aspect controls.',
     keywords: ['mosaic', 'pixelate', 'censor', 'blocks', 'retro'],
