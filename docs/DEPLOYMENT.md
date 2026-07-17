@@ -1,0 +1,147 @@
+# Deployment
+
+GIMPshop Web ships in two independent shapes. Pick the track you are deploying;
+they do not overlap and never share cloud configuration.
+
+| Track | What it is | Cloud services | Guide |
+| --- | --- | --- | --- |
+| **A. Static-only** | The default, 100% client-side offline PWA — the free primary product. `npm run build` produces `dist/` and that is the whole deliverable. | None required (an optional Cloudflare/Netlify account only to host static files). | This page. |
+| **B. Hosted control plane** | The optional commercial build with Supabase Auth, a 10-seat admission lease, and Stripe billing. | Supabase + Stripe + Cloudflare, a domain, and SMTP. | [HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). |
+
+If you only want the free editor online, you are on **Track A** — read on. If you
+are standing up the paid hosted experience, skip to **Track B** below.
+
+---
+
+## Track A — Static-only deploy
+
+The default `npm run build` is offline-first: it emits the installable PWA
+(`dist/manifest.webmanifest`, the caching service worker, hashed assets, and
+`public/_headers`). There is **no server, no upload path, and no cloud config** —
+every pixel is processed in the browser. Deploying is just publishing the `dist/`
+directory as static files.
+
+### 1. Build the artifact
+
+```bash
+npm ci
+npm run build   # tsc -b && vite build → dist/
+```
+
+`dist/` is a self-contained static site. You can smoke it locally with
+`npm run preview` before publishing.
+
+> **Keep `VITE_HOSTED_ACCESS_ENABLED` unset.** `vite.config.ts` treats only the
+> literal string `true` as the hosted build. Setting it flips the artifact into
+> the commercial kill-switch edition (strips the PWA manifest and replaces
+> `sw.js` with a self-unregistering cache-clearing worker), silently shipping a
+> broken "offline" build. A plain `npm run build` never runs the hosted deploy
+> checks, so nothing else catches the mistake. Leave the variable out of your
+> host's environment entirely.
+
+### 2. Choose a host
+
+Any static host works, but the security posture differs — see
+[Security headers and host portability](#security-headers-and-host-portability)
+before choosing.
+
+**Recommended — hosts that honor `public/_headers`:**
+
+- **Cloudflare Pages (free tier).** Create a **Direct Upload** Pages project,
+  then either:
+  - run the checked-in `.github/workflows/deploy-static.yml` workflow
+    (`workflow_dispatch`), which builds and uploads for you; or
+  - upload manually: `npx wrangler pages deploy dist --project-name=<your-project>`.
+- **Netlify.** Connect the repository; the checked-in `netlify.toml` sets
+  `command = "npm run build"` and `publish = "dist"`, and Netlify serves
+  `public/_headers` automatically. No `[[headers]]` blocks are needed.
+
+Both platforms read `dist/public/_headers` (Cloudflare Pages and Netlify both
+support the `_headers` file format), so the full HTTP security header set below
+is applied.
+
+**Workable but degraded — hosts that ignore `_headers`:**
+
+- GitHub Pages, plain S3/object-bucket static hosting, and `vite preview` do
+  **not** serve `_headers`. The site still works, but loses the HTTP-header
+  protections listed below. Prefer a CDN/proxy in front that re-adds them, or
+  use one of the recommended hosts.
+
+### 3. `deploy-static.yml` repository setup
+
+To use the checked-in static publish workflow, configure the standalone
+Cloudflare Pages project first, then set:
+
+| GitHub setting | Value |
+| --- | --- |
+| Variable `STATIC_PAGES_PROJECT` | The **separate** free-tier Cloudflare Pages project name (distinct from the hosted project's `CLOUDFLARE_PAGES_PROJECT`). |
+| Secret `CLOUDFLARE_ACCOUNT_ID` | Target Cloudflare account. |
+| Secret `CLOUDFLARE_API_TOKEN` | Least-privilege token allowed to deploy that Pages project. |
+
+The workflow refuses to run until `STATIC_PAGES_PROJECT` is set, pins
+`VITE_HOSTED_ACCESS_ENABLED` to empty, and guards that the artifact is the
+offline build (hosted-boundary marker absent, PWA manifest present) before it
+uploads. It is a deliberate manual dispatch and never touches Supabase, Stripe,
+or any control-plane resource.
+
+> Create the free-tier Cloudflare Pages project (or connect the repo to Netlify)
+> **before** the first dispatch — the workflow only uploads; it does not create
+> the project.
+
+### Security headers and host portability
+
+`public/_headers` is the strongest layer of the site's defense. It is copied
+verbatim into `dist/` by the build, and **only hosts that implement the
+`_headers` file format apply it** (Cloudflare Pages and Netlify do; GitHub Pages,
+S3 buckets, and `vite preview` do not).
+
+The build also injects the Content-Security-Policy as an HTML
+`<meta http-equiv="Content-Security-Policy">` tag into `index.html` (via
+`vite.config.ts`) for **every** build, so the CSP travels with the HTML even on a
+header-less host. That meta policy is the full CSP **minus `frame-ancestors`**,
+which the CSP spec makes invalid in `<meta>` form. So `script-src`,
+`connect-src`, `object-src`, `img-src`, `base-uri`, `worker-src`, and the rest
+are still enforced anywhere.
+
+Everything else in `public/_headers` is an HTTP **response header** that a
+header-less host cannot emit at all. On GitHub Pages / S3 / `vite preview` you
+therefore lose:
+
+- **`Strict-Transport-Security`** (HSTS) — no forced-HTTPS pinning.
+- **`X-Frame-Options: DENY`** *and* the meta-dropped **`frame-ancestors 'none'`** —
+  clickjacking protection is fully absent, since neither form survives.
+- **`Permissions-Policy`** — camera/geolocation/microphone/payment/usb are no
+  longer denied by policy.
+- **`Referrer-Policy`**, **`Cross-Origin-Opener-Policy`**, and
+  **`X-Content-Type-Options: nosniff`**.
+- The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
+
+Bottom line: **the CSP is preserved (except clickjacking) everywhere, but HSTS,
+clickjacking, Permissions-Policy, referrer, COOP, nosniff, and cache tuning are
+lost on a host that ignores `_headers`.** For a public deployment, use
+Cloudflare Pages or Netlify, or front the header-less host with a proxy that
+re-adds these headers.
+
+---
+
+## Track B — Hosted control-plane deploy
+
+The optional commercial build wraps the same local image engine in a Supabase +
+Stripe control plane (passwordless Auth, a 10-seat PostgreSQL admission lease,
+and server-authoritative billing). It requires live cloud accounts, a domain,
+SMTP, and a gated CI-driven release pipeline, and it never receives document
+pixels.
+
+That deployment has its own end-to-end runbook — prerequisites, database and
+Edge Function validation, Stripe wiring, GitHub environment bootstrap, the
+ordered release workflow, acceptance tests, monitoring, backup/restore, and
+rollback:
+
+**→ [docs/HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md)**
+
+Companion references:
+
+- [docs/DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md) — hosted schema,
+  admission invariants, RLS, and billing flow.
+- [docs/HOSTED_COSTS.md](./HOSTED_COSTS.md) — dated vendor pricing and break-even
+  assumptions.

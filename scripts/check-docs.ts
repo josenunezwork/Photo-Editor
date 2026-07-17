@@ -9,6 +9,7 @@ const markdownFiles = [
   'docs/USER_GUIDE.md',
   'docs/screenshots/README.md',
   'docs/DATABASE_ARCHITECTURE.md',
+  'docs/DEPLOYMENT.md',
   'docs/HOSTED_COSTS.md',
   'docs/HOSTED_DEPLOYMENT.md',
   'docs/adr/0001-hosted-control-plane-database.md',

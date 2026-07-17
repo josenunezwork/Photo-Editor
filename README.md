@@ -393,6 +393,11 @@ npm test           # run the Vitest suite once
 npm run test:e2e   # run 15 Playwright checks across desktop, narrow, and hosted profiles
 ```
 
+To publish, `npm run build` and serve `dist/` as static files — see
+[docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for the two deploy tracks (the free
+static-only build and the optional hosted control plane) and the host-portability
+caveats around `public/_headers`.
+
 ### Useful scripts
 
 | Script | Purpose |
@@ -444,7 +449,7 @@ Layer-style presets            11
   responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
   exact WebGL context restoration, lazy PSD layered import/export, hosted sign-in, the 11th-user upgrade boundary,
   and lease-expiry recovery. Failure artifacts retain the browser report and test results for diagnosis.
-- **21 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
+- **61 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
   CORS, request parsing, Stripe signatures, and subscription normalization; the 98-assertion pgTAP suite plus a
   real 20-client race prove the database contract and ten-seat limit against local Supabase.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
@@ -498,6 +503,7 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
 - [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
 - [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
+- [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — deployment entry point: the free static-only track and a hand-off to the hosted runbook.
 - [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
 - [docs/HOSTED_COSTS.md](./docs/HOSTED_COSTS.md) — dated vendor pricing, break-even assumptions, and scaling costs.
 - [docs/adr/0001-hosted-control-plane-database.md](./docs/adr/0001-hosted-control-plane-database.md) — decision record: why Supabase Postgres for the hosted control plane (vs Firebase/Turso/PlanetScale/self-hosted).

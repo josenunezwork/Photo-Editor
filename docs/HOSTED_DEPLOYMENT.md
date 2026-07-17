@@ -67,7 +67,9 @@ Create or identify:
 4. A custom domain. `pages.dev` is acceptable only for a pilot.
 5. A transactional SMTP provider and a sending subdomain such as
    `auth.example.com`.
-6. A private Git repository with protected `main` and required CI checks.
+6. A private Git repository with protected `main` requiring the `build-and-test`
+   and `hosted-database` CI checks and disallowing force-pushes (see
+   [Repository setup](#repository-setup-one-time-after-first-push)).
 7. A password manager or secrets vault shared by at least two authorized
    operators.
 8. Separate owner and day-to-day operator accounts with MFA enabled for GitHub,
@@ -303,6 +305,51 @@ Official reference: [Supabase Cron](https://supabase.com/docs/guides/cron).
 
 Official reference: [Supabase database migrations](https://supabase.com/docs/guides/deployment/database-migrations).
 
+## Local hosted-mode development
+
+Iterate on the hosted sign-in, admission, and billing UI against a local
+Supabase stack — no cloud project required. This needs Docker (for
+`supabase start`); the CLI's local stack is what the CI `hosted-database` job
+also uses.
+
+Start the local control plane and read its generated connection values:
+
+```bash
+npx supabase@2.109.1 start
+npx supabase@2.109.1 status          # human-readable
+npx supabase@2.109.1 status -o env   # API URL + anon key as shell exports
+```
+
+The **Vite mode caveat matters here.** `npm run dev` runs Vite in *development*
+mode and loads `.env.development.local` (plus `.env` and `.env.development`). It
+**never** loads `.env.production.local`. That file is read only by *production*-mode
+commands — `npm run build` and `npm run preview`. So the `.env.hosted.example`
+template, which is copied to `.env.production.local`, only wires up a local
+*production* hosted build; running `npm run dev` with it present will still start
+the ordinary offline editor because Vite ignored it.
+
+To run the dev server (with HMR) against the local gate, put the same variables
+in **`.env.development.local`** instead. Use the `API URL` and `anon key` from
+`supabase status`:
+
+```bash
+# .env.development.local  (git-ignored; for `npm run dev`)
+VITE_HOSTED_ACCESS_ENABLED=true
+VITE_SUPABASE_URL=http://127.0.0.1:54321
+VITE_SUPABASE_ANON_KEY=<anon key from `supabase status`>
+VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA   # Cloudflare Turnstile always-passes TEST key
+VITE_BILLING_PRICE_LABEL=$9 / month
+VITE_SUPPORT_EMAIL=support@example.com
+VITE_PRIVACY_URL=http://localhost:5173/privacy
+VITE_TERMS_URL=http://localhost:5173/terms
+```
+
+The hosted build fails closed when any of the Supabase, Turnstile site-key,
+support, privacy, or terms values is missing, so populate all of them. For a
+local *production* build/preview instead, copy `.env.hosted.example` to
+`.env.production.local` (its documented target) and run `npm run build` /
+`npm run preview`. Never commit either `*.local` file; both are git-ignored.
+
 ## 6. Configure Edge Function secrets
 
 Supabase injects project URL and browser/admin keys into hosted Edge Functions.
@@ -350,7 +397,7 @@ Run static checks and unit tests:
 npx -y deno@2.5.6 task --config supabase/functions/deno.json verify
 ```
 
-The verifier must finish formatting, lint, type checks, and all **21 Edge
+The verifier must finish formatting, lint, type checks, and all **61 Edge
 Function tests** before deployment continues.
 
 Deploy authenticated functions normally; each independently verifies the
@@ -447,7 +494,49 @@ push to `main`, checks out the exact verified commit, builds and inspects the
 fail-closed hosted bundle, and only then calls Wrangler. Do not enable Cloudflare
 Git integration or a second publisher for the same project.
 
-In the GitHub `production` environment, require approval if available and set:
+### Repository setup (one-time, after first push)
+
+`deploy.yml` runs only after the `CI` workflow succeeds for the exact `main` SHA
+and keys its checkout to `github.event.workflow_run.head_sha`. That chain is only
+trustworthy if `main` cannot be force-pushed or merged while red. After the first
+push that registers the workflows, harden `main` in **Settings > Branches >
+Branch protection rules** (or a ruleset) for the `main` branch:
+
+1. **Require status checks to pass before merging**, and mark these two CI jobs
+   as required by name:
+   - `build-and-test` — type-check, coverage, automation, browser canaries,
+     production build, and the bundle-size budget.
+   - `hosted-database` — the local-Supabase pgTAP suite and the 20-client
+     ten-seat concurrency race.
+
+   These are the two job ids in `.github/workflows/ci.yml`; both must be green
+   before a merge, and `deploy.yml`'s `workflow_run` gate keys on that same CI
+   run's conclusion.
+2. **Require branches to be up to date before merging** so a merge cannot land
+   against a stale base that CI never tested.
+3. **Do not allow force pushes** and **do not allow deletions** on `main`. A
+   force-push would rewrite the `head_sha` the release job checked out and
+   verified, breaking the CI-tested-commit-to-production guarantee.
+4. Optionally require a pull-request review and linear history.
+
+### Bootstrap the GitHub `production` environment
+
+`deploy.yml` targets a GitHub Environment literally named `production` (see its
+`environment.name: production`). That environment does not exist on a fresh
+repository; the variable and secret tables below have nowhere to live until you
+create it. As a one-time step in the repository's GitHub settings:
+
+1. Open **Settings > Environments** and choose **New environment**. Name it
+   exactly `production` (any other spelling silently detaches the release job's
+   variables and secrets).
+2. Under **Deployment protection rules**, add **Required reviewers** (the release
+   owner and backup owner). The release job pauses for their approval before it
+   touches production.
+3. Optionally restrict deployment branches to `main`.
+
+These variables and secrets are *environment*-scoped, not repository-wide, so
+preview and CI jobs never see the production release credentials. In the
+`production` environment, set:
 
 | GitHub variable | Value | Public? |
 | --- | --- | --- |
@@ -749,6 +838,33 @@ Do not log JWTs, authorization headers, email addresses, Stripe payloads,
 document names, or image-derived data. Preserve `requestId`, Stripe event ID,
 function deployment ID, outcome, status, and latency for correlation.
 
+### Production log access
+
+Retrieve Edge Function logs from the Dashboard (**Edge Functions > your
+function > Logs**) or the CLI:
+
+```bash
+npx supabase@2.109.1 functions logs stripe-webhook --project-ref "$SUPABASE_PROJECT_REF"
+```
+
+Every function correlates on a **request id**. `_shared/http.ts` echoes a
+client-supplied `x-request-id` header when it matches `^[A-Za-z0-9._:-]{1,128}$`
+and otherwise generates a UUID; that id is returned in the JSON response body as
+`requestId` and prefixes every server log line as `[<id>]` (including the
+`configuration error` and `unhandled function error` paths). To investigate a
+user-reported failure, take the `requestId` from the client response and grep the
+function logs for `[<id>]` — no PII or secret is needed to trace a single request
+end to end.
+
+Supabase log **retention is plan-limited** and short on lower tiers, so treat the
+dashboard/CLI history as a rolling window: alert on failures in real time (see the
+conditions above) and export anything you must keep for audit rather than relying
+on long-lived server-side retention. The functions already omit JWTs, emails,
+Stripe payloads, and image-derived data from logs; preserve that hygiene in any
+added logging.
+
+Official reference: [Edge Function logs](https://supabase.com/docs/guides/functions/logging).
+
 ## Backups and recovery
 
 Supabase Pro takes daily database backups and retains seven days. Verify the
@@ -761,12 +877,39 @@ Production practice:
 1. Confirm daily backup freshness.
 2. Create a monthly encrypted logical export with `supabase db dump` and keep it
    in a separate access-controlled account according to the retention policy.
-3. Test restore into a non-production project quarterly.
+3. Test restore into a **non-production** project quarterly (see the concrete
+   drill below).
 4. Keep migrations, functions, frontend, and vendor configuration notes in Git
    or the password manager; database backups do not restore those systems.
 5. After a database restore, reconcile subscriptions from Stripe before opening
    paid access. The Stripe Dashboard is the billing-system record; restored
    entitlement rows may be older than current subscriptions.
+
+### Quarterly dump-and-restore drill
+
+Get each project's pooler/direct connection string from **Project Settings >
+Database > Connection string** (the Supabase CLI, `supabase db dump`, and `psql`
+are the only tools involved; this is a live-account operation and cannot be
+CI-verified). Never point `$TARGET_URL` at production.
+
+```bash
+# 1. Logical dump of the SOURCE (production) database.
+PROD_URL='postgresql://postgres:<prod-db-password>@<prod-host>:5432/postgres'
+npx supabase@2.109.1 db dump --db-url "$PROD_URL" -f backup.sql
+
+# 2. Restore into a SEPARATE, non-production target (a scratch/staging project
+#    or a fresh `supabase start` local stack). This must NOT be production.
+TARGET_URL='postgresql://postgres:<target-db-password>@<target-host>:5432/postgres'
+psql "$TARGET_URL" -f backup.sql
+```
+
+Then prove the restore is sound by running the **section 5 verification queries**
+against `$TARGET_URL` — the `runtime_config` row check (`free_concurrent_user_limit`,
+`lease_ttl_seconds`, `heartbeat_interval_seconds`, `stripe_paid_price_id`) and the
+`pg_tables` RLS check — and confirm the same expected results: seat limit 10,
+matching TTL/heartbeat values, the correct Price ID, and RLS enabled on every
+`public` application table. Discard the scratch target afterward, and delete the
+local `backup.sql` (it contains control-plane rows) when the drill is complete.
 
 For a small metadata control plane, daily backups plus a tested logical export
 are the baseline. Supabase PITR is an optional $100/month add-on that also
@@ -786,9 +929,20 @@ gate unless the owner explicitly chooses free access.
 
 ### Edge Functions
 
-Check out the known-good release tag and redeploy the affected function. Keep
-the same secrets unless the incident involves a leaked credential. Confirm the
-function's deployment ID and run the endpoint smoke test.
+Check out the known-good release tag and redeploy the affected function. After a
+verified production deploy, `deploy.yml` pushes an annotated rollback anchor tag
+named `release-YYYYMMDD-<short-sha>` (UTC date plus the 7-character `main` SHA,
+e.g. `release-20260716-b7d49b3`) — but only *after* the live deployment passed its
+smoke, so every such tag marks a known-good release. List them with
+`git tag --list 'release-*'`, then `git checkout <tag>` and redeploy:
+
+```bash
+git checkout release-YYYYMMDD-<short-sha>
+npx supabase@2.109.1 functions deploy <function-name> --project-ref "$SUPABASE_PROJECT_REF"
+```
+
+Keep the same secrets unless the incident involves a leaked credential. Confirm
+the function's deployment ID and run the endpoint smoke test.
 
 ### Database
 
@@ -830,6 +984,11 @@ the endpoint, replay failed deliveries from Stripe, and verify entitlements.
 - [ ] A dependency/security scan and secret scan are clean for the release tag.
 - [ ] Backup restore and credential rotation have named owners and rehearsal
       dates.
+- [ ] Follow-up (deferred, not a launch blocker): remove `style-src
+      'unsafe-inline'` from the single-source CSP in
+      `src/lib/security/cspPolicy.ts` (which feeds both `public/_headers` and the
+      injected `<meta>` CSP) once a manual browser click-through pass confirms no
+      runtime path depends on inline styles.
 
 ## Incident checklist
 
