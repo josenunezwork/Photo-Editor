@@ -3,6 +3,8 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { clsx } from 'clsx';
 import { History as HistoryIcon, Layers3, Palette, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import {
+  Suspense,
+  lazy,
   useEffect,
   useRef,
   useState,
@@ -43,7 +45,6 @@ import {
   type PanelDockBadgeMeta,
 } from '@/lib/panelDock';
 import { ColorPanel } from '@/ui/panels/ColorPanel';
-import { AutomationPanel } from '@/ui/panels/AutomationPanel';
 import { HistoryPanel } from '@/ui/panels/HistoryPanel';
 import { LayersPanel } from '@/ui/panels/LayersPanel';
 import { NavigatorPanel } from '@/ui/panels/NavigatorPanel';
@@ -51,6 +52,26 @@ import { PropertiesPanel } from '@/ui/panels/PropertiesPanel';
 import { ScopesPanel } from '@/ui/panels/ScopesPanel';
 import { Panel, Tooltip } from '@/ui/primitives';
 import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
+
+// The AutomationPanel statically pulls in the whole `src/lib/automation/*` stack
+// (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
+// keeps that code out of the eager main chunk: Rollup emits it as its own dynamic
+// chunk that is fetched only when the (default-collapsed) Automation panel is first
+// expanded. Mirrors the HostedAccessGate lazy() pattern used for @supabase.
+const AutomationPanel = lazy(() =>
+  import('@/ui/panels/AutomationPanel').then((module) => ({ default: module.AutomationPanel })),
+);
+
+// Fallback shown while the AutomationPanel chunk loads. It matches the panel body's
+// padding/typography so there is no layout shift that could disturb screenshots or
+// selector timing in the Playwright canary suite.
+function AutomationPanelPending() {
+  return (
+    <div className="space-y-3 p-3 text-[12px] text-secondary" data-automation-panel-pending="true">
+      <p aria-live="polite" role="status">Loading automation…</p>
+    </div>
+  );
+}
 
 const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   layers: Layers3,
@@ -295,7 +316,9 @@ export function PanelDock() {
           onToggle={toggleAutomationPanel}
           title="Automation"
         >
-          <AutomationPanel />
+          <Suspense fallback={<AutomationPanelPending />}>
+            <AutomationPanel />
+          </Suspense>
         </Panel>
         <Panel badge={panelDockBadgeMeta('scopes', badgeInput)} collapsed={collapsedPanels.scopes} onToggle={togglePanelHeader('scopes')} title="Scopes">
           <ScopesPanel />
