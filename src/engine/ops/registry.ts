@@ -149,9 +149,11 @@ const trcChoice: ChoiceParamSpec = {
   ],
 };
 
-export const OP_DEFINITIONS: OpDefinition[] = [
-  {
-    type: 'brightness-contrast',
+// Keyed by AdjustmentOpType so a new op cannot be added to the union without also adding its
+// definition here (a missing/duplicate key is a compile-time error). JS preserves string-key
+// insertion order, so the derived OP_DEFINITIONS keeps the original category/menu ordering.
+const OP_DEFINITIONS_BY_TYPE: Record<AdjustmentOpType, Omit<OpDefinition, 'type'>> = {
+  'brightness-contrast': {
     label: 'Brightness-Contrast',
     category: 'Tone',
     params: [
@@ -159,8 +161,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'contrast', label: 'Contrast', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
-  {
-    type: 'levels',
+  'levels': {
     label: 'Levels',
     category: 'Tone',
     params: [
@@ -168,8 +169,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'levels', label: 'Levels', kind: 'levels', defaultValue: defaultLevelsMap() },
     ],
   },
-  {
-    type: 'curves',
+  'curves': {
     label: 'Curves',
     category: 'Tone',
     params: [
@@ -177,8 +177,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'curves', label: 'Curves', kind: 'curve', defaultValue: defaultCurveMap() },
     ],
   },
-  {
-    type: 'exposure',
+  'exposure': {
     label: 'Exposure',
     category: 'Tone',
     params: [
@@ -186,8 +185,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'exposure', label: 'Exposure', kind: 'slider', min: -8, max: 8, step: 0.05, suffix: ' stops', defaultValue: 0 },
     ],
   },
-  {
-    type: 'threshold',
+  'threshold': {
     label: 'Threshold',
     category: 'Tone',
     params: [
@@ -195,10 +193,9 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'high', label: 'High', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 1 },
     ],
   },
-  { type: 'invert-perceptual', label: 'Invert', category: 'Tone', params: [] },
-  { type: 'invert-linear', label: 'Linear Invert', category: 'Tone', params: [] },
-  {
-    type: 'desaturate',
+  'invert-perceptual': { label: 'Invert', category: 'Tone', params: [] },
+  'invert-linear': { label: 'Linear Invert', category: 'Tone', params: [] },
+  'desaturate': {
     label: 'Desaturate',
     category: 'Tone',
     params: [
@@ -217,14 +214,12 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       },
     ],
   },
-  {
-    type: 'posterize',
+  'posterize': {
     label: 'Posterize',
     category: 'Tone',
     params: [{ name: 'levels', label: 'Levels', kind: 'slider', min: 1, max: 64, step: 1, defaultValue: 8 }],
   },
-  {
-    type: 'hue-saturation',
+  'hue-saturation': {
     label: 'Hue-Saturation',
     category: 'Color',
     params: [
@@ -234,8 +229,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'overlap', label: 'Overlap', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
-  {
-    type: 'color-balance',
+  'color-balance': {
     label: 'Color Balance',
     category: 'Color',
     params: [
@@ -245,8 +239,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
     ],
   },
-  {
-    type: 'selective-color',
+  'selective-color': {
     label: 'Selective Color',
     category: 'Color',
     params: [
@@ -266,8 +259,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       },
     ],
   },
-  {
-    type: 'gaussian-blur',
+  'gaussian-blur': {
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
@@ -275,8 +267,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
     ],
   },
-  {
-    type: 'unsharp-mask',
+  'unsharp-mask': {
     label: 'Unsharp Mask',
     category: 'Sharpen',
     params: [
@@ -285,8 +276,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
   },
-  {
-    type: 'sharpen',
+  'sharpen': {
     label: 'Sharpen',
     category: 'Sharpen',
     params: [
@@ -295,8 +285,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.001, defaultValue: 0 },
     ],
   },
-  {
-    type: 'noise-rgb',
+  'noise-rgb': {
     label: 'RGB Noise',
     category: 'Noise',
     params: [
@@ -311,8 +300,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'seed', label: 'Seed', kind: 'slider', min: 0, max: 10000, step: 1, defaultValue: 1531 },
     ],
   },
-  {
-    type: 'noise-hsv',
+  'noise-hsv': {
     label: 'HSV Noise',
     category: 'Noise',
     params: [
@@ -323,8 +311,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'seed', label: 'Seed', kind: 'slider', min: 0, max: 10000, step: 1, defaultValue: 421 },
     ],
   },
-  {
-    type: 'spread',
+  'spread': {
     label: 'Spread',
     category: 'Noise',
     params: [
@@ -332,8 +319,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'amountY', label: 'Amount Y', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 5 },
     ],
   },
-  {
-    type: 'pixelize',
+  'pixelize': {
     label: 'Pixelize',
     category: 'Pixel',
     params: [
@@ -345,8 +331,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'ratioY', label: 'Ratio Y', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
-  {
-    type: 'vibrance',
+  'vibrance': {
     label: 'Vibrance',
     category: 'Color',
     params: [
@@ -354,8 +339,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'saturation', label: 'Saturation', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
-  {
-    type: 'color-temperature',
+  'color-temperature': {
     label: 'Color Temperature',
     category: 'Color',
     params: [
@@ -363,8 +347,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'tint', label: 'Tint', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
-  {
-    type: 'black-white',
+  'black-white': {
     label: 'Black & White',
     category: 'Color',
     params: [
@@ -376,8 +359,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'magenta', label: 'Magentas', kind: 'slider', min: -2, max: 3, step: 0.01, defaultValue: 0.8 },
     ],
   },
-  {
-    type: 'channel-mixer',
+  'channel-mixer': {
     label: 'Channel Mixer',
     category: 'Color',
     params: [
@@ -393,16 +375,14 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: false },
     ],
   },
-  {
-    type: 'solarize',
+  'solarize': {
     label: 'Solarize',
     category: 'Tone',
     params: [
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.005, defaultValue: 0.5 },
     ],
   },
-  {
-    type: 'box-blur',
+  'box-blur': {
     label: 'Box Blur',
     category: 'Blur',
     params: [
@@ -410,8 +390,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'radiusY', label: 'Radius Y', kind: 'slider', min: 0, max: 50, step: 1, defaultValue: 4 },
     ],
   },
-  {
-    type: 'motion-blur',
+  'motion-blur': {
     label: 'Motion Blur',
     category: 'Blur',
     params: [
@@ -419,8 +398,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
     ],
   },
-  {
-    type: 'radial-blur',
+  'radial-blur': {
     label: 'Radial Blur',
     category: 'Blur',
     params: [
@@ -439,8 +417,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
-  {
-    type: 'vignette',
+  'vignette': {
     label: 'Vignette',
     category: 'Stylize',
     params: [
@@ -450,8 +427,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'feather', label: 'Feather', kind: 'slider', min: 0.01, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
   },
-  {
-    type: 'emboss',
+  'emboss': {
     label: 'Emboss',
     category: 'Stylize',
     params: [
@@ -460,16 +436,14 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'depth', label: 'Depth', kind: 'slider', min: 1, max: 10, step: 0.5, defaultValue: 2 },
     ],
   },
-  {
-    type: 'edge-detect',
+  'edge-detect': {
     label: 'Edge Detect',
     category: 'Stylize',
     params: [
       { name: 'amount', label: 'Strength', kind: 'slider', min: 0.1, max: 6, step: 0.1, defaultValue: 1.5 },
     ],
   },
-  {
-    type: 'glow',
+  'glow': {
     label: 'Glow',
     category: 'Stylize',
     params: [
@@ -478,8 +452,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'threshold', label: 'Threshold', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
   },
-  {
-    type: 'halftone',
+  'halftone': {
     label: 'Halftone',
     category: 'Stylize',
     params: [
@@ -487,8 +460,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'angle', label: 'Angle', kind: 'slider', min: 0, max: 180, step: 1, suffix: '°', defaultValue: 45 },
     ],
   },
-  {
-    type: 'twirl',
+  'twirl': {
     label: 'Twirl',
     category: 'Distort',
     params: [
@@ -496,8 +468,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 0.05, max: 1, step: 0.01, defaultValue: 0.6 },
     ],
   },
-  {
-    type: 'ripple',
+  'ripple': {
     label: 'Ripple',
     category: 'Distort',
     params: [
@@ -516,8 +487,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       },
     ],
   },
-  {
-    type: 'waves',
+  'waves': {
     label: 'Waves',
     category: 'Distort',
     params: [
@@ -528,8 +498,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
-  {
-    type: 'pinch',
+  'pinch': {
     label: 'Pinch / Bulge',
     category: 'Distort',
     params: [
@@ -537,8 +506,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 0.05, max: 1, step: 0.01, defaultValue: 0.6 },
     ],
   },
-  {
-    type: 'lens-distortion',
+  'lens-distortion': {
     label: 'Lens Distortion',
     category: 'Distort',
     params: [
@@ -547,8 +515,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'zoom', label: 'Zoom', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
     ],
   },
-  {
-    type: 'polar-coords',
+  'polar-coords': {
     label: 'Polar Coordinates',
     category: 'Distort',
     params: [
@@ -564,8 +531,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       },
     ],
   },
-  {
-    type: 'gradient-map',
+  'gradient-map': {
     label: 'Gradient Map',
     category: 'Color',
     params: [
@@ -574,8 +540,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'mix', label: 'Mix', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
-  {
-    type: 'tritone',
+  'tritone': {
     label: 'Tritone',
     category: 'Color',
     params: [
@@ -585,16 +550,14 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
-  {
-    type: 'sepia',
+  'sepia': {
     label: 'Sepia',
     category: 'Color',
     params: [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 1 },
     ],
   },
-  {
-    type: 'photo-filter',
+  'photo-filter': {
     label: 'Photo Filter',
     category: 'Color',
     params: [
@@ -603,8 +566,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
     ],
   },
-  {
-    type: 'color-fill',
+  'color-fill': {
     label: 'Color Fill',
     category: 'Color',
     params: [
@@ -612,8 +574,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'opacity', label: 'Opacity', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
-  {
-    type: 'clarity',
+  'clarity': {
     label: 'Clarity',
     category: 'Tone',
     params: [
@@ -621,8 +582,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 100, step: 1, defaultValue: 40 },
     ],
   },
-  {
-    type: 'split-toning',
+  'split-toning': {
     label: 'Split Toning',
     category: 'Color',
     params: [
@@ -632,8 +592,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.4 },
     ],
   },
-  {
-    type: 'chromatic-aberration',
+  'chromatic-aberration': {
     label: 'Chromatic Aberration',
     category: 'Distort',
     params: [
@@ -651,8 +610,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
     ],
   },
-  {
-    type: 'film-grain',
+  'film-grain': {
     label: 'Film Grain',
     category: 'Noise',
     params: [
@@ -661,8 +619,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'monochrome', label: 'Monochrome', kind: 'checkbox', defaultValue: true },
     ],
   },
-  {
-    type: 'kaleidoscope',
+  'kaleidoscope': {
     label: 'Kaleidoscope',
     category: 'Distort',
     params: [
@@ -670,16 +627,14 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'angle', label: 'Angle', kind: 'slider', min: -180, max: 180, step: 1, suffix: '°', defaultValue: 0 },
     ],
   },
-  {
-    type: 'oil-paint',
+  'oil-paint': {
     label: 'Oil Paint',
     category: 'Stylize',
     params: [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 6, step: 1, defaultValue: 4 },
     ],
   },
-  {
-    type: 'tilt-shift',
+  'tilt-shift': {
     label: 'Tilt-Shift',
     category: 'Blur',
     params: [
@@ -698,8 +653,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       },
     ],
   },
-  {
-    type: 'scanlines',
+  'scanlines': {
     label: 'Scanlines (CRT)',
     category: 'Stylize',
     params: [
@@ -708,16 +662,14 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'rgbOffset', label: 'RGB shift', kind: 'slider', min: 0, max: 6, step: 0.5, suffix: ' px', defaultValue: 1.5 },
     ],
   },
-  {
-    type: 'high-pass',
+  'high-pass': {
     label: 'High Pass',
     category: 'Sharpen',
     params: [
       { name: 'radius', label: 'Radius', kind: 'slider', min: 1, max: 50, step: 0.5, defaultValue: 10 },
     ],
   },
-  {
-    type: 'comic',
+  'comic': {
     label: 'Comic',
     category: 'Stylize',
     params: [
@@ -725,24 +677,21 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'edge', label: 'Edge', kind: 'slider', min: 0, max: 4, step: 0.1, defaultValue: 2 },
     ],
   },
-  {
-    type: 'sketch',
+  'sketch': {
     label: 'Sketch',
     category: 'Stylize',
     params: [
       { name: 'strength', label: 'Strength', kind: 'slider', min: 0.2, max: 5, step: 0.1, defaultValue: 2 },
     ],
   },
-  {
-    type: 'dither',
+  'dither': {
     label: 'Dither',
     category: 'Stylize',
     params: [
       { name: 'levels', label: 'Levels', kind: 'slider', min: 2, max: 8, step: 1, defaultValue: 3 },
     ],
   },
-  {
-    type: 'lens-flare',
+  'lens-flare': {
     label: 'Lens Flare',
     category: 'Stylize',
     params: [
@@ -753,8 +702,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'color', label: 'Color', kind: 'color', defaultValue: '#fff0cc' },
     ],
   },
-  {
-    type: 'light-leak',
+  'light-leak': {
     label: 'Light Leak',
     category: 'Stylize',
     params: [
@@ -764,8 +712,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'color', label: 'Color', kind: 'color', defaultValue: '#ff7a3c' },
     ],
   },
-  {
-    type: 'clouds',
+  'clouds': {
     label: 'Clouds',
     category: 'Stylize',
     params: [
@@ -776,8 +723,7 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'color2', label: 'High Color', kind: 'color', defaultValue: '#e8eefc' },
     ],
   },
-  {
-    type: 'glitch',
+  'glitch': {
     label: 'Glitch',
     category: 'Stylize',
     params: [
@@ -786,7 +732,11 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'rgbShift', label: 'RGB Shift', kind: 'slider', min: 0, max: 40, step: 0.5, defaultValue: 8 },
     ],
   },
-];
+};
+
+export const OP_DEFINITIONS: OpDefinition[] = (
+  Object.entries(OP_DEFINITIONS_BY_TYPE) as Array<[AdjustmentOpType, Omit<OpDefinition, 'type'>]>
+).map(([type, definition]) => ({ type, ...definition }));
 
 const opMap = new Map<AdjustmentOpType, OpDefinition>(OP_DEFINITIONS.map((definition) => [definition.type, definition]));
 

@@ -44,7 +44,7 @@ export function isSupportedOpPresetNode(value: unknown): value is OpPresetNode {
   }
 
   const type = (value as { type?: unknown }).type;
-  return typeof type === 'string' && hasOp(type as AdjustmentOpType);
+  return typeof type === 'string' && hasOp(type);
 }
 
 function clonePresetParamValue(value: AdjustmentParamValue): AdjustmentParamValue {
