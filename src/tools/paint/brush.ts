@@ -70,6 +70,34 @@ export function beginBrushStroke(
   return stroke;
 }
 
+/**
+ * Create a sibling stroke that SHARES `source`'s coverage buffer (and geometry) but keeps
+ * its own polyline continuity (`last`/`distanceSinceLastDab`) and bounds. Used by symmetry
+ * painting for each mirror image: every mirrored dab composites into the one shared coverage
+ * buffer — so a symmetric stroke is a single undo snapshot — while each image interpolates its
+ * own dab spacing independently of the others.
+ */
+export function forkBrushStroke(
+  source: BrushStroke,
+  sample: BrushSample,
+  options: BrushOptions,
+  selection: Selection | null,
+): BrushStroke {
+  const stroke: BrushStroke = {
+    width: source.width,
+    height: source.height,
+    documentOffset: source.documentOffset,
+    rotation: source.rotation,
+    displaySize: source.displaySize,
+    coverage: source.coverage,
+    last: sample,
+    distanceSinceLastDab: 0,
+    bounds: null,
+  };
+  stampDab(stroke, sample, options, selection);
+  return stroke;
+}
+
 export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const dx = sample.x - stroke.last.x;
   const dy = sample.y - stroke.last.y;
@@ -149,6 +177,37 @@ export function strokeDirtyRect(stroke: BrushStroke): StrokeDirtyRect | null {
   const y0 = Math.max(0, Math.min(bounds.y0, bounds.y1));
   const x1 = Math.min(maxX, Math.max(bounds.x0, bounds.x1));
   const y1 = Math.min(maxY, Math.max(bounds.y0, bounds.y1));
+
+  if (x1 < x0 || y1 < y0) {
+    return null;
+  }
+
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/**
+ * Union the dirty sub-rectangles of several strokes that share one coverage buffer (e.g. a
+ * symmetry stroke's primary + mirror images). Returns the smallest rect covering every stroke's
+ * touched pixels, or `null` when none of them touched anything (callers fall back to full-canvas).
+ */
+export function combinedStrokeDirtyRect(strokes: readonly BrushStroke[]): StrokeDirtyRect | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+
+  for (const stroke of strokes) {
+    const rect = strokeDirtyRect(stroke);
+
+    if (!rect) {
+      continue;
+    }
+
+    x0 = Math.min(x0, rect.x);
+    y0 = Math.min(y0, rect.y);
+    x1 = Math.max(x1, rect.x + rect.w - 1);
+    y1 = Math.max(y1, rect.y + rect.h - 1);
+  }
 
   if (x1 < x0 || y1 < y0) {
     return null;

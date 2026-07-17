@@ -111,10 +111,13 @@ import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import {
   beginBrushStroke,
+  combinedStrokeDirtyRect,
   coverageToTextureBytes,
   coverageToTextureBytesRegion,
   extendBrushStroke,
+  forkBrushStroke,
   strokeDirtyRect,
+  type BrushOptions,
   type BrushSample,
   type BrushStroke,
 } from '@/tools/paint/brush';
@@ -124,6 +127,7 @@ import {
   smoothSample,
   type StrokeSmoother,
 } from '@/tools/paint/strokeSmoothing';
+import { mirrorSourceSamples, type SymmetryMode } from '@/tools/paint/symmetry';
 import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
 import { buildHoleMaskFromCoverage, healRegion } from '@/tools/paint/heal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
@@ -243,6 +247,14 @@ interface StrokeSession {
   height: number;
   backupId: string;
   stroke: BrushStroke;
+  /** Symmetry mode, captured at stroke start so mid-stroke option changes don't desync mirrors. */
+  symmetryMode: SymmetryMode;
+  /**
+   * Mirror-image strokes (one per symmetry reflection, `[]` when off). Each shares `stroke`'s
+   * coverage buffer — so the whole symmetric stroke is one undo snapshot — but tracks its own
+   * polyline continuity. Order matches `mirrorSourceSamples`' output for the same mode.
+   */
+  mirrorStrokes: BrushStroke[];
   /** Stabilizer cursor (layer/source space) trailing the raw pointer polyline. */
   smoother: StrokeSmoother;
   /** Most recent raw pointer sample, used to flush the trailing segment on release. */
@@ -2811,6 +2823,45 @@ export function CanvasView() {
       context.restore();
     };
 
+    const drawSymmetryAxes = () => {
+      if (
+        !document ||
+        toolOptions.symmetryMode === 'off' ||
+        (activeTool !== 'brush' && activeTool !== 'pencil' && activeTool !== 'eraser')
+      ) {
+        return;
+      }
+
+      const documentLeft = viewport.panX;
+      const documentTop = viewport.panY;
+      const documentWidth = document.width * viewport.zoom;
+      const documentHeight = document.height * viewport.zoom;
+      const centreX = Math.round(documentLeft + documentWidth / 2) + 0.5;
+      const centreY = Math.round(documentTop + documentHeight / 2) + 0.5;
+      const mode = toolOptions.symmetryMode;
+
+      context.save();
+      context.setLineDash([6, 4]);
+      context.lineWidth = 1;
+      context.strokeStyle = 'rgba(122,168,255,0.9)';
+
+      if (mode === 'vertical' || mode === 'both') {
+        context.beginPath();
+        context.moveTo(centreX, documentTop);
+        context.lineTo(centreX, documentTop + documentHeight);
+        context.stroke();
+      }
+
+      if (mode === 'horizontal' || mode === 'both') {
+        context.beginPath();
+        context.moveTo(documentLeft, centreY);
+        context.lineTo(documentLeft + documentWidth, centreY);
+        context.stroke();
+      }
+
+      context.restore();
+    };
+
     const drawPickerSampleFootprint = () => {
       const cursor = brushCursorRef.current;
 
@@ -2970,6 +3021,7 @@ export function CanvasView() {
 
       drawPixelGrid();
       drawGuides();
+      drawSymmetryAxes();
       drawPickerSampleFootprint();
 
       if (document?.selection?.bounds) {
@@ -3199,7 +3251,7 @@ export function CanvasView() {
 
     frame = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, viewport]);
+  }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.symmetryMode, viewport]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -6199,19 +6251,27 @@ export function CanvasView() {
     (
       target: DrawableTarget,
       backupId: string,
-      stroke: BrushStroke,
+      strokes: readonly BrushStroke[],
       erase: boolean,
       blendMode: BlendMode,
       restoreForFallback: boolean,
     ) => {
-      const rect = strokeDirtyRect(stroke);
+      // Every stroke (primary + symmetry mirrors) shares one coverage buffer; upload the
+      // union of their dirty rects so mirrored dabs are always inside the refreshed region.
+      const primary = strokes[0];
+
+      if (!primary) {
+        return;
+      }
+
+      const rect = combinedStrokeDirtyRect(strokes);
 
       if (rect) {
         applyCoverageRegion(
           target,
           backupId,
           rect,
-          coverageToTextureBytesRegion(stroke.coverage, stroke.width, rect),
+          coverageToTextureBytesRegion(primary.coverage, primary.width, rect),
           erase,
           blendMode,
         );
@@ -6222,7 +6282,7 @@ export function CanvasView() {
         restoreTarget(target, backupId);
       }
 
-      applyCoverage(target, coverageToTextureBytes(stroke.coverage), erase, blendMode);
+      applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode);
     },
     [applyCoverage, applyCoverageRegion, restoreTarget],
   );
@@ -6251,23 +6311,32 @@ export function CanvasView() {
 
       const backupId = createId('paint-backup');
       copyTarget(target, backupId);
+      const paintOptions: BrushOptions = {
+        size: toolOptions.brushSize,
+        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+        opacity: toolOptions.brushOpacity,
+        flow: toolOptions.brushFlow,
+        spacing: toolOptions.brushSpacing,
+        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+      };
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       const stroke = beginBrushStroke(
         target.width,
         target.height,
         target.offset,
-        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
-        {
-          size: toolOptions.brushSize,
-          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        },
+        initialSample,
+        paintOptions,
         document?.selection ?? null,
         target.layer,
       );
-      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      const symmetryMode = toolOptions.symmetryMode;
+      const mirrorStrokes = mirrorSourceSamples(
+        target.layer,
+        document?.width ?? target.width,
+        document?.height ?? target.height,
+        initialSample,
+        symmetryMode,
+      ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
       strokeRef.current = {
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -6276,13 +6345,15 @@ export function CanvasView() {
         height: target.height,
         backupId,
         stroke,
+        symmetryMode,
+        mirrorStrokes,
         smoother: createSmoother(initialSample),
         lastRaw: initialSample,
       };
       applyStrokeCoverage(
         target,
         backupId,
-        stroke,
+        [stroke, ...mirrorStrokes],
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         false,
@@ -6305,23 +6376,39 @@ export function CanvasView() {
       const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       session.lastRaw = rawSample;
       const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-      extendBrushStroke(
-        session.stroke,
+      const paintOptions: BrushOptions = {
+        size: toolOptions.brushSize,
+        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+        opacity: toolOptions.brushOpacity,
+        flow: toolOptions.brushFlow,
+        spacing: toolOptions.brushSpacing,
+        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+      };
+      const selection = document?.selection ?? null;
+      extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
+
+      // Mirror the smoothed sample about the document centre and drive each mirror image
+      // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
+      const mirrorSamples = mirrorSourceSamples(
+        target.layer,
+        document?.width ?? session.width,
+        document?.height ?? session.height,
         smoothed,
-        {
-          size: toolOptions.brushSize,
-          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        },
-        document?.selection ?? null,
+        session.symmetryMode,
       );
+      for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
+        const mirrorStroke = session.mirrorStrokes[index];
+        const mirrorSample = mirrorSamples[index];
+
+        if (mirrorStroke && mirrorSample) {
+          extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+        }
+      }
+
       applyStrokeCoverage(
         target,
         session.backupId,
-        session.stroke,
+        [session.stroke, ...session.mirrorStrokes],
         activeTool === 'eraser',
         activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
         true,
@@ -6346,23 +6433,37 @@ export function CanvasView() {
       const flushSample = flushSmoother(session.smoother, session.lastRaw);
 
       if (flushSample) {
-        extendBrushStroke(
-          session.stroke,
+        const paintOptions: BrushOptions = {
+          size: toolOptions.brushSize,
+          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        };
+        const selection = document?.selection ?? null;
+        extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
+
+        const mirrorSamples = mirrorSourceSamples(
+          target.layer,
+          document?.width ?? session.width,
+          document?.height ?? session.height,
           flushSample,
-          {
-            size: toolOptions.brushSize,
-            hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-            opacity: toolOptions.brushOpacity,
-            flow: toolOptions.brushFlow,
-            spacing: toolOptions.brushSpacing,
-            kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-          },
-          document?.selection ?? null,
+          session.symmetryMode,
         );
+        for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
+          const mirrorStroke = session.mirrorStrokes[index];
+          const mirrorSample = mirrorSamples[index];
+
+          if (mirrorStroke && mirrorSample) {
+            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+          }
+        }
+
         applyStrokeCoverage(
           target,
           session.backupId,
-          session.stroke,
+          [session.stroke, ...session.mirrorStrokes],
           activeTool === 'eraser',
           activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
           true,

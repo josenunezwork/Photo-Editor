@@ -58,7 +58,7 @@ import {
   wandScopeToggleItems,
   wandToolGuideText,
 } from '@/lib/toolStatus';
-import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MarqueeStyle, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
+import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MarqueeStyle, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type SymmetryMode, type ToolId, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
@@ -114,6 +114,7 @@ export function ToolOptionsBar() {
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal';
   const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
+  const showsSymmetry = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser';
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const positionXMeta = geometryControlMeta('x', activeLayer);
   const positionYMeta = geometryControlMeta('y', activeLayer);
@@ -454,6 +455,24 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           />
+          {showsSymmetry ? (
+            <div className="flex w-[168px] items-center gap-2">
+              <span className="text-[11px] text-muted">Symmetry</span>
+              <div className="min-w-0 flex-1">
+                <Select
+                  label="Symmetry painting mode"
+                  onChange={(value) => updateToolOptions({ symmetryMode: value as SymmetryMode })}
+                  options={[
+                    { value: 'off', label: 'Off' },
+                    { value: 'vertical', label: 'Vertical' },
+                    { value: 'horizontal', label: 'Horizontal' },
+                    { value: 'both', label: 'Both' },
+                  ]}
+                  value={options.symmetryMode}
+                />
+              </div>
+            </div>
+          ) : null}
           {activeTool === 'clone' ? (
             <ToolGuidePill
               content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
