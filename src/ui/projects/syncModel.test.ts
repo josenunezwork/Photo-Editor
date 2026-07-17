@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+
+import type { LibraryDocumentRef, LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
+
+import {
+  handleSourceDocCount,
+  isBackupEnabled,
+  syncBadgeLabel,
+  syncStateForProject,
+} from './syncModel';
+
+function makeSync(overrides: Partial<LibraryProjectSyncMeta> = {}): LibraryProjectSyncMeta {
+  return {
+    enabled: true,
+    syncedAt: null,
+    remoteRev: null,
+    lastError: null,
+    replacedRemoteAt: null,
+    ...overrides,
+  };
+}
+
+function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
+  return {
+    id: 'p1',
+    name: 'Project',
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    documents: [],
+    ...overrides,
+  };
+}
+
+function makeRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+  return {
+    id: 'ref-1',
+    title: 'Doc',
+    width: 10,
+    height: 10,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'snapshot', tileDocumentId: 'tile-1' },
+    addedAt: 0,
+    ...overrides,
+  };
+}
+
+describe('isBackupEnabled', () => {
+  it('is false for a never-backed-up project', () => {
+    expect(isBackupEnabled(makeProject())).toBe(false);
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: null }) }))).toBe(false);
+  });
+
+  it('is true once enabled or ever synced', () => {
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: true }) }))).toBe(true);
+    expect(isBackupEnabled(makeProject({ sync: makeSync({ enabled: false, syncedAt: 1_000 }) }))).toBe(true);
+  });
+});
+
+describe('syncStateForProject', () => {
+  it('returns local when there is no sync meta', () => {
+    expect(syncStateForProject(makeProject(), undefined)).toBe('local');
+    expect(syncStateForProject(makeProject(), null)).toBe('local');
+  });
+
+  it('prioritises a busy label above everything else', () => {
+    const project = makeProject({
+      sync: makeSync({ syncedAt: 5, lastError: 'boom', replacedRemoteAt: 9 }),
+    });
+    expect(syncStateForProject(project, 'Backing up 2 of 5…')).toBe('syncing');
+  });
+
+  it('reports error above conflict and synced', () => {
+    const project = makeProject({
+      sync: makeSync({ syncedAt: 5, lastError: 'boom', replacedRemoteAt: 9 }),
+    });
+    expect(syncStateForProject(project, undefined)).toBe('error');
+  });
+
+  it('reports conflict above synced', () => {
+    const project = makeProject({ sync: makeSync({ syncedAt: 5, replacedRemoteAt: 9 }) });
+    expect(syncStateForProject(project, undefined)).toBe('conflict');
+  });
+
+  it('reports synced when enabled and pushed at least once', () => {
+    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: 5 }) }), undefined)).toBe('synced');
+  });
+
+  it('falls back to local when enabled but never pushed', () => {
+    expect(syncStateForProject(makeProject({ sync: makeSync({ syncedAt: null }) }), undefined)).toBe('local');
+  });
+});
+
+describe('syncBadgeLabel', () => {
+  const now = 100 * 60_000;
+
+  it('uses the live busy label for the syncing state', () => {
+    expect(syncBadgeLabel('syncing', makeProject(), 'Backing up 2 of 5…', now)).toBe('Backing up 2 of 5…');
+  });
+
+  it('falls back to a generic syncing label when none is supplied', () => {
+    expect(syncBadgeLabel('syncing', makeProject(), '', now)).toBe('Backing up…');
+  });
+
+  it('labels the static states per the brief', () => {
+    expect(syncBadgeLabel('local', makeProject(), null, now)).toBe('Local only');
+    expect(syncBadgeLabel('error', makeProject(), null, now)).toBe('Backup error');
+    expect(syncBadgeLabel('conflict', makeProject(), null, now)).toBe('Cloud copy replaced');
+  });
+
+  it('appends a relative timestamp to the synced label', () => {
+    const project = makeProject({ sync: makeSync({ syncedAt: now - 60_000 }) });
+    expect(syncBadgeLabel('synced', project, null, now)).toBe('Backed up · 1 minute ago');
+  });
+
+  it('renders a bare synced label when no timestamp exists', () => {
+    expect(syncBadgeLabel('synced', makeProject(), null, now)).toBe('Backed up');
+  });
+});
+
+describe('handleSourceDocCount', () => {
+  it('counts only handle-source documents', () => {
+    const project = makeProject({
+      documents: [
+        makeRef({ id: 'a', source: { kind: 'handle', handle: {} as FileSystemFileHandle } }),
+        makeRef({ id: 'b', source: { kind: 'snapshot', tileDocumentId: 't' } }),
+        makeRef({ id: 'c', source: { kind: 'handle', handle: {} as FileSystemFileHandle } }),
+        makeRef({ id: 'd', source: { kind: 'placeholder', reason: 'remote-pending' } }),
+      ],
+    });
+    expect(handleSourceDocCount(project)).toBe(2);
+  });
+
+  it('is zero for an empty project', () => {
+    expect(handleSourceDocCount(makeProject())).toBe(0);
+  });
+});
