@@ -104,8 +104,11 @@ Click a card to reopen that file:
   for that entry — the familiar **Pick again** behavior. Nothing is disabled; the browser security model
   simply requires you to re-select the file.
 
-Thumbnails and captured handles live in your browser's local storage on this device only. They are never
-uploaded.
+Thumbnails and captured handles live in your browser's local storage on this device only. Recents and their
+thumbnails, captured file handles, undo history, and crash-recovery data are never uploaded under any
+circumstances, in any build. The one thing that can ever leave your device is a project you personally opt into
+**Cloud backup** (hosted builds only) — described under **Projects browser** below — and even then only that
+project's snapshot documents and metadata are uploaded, never your recents, analytics, undo, or file handles.
 
 ### Opening files and folders
 
@@ -121,6 +124,89 @@ uploaded.
 
 **Close Document** (File menu, command id `editor.file.close-document`) closes the active document. When
 it is the last open document, Home returns.
+
+### Projects browser
+
+The **Projects browser** is a full-content view of every project and every document inside it. It is **free in
+both Essentials and Pro** — creating, renaming, deleting, notes, color tags, analytics, and opening documents are
+all available without switching to Pro. (The Pro-only extras are the in-editing Projects dock panel, batch
+export-all, and the automation project-batch tooling described further down.)
+
+Open it any of three ways:
+
+- **Window menu → Projects…** (command id `editor.window.projects-browser`, also reachable from the command
+  palette and the automation bridge).
+- The **Browse your projects** tile on Home.
+- The **Open in Projects browser** button on a row of the Pro Projects dock panel.
+
+The browser opens as an overlay over the canvas workspace; it never closes your open documents. Press **Esc** or
+the **Close** button to dismiss it.
+
+**The grid.** The header shows the project count, a filter box, **New Project**, and **Close**. Below it, each
+project is a card with a cover thumbnail (the most-recently-added document that has one, or a folder glyph when
+none do), the project name, its color dot, an "N documents" count, an "Updated <relative time>" line, and a Cloud
+backup badge when applicable. If you have no projects yet, a centered card explains what projects are and offers
+**Create your first project**. Click a card to open its detail view; **Back** returns to the grid.
+
+**Project detail.** The detail view is where you manage one project:
+
+- **Title** — click to rename inline.
+- **Color tag** — pick one of eight swatches or **none**; the dot appears on the card and detail header.
+- **Delete** — removes the project (and cascades its local snapshots). If the project is backed up, a checkbox
+  **Also delete cloud backup** (on by default) lets you choose whether the cloud copy goes too.
+- **Notes** — a plain text area, autosaved about half a second after you stop typing, capped at 10,000 characters
+  (a counter appears as you approach the cap).
+- **Metadata** — Created, Updated, Last opened, and Times opened.
+- **Analytics strip** — Documents, Total size on this device, Total megapixels, and Layers, plus a device-storage
+  meter (shown only where the browser exposes `navigator.storage.estimate()`), styled like the History panel's
+  memory meter.
+- **Documents grid** — one tile per document with its thumbnail, title, dimensions, layer count, a source badge
+  (**File**, **Snapshot**, or **On another device**), and when it was last opened. Each tile has **Open** (which
+  also bumps the open counters), **Remove** (confirmed; a snapshot's stored bytes are deleted with it), and
+  **Export**. When a document is active in the editor, **Add current document** captures it into the project.
+
+**Honest, local analytics.** Every number in the analytics strip is computed on your device from data the app
+already stores — the project's document list, each snapshot's stored byte estimate, and the document revision
+captured when each document was added. None of it is telemetry, nothing is aggregated on a server, and the
+analytics counters are **never uploaded**, even for a project you have opted into Cloud backup.
+
+### Cloud backup (hosted builds only)
+
+**Cloud backup** lets a signed-in user of a hosted deployment back a project up to the cloud and restore it on
+another device. It appears **only in hosted builds**; the standard offline build shows no Cloud backup controls at
+all and loads no cloud code. It is not tier-gated — any signed-in hosted user can use it, in either Essentials or
+Pro. The word is deliberately "backup", not "sync": conflicts resolve last-write-wins, so the honest promise is a
+restorable copy, not live multi-device merging.
+
+Enable it from a project's detail view. Once enabled, the card and detail view show a state badge:
+
+- **Local only** — never backed up (the default).
+- **Backing up…** — an upload is in progress, with count progress such as "Backing up 2 of 5…".
+- **Backed up · <relative time>** — the last backup succeeded.
+- **Backup error — Retry** — the last attempt failed; press Retry.
+- **Cloud copy replaced** — an informational, dismissible notice that your newer local copy overwrote a cloud copy
+  that had advanced on another device (a last-write-wins outcome).
+
+Backups happen when you press **Back up now**, when you first enable backup, and automatically a few seconds after
+you change a backup-enabled project. Opening the browser, signing in, and the header **Refresh** button pull the
+latest cloud state; remote-only projects (backed up from another device, not yet on this one) appear as grayed
+**In cloud** cards with **Download** and **Delete from cloud** actions.
+
+**What uploads, per opted-in project:** the project's metadata (name, notes, color tag, timestamps, and each
+document's metadata including its small thumbnail), and one lossless `.gimpshop` archive per **snapshot** document
+(layers, masks, ICC, and selection intact, plus a flattened composite). Each document archive is capped at **50
+MiB**; a document larger than that is skipped with a visible notice rather than uploaded.
+
+**What never uploads:** documents backed by an on-disk **File** handle — those are your own files and stay on the
+device that holds them; remotely they appear flagged "on another device", and the detail view hints that
+snapshotting such a document will include it in the backup. Your analytics counters, sync bookkeeping, recents,
+undo history, crash-recovery data, and file handles never leave the device under any circumstances.
+
+**Delete semantics.** Deleting a backed-up project locally offers the **Also delete cloud backup** checkbox above;
+leave it unchecked to keep an **In cloud** card you can download later. **Delete from cloud** on a remote card is a
+real deletion — the metadata row and its stored document archives are removed. A cloud deletion never destroys
+your local data: if the cloud copy disappears, the local project simply flips to **Cloud backup removed** and keeps
+everything. Deleting your hosted account removes all of your backed-up projects and their stored files.
 
 ### Projects (Pro)
 
@@ -147,8 +233,11 @@ From the Projects panel you can:
   not be read.
 
 Projects are unbounded and durable; only the eight-live-document residency limit and conservative
-per-snapshot / aggregate storage budgets apply. All project data — metadata, thumbnails, snapshots, and
-any captured file handles — stays in this browser on this device and is never uploaded.
+per-snapshot / aggregate storage budgets apply. By default all project data — metadata, thumbnails, snapshots, and
+any captured file handles — stays in this browser on this device and is never uploaded. The single exception is a
+project you personally opt into **Cloud backup** in a hosted build (see **Cloud backup** above): that uploads the
+project's metadata and its snapshot documents only. Captured file handles, analytics counters, recents, and
+undo/recovery data are never uploaded even then.
 
 ### Project batch automation (Pro)
 
