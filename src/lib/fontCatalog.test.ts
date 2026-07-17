@@ -6,6 +6,7 @@ import {
   buildFontCatalog,
   discoverLocalFonts,
   filterFontCatalog,
+  fontBrowserListKeyboardAction,
   groupFontCatalog,
   localFontAccessCapability,
   localFontCssFamily,
@@ -196,5 +197,34 @@ describe('Local Font Access discovery', () => {
 
     await expect(discoverLocalFonts(denied)).resolves.toMatchObject({ status: 'denied', faces: [] });
     await expect(discoverLocalFonts(failed)).resolves.toMatchObject({ status: 'error', faces: [] });
+  });
+});
+
+describe('fontBrowserListKeyboardAction', () => {
+  const ids = ['a', 'b', 'c'] as const;
+
+  it('moves roving focus with arrow keys, wrapping across group boundaries at both ends', () => {
+    expect(fontBrowserListKeyboardAction('ArrowDown', 'a', ids)).toEqual({ type: 'focus', optionId: 'b' });
+    expect(fontBrowserListKeyboardAction('ArrowUp', 'b', ids)).toEqual({ type: 'focus', optionId: 'a' });
+    expect(fontBrowserListKeyboardAction('ArrowDown', 'c', ids)).toEqual({ type: 'focus', optionId: 'a' });
+    expect(fontBrowserListKeyboardAction('ArrowUp', 'a', ids)).toEqual({ type: 'focus', optionId: 'c' });
+  });
+
+  it('jumps to the ends with Home and End', () => {
+    expect(fontBrowserListKeyboardAction('Home', 'c', ids)).toEqual({ type: 'focus', optionId: 'a' });
+    expect(fontBrowserListKeyboardAction('End', 'a', ids)).toEqual({ type: 'focus', optionId: 'c' });
+  });
+
+  it('ignores unrelated keys and an empty option list', () => {
+    expect(fontBrowserListKeyboardAction('Enter', 'a', ids)).toBeNull();
+    expect(fontBrowserListKeyboardAction(' ', 'a', ids)).toBeNull();
+    expect(fontBrowserListKeyboardAction('ArrowDown', 'a', [])).toBeNull();
+  });
+
+  it('falls back to the first option when focus is on an unknown or absent option', () => {
+    expect(fontBrowserListKeyboardAction('ArrowDown', 'missing', ids)).toEqual({ type: 'focus', optionId: 'b' });
+    expect(fontBrowserListKeyboardAction('ArrowUp', 'missing', ids)).toEqual({ type: 'focus', optionId: 'c' });
+    expect(fontBrowserListKeyboardAction('ArrowDown', null, ids)).toEqual({ type: 'focus', optionId: 'b' });
+    expect(fontBrowserListKeyboardAction('Home', null, ids)).toEqual({ type: 'focus', optionId: 'a' });
   });
 });
