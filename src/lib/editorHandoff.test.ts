@@ -19,6 +19,7 @@ const collapsedPanels: Record<PanelDockPanelId, boolean> = {
   color: false,
   scopes: true,
   navigator: true,
+  project: true,
 };
 
 function makeInput(overrides: Partial<EditorHandoffPayloadInput> = {}): EditorHandoffPayloadInput {

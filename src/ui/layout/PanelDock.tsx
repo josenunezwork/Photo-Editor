@@ -15,6 +15,7 @@ import {
 } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { historyMemoryUsageMeta } from '@/lib/historySummary';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
@@ -62,6 +63,14 @@ const AutomationPanel = lazy(() =>
   import('@/ui/panels/AutomationPanel').then((module) => ({ default: module.AutomationPanel })),
 );
 
+// The Pro-only ProjectPanel pulls in the IMP6 library layer (libraryStore +
+// IndexedDB helpers). It is loaded lazily behind a fixed-size placeholder for the
+// same reason the AutomationPanel is: keep the library code out of the eager main
+// chunk and avoid a layout shift that could disturb the Playwright canary suite.
+const ProjectPanel = lazy(() =>
+  import('@/ui/panels/ProjectPanel').then((module) => ({ default: module.ProjectPanel })),
+);
+
 // Fallback shown while the AutomationPanel chunk loads. It matches the panel body's
 // padding/typography so there is no layout shift that could disturb screenshots or
 // selector timing in the Playwright canary suite.
@@ -69,6 +78,15 @@ function AutomationPanelPending() {
   return (
     <div className="space-y-3 p-3 text-[12px] text-secondary" data-automation-panel-pending="true">
       <p aria-live="polite" role="status">Loading automation…</p>
+    </div>
+  );
+}
+
+// Fixed-size fallback for the lazy ProjectPanel chunk; mirrors AutomationPanelPending.
+function ProjectPanelPending() {
+  return (
+    <div className="space-y-3 p-3 text-[12px] text-secondary" data-project-panel-pending="true">
+      <p aria-live="polite" role="status">Loading projects…</p>
     </div>
   );
 }
@@ -92,6 +110,7 @@ export function PanelDock() {
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const focusPanel = useEditorStore((state) => state.focusPanel);
   const togglePanel = useEditorStore((state) => state.togglePanel);
+  const projectCount = useLibraryStore((state) => state.projects.length);
   const [automationCollapsed, setAutomationCollapsed] = useState(loadAutomationPanelCollapsed);
   const [automationRecipeCount, setAutomationRecipeCount] = useState(
     () => BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length,
@@ -325,6 +344,22 @@ export function PanelDock() {
         </Panel>
         <Panel badge={panelDockBadgeMeta('navigator', badgeInput)} collapsed={collapsedPanels.navigator} onToggle={togglePanelHeader('navigator')} title="Navigator">
           <NavigatorPanel />
+        </Panel>
+        <Panel
+          badge={{
+            ariaLabel: projectCount === 1 ? '1 saved project' : projectCount.toString() + ' saved projects',
+            label: projectCount.toString(),
+            tone: projectCount > 0 ? 'active' : 'muted',
+            tooltip: (projectCount === 1 ? '1 saved project' : projectCount.toString() + ' saved projects')
+              + ' — durable, named collections of documents',
+          }}
+          collapsed={collapsedPanels.project}
+          onToggle={togglePanelHeader('project')}
+          title="Project"
+        >
+          <Suspense fallback={<ProjectPanelPending />}>
+            <ProjectPanel />
+          </Suspense>
         </Panel>
       </ProDockGroup>
     </aside>

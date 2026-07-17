@@ -28,6 +28,7 @@ describe('workspaceResetSummary', () => {
         color: false,
         scopes: false,
         navigator: false,
+        project: true,
       },
       panelWidth: 360,
       showPanels: false,
