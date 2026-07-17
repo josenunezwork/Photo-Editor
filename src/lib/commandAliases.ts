@@ -296,6 +296,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   'bucket fill': 'flood paint fill bucket',
   gradient: 'blend ramp fade gradient',
   clone: 'stamp heal retouch duplicate clone',
+  'healing brush': 'heal spot repair blemish fix retouch seamless poisson healing brush',
   text: 'type font label caption write',
   'color picker': 'eyedropper sample pick dropper',
   'color picker: sample foreground': 'eyedropper picker target fg foreground swatch click primary sample into foreground',

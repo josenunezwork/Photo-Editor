@@ -118,6 +118,74 @@ export function coverageToTextureBytes(coverage: Float32Array): Uint8Array {
   return pixels;
 }
 
+/** A clamped, non-empty axis-aligned sub-rectangle in stroke/source pixel space. */
+export interface StrokeDirtyRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Derive the stroke's dirty sub-rectangle (inclusive bounds → x/y/w/h) clamped to the
+ * coverage buffer. Returns `null` when the stroke has touched nothing (degenerate/empty),
+ * signalling callers to fall back to the full-canvas coverage path.
+ */
+export function strokeDirtyRect(stroke: BrushStroke): StrokeDirtyRect | null {
+  const bounds = stroke.bounds;
+
+  if (!bounds) {
+    return null;
+  }
+
+  const maxX = stroke.width - 1;
+  const maxY = stroke.height - 1;
+
+  if (maxX < 0 || maxY < 0) {
+    return null;
+  }
+
+  const x0 = Math.max(0, Math.min(bounds.x0, bounds.x1));
+  const y0 = Math.max(0, Math.min(bounds.y0, bounds.y1));
+  const x1 = Math.min(maxX, Math.max(bounds.x0, bounds.x1));
+  const y1 = Math.min(maxY, Math.max(bounds.y0, bounds.y1));
+
+  if (x1 < x0 || y1 < y0) {
+    return null;
+  }
+
+  return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+
+/**
+ * Encode only the `rect` sub-region of `coverage` (row-major, `width` wide) into a tightly
+ * packed grayscale RGBA byte buffer of size `rect.w * rect.h * 4`. Rows/columns outside the
+ * rect are never visited, so the cost scales with the stroke's dirty area, not the canvas.
+ */
+export function coverageToTextureBytesRegion(
+  coverage: Float32Array,
+  width: number,
+  rect: StrokeDirtyRect,
+): Uint8Array {
+  const pixels = new Uint8Array(rect.w * rect.h * 4);
+
+  for (let row = 0; row < rect.h; row += 1) {
+    const sourceRow = (rect.y + row) * width + rect.x;
+    const destRow = row * rect.w * 4;
+
+    for (let col = 0; col < rect.w; col += 1) {
+      const value = Math.round(Math.min(1, Math.max(0, coverage[sourceRow + col] ?? 0)) * 255);
+      const offset = destRow + col * 4;
+      pixels[offset] = value;
+      pixels[offset + 1] = value;
+      pixels[offset + 2] = value;
+      pixels[offset + 3] = 255;
+    }
+  }
+
+  return pixels;
+}
+
 function stampDab(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
   const pressure = Math.min(1, Math.max(0.05, sample.pressure || 1));
   const radius = Math.max(0.5, options.size * pressure * 0.5);

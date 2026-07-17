@@ -719,6 +719,8 @@ export class Compositor {
   private syncedSelectionId: string | null = null;
   private readonly perf = createPerfAccumulator(120);
   private liquifyTexture: Texture | null = null;
+  // Reused per-stroke coverage texture for dirty-rect brush uploads (texSubImage2D per move).
+  private coverageStrokeTexture: Texture | null = null;
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
@@ -1089,6 +1091,7 @@ export class Compositor {
     this.copyProgram.destroy();
     this.warpProgram.destroy();
     this.liquifyTexture?.destroy();
+    this.coverageStrokeTexture?.destroy();
     this.flipProgram.destroy();
     this.rotateProgram.destroy();
     this.styleAlphaProgram.destroy();
@@ -1381,6 +1384,88 @@ export class Compositor {
     this.copyTexture(temp.texture, destination);
     this.pool.release(temp);
     coverageTexture.destroy();
+    this.bumpLayerSourceRevision(layerId);
+  }
+
+  /**
+   * Dirty-rect variant of {@link applyCoverageToDrawable}. Recomposites only the stroke's
+   * `rect` (in source pixel space) directly from the pre-stroke `backupId` snapshot, using a
+   * scissored draw so texels outside the rect keep their existing (pre-stroke) values. The
+   * caller therefore does NOT restore the drawable first — reading the backup as the paint
+   * source both restores and re-applies the accumulated coverage in a single pass. `coverage`
+   * holds only the `rect.w * rect.h` sub-region bytes and is uploaded via texSubImage2D into a
+   * reused per-stroke coverage texture. Selection masking is already baked into the coverage
+   * values (see brush stampDab), so no additional selection handling is required here.
+   */
+  applyCoverageRegionToDrawable(
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase = false,
+    blendMode: BlendMode = 'normal',
+  ): void {
+    const destination = this.drawableTexture(layerId, kind);
+    const backup = this.resources.getTexture(backupId);
+
+    if (!destination || !backup || destination.width !== width || destination.height !== height) {
+      return;
+    }
+
+    // Clamp the rect defensively; a degenerate rect means nothing to composite.
+    const rx = Math.max(0, Math.min(rect.x, width - 1));
+    const ry = Math.max(0, Math.min(rect.y, height - 1));
+    const rw = Math.max(0, Math.min(rect.w, width - rx));
+    const rh = Math.max(0, Math.min(rect.h, height - ry));
+
+    if (rw <= 0 || rh <= 0 || coverage.length < rw * rh * 4) {
+      return;
+    }
+
+    let coverageTexture = this.coverageStrokeTexture;
+
+    if (!coverageTexture) {
+      coverageTexture = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.LINEAR,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      this.coverageStrokeTexture = coverageTexture;
+    } else if (coverageTexture.width !== width || coverageTexture.height !== height) {
+      coverageTexture.resize(width, height);
+    }
+
+    coverageTexture.uploadSubPixels(rx, ry, rw, rh, coverage, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+
+    // The paint shader samples coverage flipped vertically (1.0 - vUv.y), so source row `ry`
+    // lands at framebuffer rows measured from the top → scissor origin (bottom-left) flips Y.
+    const scissorY = height - (ry + rh);
+
+    const target = new Framebuffer(this.gl, destination, false);
+    target.bind();
+    this.gl.enable(this.gl.SCISSOR_TEST);
+    this.gl.scissor(rx, scissorY, rw, rh);
+    this.paintCoverageProgram.use();
+    backup.bind(0);
+    coverageTexture.bind(1);
+    this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+    this.paintCoverageProgram.setUniform('uColor', color);
+    this.paintCoverageProgram.setUniform('uOpacity', opacity);
+    this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+    this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
+    this.quad.drawFullscreen(this.paintCoverageProgram);
+    this.gl.disable(this.gl.SCISSOR_TEST);
+    target.destroy();
     this.bumpLayerSourceRevision(layerId);
   }
 
