@@ -124,19 +124,26 @@ describe('effectComparisonSummary', () => {
     const duplicateChild = createRasterLayer({ id: 'duplicate-child', name: 'Duplicate child', width: 100, height: 80, parentId: 'duplicate' });
     duplicateChild.effects = [effect('duplicate-effect')];
 
-    const summary = effectComparisonSummary(documentWith([
-      valid,
-      nested,
-      root,
-      nonGroupParent,
-      invalidChild,
-      missingParent,
-      cycleA,
-      cycleB,
-      duplicateA,
-      duplicateB,
-      duplicateChild,
-    ]));
+    // Build the document raw (bypassing createDocument's parentage sanitizer) so
+    // the malformed hierarchy reaches effectComparisonSummary's own guard, which
+    // is what this test exercises.
+    const summary = effectComparisonSummary({
+      ...documentWith([]),
+      layers: [
+        valid,
+        nested,
+        root,
+        nonGroupParent,
+        invalidChild,
+        missingParent,
+        cycleA,
+        cycleB,
+        duplicateA,
+        duplicateB,
+        duplicateChild,
+      ],
+      activeLayerId: valid.id,
+    });
 
     expect(summary.effectCount).toBe(1);
     expect(summary.affectedLayerCount).toBe(1);
