@@ -139,30 +139,10 @@ import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExten
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
-import { clahe } from '@/lib/clahe';
 import { solveLaplaceFill } from '@/lib/poisson';
-import { dehaze } from '@/lib/dehaze';
 import { matchColor } from '@/lib/matchColor';
-import { bilateral } from '@/lib/bilateral';
-import { pixelSort } from '@/lib/pixelSort';
 import { medianCut } from '@/lib/medianCut';
-import { floydSteinbergDither } from '@/lib/floydSteinberg';
-import { slicMosaic } from '@/lib/slic';
-import { lowPoly } from '@/lib/lowPoly';
-import { xdog } from '@/lib/xdog';
-import { nonLocalMeans } from '@/lib/nlm';
-import { multiScaleRetinex } from '@/lib/retinex';
-import { anisotropicDiffusion } from '@/lib/anisotropic';
-import { stipple } from '@/lib/stipple';
-import { anisotropicKuwahara } from '@/lib/kuwahara';
-import { halftoneCmyk } from '@/lib/halftoneCmyk';
-import { canny } from '@/lib/canny';
-import { normalMap } from '@/lib/normalMap';
-import { totalVariationDenoise } from '@/lib/totalVariation';
-import { crosshatch } from '@/lib/crosshatch';
-import { medianFilter } from '@/lib/median';
-import { pixelArt } from '@/lib/pixelArt';
-import { equalize } from '@/lib/equalize';
+import { WHOLE_LAYER_FILTERS } from './pixelOps/wholeLayerFilterRegistry';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -4721,201 +4701,113 @@ export function CanvasView() {
   );
 
   const adaptiveEqualize = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => clahe(img, { tilesX: 8, tilesY: 8, clipLimit: 2.5 }),
-      'Adaptive equalize',
-      'Adaptive contrast applied',
-      'Select an unlocked raster layer to equalize.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.adaptiveEqualize;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const dehazeImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => dehaze(img, { patchRadius: 7, omega: 0.95, smoothRadius: 12 }),
-      'Dehaze',
-      'Dehaze applied',
-      'Select an unlocked raster layer to dehaze.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.dehazeImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const surfaceBlur = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => bilateral(img, { radius: 4, rangeSigma: 30 }),
-      'Surface blur',
-      'Surface blur applied',
-      'Select an unlocked raster layer to blur.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.surfaceBlur;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const pixelSortImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => pixelSort(img, { direction: 'horizontal', low: 60, high: 200, ascending: true }),
-      'Pixel sort',
-      'Pixel sort applied',
-      'Select an unlocked raster layer to sort.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.pixelSortImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const quantizeColors = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => medianCut(img, { colors: 16 }).image,
-      'Quantize colors',
-      'Quantized to a 16-color palette',
-      'Select an unlocked raster layer to quantize.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.quantizeColors;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const ditherImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => floydSteinbergDither(img, { colors: 16 }),
-      'Floyd–Steinberg dither',
-      'Floyd–Steinberg dither applied',
-      'Select an unlocked raster layer to dither.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.ditherImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const superpixelMosaic = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => slicMosaic(img, { regionSize: 28, compactness: 12, iterations: 10 }),
-      'Superpixel mosaic',
-      'Superpixel mosaic applied',
-      'Select an unlocked raster layer to abstract.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.superpixelMosaic;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const lowPolyImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => lowPoly(img, { cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
-      'Low poly',
-      'Low poly applied',
-      'Select an unlocked raster layer for low poly.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.lowPolyImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const inkSketch = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => xdog(img, { sigma: 1.2, k: 1.6, sharpen: 18, epsilon: 0.5, phi: 12 }),
-      'Ink sketch',
-      'Ink sketch (XDoG) applied',
-      'Select an unlocked raster layer to ink.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.inkSketch;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const denoiseImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => nonLocalMeans(img, { patchRadius: 2, searchRadius: 5, h: 32 }),
-      'Non-local means denoise',
-      'Denoise applied',
-      'Select an unlocked raster layer to denoise.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.denoiseImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const retinexImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => multiScaleRetinex(img, { scales: [15, 80, 250], alpha: 125, beta: 46, clip: 1 }),
-      'Retinex',
-      'Retinex (MSRCR) applied',
-      'Select an unlocked raster layer for Retinex.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.retinexImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const anisotropicSmooth = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => anisotropicDiffusion(img, { iterations: 15, kappa: 20, lambda: 0.2 }),
-      'Anisotropic diffusion',
-      'Edge-preserving smoothing applied',
-      'Select an unlocked raster layer to smooth.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.anisotropicSmooth;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const stippleImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => stipple(img, { workingEdge: 360, density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
-      'Stipple',
-      'Stipple (weighted Voronoi) applied',
-      'Select an unlocked raster layer to stipple.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.stippleImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const oilPaintImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => anisotropicKuwahara(img, { radius: 6, tensorRadius: 2, anisotropy: 2 }),
-      'Anisotropic Kuwahara',
-      'Painterly (anisotropic Kuwahara) applied',
-      'Select an unlocked raster layer to paint.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.oilPaintImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const halftoneImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => halftoneCmyk(img, { cellSize: 6 }),
-      'CMYK halftone',
-      'CMYK halftone applied',
-      'Select an unlocked raster layer to halftone.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.halftoneImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const cannyEdges = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => canny(img, { sigma: 1.2, highPercentile: 0.7, lowRatio: 0.4 }),
-      'Canny edges',
-      'Canny edge detection applied',
-      'Select an unlocked raster layer for edge detection.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.cannyEdges;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const generateNormalMap = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => normalMap(img, { strength: 2 }),
-      'Normal map',
-      'Normal map generated',
-      'Select an unlocked raster layer for the normal map.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.generateNormalMap;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const tvDenoise = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => totalVariationDenoise(img, { lambda: 14, iterations: 40 }),
-      'Total variation denoise',
-      'Total-variation denoise applied',
-      'Select an unlocked raster layer to denoise.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.tvDenoise;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const crosshatchImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => crosshatch(img, { spacing: 5, lineWidth: 1.2 }),
-      'Crosshatch',
-      'Crosshatch sketch applied',
-      'Select an unlocked raster layer to sketch.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.crosshatchImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const medianDenoise = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => medianFilter(img, { radius: 1 }),
-      'Median filter',
-      'Median filter applied',
-      'Select an unlocked raster layer to filter.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.medianDenoise;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const pixelArtImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => pixelArt(img, { targetSize: 128, colors: 24 }),
-      'Pixel art',
-      'Pixel art applied',
-      'Select an unlocked raster layer for pixel art.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.pixelArtImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const equalizeImage = useCallback(() => {
-    return runWholeLayerPixelOp(
-      (img) => equalize(img),
-      'Equalize',
-      'Histogram equalization applied',
-      'Select an unlocked raster layer to equalize.',
-    );
+    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.equalizeImage;
+    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg);
   }, [runWholeLayerPixelOp]);
 
   const matchColorToBelow = useCallback(async (): Promise<CanvasActionOutcome> => {
