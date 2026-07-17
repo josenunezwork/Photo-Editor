@@ -4962,6 +4962,66 @@ Rejected by the judge with reasons: opt-in remote error reporting (control-plane
 decision), runtime config.json (fail-closed build-time config is intentional), op-registry chunk splitting
 (load-bearing, runtime risk).
 
+## IMP6 — Home & Projects round (2026-07-17)  ✅
+
+**Goal (owner):** "very good at single-task editing — Pro should be for big projects; Essentials gets a
+dashboard to load files, enter folders, manage projects." Delivered as one coherent local-first layer:
+**Home** (Essentials + Pro empty state) and **Projects** (Pro-only durable document collections).
+Orchestration: 11-dimension sonnet discovery (12 surveys, 2 dud placeholders absorbed) → fable design
+judge (17-item slate, 11 recorded rejections) → three opus implementation waves in bucket worktrees
+(6 foundation / 9 feature / 2 verification+docs items), serial gated merges, zero conflicts across 7 lanes.
+
+**Shipped:**
+- **Library data layer (wave 1):** third IndexedDB database `gimpshop-library` v1 (`projects` +
+  `recentAssets` stores; sessionRecovery-style open-timeout, serialized mutations, byte budgets, 24-asset
+  cap) — `src/lib/library/{types,libraryDb}.ts`. Durable document snapshots via parameterized
+  `IndexedDbTileStore` (`gimpshop-library-tiles`; default database name unchanged for sessionRecovery) —
+  `projectDocuments.ts` (save/load/delete + PNG materialization). Dedicated `useLibraryStore` zustand slice
+  (editorStore untouched all round). Feature-detected `src/lib/fsAccess.ts` (typeof-guards; pickers,
+  directory enumeration with depth/count caps, permission re-grant, drop-handle capture) + ambient typings.
+  `recent.ts`: stable ids + cap 8→12 with in-place v1 migration. Multi-file open into tabs (`multiple`
+  input, `openFileList`/`openFolderPicker`/`openDocumentInTab` on CanvasActions).
+- **Home (wave 2):** empty-state card extracted into `src/ui/home/HomeDashboard.tsx` inside the
+  always-mounted `#canvas-workspace` (the e2e-safe contract; every accessible name preserved verbatim);
+  recents card grid (≤12, composite thumbnails, one-click handle reopen on Chromium, Pick-again fallback
+  elsewhere), Import-folder card, multi-file drag-drop with handle capture; themed promise-based
+  `CloseDocumentDialog` replacing the last native `window.confirm`.
+- **Projects (wave 2):** Pro-only `project` dock panel (`PanelDockPanelId` union + PRO_ONLY set; Window-menu
+  toggle/focus commands auto-generated), project CRUD + per-document rows (add-current-as-snapshot,
+  open-into-tab under the 8-tab cap, remove-with-cascade, rename/delete), `batchExport.ts` export-all
+  (pure, name-de-collision, per-doc error summary). File menu: `editor.file.open-folder`,
+  `editor.file.close-document` (no Cmd/Ctrl+W by design). `RecentFilesDialog` extracted from MenuBar
+  (clears the IMP5-deferred debt) with thumbnail rows + handle Reopen.
+- **Automation (wave 2):** Batch source selector gains "Project documents" (handle refs lossless via
+  getFile, snapshots flattened PNG — limitation stated in UI); `gimpshop.run_project_batch` agent tool;
+  bridge methods `listRecentFiles`/`listProjects`/`createProject`/`openProjectDocument` (sanitized — no
+  handles exposed).
+- **Verification + docs (wave 3, branched post-merge):** `tests/e2e/home-library.spec.ts` (Home yield/return
+  canary; Pro project persistence across reload) + `expectHomeDashboard` helper; USER_GUIDE "Home And
+  Projects" section with explicit browser matrix, ARCHITECTURE library-data-layer + File IO subsections,
+  AGENTS.md guardrail naming the two library databases and FS handles local-only, README + CHANGELOG.
+
+**State after IMP6:** 196 test files / 2,518 unit tests green; typecheck/build clean; bundle budget
+382.23 / 671.99 kB gzip (vs 420/720); hosted:check + docs:check green; Playwright 17/17 (15 existing
+runnable + 2 new). Orchestrator browser pass on the dev build verified Home sections/ids, project
+create→add→reopen→reload persistence in `gimpshop-library`, batch source, bridge methods, close dialog.
+
+**Fixes found by verification:** same-millisecond `updatedAt` flake in the library sort test (pinned
+Date.now, e3b8be9); close-dialog empty-title flash during Radix exit (title retained via ref, 507a63e);
+wave-2's dialog change had broken the editor-canary dirty-close spec (still asserted `window.confirm`) —
+repaired by the wave-3 e2e agent (b143db2). Verify learnings: the browser pane reports
+`visibilityState: hidden`, so Radix exit animations never fire there and closed dialogs linger in the DOM —
+an environment artifact, not an app bug; Radix swallows the first synthetic click while a dialog animates
+in — drive dialog buttons via focus+Enter in Playwright; `runEditorCommand` takes `{id, allowUi, confirmed}`
+(an object, not a string id).
+
+**Judge-rejected (recorded reasons, not started):** raising the 8-tab residency cap (real memory budget);
+full-screen dashboard route (breaks 13 openFreshEditor specs); paywall/entitlement gating of Pro features
+(owner-level product call); e2e-mode runtime flag; zustand persist adoption; zip batch-export dependency;
+storage meter UI; project-scoped preset libraries; save-in-place via showSaveFilePicker (fsAccess.ts lands
+the foundation); Cmd/Ctrl+W shortcut; wholesale recents migration to IndexedDB.
+
+---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
