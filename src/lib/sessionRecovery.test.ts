@@ -302,3 +302,38 @@ describe('IndexedDB recovery persistence', () => {
     await expect(loadRecoverySession('tab-two')).resolves.toMatchObject({ kind: 'tiled-v2', tabId: 'tab-two' });
   });
 });
+
+describe('recovery database open stall protection', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('times out a stalled open so the mutation queue keeps advancing', async () => {
+    vi.useFakeTimers();
+    // A fake IndexedDB whose open() request never fires success/error/blocked,
+    // simulating a version upgrade wedged by an old tab.
+    const open = vi.fn(() => ({
+      onupgradeneeded: null,
+      onsuccess: null,
+      onerror: null,
+      onblocked: null,
+      result: null,
+    }));
+    vi.stubGlobal('indexedDB', { open });
+
+    const meta = { name: 'x', width: 1, height: 1, layerCount: 1, savedAt: 0 };
+    const first = saveRecoverySession(new Uint8Array([1]), meta);
+    // Best-effort save must settle via the timeout instead of hanging forever.
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(first).resolves.toBeUndefined();
+    expect(open).toHaveBeenCalled();
+
+    // The serialized recovery queue is not wedged: a follow-up mutation still runs.
+    const openCallsAfterFirst = open.mock.calls.length;
+    const second = saveRecoverySession(new Uint8Array([2]), { ...meta, savedAt: 1 });
+    await vi.advanceTimersByTimeAsync(8000);
+    await expect(second).resolves.toBeUndefined();
+    expect(open.mock.calls.length).toBeGreaterThan(openCallsAfterFirst);
+  });
+});
