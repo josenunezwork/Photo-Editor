@@ -18,6 +18,7 @@ import {
   type Selection,
   type SelectionBounds,
 } from '@/model/Selection';
+import { errorMessage } from '@/lib/errors';
 import { createSampleDocument } from '@/lib/image/sample';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/appearance';
 import {
@@ -2393,7 +2394,7 @@ export function CanvasView() {
             );
             exactContextRestore = true;
           } catch (error) {
-            contextRestoreFailure = error instanceof Error ? error.message : 'The raw GPU checkpoint could not be restored.';
+            contextRestoreFailure = errorMessage(error, 'The raw GPU checkpoint could not be restored.');
           }
         }
       }
@@ -2453,7 +2454,7 @@ export function CanvasView() {
     } catch (error) {
       renderHaltedRef.current = true;
       setRenderPrecision(null);
-      setEngineError(error instanceof Error ? error.message : 'Unable to initialize WebGL2.');
+      setEngineError(errorMessage(error, 'Unable to initialize WebGL2.'));
     }
 
     return () => {
@@ -2570,7 +2571,7 @@ export function CanvasView() {
           dirtyRef.current = false;
         } catch (error) {
           renderHaltedRef.current = true;
-          setEngineError(error instanceof Error ? error.message : 'Rendering failed.');
+          setEngineError(errorMessage(error, 'Rendering failed.'));
         }
       }
 
@@ -3382,13 +3383,13 @@ export function CanvasView() {
     const run = () => {
       try {
         void Promise.resolve(command.run()).catch((error: unknown) => {
-          showToast(error instanceof Error ? error.message : 'Could not open New Document setup.', 'error', {
+          showToast(errorMessage(error, 'Could not open New Document setup.'), 'error', {
             label: 'Try again',
             run,
           });
         });
       } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Could not open New Document setup.', 'error', {
+        showToast(errorMessage(error, 'Could not open New Document setup.'), 'error', {
           label: 'Try again',
           run,
         });
@@ -4151,7 +4152,7 @@ export function CanvasView() {
         commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
       }
 
-      showToast(error instanceof Error ? error.message : 'The document tab could not be opened.', 'error');
+      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
       return false;
     } finally {
       tabTransitionRef.current = false;
@@ -4235,7 +4236,7 @@ export function CanvasView() {
 
       if (currentTab) restoreLiveDocumentTab(currentTab);
 
-      showToast(error instanceof Error ? error.message : 'The document tab could not be switched.', 'error');
+      showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
     } finally {
       tabTransitionRef.current = false;
       tabOperationBusyRef.current = false;
@@ -4301,7 +4302,7 @@ export function CanvasView() {
       commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
     } catch (error) {
       commitDocumentTabState(documentTabsRef.current, tabId);
-      showToast(error instanceof Error ? error.message : 'The document tab could not be closed.', 'error');
+      showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
     } finally {
       tabTransitionRef.current = false;
       tabOperationBusyRef.current = false;
@@ -4386,7 +4387,7 @@ export function CanvasView() {
         showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
       }
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Save failed.', 'error');
+      showToast(errorMessage(error, 'Save failed.'), 'error');
     }
   }, [commitDocumentTabState, markDocumentSaved, rememberRecentFile, showToast, syncLiveDocumentTab]);
 
@@ -4418,7 +4419,7 @@ export function CanvasView() {
         warningSummary ? 'info' : 'success',
       );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'OpenRaster export failed.', 'error');
+      showToast(errorMessage(error, 'OpenRaster export failed.'), 'error');
     }
   }, [rememberRecentFile, showToast]);
 
@@ -4445,7 +4446,7 @@ export function CanvasView() {
       rememberRecentFile(fileName, 'export');
       showToast(`Exported ${fileName} · appearance preserved in one raster layer; source editability was intentionally flattened`, 'info');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Flattened OpenRaster export failed.', 'error');
+      showToast(errorMessage(error, 'Flattened OpenRaster export failed.'), 'error');
     }
   }, [rememberRecentFile, showToast]);
 
@@ -4480,7 +4481,7 @@ export function CanvasView() {
         warningSummary ? 'info' : 'success',
       );
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Photoshop export failed.', 'error');
+      showToast(errorMessage(error, 'Photoshop export failed.'), 'error');
     }
   }, [rememberRecentFile, showToast]);
 
@@ -4842,7 +4843,7 @@ export function CanvasView() {
       await copyImageBlobToClipboard(blob);
       showToast('Copied image to clipboard', 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Copy to clipboard failed.', 'error');
+      showToast(errorMessage(error, 'Copy to clipboard failed.'), 'error');
     }
   }, [showToast]);
 
@@ -4941,7 +4942,7 @@ export function CanvasView() {
       );
       showToast('Cut pixels to clipboard', 'success');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Cut failed.', 'error');
+      showToast(errorMessage(error, 'Cut failed.'), 'error');
     }
   }, [commitCompletedResourceCommand, showToast]);
 
@@ -5446,7 +5447,7 @@ export function CanvasView() {
 
       await openImageInDocumentTab(file, useEditorStore.getState().document ? 'place' : 'open');
     } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Paste from clipboard failed.', 'error');
+      showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error');
     }
   }, [openImageInDocumentTab, showToast]);
 
@@ -5879,7 +5880,7 @@ export function CanvasView() {
           await openImageInDocumentTab(file, mode);
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : `Could not open ${file.name}.`, 'error');
+        showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
       }
     },
     [openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
@@ -6085,7 +6086,7 @@ export function CanvasView() {
         event.preventDefault();
         openImageInDocumentTab(fileFromItems, useEditorStore.getState().document ? 'place' : 'open').catch(
           (error) => {
-            showToast(error instanceof Error ? error.message : 'Paste from clipboard failed.', 'error');
+            showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error');
           },
         );
       }
@@ -7001,7 +7002,7 @@ export function CanvasView() {
           color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
         }
       } catch (error) {
-        showToast(error instanceof Error ? error.message : 'Could not sample that pixel.', 'error');
+        showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');
         return;
       }
 
