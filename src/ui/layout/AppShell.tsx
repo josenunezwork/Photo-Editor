@@ -1,4 +1,4 @@
-import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
+import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
@@ -25,6 +25,7 @@ import {
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
 } from '@/lib/panelDock';
+import { reloadForServiceWorkerUpdate, useServiceWorkerUpdateStore } from '@/lib/swUpdate';
 import { useEditorStore } from '@/state/editorStore';
 
 export function AppShell() {
@@ -160,10 +161,39 @@ export function AppShell() {
               )}
             </main>
             {zenMode ? null : <StatusBar />}
+            <ServiceWorkerUpdateBanner />
           </div>
         </TooltipProvider>
       </EditorCommandRegistryProvider>
     </CanvasActionsProvider>
+  );
+}
+
+function ServiceWorkerUpdateBanner() {
+  const updateReady = useServiceWorkerUpdateStore((state) => state.updateReady);
+
+  if (!updateReady) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-3 left-1/2 z-50 flex -translate-x-1/2 justify-center"
+      role="status"
+    >
+      <div className="pointer-events-auto flex items-center gap-3 rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/40 backdrop-blur-sm">
+        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
+        <span className="leading-4">A new version of GIMPshop Web is available.</span>
+        <button
+          className="focus-ring h-6 shrink-0 rounded border border-accent bg-accent px-2.5 text-[11px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+          onClick={() => reloadForServiceWorkerUpdate()}
+          type="button"
+        >
+          Reload
+        </button>
+      </div>
+    </div>
   );
 }
 
