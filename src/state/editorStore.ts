@@ -263,6 +263,7 @@ export interface ToolOptionsState {
   brushOpacity: number;
   brushFlow: number;
   brushSpacing: number;
+  brushSmoothing: number;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
   liquifyMode: LiquifyMode;
@@ -605,6 +606,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushOpacity: 100,
   brushFlow: 35,
   brushSpacing: 10,
+  brushSmoothing: 0,
   cloneAligned: false,
   cloneSampleMerged: false,
   liquifyMode: 'push',
