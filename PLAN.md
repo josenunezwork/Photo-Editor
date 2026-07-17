@@ -28,7 +28,9 @@ and an opened file into a layer; pan (space-drag / middle-drag) + zoom (wheel, f
 (done — 54 blend modes Default+Legacy incl. LCh; verified in-browser: Multiply darkens / Screen
 lightens correctly in linear space; multi-layer compositing; layers panel with live thumbnails,
 duplicate/opacity/lock/blend-select; command/history undo-redo (all layer ops undoable); masks wired;
-fit-on-load fixed. Deferred: pass-through groups→isolated fallback, merge-down, structural modes.)
+fit-on-load fixed. Deferred: pass-through groups→isolated fallback (since done — `src/engine/groupCompositing.ts`),
+merge-down (since done — `src/lib/layerMerge.ts`), structural modes (still open; see improvement-round backlog —
+Erase is the only user-facing one worth adding).)
 LayersPanel: add/delete/duplicate/reorder (drag), opacity, visibility, lock, rename, groups.
 Layer masks (add/edit/apply/disable). Compositor blends full layer stack. Implement **all GIMP
 blend modes** (Default linear-light + Legacy families) per `GIMP_ALGORITHMS.md`, selectable per layer.
@@ -40,7 +42,10 @@ opacity/mask/visibility correct; reorder via drag; undo/redo for layer ops.
 Desaturate, Posterize, Hue-Sat, Color Balance, Gaussian Blur, Unsharp, Sharpen, RGB/HSV Noise,
 Pixelize. Verified in-browser: non-destructive 3-node stack, Invert correct, Gaussian Blur, interactive
 Curves widget (TRC linear/perceptual + per-channel + histogram backdrop), live histogram, history logs
-each add. Deferred: adjustment-layer group scoping, large-σ IIR blur, exact GEGL noise RNG.)
+each add. Deferred: adjustment-layer group scoping (since done — `adjustmentScope === 'group'` in Compositor
+pass-through eligibility), large-σ blur (still open; FIR kernel capped at σ40 — see improvement-round backlog),
+exact GEGL noise RNG (won't-fix: the hash12/Box–Muller shader noise is visually indistinguishable; matching
+GeglRandom bit-for-bit has zero user value).)
 Non-destructive effect stack per layer + adjustment layers. Ops (match `GIMP_ALGORITHMS.md`):
 Curves, Levels, Brightness/Contrast, Hue-Saturation, Color Balance, Exposure, Threshold,
 Invert, Desaturate; Gaussian Blur, Unsharp Mask, Sharpen, (Gaussian) Noise, Pixelize.
@@ -4384,8 +4389,14 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   matches on macOS (Option+S composes 'ß'); fixed to `event.code === 'KeyS'`. No other confirmed defects.
 - **Docs**: `docs/USER_GUIDE.md` gained Appearance, Zen mode, and Automatic session recovery sections plus the `F`
   shortcut. Verified throughout: `tsc --noEmit` clean, `vite build` clean, suite green (1531 baseline → **1565**).
-- **Deferred backlog** (from the audit, for future loops): solo a single adjustment node; multi-stop gradient editor;
-  clipping masks; named history snapshots; system/auto theme; persistent color samplers; Properties reorder drop-indicator.
+- **Deferred backlog** (from the audit, for future loops) — status as of 2026-07-16: solo a single adjustment node
+  (done — `src/lib/effectSoloPreview.ts`); multi-stop gradient editor (done — `GradientStop` in
+  `src/tools/paint/gradient.ts` + ToolOptionsBar stop editor); clipping masks (done — `src/model/LayerClipping.ts`);
+  named history snapshots (done — `src/lib/historyBookmarks.ts`); system/auto theme (done — `resolveThemeMode` in
+  `src/lib/appearance.ts`); persistent color samplers (done — `gimpshop:pinnedColorSamplers` in
+  `src/lib/colorSamplers.ts`; pinned samplers are deliberately static snapshots per its doc comment); Properties
+  reorder drop-indicator (done — improvement round below). Related won't-fix: Retinex transparent-RGB surround
+  (PT27 documented the premultiplied-blur rewrite as not worth it).
 
 ## PT59 — Persistent ruler guides + universal LLM editor-command harness  ✅
 
@@ -4697,6 +4708,23 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   across desktop, narrow, and hosted profiles, production/offline and fail-closed hosted builds, **21 Edge Function
   tests**, SQL parser/semantic smoke, **98 pgTAP assertions**, the real 20-client capacity race,
   documentation/readiness validation, and browser checks of the offline editor plus hosted sign-in/configuration states.
+
+## IMP1 — Autonomous breadth-improvement round  🔵
+
+- **Audit sweep (2026-07-16):** a 10-dimension parallel audit (deferred backlog, lib correctness, engine fidelity,
+  state/history, a11y, perf, test gaps, docs drift, hosted code, UX polish, dead code) was launched; the
+  deferred-backlog dimension completed and confirmed only three genuinely-open items: Properties reorder
+  drop-indicator, large-σ Gaussian blur (FIR capped at σ40), and structural blend modes (Erase). Remaining
+  dimensions re-run in the next window.
+- **Properties drag-reorder drop indicator** ✅ — effect rows and layer-style rows now show the LayersPanel-style
+  2px accent insertion line (above/below by pointer half) while dragging, and drops honor that placement:
+  `reorderEffect`/`reorderLayerStyle` accept an optional `EffectDropPosition` and skip history when the placed
+  drop would not change the order. Placement covered by new editorStore unit tests (both directions + no-op).
+- **PLAN.md deferred markers refreshed** ✅ — M2/M3 "Deferred:" parentheticals and the UXP3 deferred backlog now
+  annotate the nine since-implemented items with where they landed, and record two explicit won't-fixes
+  (exact GEGL noise RNG, Retinex transparent-RGB surround).
+- Remaining for this round: large-σ pyramid Gaussian blur; Erase blend mode; findings from the re-run audit
+  dimensions (implement → full verify → adversarial review).
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

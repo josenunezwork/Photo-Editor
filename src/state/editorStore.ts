@@ -182,6 +182,7 @@ export type CanvasAnchor =
   | 'bottom-right';
 export type MaskFill = 'white' | 'black' | 'selection';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
+export type EffectDropPosition = 'above' | 'below';
 export type MarqueeShape = 'rectangle' | 'ellipse';
 export type LassoMode = 'freehand' | 'polygon';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
@@ -1382,7 +1383,22 @@ function setLayerStylesEnabledValue(document: Document, layerId: string, enabled
   }));
 }
 
-function reorderLayerStyle(document: Document, layerId: string, styleId: string, targetStyleId: string): Document {
+function reorderInsertIndex(fromIndex: number, toIndex: number, position: EffectDropPosition | undefined): number {
+  if (!position) {
+    return toIndex;
+  }
+
+  const insertIndex = position === 'below' ? toIndex + 1 : toIndex;
+  return fromIndex < insertIndex ? insertIndex - 1 : insertIndex;
+}
+
+function reorderLayerStyle(
+  document: Document,
+  layerId: string,
+  styleId: string,
+  targetStyleId: string,
+  position?: EffectDropPosition,
+): Document {
   if (styleId === targetStyleId) {
     return document;
   }
@@ -1395,6 +1411,12 @@ function reorderLayerStyle(document: Document, layerId: string, styleId: string,
     return document;
   }
 
+  const insertIndex = reorderInsertIndex(fromIndex, toIndex, position);
+
+  if (insertIndex === fromIndex) {
+    return document;
+  }
+
   const styles = [...layer.styles];
   const [style] = styles.splice(fromIndex, 1);
 
@@ -1402,33 +1424,44 @@ function reorderLayerStyle(document: Document, layerId: string, styleId: string,
     return document;
   }
 
-  styles.splice(toIndex, 0, style);
+  styles.splice(insertIndex, 0, style);
   return updateLayer(document, layerId, (current) => ({ ...current, styles }));
 }
 
-function reorderEffect(document: Document, layerId: string, nodeId: string, targetNodeId: string): Document {
+function reorderEffect(
+  document: Document,
+  layerId: string,
+  nodeId: string,
+  targetNodeId: string,
+  position?: EffectDropPosition,
+): Document {
   if (nodeId === targetNodeId) {
     return document;
   }
 
-  return updateLayer(document, layerId, (layer) => {
-    const fromIndex = layer.effects.findIndex((effect) => effect.id === nodeId);
-    const toIndex = layer.effects.findIndex((effect) => effect.id === targetNodeId);
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const fromIndex = layer?.effects.findIndex((effect) => effect.id === nodeId) ?? -1;
+  const toIndex = layer?.effects.findIndex((effect) => effect.id === targetNodeId) ?? -1;
 
-    if (fromIndex < 0 || toIndex < 0) {
-      return layer;
-    }
+  if (!layer || fromIndex < 0 || toIndex < 0) {
+    return document;
+  }
 
-    const effects = [...layer.effects];
-    const [effect] = effects.splice(fromIndex, 1);
+  const insertIndex = reorderInsertIndex(fromIndex, toIndex, position);
 
-    if (!effect) {
-      return layer;
-    }
+  if (insertIndex === fromIndex) {
+    return document;
+  }
 
-    effects.splice(toIndex, 0, effect);
-    return { ...layer, effects };
-  });
+  const effects = [...layer.effects];
+  const [effect] = effects.splice(fromIndex, 1);
+
+  if (!effect) {
+    return document;
+  }
+
+  effects.splice(insertIndex, 0, effect);
+  return updateLayer(document, layerId, (current) => ({ ...current, effects }));
 }
 
 function findLayerEffect(document: Document, layerId: string, nodeId: string) {
@@ -1639,7 +1672,7 @@ interface EditorState {
   toggleLayerStyle: (styleId: string) => void;
   duplicateLayerStyle: (styleId: string) => void;
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
-  reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string) => void;
+  reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
   deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string) => void;
@@ -1663,7 +1696,7 @@ interface EditorState {
   duplicateEffect: (layerId: string, nodeId: string) => void;
   setEffectStackEnabled: (layerId: string, enabled: boolean) => void;
   deleteEffect: (layerId: string, nodeId: string) => void;
-  reorderEffect: (layerId: string, nodeId: string, targetNodeId: string) => void;
+  reorderEffect: (layerId: string, nodeId: string, targetNodeId: string, position?: EffectDropPosition) => void;
   setEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
@@ -3732,8 +3765,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         (document) => setLayerStylesEnabledValue(document, layerId, enabled),
       );
     },
-    reorderLayerStyle: (layerId, styleId, targetStyleId) => {
-      runDocumentCommand('Reorder layer effect', (document) => reorderLayerStyle(document, layerId, styleId, targetStyleId));
+    reorderLayerStyle: (layerId, styleId, targetStyleId, position) => {
+      runDocumentCommand('Reorder layer effect', (document) =>
+        reorderLayerStyle(document, layerId, styleId, targetStyleId, position),
+      );
     },
     setLayerStyleParam: (styleId, param, value) => {
       runDocumentCommand('Change layer style', (document) => {
@@ -4253,8 +4288,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         selectedEffectId: state.selectedEffectId === nodeId ? null : state.selectedEffectId,
       }));
     },
-    reorderEffect: (layerId, nodeId, targetNodeId) => {
-      runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId));
+    reorderEffect: (layerId, nodeId, targetNodeId, position) => {
+      runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
       runDocumentCommand('Change effect parameter', (document) =>

@@ -127,7 +127,13 @@ import {
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import { layerSourceSize, type Layer, type LayerStyleType } from '@/model/Layer';
-import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor } from '@/state/editorStore';
+import {
+  useEditorStore,
+  type EffectDropPosition,
+  type LayerAlignKind,
+  type LayerAlignTarget,
+  type LayerAnchor,
+} from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
@@ -277,6 +283,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const previewEffectParam = useEditorStore((state) => state.previewEffectParam);
   const commitEffectParamChange = useEditorStore((state) => state.commitEffectParamChange);
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [effectDropIndicator, setEffectDropIndicator] = useState<{ nodeId: string; position: EffectDropPosition } | null>(
+    null,
+  );
   const [histogram, setHistogram] = useState<HistogramData | null>(null);
   const [inspectorDisclosures, setInspectorDisclosures] = useState<InspectorDisclosurePrefs>(loadInspectorDisclosurePrefs);
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
@@ -720,7 +729,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   };
 
   return (
-    <div className="flex min-h-[520px] flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-col gap-3 p-3">
       {activeLayer.text ? (
         <TextEditorSection
           layer={activeLayer}
@@ -746,8 +755,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       <div className="rounded border border-border bg-input" data-inspector-primary={activeLayer.text ? 'effects-secondary' : 'effects'}>
         <div className="flex items-center justify-between border-b border-border bg-panel-raised px-3 py-2">
           <div className="min-w-0">
-            <div className="truncate text-[12px] font-medium text-primary">{activeLayer.name}</div>
-            <div className="truncate text-[10px] uppercase tracking-normal text-muted">{layerKindLabel}</div>
+            <div className="truncate text-[12px] font-medium text-primary">Adjustments &amp; Filters</div>
+            <div className="truncate text-[10px] uppercase tracking-normal text-muted">{activeLayer.name} · {layerKindLabel}</div>
           </div>
           <div className="flex items-center gap-1">
             <TooltipIconButton
@@ -853,7 +862,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                       </button>
                     ) : null}
                   </div>
-                  <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+                  <div className="space-y-3">
                     {opEmptyState ? (
                       <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
                         <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -1070,7 +1079,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         {activeLayer.effects.length === 0 ? (
           <div className="px-3 py-5 text-center">
             <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-            <div className="text-[12px] font-medium text-secondary">No live adjustments yet</div>
+            <div className="text-[12px] font-medium text-secondary">No adjustments or filters yet</div>
             <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
               Start with a common tone correction, or use Add for the full filter library.
             </div>
@@ -1094,17 +1103,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             </div>
           </div>
         ) : (
-          <div className="max-h-[210px] overflow-y-auto">
+          <div>
             {activeLayer.effects.map((node) => (
               <EffectRow
                 active={selectedNode?.id === node.id}
                 dragging={draggingNodeId === node.id}
+                dropIndicator={effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
                 key={node.id}
                 node={node}
                 onDelete={() => deleteEffect(activeLayer.id, node.id)}
                 onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
-                onDragEnd={() => setDraggingNodeId(null)}
-                onDragOver={(event) => event.preventDefault()}
+                onDragEnd={() => {
+                  setDraggingNodeId(null);
+                  setEffectDropIndicator(null);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setEffectDropIndicator({ nodeId: node.id, position: effectRowDropPosition(event) });
+                }}
                 onDragStart={(event) => {
                   setDraggingNodeId(node.id);
                   event.dataTransfer.effectAllowed = 'move';
@@ -1113,12 +1129,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 onDrop={(event) => {
                   event.preventDefault();
                   const sourceNodeId = event.dataTransfer.getData('text/plain') || draggingNodeId;
+                  const position =
+                    effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : effectRowDropPosition(event);
 
                   if (sourceNodeId) {
-                    reorderEffect(activeLayer.id, sourceNodeId, node.id);
+                    reorderEffect(activeLayer.id, sourceNodeId, node.id, position);
                   }
 
                   setDraggingNodeId(null);
+                  setEffectDropIndicator(null);
                 }}
                 onSelect={() => selectEffect(node.id)}
                 onToggle={() => toggleEffect(activeLayer.id, node.id)}
@@ -1187,7 +1206,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           onOpenChange={(open) => setInspectorDisclosureOpen('layer-effects', open)}
           open={inspectorDisclosures['layer-effects']}
           summary={(activeLayer.styles?.length ?? 0).toString() + ' styles'}
-          title="Layer effects"
+          title="Layer Styles"
         >
           <LayerStylesSection layer={activeLayer} />
         </InspectorDisclosure>
@@ -1362,7 +1381,7 @@ function SaveLayerStylePresetDialog({
   const canSave = name.trim().length > 0;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Save Layer Effects Preset">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Save Layer Styles Preset">
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -2622,6 +2641,9 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
   const saveCurrentLayerStylesAsPreset = useEditorStore((state) => state.saveCurrentLayerStylesAsPreset);
   const deleteCustomLayerStylePreset = useEditorStore((state) => state.deleteCustomLayerStylePreset);
   const [draggingStyleId, setDraggingStyleId] = useState<string | null>(null);
+  const [styleDropIndicator, setStyleDropIndicator] = useState<{ styleId: string; position: EffectDropPosition } | null>(
+    null,
+  );
   const [saveStyleDialogOpen, setSaveStyleDialogOpen] = useState(false);
   const [saveStyleName, setSaveStyleName] = useState('Layer FX');
   const [deleteStylePresetId, setDeleteStylePresetId] = useState<string | null>(null);
@@ -2726,7 +2748,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
     <>
       <div className="space-y-2 p-3">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] uppercase tracking-normal text-muted">Layer Effects</span>
+        <span className="text-[10px] uppercase tracking-normal text-muted">Layer Styles</span>
         <div className="flex items-center gap-1">
           <TooltipIconButton
             active={layerStylesToggle.active}
@@ -2766,7 +2788,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
               >
                 <div className="mb-2 flex h-7 items-center gap-2 rounded border border-border bg-input px-2">
                   <input
-                    aria-label="Search layer effects"
+                    aria-label="Search layer styles"
                     className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
                     onChange={(event) => setStyleSearch(event.currentTarget.value)}
                     onKeyDown={(event) => {
@@ -2787,7 +2809,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                         submitActiveStyle();
                       }
                     }}
-                    placeholder="Search layer effects..."
+                    placeholder="Search layer styles..."
                     ref={styleSearchInputRef}
                     value={styleSearch}
                   />
@@ -2796,7 +2818,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   </span>
                   {styleSearchActive ? (
                     <button
-                      aria-label="Clear layer effect search"
+                      aria-label="Clear layer style search"
                       className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                       onClick={() => setStyleSearch('')}
                       type="button"
@@ -2805,7 +2827,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                     </button>
                   ) : null}
                 </div>
-                <div className="max-h-[360px] space-y-1 overflow-y-auto pr-1">
+                <div className="space-y-1">
                   {styleEmptyState ? (
                     <div className="rounded border border-dashed border-border bg-input px-3 py-5 text-center">
                       <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -2827,7 +2849,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                       <Popover.Close asChild key={option.type}>
                         <button
                           aria-current={active ? 'true' : undefined}
-                          aria-label={'Add ' + option.label + ' layer effect. ' + option.description}
+                          aria-label={'Add ' + option.label + ' layer style. ' + option.description}
                           className={clsx(
                             'focus-ring block min-h-[54px] w-full rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro',
                             active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
@@ -2857,20 +2879,20 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
 
       <SearchInput
         className="h-7"
-        clearLabel="Clear layer effects preset search"
+        clearLabel="Clear layer styles preset search"
         countLabel={visibleLayerStylePresetCount.toString() + '/' + totalLayerStylePresetCount.toString()}
         countTooltip={
           visibleLayerStylePresetCount.toString() +
           ' of ' +
           totalLayerStylePresetCount.toString() +
-          ' layer effects ' +
+          ' layer styles ' +
           (totalLayerStylePresetCount === 1 ? 'preset' : 'presets') +
           ' visible'
         }
-        label="Search layer effects presets"
+        label="Search layer style presets"
         onChange={setStylePresetSearch}
         onClear={() => setStylePresetSearch('')}
-        placeholder="Search FX presets..."
+        placeholder="Search style presets..."
         value={stylePresetSearch}
       />
 
@@ -2937,16 +2959,16 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           onClick={openSaveStyleDialog}
           tooltip={saveStyleMeta.tooltip}
         >
-          + Save FX
+          + Save styles
         </TooltipButton>
       </div>
 
       {styles.length === 0 ? (
         <div className="rounded border border-dashed border-border bg-input px-3 py-4 text-center">
           <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">No layer effects yet</div>
+          <div className="text-[12px] font-medium text-secondary">No layer styles yet</div>
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-            Add a common finish, or use presets for full effect stacks.
+            Add a common finish, or use presets for full style stacks.
           </div>
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
@@ -2971,29 +2993,46 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           return (
             <div
               className={clsx(
-                'rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
+                'relative rounded border border-border bg-canvas p-2 transition-opacity duration-150 ease-pro',
                 draggingStyleId === style.id && 'opacity-50',
               )}
               key={style.id}
-              onDragOver={(event) => event.preventDefault()}
+              onDragOver={(event) => {
+                event.preventDefault();
+                setStyleDropIndicator({ styleId: style.id, position: effectRowDropPosition(event) });
+              }}
               onDrop={(event) => {
                 event.preventDefault();
                 const sourceStyleId = event.dataTransfer.getData('application/x-gimpshop-layer-style') || draggingStyleId;
+                const position =
+                  styleDropIndicator?.styleId === style.id ? styleDropIndicator.position : effectRowDropPosition(event);
 
                 if (sourceStyleId) {
-                  reorderLayerStyle(layer.id, sourceStyleId, style.id);
+                  reorderLayerStyle(layer.id, sourceStyleId, style.id, position);
                 }
 
                 setDraggingStyleId(null);
+                setStyleDropIndicator(null);
               }}
             >
+              {styleDropIndicator?.styleId === style.id ? (
+                <span
+                  className={clsx(
+                    'pointer-events-none absolute left-1 right-1 h-px bg-accent',
+                    styleDropIndicator.position === 'above' ? 'top-0' : 'bottom-0',
+                  )}
+                />
+              ) : null}
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1">
                   <button
                     aria-label={'Drag ' + styleLabel}
                     className="focus-ring grid h-5 w-5 shrink-0 cursor-grab place-items-center rounded text-muted active:cursor-grabbing"
                     draggable
-                    onDragEnd={() => setDraggingStyleId(null)}
+                    onDragEnd={() => {
+                      setDraggingStyleId(null);
+                      setStyleDropIndicator(null);
+                    }}
                     onDragStart={(event) => {
                       setDraggingStyleId(style.id);
                       event.dataTransfer.effectAllowed = 'move';
@@ -3101,8 +3140,8 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
       <ConfirmDialog
         body={
           stylePresetPendingDelete
-            ? 'Delete the custom layer effects preset "' + stylePresetPendingDelete.label + '"? This removes it from local storage.'
-            : 'Delete this custom layer effects preset? This removes it from local storage.'
+            ? 'Delete the custom layer styles preset "' + stylePresetPendingDelete.label + '"? This removes it from local storage.'
+            : 'Delete this custom layer styles preset? This removes it from local storage.'
         }
         confirmLabel="Delete Preset"
         onConfirm={confirmDeleteStylePreset}
@@ -3112,15 +3151,21 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           }
         }}
         open={deleteStylePresetId !== null}
-        title="Delete Layer Effects Preset"
+        title="Delete Layer Styles Preset"
       />
     </>
   );
 }
 
+function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropPosition {
+  const rect = event.currentTarget.getBoundingClientRect();
+  return event.clientY - rect.top < rect.height / 2 ? 'above' : 'below';
+}
+
 interface EffectRowProps {
   active: boolean;
   dragging: boolean;
+  dropIndicator: EffectDropPosition | null;
   node: AdjustmentNode;
   onDelete: () => void;
   onDuplicate: () => void;
@@ -3133,7 +3178,7 @@ interface EffectRowProps {
   soloing: boolean;
 }
 
-function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, soloing }: EffectRowProps) {
+function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, soloing }: EffectRowProps) {
   const definition = getOpDefinition(node.type);
   const rowMeta = effectRowMetaText(node);
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
@@ -3142,7 +3187,7 @@ function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, o
   return (
     <div
       className={clsx(
-        'grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
+        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
         soloing && 'bg-accent-muted/35 ring-1 ring-inset ring-accent-muted',
@@ -3156,6 +3201,14 @@ function EffectRow({ active, dragging, node, onDelete, onDuplicate, onDragEnd, o
       onDragStart={onDragStart}
       onDrop={onDrop}
     >
+      {dropIndicator ? (
+        <span
+          className={clsx(
+            'pointer-events-none absolute left-1 right-1 h-px bg-accent',
+            dropIndicator === 'above' ? 'top-0' : 'bottom-0',
+          )}
+        />
+      ) : null}
       <GripVertical aria-hidden="true" className="h-4 w-4 text-muted" />
       <button className="focus-ring min-w-0 rounded px-1 text-left" type="button">
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
@@ -3253,7 +3306,7 @@ function NodeEditor({
       </div>
       <div className="border-b border-border px-3 py-2">
         <div className="flex items-center justify-between text-[11px] text-muted">
-          <span>Effect Opacity</span>
+          <span>Adjustment/filter opacity</span>
           <span className="numeric text-secondary">{opacityPercent}%</span>
         </div>
         <div
@@ -3261,7 +3314,7 @@ function NodeEditor({
           onPointerDown={begin}
         >
           <Slider
-            label="Effect opacity"
+            label="Adjustment or filter opacity"
             max={1}
             min={0}
             onChange={(value) => previewEffectOpacity(layerId, node.id, value)}
