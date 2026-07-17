@@ -948,6 +948,49 @@ void main() {
 }`;
 }
 
+// Radial blur: spin (rotate samples around center) or zoom (scale samples toward/away
+// from center). Fixed tap count like motion-blur bounds its taps; accumulates in linear
+// light and premultiplies alpha per tap (mirrors motionBlurFragmentShader exactly so
+// transparency edges do not bleed). Aspect-corrects so the spin arc stays circular on
+// non-square images.
+const RADIAL_BLUR_TAPS = 24;
+const radialBlurFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uCenter;
+uniform float uAmount;
+uniform int uMode;
+uniform float uAspect;
+out vec4 outColor;
+void main() {
+  vec4 acc = vec4(0.0);
+  float n = 0.0;
+  vec2 rel = vUv - uCenter;
+  rel.x *= uAspect;
+  for (int i = 0; i < ${RADIAL_BLUR_TAPS}; i++) {
+    float t = float(i) / float(${RADIAL_BLUR_TAPS} - 1) - 0.5;
+    vec2 sr;
+    if (uMode == 0) {
+      float a = uAmount * t;
+      float c = cos(a);
+      float s = sin(a);
+      sr = vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
+    } else {
+      sr = rel * (1.0 + uAmount * t);
+    }
+    sr.x /= uAspect;
+    vec4 samp = texture(uSource, uCenter + sr);
+    samp.rgb *= samp.a;
+    acc += samp;
+    n += 1.0;
+  }
+  vec4 r = acc / n;
+  if (r.a > 1e-6) r.rgb /= r.a;
+  outColor = r;
+}`;
+
 const bilinearGLSL = `
 vec4 sampleBilinear(sampler2D tex, vec2 uv, vec2 texel) {
   vec2 coord = uv / texel - 0.5;
@@ -1107,6 +1150,66 @@ void main() {
   if (uOrient == 1 || uOrient == 2) off.y = sin(px.x / uWavelength * TAU) * uAmplitude;
   vec2 uv = vUv + off / uResolution;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
+// Waves: concentric rings emanating from a center point (GIMP Distorts > Waves). Distance
+// from the center is measured in pixels, so rings stay circular regardless of aspect. Each
+// pixel is displaced radially (along the center->pixel direction) by a sine of that distance,
+// mirroring ripple's displace-then-sample structure and out-of-bounds/abyss handling.
+const wavesFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmplitude;
+uniform float uWavelength;
+uniform float uPhase;
+uniform vec2 uCenter;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  vec2 px = vUv * uResolution;
+  vec2 centerPx = uCenter * uResolution;
+  vec2 d = px - centerPx;
+  float dist = length(d);
+  vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
+  float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
+  vec2 uv = vUv + (dir * disp) / uResolution;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
+// Spread: displace each pixel by a random 2D offset within a per-axis radius (GIMP Noise >
+// Spread). Uses the same hash12 as the point-op noise path (seeded via uSeed for per-instance
+// variety, following the SEED_INJECTED_OPS convention) to draw a uniform [-1,1] offset on each
+// axis, then samples the source at the clamped offset position so edges stay in-bounds.
+const spreadFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmountX;
+uniform float uAmountY;
+uniform float uSeed;
+out vec4 outColor;
+${bilinearGLSL}
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031 + uSeed * 0.017);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+void main() {
+  vec2 px = vUv * uResolution;
+  float rx = hash12(px) * 2.0 - 1.0;
+  float ry = hash12(px + vec2(37.0, 17.0)) * 2.0 - 1.0;
+  vec2 offset = vec2(rx * uAmountX, ry * uAmountY);
+  vec2 uv = clamp(vUv + offset / uResolution, vec2(0.0), vec2(1.0));
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
@@ -1888,6 +1991,8 @@ export class OpExecutor {
         return this.applyPoint(node, source, width, height, 7);
       case 'noise-hsv':
         return this.applyPoint(node, source, width, height, 8);
+      case 'spread':
+        return this.applySpread(node, source, width, height);
       case 'levels':
         return this.applyLevels(node, source, width, height);
       case 'curves':
@@ -1920,6 +2025,8 @@ export class OpExecutor {
         return this.applyBoxBlur(source, width, height, numberParam(node, 'radiusX', 4), numberParam(node, 'radiusY', 4));
       case 'motion-blur':
         return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
+      case 'radial-blur':
+        return this.applyRadialBlur(node, source, width, height);
       case 'vignette':
         return this.applyVignette(node, source, width, height);
       case 'emboss':
@@ -1934,6 +2041,8 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'twirl', twirlFragmentShader);
       case 'ripple':
         return this.applyDistort(node, source, width, height, 'ripple', rippleFragmentShader);
+      case 'waves':
+        return this.applyDistort(node, source, width, height, 'waves', wavesFragmentShader);
       case 'pinch':
         return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
       case 'lens-distortion':
@@ -2490,6 +2599,29 @@ export class OpExecutor {
     return target;
   }
 
+  private applyRadialBlur(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const amount = Math.max(0, Math.min(100, numberParam(node, 'amount', 20)));
+    if (amount < 0.5) {
+      return this.copyToTemp(source, width, height);
+    }
+    const isZoom = stringParam(node, 'mode', 'spin') === 'zoom';
+    // Map the 0..100 slider to a per-tap span: spin sweeps up to ~34° total arc,
+    // zoom up to ±30% scale across the tap range.
+    const scaled = (amount / 100) * 0.6;
+    const target = this.pool.acquire(width, height);
+    const program = this.program('radial-blur', radialBlurFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
+    program.setUniform('uAmount', scaled);
+    program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
+    program.setUniform('uAspect', width / height);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
   private applyVignette(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
     const target = this.pool.acquire(width, height);
     const program = this.program('vignette', vignetteFragmentShader);
@@ -2600,11 +2732,29 @@ export class OpExecutor {
     program.setUniform('uAmplitude', numberParam(node, 'amplitude', 10));
     program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
     program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
+    program.setUniform('uPhase', numberParam(node, 'phase', 0));
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
     program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
     program.setUniform('uMain', numberParam(node, 'main', 0));
     program.setUniform('uEdge', numberParam(node, 'edge', 0));
     program.setUniform('uZoom', numberParam(node, 'zoom', 0));
     program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySpread(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    const program = this.program('spread', spreadFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uResolution', [width, height]);
+    program.setUniform('uTexel', [1 / width, 1 / height]);
+    program.setUniform('uAmountX', Math.max(0, numberParam(node, 'amountX', 5)));
+    program.setUniform('uAmountY', Math.max(0, numberParam(node, 'amountY', 5)));
+    program.setUniform('uSeed', numberParam(node, 'seed', 0));
     this.quad.drawFullscreen(program);
     return target;
   }

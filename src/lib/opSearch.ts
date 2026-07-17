@@ -85,6 +85,10 @@ const OP_SEARCH_METADATA = {
     description: 'Perturb hue, saturation, and value for colorful texture and variation.',
     keywords: ['grain', 'static', 'speckle', 'color noise', 'random'],
   },
+  spread: {
+    description: 'Randomly displace each pixel within a radius to scatter and roughen detail.',
+    keywords: ['spread', 'scatter', 'diffuse', 'jitter', 'displace', 'noise'],
+  },
   pixelize: {
     description: 'Block pixels into configurable mosaic cells with offset and aspect controls.',
     keywords: ['mosaic', 'pixelate', 'censor', 'blocks', 'retro'],
@@ -117,6 +121,10 @@ const OP_SEARCH_METADATA = {
     description: 'Smear detail along an angle to suggest camera movement or speed.',
     keywords: ['speed', 'streak', 'directional', 'movement', 'blur'],
   },
+  'radial-blur': {
+    description: 'Blur around a center point with spin or zoom for rotation or dolly motion.',
+    keywords: ['radial', 'spin', 'zoom blur', 'circular', 'rotational', 'blur'],
+  },
   vignette: {
     description: 'Darken or lighten image edges with midpoint, roundness, and feather controls.',
     keywords: ['edges', 'corners', 'frame', 'focus', 'lomo'],
@@ -144,6 +152,10 @@ const OP_SEARCH_METADATA = {
   ripple: {
     description: 'Wave pixels horizontally, vertically, or both with amplitude and wavelength.',
     keywords: ['wave', 'water', 'distort', 'wobble', 'sine'],
+  },
+  waves: {
+    description: 'Ripple pixels outward in concentric rings from a center point.',
+    keywords: ['waves', 'concentric', 'ripple rings', 'water', 'pond', 'radial', 'distort'],
   },
   pinch: {
     description: 'Pull pixels inward or push them outward for pinch and bulge distortion.',

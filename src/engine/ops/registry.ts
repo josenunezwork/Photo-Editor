@@ -324,6 +324,15 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'spread',
+    label: 'Spread',
+    category: 'Noise',
+    params: [
+      { name: 'amountX', label: 'Amount X', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 5 },
+      { name: 'amountY', label: 'Amount Y', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 5 },
+    ],
+  },
+  {
     type: 'pixelize',
     label: 'Pixelize',
     category: 'Pixel',
@@ -411,6 +420,26 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'radial-blur',
+    label: 'Radial Blur',
+    category: 'Blur',
+    params: [
+      {
+        name: 'mode',
+        label: 'Mode',
+        kind: 'choice',
+        defaultValue: 'spin',
+        options: [
+          { value: 'spin', label: 'Spin' },
+          { value: 'zoom', label: 'Zoom' },
+        ],
+      },
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 100, step: 1, defaultValue: 20 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+    ],
+  },
+  {
     type: 'vignette',
     label: 'Vignette',
     category: 'Stylize',
@@ -485,6 +514,18 @@ export const OP_DEFINITIONS: OpDefinition[] = [
           { value: 'both', label: 'Both' },
         ],
       },
+    ],
+  },
+  {
+    type: 'waves',
+    label: 'Waves',
+    category: 'Distort',
+    params: [
+      { name: 'amplitude', label: 'Amplitude', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 10 },
+      { name: 'wavelength', label: 'Wavelength', kind: 'slider', min: 4, max: 200, step: 1, suffix: ' px', defaultValue: 40 },
+      { name: 'phase', label: 'Phase', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
     ],
   },
   {
@@ -775,7 +816,7 @@ export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: Op
 // param (so it can't be detected from the param specs). Kept as an explicit set alongside the
 // param-driven detection below so newly-added ops that *declare* a seed param randomize
 // automatically, while these three keep their existing per-instance randomization.
-const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch']);
+const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch', 'spread']);
 
 /** Whether a fresh instance of this op should spawn with a random seed for per-instance variety. */
 export function opUsesSeed(definition: OpDefinition): boolean {
