@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -95,6 +95,10 @@ import {
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
 import { HomeDashboard } from '@/ui/home/HomeDashboard';
+// The IMP7 Projects browser is a lazily-loaded overlay: it pulls in the heavy
+// browser/detail UI + (in hosted builds) the sync surfaces, so it is kept out of
+// the eager main chunk behind Suspense, mirroring the ProjectPanel lazy precedent.
+const ProjectsBrowserLazy = lazy(() => import('@/ui/projects/ProjectsBrowser'));
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -1375,6 +1379,9 @@ export function CanvasView() {
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
+  // Drives the IMP7 Projects browser overlay mounted below the HomeDashboard
+  // branch. Ephemeral view state — the canvas/Home tree stays mounted underneath.
+  const browserOpen = useLibraryStore((state) => state.browserOpen);
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
@@ -8509,6 +8516,11 @@ export function CanvasView() {
           sampleTourItems={sampleTourItems}
           showMoreStartOptions={showMoreStartOptions}
         />
+      ) : null}
+      {browserOpen ? (
+        <Suspense fallback={null}>
+          <ProjectsBrowserLazy />
+        </Suspense>
       ) : null}
       {dragActive ? (
         <div
