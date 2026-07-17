@@ -80,12 +80,20 @@ describe('useLibraryStore', () => {
   });
 
   it('keeps projects sorted newest-updated first', async () => {
-    const a = await useLibraryStore.getState().createProject('A');
-    const b = await useLibraryStore.getState().createProject('B');
-    // Renaming A bumps its updatedAt above B, so A should sort first.
-    await useLibraryStore.getState().renameProject(a.id, 'A2');
+    // Pin Date.now to strictly increasing values so the three writes cannot
+    // land in the same millisecond and tie the updatedAt sort.
+    let clock = 1_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
+    try {
+      const a = await useLibraryStore.getState().createProject('A');
+      const b = await useLibraryStore.getState().createProject('B');
+      // Renaming A bumps its updatedAt above B, so A should sort first.
+      await useLibraryStore.getState().renameProject(a.id, 'A2');
 
-    expect(useLibraryStore.getState().projects.map((p) => p.id)).toEqual([a.id, b.id]);
+      expect(useLibraryStore.getState().projects.map((p) => p.id)).toEqual([a.id, b.id]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('adds and removes documents, persisting each change', async () => {
