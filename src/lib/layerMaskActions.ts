@@ -1,5 +1,5 @@
 import type { Layer } from '@/model/Layer';
-import type { MaskFill } from '@/state/editorStore';
+import type { MaskFill } from '@/model/EditorValueTypes';
 
 export interface LayerMaskCreateOption {
   disabled: boolean;

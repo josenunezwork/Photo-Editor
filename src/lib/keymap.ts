@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { useEditorStore, type ToolId } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';

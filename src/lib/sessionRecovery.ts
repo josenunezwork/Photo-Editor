@@ -8,7 +8,7 @@
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { SelectionBounds } from '@/model/Selection';
-import type { Viewport } from '@/state/editorStore';
+import type { Viewport } from '@/model/EditorValueTypes';
 
 import {
   DEFAULT_TILE_SIZE,

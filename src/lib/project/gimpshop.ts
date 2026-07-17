@@ -10,7 +10,7 @@ import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, type AdjustmentScope, 
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import type { SelectionBounds } from '@/model/Selection';
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
-import type { Viewport } from '@/state/editorStore';
+import type { Viewport } from '@/model/EditorValueTypes';
 import { blobToUint8Array, encodePixelsToBlob, maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { validateProjectDimension } from '@/lib/dimensions';
