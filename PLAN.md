@@ -5022,6 +5022,81 @@ storage meter UI; project-scoped preset libraries; save-in-place via showSaveFil
 the foundation); Cmd/Ctrl+W shortcut; wholesale recents migration to IndexedDB.
 
 ---
+## IMP7 — Projects Round 2: browser, metadata, cloud backup (2026-07-17)  ✅
+
+Sixth autonomous fleet round (discovery → judge/designer → 3 waves / 8 lanes → gated merges), zero
+merge conflicts. 16 items: a full Projects browser, richer project records (notes/color/honest local
+analytics), and owner-authorized opt-in **Cloud backup** of projects to the hosted Supabase deployment.
+
+- **Foundations (wave 1):** `gimpshop-library` IDB v2 (backward-compatible: optional
+  `notes`/`colorTag`/`lastOpenedAt`/`openCount`/`sync` meta on projects, `revisionAtAdd`/`storageBytes`/
+  open-tracking on refs, `placeholder` source kind; `MAX_LIBRARY_PROJECT_NOTES_CHARS` 10,000; corrupt
+  values still drop-on-load). `useLibraryStore` v2: five persisted mutators (notes/color/open-tracking/
+  sync-meta/remote-upsert), ephemeral browser view + sync state, and the `registerProjectSyncBackend`
+  seam (null in standalone). Honest-local analytics modules `projectStats.ts` (rollups, edits-since-added)
+  + `storageUsage.ts` (feature-detected `navigator.storage.estimate`); `saveProjectDocumentSnapshotDetailed`
+  + `snapshotBytesForRefs`. Cloud artifact codec: `.gimpshop` ZIP extended with optional flattened
+  `composite.png`, snapshot⇄archive CPU-only (`syncArchive.ts`). Supabase migration
+  `20260718000100_project_sync.sql` (owner-scoped `public.projects` with LWW `updated_at_ms` + server
+  `rev` touch-trigger, private `project-files` bucket with 50 MiB `file_size_limit`, per-user-folder RLS,
+  100-project insert cap) + 339-line pgTAP suite + delete-account storage cascade. `projectSync.ts`
+  client API over a narrow structural `SyncClient` interface (no SDK in unit tests);
+  `userId`/`getSyncClient` exposed on HostedAccessContext. AGENTS.md guardrail amended (control plane is
+  identity/admission/billing-only EXCEPT explicit per-project opt-in Cloud backup) + ADR 0002.
+- **Projects browser (wave 2):** lazy overlay `#projects-browser` inside always-mounted
+  `#canvas-workspace` (own 7 kB gzip chunk; e2e-safe, canvas never unmounts), card grid with cover
+  thumbnails/color dots/counts/relative-updated + filter + create dialog; Project detail: inline title
+  edit, 8-swatch color row, autosaved capped Notes textarea, metadata rows, analytics strip
+  (`data-project-analytics`, "On this device": docs/layers/MP/size-here + storage meter), documents grid
+  with source badges (File/Snapshot/On another device), Open (8-tab-cap aware, bumps open-tracking),
+  Export, Remove-with-cascade, Add-current-document (captures `revisionAtAdd`/`storageBytes`). Cloud
+  controls (`SyncControls.tsx` + pure `syncModel.ts`): per-project backup toggle, states Local only /
+  Backing up (count progress) / Backed up · relative / Error + Retry / Cloud copy replaced; remote-only
+  grayed "In cloud" cards with Download / Delete-from-cloud; delete dialog "Also delete cloud backup"
+  checkbox. Entry points: Window ▸ "Projects…" (`editor.window.projects-browser`, palette-fanned) + Home
+  "Browse your projects" tile. Sync engine (`syncEngine.ts`, lazy hosted chunk): all backend methods with
+  LWW reconcile at project granularity (remote-newer adopts metadata, refs reconciled by id,
+  remote-only→placeholder; local-newer overwrites + "Cloud copy replaced" notice), debounced ~3 s pushes,
+  pull on mount/open/refresh, handle-source docs never uploaded; `ProjectSyncController` registered from
+  HostedAccessGateImpl only (standalone renders zero cloud UI). ProjectPanel v2 (color dot,
+  notes-presence icon, open-in-browser button); bridge methods `updateProjectMetadata` +
+  `getProjectAnalytics` (sanitized, joins `listProjects`/`createProject`/`openProjectDocument`).
+- **Verification + docs (wave 3, branched post-merge):** `projects-browser.home-library.spec.ts`
+  (3 desktop tests: empty-state open/Esc, notes persistence across reload, metadata + baseline
+  analytics; named to ride the existing testMatch regex) and `hosted-projects-sync.spec.ts` (3
+  chromium-hosted tests over route-mocked Supabase REST/Storage with the REAL supabase-js + sync engine:
+  privacy-contract upsert-body assertion — no analytics counters, no handles, no pixels in the row;
+  error→Retry→recover; remote-only card affordances). vitest coverage include widened to `src/state/**`
+  + `src/lib/hosted/**` (floors still pass untouched). Docs: USER_GUIDE Projects-browser + Cloud-backup
+  sections ("never uploaded" promises re-scoped precisely), ARCHITECTURE, DATABASE_ARCHITECTURE (v2
+  schema + projects table + bucket), DEPLOYMENT/HOSTED_DEPLOYMENT (migration + bucket rollout), README,
+  CHANGELOG.
+
+**State after IMP7:** 205 test files / 2,674 unit tests green; typecheck/build clean; bundle budget
+384.15 / 689.11 kB gzip (vs 420/720 — the whole round cost ~2 kB entry; browser + sync ride lazy
+chunks); hosted:check + docs:check green; Playwright 23/23 (17 existing + 6 new). Orchestrator browser
+pass verified: Home tile + Window-menu + palette command, overlay grid/filter/create over live canvas,
+notes + color surviving full reload, honest analytics strip incl. storage meter, add-current-document →
+snapshot tile → reopen-into-tab, cover thumbnail, zero cloud-UI leakage in the standalone build, five
+sanitized bridge methods.
+
+**Verify learnings:** worktree lanes must not preview via MCP `preview_start` (serves MAIN checkout, lazy
+chunks 404 → overlay silently never mounts — run `npx vite --port <p>` from the worktree instead); the
+sync-archive 50 MiB cap test exceeds the 5 s vitest default only under v8 coverage in the full suite
+(testTimeout raised to 30 s); remote-list mocks must be scripted BEFORE `page.goto` (controller pulls on
+mount); a bare `projects-browser.spec.ts` filename matches NO Playwright project and silently never runs.
+
+**Judge-rejected (recorded reasons, not started):** active-project auto-add capture mode (surprising,
+rides hot open paths); bulk import-into-project via transient tabs + drag-drop onto project cards (decoder
+coupled to live GL compositor); in-browser sign-in surface (hosted builds already gate the editor);
+free-form tags (colorTag covers it without tag-input/filter-chip weight); edge-function signed-upload
+transport & chunked/resumable uploads (direct supabase-js + 50 MiB cap suffice); per-user aggregate
+storage-quota trigger (flaky at insert time); uploading handle-source bytes verbatim (duplicates the
+user's filesystem); IDB indexes for v2 (getAll+JS filter is the house pattern at this scale);
+runtime_config quota keys; syncing analytics counters/recents (telemetry-shaped — analytics stay local);
+re-affirmed: 8-tab cap, zustand persist.
+
+---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
