@@ -1,4 +1,4 @@
-import type { ToolId } from '@/state/editorStore';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/keymap';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';

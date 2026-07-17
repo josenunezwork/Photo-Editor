@@ -4,7 +4,7 @@ import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
 import { TOOL_SHORTCUTS } from '@/lib/keymap';
 import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
-import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/state/editorStore';
+import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { colorSettingsSummary, type DocumentColorSettings } from '@/lib/image/colorProfile';
 
 export interface StatusBarMeta {

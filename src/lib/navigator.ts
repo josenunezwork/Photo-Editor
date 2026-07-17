@@ -7,7 +7,7 @@
 //   screen = doc * zoom + pan      doc = (screen - pan) / zoom
 
 import { clampNumber } from '@/lib/mathUtils';
-import type { Viewport } from '@/state/editorStore';
+import type { Viewport } from '@/model/EditorValueTypes';
 
 const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 64;
