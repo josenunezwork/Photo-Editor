@@ -90,24 +90,12 @@ import {
   type AutomationRuntime,
 } from '@/lib/automation/runtime';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { saveTextFile } from '@/lib/export/encode';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { TooltipIconButton } from '@/ui/primitives';
-
-function saveTextFile(fileName: string, text: string, type = 'text/plain;charset=utf-8'): void {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
 interface AutomationReportView {
   exportCount: number;

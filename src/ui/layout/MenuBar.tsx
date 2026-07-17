@@ -11,7 +11,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { MAX_IMAGE_DATA_DIMENSION, canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
-import { decodeBlobToImageData, encodePixelsToBlob, exportExtension, isAvifExportSupported, type ExportFormat } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportExtension, isAvifExportSupported, saveTextFile, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
   addExportSizeTarget,
@@ -143,19 +143,6 @@ const panelLabels: Record<PanelId, string> = {
 };
 const panelIds = Object.keys(panelLabels) as PanelId[];
 const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator']);
-
-function saveTextFile(fileName: string, text: string): void {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = globalThis.document.createElement('a');
-
-  link.href = url;
-  link.download = fileName;
-  globalThis.document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'top-left', label: 'Top left' },

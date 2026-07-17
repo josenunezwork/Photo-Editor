@@ -228,6 +228,10 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   window.setTimeout(revoke, DOWNLOAD_URL_REVOKE_DELAY_MS);
 }
 
+export function saveTextFile(fileName: string, text: string, type = 'text/plain;charset=utf-8'): void {
+  downloadBlob(new Blob([text], { type }), fileName);
+}
+
 export async function blobToUint8Array(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
