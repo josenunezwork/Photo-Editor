@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, FileUp, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
+import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
@@ -76,16 +76,7 @@ import {
 } from '@/lib/experienceMode';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
-import {
-  filterRecentFiles,
-  recentFileKindLabel,
-  recentFilePickAgainMeta,
-  recentFilesClearSummary,
-  recentFilesEmptyState,
-  recentFilesOverviewMeta,
-  type RecentFileEntry,
-  type RecentFilesEmptyState,
-} from '@/lib/recent';
+import { recentFilesClearSummary } from '@/lib/recent';
 import { savedPaletteCssTokensText } from '@/lib/savedColors';
 import { type SelectionAdjustKind } from '@/lib/selectionAdjust';
 import { selectionStatusCopyText } from '@/lib/selectionHud';
@@ -114,6 +105,7 @@ import { RenameLayerDialog } from '@/ui/dialogs/RenameLayerDialog';
 import { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
 import { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
+import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
 
@@ -124,9 +116,10 @@ const panelLabels: Record<PanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  project: 'Project',
 };
 const panelIds = Object.keys(panelLabels) as PanelId[];
-const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator']);
+const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'project']);
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -2022,6 +2015,18 @@ export function MenuBar() {
         { label: 'Try Sample', onSelect: () => actions?.createSample() },
         ...sampleTourItems.map((item) => ({ label: item.commandTitle, onSelect: () => openSampleTourCommand(item) })),
         { label: 'Open Recent...', onSelect: () => setRecentDialogOpen(true) },
+        { label: 'Open Folder...', commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
+        {
+          label: 'Close Document',
+          commandId: 'editor.file.close-document',
+          disabled: !hasDocument,
+          disabledReason: 'Open a document first.',
+          onSelect: () => {
+            if (actions) {
+              void actions.closeDocumentTab(actions.activeDocumentTabId);
+            }
+          },
+        },
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
@@ -2599,6 +2604,7 @@ export function MenuBar() {
             automationPanelItem(),
             panelItem('scopes'),
             panelItem('navigator'),
+            panelItem('project'),
           ],
         },
         {
@@ -3299,6 +3305,20 @@ export function MenuBar() {
         entries={recentFiles}
         onClear={openClearRecentDialog}
         onOpenChange={setRecentDialogOpen}
+        onOpenFile={async (file) => {
+          setRecentDialogOpen(false);
+
+          if (!actions) {
+            return;
+          }
+
+          if (!actions.canAddDocumentTab) {
+            actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+            return;
+          }
+
+          await actions.openFileByMode(file, 'open');
+        }}
         onPickFile={() => {
           setRecentDialogOpen(false);
           void actions?.openFilePicker();
@@ -3716,186 +3736,6 @@ function ColorPreference({ label, onChange, value }: { label: string; onChange: 
       </span>
     </label>
   );
-}
-
-function RecentFilesDialog({
-  entries,
-  onClear,
-  onOpenChange,
-  onPickFile,
-  open,
-}: {
-  entries: RecentFileEntry[];
-  onClear: () => void;
-  onOpenChange: (open: boolean) => void;
-  onPickFile: () => void;
-  open: boolean;
-}) {
-  const [recentSearch, setRecentSearch] = useState('');
-  const filteredEntries = useMemo(() => filterRecentFiles(entries, recentSearch), [entries, recentSearch]);
-  const overview = useMemo(() => recentFilesOverviewMeta(entries), [entries]);
-  const searching = recentSearch.trim().length > 0;
-  const emptyState = entries.length === 0 || filteredEntries.length === 0
-    ? recentFilesEmptyState({ hasEntries: entries.length > 0, query: recentSearch })
-    : null;
-
-  useEffect(() => {
-    if (!open) {
-      setRecentSearch('');
-    }
-  }, [open]);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Open Recent">
-      <div className="space-y-4">
-        <div className="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary">
-          Browsers require you to re-pick local files before an offline web app can read them again.
-        </div>
-        {overview ? (
-          <Tooltip content={overview.tooltip} side="bottom">
-            <div
-              aria-label={overview.ariaLabel}
-              className="grid gap-2 rounded border border-border bg-panel/60 px-3 py-2 text-[11px] text-secondary sm:grid-cols-[auto_1fr]"
-            >
-              <div className="numeric rounded border border-border bg-input px-2 py-1 text-primary">{overview.countLabel}</div>
-              <div className="min-w-0 space-y-0.5">
-                <div className="truncate">{overview.kindBreakdown}</div>
-                <div className="truncate text-muted">{overview.newestLabel}</div>
-              </div>
-            </div>
-          </Tooltip>
-        ) : null}
-        {entries.length > 0 ? (
-          <div className="flex h-8 items-center gap-2 rounded border border-border bg-input px-2 text-secondary">
-            <Search aria-hidden="true" className="h-3.5 w-3.5 text-muted" />
-            <input
-              aria-label="Search recent files"
-              className="focus-ring h-6 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
-              onChange={(event) => setRecentSearch(event.currentTarget.value)}
-              placeholder="Search recent files"
-              type="search"
-              value={recentSearch}
-            />
-            <span className="numeric shrink-0 text-[10px] text-muted">
-              {filteredEntries.length}/{entries.length}
-            </span>
-            {searching ? (
-              <button
-                aria-label="Clear recent search"
-                className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={() => setRecentSearch('')}
-                type="button"
-              >
-                <X aria-hidden="true" className="h-3 w-3" />
-              </button>
-            ) : null}
-          </div>
-        ) : null}
-        {emptyState ? (
-          <RecentFilesEmptyStateView
-            onAction={() => {
-              if (emptyState.kind === 'clear-search') {
-                setRecentSearch('');
-                return;
-              }
-
-              onPickFile();
-            }}
-            state={emptyState}
-          />
-        ) : (
-          <div className="max-h-[260px] overflow-y-auto rounded border border-border bg-input">
-            {filteredEntries.map((entry) => {
-              const pickMeta = recentFilePickAgainMeta(entry);
-
-              return (
-                <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border px-3 py-2 last:border-b-0" key={`${entry.kind}-${entry.name}-${entry.timestamp}`}>
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] text-primary">{entry.name}</div>
-                    <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentFileKindLabel(entry.kind)}</div>
-                  </div>
-                  <div className="numeric text-right text-[11px] text-muted">{formatRecentTime(entry.timestamp)}</div>
-                  <Tooltip content={pickMeta.tooltip} side="left">
-                    <button
-                      aria-label={pickMeta.ariaLabel}
-                      className="focus-ring inline-flex h-7 items-center gap-1 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                      onClick={onPickFile}
-                      type="button"
-                    >
-                      <FileUp aria-hidden="true" className="h-3.5 w-3.5" />
-                      {pickMeta.label}
-                    </button>
-                  </Tooltip>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        <div className={DIALOG_SPLIT_FOOTER_CLASS}>
-          <button
-            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={entries.length === 0}
-            onClick={onClear}
-            type="button"
-          >
-            Clear Recent
-          </button>
-          <div className="flex gap-2">
-            <button
-              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={() => onOpenChange(false)}
-              type="button"
-            >
-              Close
-            </button>
-            <button
-              className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-              onClick={onPickFile}
-              type="button"
-            >
-              Open...
-            </button>
-          </div>
-        </div>
-      </div>
-    </Dialog>
-  );
-}
-
-function RecentFilesEmptyStateView({
-  onAction,
-  state,
-}: {
-  onAction: () => void;
-  state: RecentFilesEmptyState;
-}) {
-  const Icon = state.kind === 'clear-search' ? Search : Box;
-
-  return (
-    <div className="rounded border border-dashed border-border bg-input px-3 py-6 text-center">
-      <Icon aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-      <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mx-auto mt-1 max-w-[300px] text-[11px] leading-4 text-muted">{state.body}</div>
-      <button
-        className="focus-ring mt-3 h-8 rounded border border-border bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-        onClick={onAction}
-        type="button"
-      >
-        {state.actionLabel}
-      </button>
-    </div>
-  );
-}
-
-function formatRecentTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp)) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
 }
 
 function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
