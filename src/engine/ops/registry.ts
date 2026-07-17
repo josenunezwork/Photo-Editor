@@ -237,8 +237,8 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     label: 'Gaussian Blur',
     category: 'Blur',
     params: [
-      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 1.5 },
-      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 40, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevX', label: 'Size X', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
+      { name: 'stdDevY', label: 'Size Y', kind: 'slider', min: 0, max: 300, step: 0.1, defaultValue: 1.5 },
     ],
   },
   {
