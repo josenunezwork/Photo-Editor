@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { createLayerStyle } from '@/model/Layer';
+import { makeGroupLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
 
 import {
   stampVisibleActionMeta,
@@ -13,8 +14,7 @@ import {
 
 describe('stampVisibleActionMeta', () => {
   it('explains when stamping the visible composite is unavailable', () => {
-    const hidden = createRasterLayer({ id: 'hidden', name: 'Hidden', visible: false, width: 10, height: 10 });
-    const doc = createDocument({ name: 'Hidden only', width: 10, height: 10, layers: [hidden] });
+    const doc = makeSingleLayerDocument({ id: 'hidden', name: 'Hidden', visible: false }, { name: 'Hidden only' });
 
     expect(stampVisibleActionMeta(null)).toEqual({
       disabled: true,
@@ -29,8 +29,7 @@ describe('stampVisibleActionMeta', () => {
   });
 
   it('enables stamping when at least one layer is visible', () => {
-    const visible = createRasterLayer({ id: 'visible', name: 'Visible', width: 10, height: 10 });
-    const doc = createDocument({ name: 'Visible', width: 10, height: 10, layers: [visible] });
+    const doc = makeSingleLayerDocument({ id: 'visible', name: 'Visible' }, { name: 'Visible' });
 
     expect(stampVisibleActionMeta(doc)).toEqual({
       disabled: false,
@@ -41,8 +40,7 @@ describe('stampVisibleActionMeta', () => {
 
 describe('stampVisibleSummary', () => {
   it('returns null without a visible source layer', () => {
-    const hidden = createRasterLayer({ id: 'hidden', name: 'Hidden', visible: false, width: 10, height: 10 });
-    const doc = createDocument({ name: 'Hidden only', width: 10, height: 10, layers: [hidden] });
+    const doc = makeSingleLayerDocument({ id: 'hidden', name: 'Hidden', visible: false }, { name: 'Hidden only' });
 
     expect(stampVisibleSummary(null)).toBeNull();
     expect(stampVisibleSummary(doc)).toBeNull();
@@ -56,12 +54,12 @@ describe('stampVisibleSummary', () => {
       enabled: true,
     } satisfies AdjustmentNode;
     const base = {
-      ...createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10, hasMask: true }),
+      ...makeRasterLayer({ id: 'base', name: 'Base', hasMask: true }),
       effects: [effect],
     };
-    const hidden = createRasterLayer({ id: 'hidden', name: 'Hidden', visible: false, width: 10, height: 10 });
+    const hidden = makeRasterLayer({ id: 'hidden', name: 'Hidden', visible: false });
     const top = {
-      ...createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 }),
+      ...makeRasterLayer({ id: 'top', name: 'Top' }),
       styles: [createLayerStyle('stroke'), createLayerStyle('outer-glow')],
     };
     const doc = createDocument({ name: 'Layered', width: 10, height: 10, layers: [base, hidden, top], activeLayerId: base.id });
@@ -80,8 +78,8 @@ describe('stampVisibleSummary', () => {
 
 describe('stampVisibleLayerName', () => {
   it('uses a readable collision-free layer name', () => {
-    const first = createRasterLayer({ id: 'stamp-1', name: 'Stamped visible', width: 10, height: 10 });
-    const second = createRasterLayer({ id: 'stamp-2', name: 'Stamped visible 2', width: 10, height: 10 });
+    const first = makeRasterLayer({ id: 'stamp-1', name: 'Stamped visible' });
+    const second = makeRasterLayer({ id: 'stamp-2', name: 'Stamped visible 2' });
     const doc = createDocument({ name: 'Names', width: 10, height: 10, layers: [first, second] });
 
     expect(stampVisibleLayerName(doc)).toBe('Stamped visible 3');
@@ -90,10 +88,10 @@ describe('stampVisibleLayerName', () => {
 
 describe('stampVisibleInsertIndex', () => {
   it('places the stamped root layer above the active top-level layer subtree', () => {
-    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
-    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
-    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
-    const top = createRasterLayer({ id: 'top', name: 'Top', width: 10, height: 10 });
+    const base = makeRasterLayer({ id: 'base', name: 'Base' });
+    const group = makeGroupLayer({ id: 'group', name: 'Group' });
+    const child = makeRasterLayer({ id: 'child', name: 'Child', parentId: group.id });
+    const top = makeRasterLayer({ id: 'top', name: 'Top' });
     const doc = createDocument({ name: 'Nested', width: 10, height: 10, layers: [base, group, child, top], activeLayerId: child.id });
 
     expect(stampVisibleInsertIndex(doc)).toBe(3);
