@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
 
-import { Blend, Check, ClipboardPaste, Code2, Columns2, Copy, FilePlus2, FolderOpen, Grid3X3, GripVertical, Layers3, Maximize2, Ruler, Scan, Sparkles, Type, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Compositor, type ReadbackPixels } from '@/engine/Compositor';
 import type { ResourceManagerSnapshot } from '@/engine/ResourceManager';
@@ -78,16 +78,13 @@ import { listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } 
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
-import { DOCUMENT_SIZE_PRESETS } from '@/lib/documentPresets';
 import {
   emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
-  emptyCanvasPresetMeta,
   emptyCanvasSampleTourItems,
-  type EmptyCanvasSampleTourId,
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
-import type { RecentFileEntry } from '@/lib/recent';
+import { HomeDashboard } from '@/ui/home/HomeDashboard';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
@@ -719,35 +716,6 @@ function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
   if (aspectRatio === '16:9') return 16 / 9;
   return null;
 }
-
-function recentKindLabel(kind: RecentFileEntry['kind']): string {
-  if (kind === 'project') {
-    return 'Project';
-  }
-
-  if (kind === 'export') {
-    return 'Export';
-  }
-
-  return 'Image';
-}
-
-function formatRecentTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp)) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
-}
-
-const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
-  'editable-type': Type,
-  'live-stack': Layers3,
-  handoff: Code2,
-};
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
   return target === 'foreground' ? 'FG' : 'BG';
@@ -8368,240 +8336,24 @@ export function CanvasView() {
       />
       {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
       {!document ? (
-        <div className="relative z-20 flex h-full items-center justify-start p-4 sm:justify-center sm:p-8">
-          <div
-            className="max-h-full w-full max-w-[500px] animate-slide-up-fade overflow-y-auto rounded border border-border bg-panel/95 shadow-2xl shadow-black/35"
-            style={{ maxWidth: 'min(500px, calc(100vw - var(--toolbar-w) - 44px))' }}
-          >
-            <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-2.5">
-              <div>
-                <h1 className="text-[15px] font-semibold text-primary">Open an image to start</h1>
-                <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a layered .gimpshop / .ora / .psd document.</p>
-              </div>
-              <Maximize2 aria-hidden="true" className="h-4 w-4 text-muted" />
-            </div>
-            <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
-              <Tooltip content={emptyNewMeta.tooltip} side="top">
-                <button
-                  aria-label={emptyNewMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={openNewDocumentSetup}
-                  type="button"
-                >
-                  <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{emptyNewMeta.label}</span>
-                  <span className="numeric mt-1 block text-[11px] text-muted">{emptyNewMeta.subtitle}</span>
-                </button>
-              </Tooltip>
-              <Tooltip content={emptyOpenMeta.tooltip} side="top">
-                <button
-                  aria-label={emptyOpenMeta.ariaLabel}
-                  className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={openFilePicker}
-                  type="button"
-                >
-                  <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                  <span className="block text-[13px] font-medium text-primary">{emptyOpenMeta.label}</span>
-                  <span className="mt-1 block text-[11px] text-muted">{emptyOpenMeta.subtitle}</span>
-                </button>
-              </Tooltip>
-              {experienceMode === 'pro' ? (
-                <>
-                  <Tooltip content={emptyPasteMeta.tooltip} side="top">
-                    <button
-                      aria-label={emptyPasteMeta.ariaLabel}
-                      className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                      onClick={() => void pasteImageFromClipboard()}
-                      type="button"
-                    >
-                      <ClipboardPaste aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                      <span className="block text-[13px] font-medium text-primary">{emptyPasteMeta.label}</span>
-                      <span className="mt-1 block text-[11px] text-muted">{emptyPasteMeta.subtitle}</span>
-                    </button>
-                  </Tooltip>
-                  <Tooltip content={emptySampleMeta.tooltip} side="top">
-                    <button
-                      aria-label={emptySampleMeta.ariaLabel}
-                      className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                      onClick={() => void createSampleInTab()}
-                      type="button"
-                    >
-                      <Sparkles aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-                      <span className="block text-[13px] font-medium text-primary">{emptySampleMeta.label}</span>
-                      <span className="mt-1 block text-[11px] text-muted">{emptySampleMeta.subtitle}</span>
-                    </button>
-                  </Tooltip>
-                </>
-              ) : null}
-            </div>
-            {experienceMode === 'essentials' ? (
-              <div className="grid grid-cols-1 gap-2 border-t border-border px-4 py-2.5 min-[420px]:grid-cols-3">
-                <button
-                  aria-label={emptyPasteMeta.ariaLabel}
-                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => void pasteImageFromClipboard()}
-                  type="button"
-                >
-                  <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-                  <span className="truncate">Paste from clipboard</span>
-                </button>
-                <button
-                  aria-label={emptySampleMeta.ariaLabel}
-                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => void createSampleInTab()}
-                  type="button"
-                >
-                  <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-                  <span className="truncate">Explore the guided sample</span>
-                </button>
-                <button
-                  aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
-                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => void createNewDocumentInTab(QUICK_CANVAS_REQUEST)}
-                  type="button"
-                >
-                  <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-                  <span className="min-w-0">
-                    <span className="block truncate">Quick canvas</span>
-                    <span className="numeric block truncate text-[9px] text-muted">1600 x 1000 transparent</span>
-                  </span>
-                </button>
-              </div>
-            ) : (
-              <div className="border-t border-border px-4 py-2.5">
-                <button
-                  aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
-                  className="focus-ring flex w-full min-w-0 items-center justify-between gap-3 rounded border border-border bg-input px-3 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                  onClick={() => void createNewDocumentInTab(QUICK_CANVAS_REQUEST)}
-                  type="button"
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-                    <span className="font-medium text-primary">Quick canvas</span>
-                  </span>
-                  <span className="numeric truncate text-[10px] text-muted">1600 x 1000 · 72 DPI · transparent</span>
-                </button>
-              </div>
-            )}
-            {experienceMode === 'essentials' ? (
-              <button
-                aria-controls="empty-start-more-options"
-                aria-expanded={showMoreStartOptions}
-                className="focus-ring flex w-full items-center justify-between border-t border-border px-4 py-2.5 text-left text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={() => setShowMoreStartOptions((visible) => !visible)}
-                type="button"
-              >
-                <span>More starting options</span>
-                <span className="text-[10px] text-muted">{showMoreStartOptions ? 'Hide' : 'Presets and sample tours'}</span>
-              </button>
-            ) : null}
-            <div
-              className={experienceMode === 'essentials' && !showMoreStartOptions ? 'hidden' : undefined}
-              id="empty-start-more-options"
-            >
-                <div className="border-t border-border px-4 py-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Sample tour</div>
-                <div className="text-[10px] text-muted">Opens editable</div>
-              </div>
-              <div aria-label="Sample tour" className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="list">
-                {sampleTourItems.map((item) => (
-                  <div key={item.id} role="listitem">
-                    <Tooltip content={item.tooltip} side="top">
-                      <button
-                        aria-label={item.actionLabel}
-                        className="focus-ring h-full min-h-[76px] w-full rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                        onClick={() => void openSampleTour(item)}
-                        type="button"
-                      >
-                        <span className="mb-1.5 flex items-center justify-between gap-2">
-                          {(() => {
-                            const SampleTourIcon = sampleTourIcons[item.id];
-
-                            return (
-                              <span className="grid h-5 w-5 shrink-0 place-items-center rounded border border-border bg-panel-raised text-accent">
-                                <SampleTourIcon aria-hidden="true" className="h-3 w-3" />
-                              </span>
-                            );
-                          })()}
-                          <span className="truncate text-[10px] text-muted">
-                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
-                          </span>
-                        </span>
-                        <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
-                        <span className="mt-1 line-clamp-2 block text-[10px] leading-3 text-muted">{item.body}</span>
-                      </button>
-                    </Tooltip>
-                  </div>
-                ))}
-              </div>
-                </div>
-                <div className="border-t border-border px-4 py-2.5">
-              <div className="mb-2 flex items-center justify-between">
-                <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
-                <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {DOCUMENT_SIZE_PRESETS.map((preset) => {
-                  const presetMeta = emptyCanvasPresetMeta(preset);
-
-                  return (
-                    <Tooltip content={presetMeta.tooltip} key={preset.label} side="top">
-                      <button
-                        aria-label={presetMeta.ariaLabel}
-                        className="focus-ring rounded border border-border bg-input px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover"
-                        onClick={() => void createNewDocumentInTab({ width: preset.width, height: preset.height, dpi: 72, fill: 'transparent' })}
-                        type="button"
-                      >
-                        <span className="block text-[12px] font-medium text-primary">{presetMeta.label}</span>
-                        <span className="numeric mt-0.5 block text-[10px] text-muted">{presetMeta.subtitle}</span>
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-                </div>
-            </div>
-            {recentPreview.length > 0 ? (
-              <div className="border-t border-border px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Recent activity</div>
-                    <div className="mt-0.5 text-[11px] text-secondary">Pick the file again to reopen it.</div>
-                  </div>
-                  <button
-                    className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                    onClick={openFilePicker}
-                    type="button"
-                  >
-                    Pick file...
-                  </button>
-                </div>
-                <div className="mt-2 divide-y divide-border rounded border border-border bg-input">
-                  {recentPreview.map((entry) => (
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-2 py-1.5" key={entry.kind + '-' + entry.name + '-' + entry.timestamp.toString()}>
-                      <div className="min-w-0">
-                        <div className="truncate text-[12px] text-primary">{entry.name}</div>
-                        <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentKindLabel(entry.kind)}</div>
-                      </div>
-                      <div className="numeric text-right text-[10px] text-muted">{formatRecentTime(entry.timestamp)}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            <div className="flex flex-col items-center gap-1.5 border-t border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary">
-              <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
-              <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
-                <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
-                <span>command palette</span>
-                <span aria-hidden="true">·</span>
-                <kbd className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">?</kbd>
-                <span>keyboard shortcuts</span>
-              </span>
-            </div>
-          </div>
-        </div>
+        <HomeDashboard
+          experienceMode={experienceMode}
+          newMeta={emptyNewMeta}
+          onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
+          onCreateSample={() => void createSampleInTab()}
+          onOpenFilePicker={openFilePicker}
+          onOpenNewDocumentSetup={openNewDocumentSetup}
+          onOpenSampleTour={(item) => void openSampleTour(item)}
+          onPasteImage={() => void pasteImageFromClipboard()}
+          onToggleMoreStartOptions={() => setShowMoreStartOptions((visible) => !visible)}
+          openMeta={emptyOpenMeta}
+          pasteMeta={emptyPasteMeta}
+          quickCanvasRequest={QUICK_CANVAS_REQUEST}
+          recentPreview={recentPreview}
+          sampleMeta={emptySampleMeta}
+          sampleTourItems={sampleTourItems}
+          showMoreStartOptions={showMoreStartOptions}
+        />
       ) : null}
       {dragActive ? (
         <div
