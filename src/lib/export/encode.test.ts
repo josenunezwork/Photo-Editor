@@ -8,6 +8,7 @@ describe('exportMimeType', () => {
     expect(exportMimeType('jpeg')).toBe('image/jpeg');
     expect(exportMimeType('webp')).toBe('image/webp');
     expect(exportMimeType('avif')).toBe('image/avif');
+    expect(exportMimeType('tiff')).toBe('image/tiff');
   });
 });
 
@@ -17,6 +18,7 @@ describe('exportExtension', () => {
     expect(exportExtension('jpeg')).toBe('jpg');
     expect(exportExtension('webp')).toBe('webp');
     expect(exportExtension('avif')).toBe('avif');
+    expect(exportExtension('tiff')).toBe('tif');
   });
 });
 

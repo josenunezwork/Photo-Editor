@@ -31,6 +31,20 @@ describe('exportFileNamePreview', () => {
     });
   });
 
+  it('swaps an existing tiff extension to the chosen format', () => {
+    expect(exportFileNamePreview('Scan.tiff', 'png')).toEqual({
+      downloadName: 'Scan.png',
+      note: 'Downloads as Scan.png',
+    });
+  });
+
+  it('uses the short tif extension when exporting to TIFF', () => {
+    expect(exportFileNamePreview('Scan.png', 'tiff')).toEqual({
+      downloadName: 'Scan.tif',
+      note: 'Downloads as Scan.tif',
+    });
+  });
+
   it('explains the blank-name fallback instead of leaving it implicit', () => {
     expect(exportFileNamePreview('   ', 'webp')).toEqual({
       downloadName: 'Untitled.webp',
@@ -100,6 +114,22 @@ describe('exportSummary', () => {
       encodingText: 'AVIF 60%',
       scaleText: '200% scale',
       sizeText: '1200 x 800 px',
+    });
+  });
+
+  it('summarizes TIFF as lossless and keeps transparency', () => {
+    expect(exportSummary({
+      background: 'transparent',
+      format: 'tiff',
+      quality: 0.6,
+      scale: 1,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    })).toEqual({
+      alphaText: 'Keeps transparency',
+      encodingText: 'TIFF lossless',
+      scaleText: 'Native size',
+      sizeText: '600 x 400 px',
     });
   });
 
