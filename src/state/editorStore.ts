@@ -190,6 +190,8 @@ export type MaskFill = 'white' | 'black' | 'selection';
 export type LayerDropPosition = 'above' | 'below' | 'inside';
 export type EffectDropPosition = 'above' | 'below';
 export type MarqueeShape = 'rectangle' | 'ellipse';
+export type MarqueeStyle = 'normal' | 'fixed-size';
+export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both';
 export type LassoMode = 'freehand' | 'polygon';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
 export type PickerTarget = 'foreground' | 'background';
@@ -245,6 +247,9 @@ export interface ToolOptionsState {
   selectionMode: SelectionCombineMode;
   marqueeShape: MarqueeShape;
   marqueeAspectRatio: AspectRatioPreset;
+  marqueeStyle: MarqueeStyle;
+  marqueeFixedWidth: number;
+  marqueeFixedHeight: number;
   lassoMode: LassoMode;
   featherRadius: number;
   wandThreshold: number;
@@ -259,6 +264,8 @@ export interface ToolOptionsState {
   brushOpacity: number;
   brushFlow: number;
   brushSpacing: number;
+  brushSmoothing: number;
+  symmetryMode: SymmetryMode;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
   liquifyMode: LiquifyMode;
@@ -584,6 +591,9 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   selectionMode: 'replace',
   marqueeShape: 'rectangle',
   marqueeAspectRatio: 'free',
+  marqueeStyle: 'normal',
+  marqueeFixedWidth: 200,
+  marqueeFixedHeight: 200,
   lassoMode: 'freehand',
   featherRadius: 0,
   wandThreshold: 15,
@@ -598,6 +608,8 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushOpacity: 100,
   brushFlow: 35,
   brushSpacing: 10,
+  brushSmoothing: 0,
+  symmetryMode: 'off',
   cloneAligned: false,
   cloneSampleMerged: false,
   liquifyMode: 'push',
