@@ -24,6 +24,7 @@ export type AdjustmentOpType =
   | 'solarize'
   | 'box-blur'
   | 'motion-blur'
+  | 'radial-blur'
   | 'vignette'
   | 'emboss'
   | 'edge-detect'

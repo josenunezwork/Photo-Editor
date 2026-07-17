@@ -948,6 +948,49 @@ void main() {
 }`;
 }
 
+// Radial blur: spin (rotate samples around center) or zoom (scale samples toward/away
+// from center). Fixed tap count like motion-blur bounds its taps; accumulates in linear
+// light and premultiplies alpha per tap (mirrors motionBlurFragmentShader exactly so
+// transparency edges do not bleed). Aspect-corrects so the spin arc stays circular on
+// non-square images.
+const RADIAL_BLUR_TAPS = 24;
+const radialBlurFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uCenter;
+uniform float uAmount;
+uniform int uMode;
+uniform float uAspect;
+out vec4 outColor;
+void main() {
+  vec4 acc = vec4(0.0);
+  float n = 0.0;
+  vec2 rel = vUv - uCenter;
+  rel.x *= uAspect;
+  for (int i = 0; i < ${RADIAL_BLUR_TAPS}; i++) {
+    float t = float(i) / float(${RADIAL_BLUR_TAPS} - 1) - 0.5;
+    vec2 sr;
+    if (uMode == 0) {
+      float a = uAmount * t;
+      float c = cos(a);
+      float s = sin(a);
+      sr = vec2(rel.x * c - rel.y * s, rel.x * s + rel.y * c);
+    } else {
+      sr = rel * (1.0 + uAmount * t);
+    }
+    sr.x /= uAspect;
+    vec4 samp = texture(uSource, uCenter + sr);
+    samp.rgb *= samp.a;
+    acc += samp;
+    n += 1.0;
+  }
+  vec4 r = acc / n;
+  if (r.a > 1e-6) r.rgb /= r.a;
+  outColor = r;
+}`;
+
 const bilinearGLSL = `
 vec4 sampleBilinear(sampler2D tex, vec2 uv, vec2 texel) {
   vec2 coord = uv / texel - 0.5;
@@ -1920,6 +1963,8 @@ export class OpExecutor {
         return this.applyBoxBlur(source, width, height, numberParam(node, 'radiusX', 4), numberParam(node, 'radiusY', 4));
       case 'motion-blur':
         return this.applyMotionBlur(source, width, height, numberParam(node, 'distance', 20), numberParam(node, 'angle', 0));
+      case 'radial-blur':
+        return this.applyRadialBlur(node, source, width, height);
       case 'vignette':
         return this.applyVignette(node, source, width, height);
       case 'emboss':
@@ -2486,6 +2531,29 @@ export class OpExecutor {
     source.bind(0);
     program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
     program.setUniform('uDelta', [(Math.cos(rad) * stepPx) / width, (Math.sin(rad) * stepPx) / height]);
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyRadialBlur(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const amount = Math.max(0, Math.min(100, numberParam(node, 'amount', 20)));
+    if (amount < 0.5) {
+      return this.copyToTemp(source, width, height);
+    }
+    const isZoom = stringParam(node, 'mode', 'spin') === 'zoom';
+    // Map the 0..100 slider to a per-tap span: spin sweeps up to ~34° total arc,
+    // zoom up to ±30% scale across the tap range.
+    const scaled = (amount / 100) * 0.6;
+    const target = this.pool.acquire(width, height);
+    const program = this.program('radial-blur', radialBlurFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
+    program.setUniform('uAmount', scaled);
+    program.setUniform('uMode', { kind: 'int', value: isZoom ? 1 : 0 });
+    program.setUniform('uAspect', width / height);
     this.quad.drawFullscreen(program);
     return target;
   }

@@ -117,6 +117,10 @@ const OP_SEARCH_METADATA = {
     description: 'Smear detail along an angle to suggest camera movement or speed.',
     keywords: ['speed', 'streak', 'directional', 'movement', 'blur'],
   },
+  'radial-blur': {
+    description: 'Blur around a center point with spin or zoom for rotation or dolly motion.',
+    keywords: ['radial', 'spin', 'zoom blur', 'circular', 'rotational', 'blur'],
+  },
   vignette: {
     description: 'Darken or lighten image edges with midpoint, roundness, and feather controls.',
     keywords: ['edges', 'corners', 'frame', 'focus', 'lomo'],
