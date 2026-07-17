@@ -159,6 +159,21 @@ export, snapshots, scopes, handoff copy, or automation status. Closing the menu 
 clears the ref and redraws the canonical positive revision. Adjustment layers are excluded because their compositor
 path mixes the effected backdrop at opacity and does not apply raster/group blend math.
 
+Two sibling modules reuse that same render-only mechanism through the shared `isTransientRenderRevision` predicate.
+`src/lib/lookPresetPreview.ts` (Live Look Audition, PT68) auditions an op-preset "look" — the adjustment nodes it would
+add — on the active raster layer while the preset menu is open, and `src/lib/effectSoloPreview.ts` (Live Effect Solo
+Audition, PT69) previews a single effect in isolation by temporarily enabling it and bypassing the layer's other active
+effects. Both derive a shallow render-only document keyed to a safe transient render revision (`-2`, `-3`, ...), so the
+compositor recomputes without the canonical Zustand document changing; neither can enter history, dirty state, recovery,
+serialization, export, snapshots, scopes, handoff copy, or automation status. Pressing Escape (or clearing the target)
+discards the audition and redraws the canonical positive revision.
+
+The IMP2 effect-parameter and effect-opacity drags reuse the same transient-revision convention from inside
+`editorStore`: while an `effectDraft` is active, `previewEffectParam`/`previewEffectOpacity` stage each intermediate value
+through `withTransientRevision`, which stamps a monotonically decreasing negative revision so committed-state consumers
+(such as the layer-thumbnail readback) skip synchronous GPU work until the drag ends. `committedRevisionAfterPreview`
+then restores a real positive revision on commit, and only that committed value pushes a single history command.
+
 Before/After effects comparison is another render-only boundary, but it deliberately does not manufacture a second
 `Document`. The session-only store fields describe whether the split or momentary Before peek is visible and retain a
 normalized document-space divider position. They are absent from `Document`, history, local persistence, recovery,
@@ -196,6 +211,7 @@ The compositor and WebGL helpers live under src/engine/.
 Important pieces:
 
 - Compositor.ts: document rendering, layer traversal, blend/style/effect composition, selection and viewport handling.
+- groupCompositing.ts: pass-through-group eligibility and isolation-reason logic (opacity/mask/effects/styles/transform) consumed by Compositor.ts.
 - ResourceManager.ts: GPU resource ownership and bridge operations for layer textures, masks, selections, caches, and thumbnails.
 - gl/: context, program, texture, framebuffer, FBO pool, and quad helpers.
 - shaders/: shared GLSL helpers and blend shader code.
