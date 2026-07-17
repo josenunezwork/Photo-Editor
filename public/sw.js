@@ -5,11 +5,15 @@
  * visit warms the cache; subsequent visits serve instantly from cache and
  * refresh in the background, so the editor keeps working fully offline.
  *
- * The cache name is versioned; bumping CACHE_VERSION (done automatically on
- * each deploy because Vite emits content-hashed asset filenames) and pruning
- * old caches on activate keeps storage bounded and avoids stale-asset bugs.
+ * The cache name is versioned. The literal below is a placeholder: at build
+ * time vite.config.ts rewrites it in the emitted dist/sw.js to a build-derived
+ * value (`gimpshop-<git-sha>`), so every deploy ships byte-different worker
+ * source and the browser's SW update algorithm actually re-installs. Pruning
+ * old caches on activate then keeps storage bounded and avoids stale-shell bugs.
+ * Do not hand-edit this value expecting it to reach production — it is
+ * substituted per build (see scripts/sw-build.ts).
  */
-const CACHE_VERSION = 'gimpshop-v2';
+const CACHE_VERSION = 'gimpshop-dev';
 
 self.addEventListener('install', (event) => {
   // Activate this worker as soon as it finishes installing.
