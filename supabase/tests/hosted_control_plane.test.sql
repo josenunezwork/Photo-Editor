@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(98);
+select plan(102);
 
 -- Schema and RPC contract.
 select has_table('public', 'profiles', 'profiles table exists');
@@ -427,6 +427,38 @@ select is(
   (select count(*) from public.access_leases where seat_consuming and released_at is null),
   10::bigint,
   'paid access leaves free capacity unchanged'
+);
+
+-- A paid user can also renew through heartbeat while every free seat is taken.
+-- The paid path reads entitlement before any lock and never touches the
+-- free-capacity advisory lock, so this must succeed without disturbing the ten
+-- occupied seats. (True cross-session non-blocking is proven by the CI
+-- concurrent-capacity harness; pgTAP runs in a single session.)
+select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000011', true);
+create temporary table paid_heartbeat on commit drop as
+select * from public.heartbeat_access_lease(
+  (select lease_token from public.access_leases where user_id = '10000000-0000-0000-0000-000000000011')
+);
+
+select is(
+  (select granted from paid_heartbeat),
+  true,
+  'a paid user heartbeats successfully while all ten free seats are occupied'
+);
+select is(
+  (select seat_consuming from paid_heartbeat),
+  false,
+  'the paid heartbeat renews without consuming a free seat'
+);
+select is(
+  (select reason from paid_heartbeat),
+  'paid_access',
+  'the paid heartbeat reports paid entitlement'
+);
+select is(
+  (select count(*) from public.access_leases where seat_consuming and released_at is null),
+  10::bigint,
+  'a paid heartbeat at full free capacity leaves the ten seats untouched'
 );
 
 insert into public.subscriptions (
