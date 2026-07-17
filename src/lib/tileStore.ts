@@ -195,12 +195,36 @@ export function tileFingerprint(data: Uint8Array): string {
   return `${data.length.toString(16)}-${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+export interface IndexedDbTileStoreOptions {
+  /**
+   * IndexedDB database name. Defaults to the shared crash-recovery database
+   * (`gimpshop-tile-checkpoints`). Pass a distinct name — e.g.
+   * `gimpshop-library-tiles` — for a second, independent tile store whose
+   * lifecycle is not tied to ephemeral recovery checkpoints.
+   */
+  databaseName?: string;
+}
+
 /**
  * IndexedDB-backed, content-addressed layer checkpoints. Only tiles whose byte
  * fingerprint changed are rewritten; this is the persistence seam for large
  * documents without serializing every raster after each stroke.
+ *
+ * The backing database name is configurable so the same primitive can host
+ * both ephemeral crash-recovery checkpoints and durable project snapshots
+ * without either one purging the other.
  */
 export class IndexedDbTileStore {
+  private readonly databaseName: string;
+
+  constructor(options: IndexedDbTileStoreOptions = {}) {
+    this.databaseName = options.databaseName ?? DATABASE_NAME;
+  }
+
+  private open(): Promise<IDBDatabase> {
+    return openTileDb(this.databaseName);
+  }
+
   /**
    * Atomically commits one complete document checkpoint. Resources omitted
    * from `resources` are stale and removed; resources present with omitted
@@ -221,7 +245,7 @@ export class IndexedDbTileStore {
       throw new Error('Every tile resource must belong to its document checkpoint.');
     }
 
-    const db = await openTileDb();
+    const db = await this.open();
     const previousRecord = await idbRequest<TileDocumentRecord | undefined>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(record.documentId),
     );
@@ -354,7 +378,7 @@ export class IndexedDbTileStore {
   }
 
   async loadDocument<Payload = unknown>(documentId: string): Promise<TileDocumentRecord<Payload> | null> {
-    const db = await openTileDb();
+    const db = await this.open();
     const value = await idbRequest<TileDocumentRecord<Payload> | undefined>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).get(documentId),
     );
@@ -363,7 +387,7 @@ export class IndexedDbTileStore {
   }
 
   async loadDocuments<Payload = unknown>(): Promise<Array<TileDocumentRecord<Payload>>> {
-    const db = await openTileDb();
+    const db = await this.open();
     const values = await idbRequest<Array<TileDocumentRecord<Payload>>>(
       db.transaction(DOCUMENT_STORE, 'readonly').objectStore(DOCUMENT_STORE).getAll(),
     );
@@ -411,7 +435,7 @@ export class IndexedDbTileStore {
       ? Object.keys(previous?.fingerprints ?? {}).filter((key) => !(key in fingerprints))
       : [];
     const manifest: LayerTileCheckpoint = { ...checkpoint, fingerprints };
-    const db = await openTileDb();
+    const db = await this.open();
 
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction([MANIFEST_STORE, TILE_STORE], 'readwrite');
@@ -468,7 +492,7 @@ export class IndexedDbTileStore {
       return null;
     }
 
-    const db = await openTileDb();
+    const db = await this.open();
     const transaction = db.transaction(TILE_STORE, 'readonly');
     const store = transaction.objectStore(TILE_STORE);
     const addresses = manifestAddresses;
@@ -514,7 +538,7 @@ export class IndexedDbTileStore {
   }
 
   async deleteDocument(documentId: string): Promise<void> {
-    const db = await openTileDb();
+    const db = await this.open();
     const manifests = await idbRequest<IDBValidKey[]>(db.transaction(MANIFEST_STORE, 'readonly').objectStore(MANIFEST_STORE).getAllKeys());
     const tileKeys = await idbRequest<IDBValidKey[]>(db.transaction(TILE_STORE, 'readonly').objectStore(TILE_STORE).getAllKeys());
     const matching = manifests.filter((key) => typeof key === 'string' && key.startsWith(documentId + ':')) as string[];
@@ -548,7 +572,7 @@ export class IndexedDbTileStore {
   }
 
   private async loadManifest(documentId: string, layerId: string): Promise<LayerTileCheckpoint | null> {
-    const db = await openTileDb();
+    const db = await this.open();
     const value = await idbRequest<LayerTileCheckpoint | undefined>(
       db.transaction(MANIFEST_STORE, 'readonly').objectStore(MANIFEST_STORE).get(manifestStorageKey(documentId, layerId)),
     );
@@ -595,9 +619,9 @@ async function loadManifests(
 
 const TILE_DB_OPEN_TIMEOUT_MS = 8000;
 
-function openTileDb(): Promise<IDBDatabase> {
+function openTileDb(databaseName: string = DATABASE_NAME): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    const request = indexedDB.open(databaseName, DATABASE_VERSION);
     let settled = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
 
