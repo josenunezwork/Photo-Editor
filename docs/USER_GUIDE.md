@@ -82,6 +82,30 @@ the relevant panel: Editable type and Handoff open Inspector, while Live stack o
 are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
 from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
+## Document Tabs
+
+The tab strip above the canvas keeps every open document one click away. Each tab shows the document title and a small
+dot that turns to the accent color when that document has unsaved changes. Click a tab to switch to it; the **+** control
+at the right end opens a fresh ready-to-edit 1600 × 1000 transparent document in its own tab.
+
+Up to eight documents can stay open at once. When you reach that limit the **+** control disables and explains that the
+document tab limit is reached — save and close a tab before opening another. Each tab keeps its own live session, so
+switching tabs preserves that document's pixels, layers, history (undo and redo), viewport, active layer, selection, and
+dirty state independently. Switching never serializes through PNG or `.gimpshop`, so source precision, hidden pixels, and
+the full undo timeline stay live from tab to tab.
+
+Close a tab with its **×** button or a middle-click on the tab. If the tab has unsaved changes, a dirty-dot close
+confirmation asks whether to close and discard those changes before anything is lost; clean tabs close immediately.
+Hovering a tab shows its live-session memory (for example, `12.3 MB live session`). Live sessions are bounded by a
+conservative safety budget — about 512 MiB per tab and 1 GiB across all open tabs — so a very heavy document may ask you
+to save and close another before it can open or switch.
+
+Live tab switching and the automatic crash-recovery snapshot are two different things. Switching between open tabs is
+lossless. The crash-recovery snapshot (see **Automatic session recovery** below) is a deliberately lossy safety net: on
+restart it can restore each dirty tab's visible **8-bit** raster data, masks, selection, and document metadata, but it
+does not restore undo history and may reduce float precision. Treat it as a backup for a crash, not as a substitute for
+Save Project.
+
 ## Command Center And Command Palette
 
 In Essentials, the top-bar launcher asks **What do you want to do?**. Click it or press `Cmd/Ctrl+K` to open the
@@ -531,6 +555,10 @@ File and edit:
 - Cmd+O: open.
 - Cmd+S: save project.
 - Shift+Cmd+E: export.
+- Cmd+X: cut pixels.
+- Cmd+C: copy composite.
+- Cmd+V: paste or place image.
+- Shift+Cmd+H: copy editor handoff pack.
 - Cmd+Z: undo.
 - Shift+Cmd+Z: redo.
 - Ctrl+Y: redo alternate.
@@ -555,7 +583,9 @@ View:
 - Cmd+1: actual size.
 - Cmd++: zoom in.
 - Cmd+-: zoom out.
+- Cmd+R: show or hide rulers.
 - Cmd+;: show or hide guides.
+- Cmd+': show or hide pixel grid.
 - Y: toggle the Before/After effects split.
 - Hold `\`: peek at the full Before-effects view; release to restore.
 - F: toggle zen (distraction-free) mode; Esc exits it.
@@ -573,6 +603,8 @@ Tools:
 - E: Eraser.
 - G: Gradient.
 - Shift+G: Bucket.
+- S: Clone.
+- Shift+L: Liquify.
 - T: Text.
 - I: Color picker.
 - Z: Zoom.
