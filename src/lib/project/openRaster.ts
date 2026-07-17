@@ -209,6 +209,11 @@ const ORA_TO_BLEND_MODE = new Map<string, BlendMode>([
   // Erase is the Porter-Duff destination-out operator: it keeps backdrop color and scales its alpha
   // by (1 - src.a). svg:dst-out is the exact SVG-compositing equivalent, so Erase round-trips faithfully.
   ['svg:dst-out', 'erase'],
+  // Merge / Split / Anti-erase have no faithful Porter-Duff equivalent in the OpenRaster 0.0.6 baseline:
+  // Merge's clamped src-over would collide with svg:src-over ('normal'), Split is a saturating alpha
+  // subtraction, and Anti-erase unions alpha while keeping backdrop color. Like the LCh / Luminance /
+  // Luma modes they are intentionally left out of the interchange maps and fall through to the existing
+  // exportCompositeOp 'blend-mode-fallback' path (exported as svg:src-over with a lossy warning).
 ]);
 
 const BLEND_MODE_TO_ORA = new Map<BlendMode, string>(

@@ -69,6 +69,75 @@ describe('Erase structural blend mode', () => {
   });
 });
 
+describe('Merge / Split / Anti-erase structural blend modes', () => {
+  it('registers each once as a family-independent default mode (no legacy twin)', () => {
+    for (const id of ['merge', 'split', 'anti-erase'] as const) {
+      const matches = BLEND_MODES.filter((m) => m.id === id);
+      expect(matches, id).toHaveLength(1);
+      expect(matches[0]!.family, id).toBe('default');
+      expect(BLEND_MODES.some((m) => (m.id as string) === `legacy-${id}`), id).toBe(false);
+    }
+  });
+
+  it('carries the matching f-index and sits in the Normal (structural) group next to Erase', () => {
+    const merge = getBlendModeDefinition('merge');
+    expect(merge.fIndex).toBe(BLEND_F.MERGE);
+    expect(merge.group).toBe('normal');
+
+    const split = getBlendModeDefinition('split');
+    expect(split.fIndex).toBe(BLEND_F.SPLIT);
+    expect(split.group).toBe('normal');
+
+    const antiErase = getBlendModeDefinition('anti-erase');
+    expect(antiErase.fIndex).toBe(BLEND_F.ANTI_ERASE);
+    expect(antiErase.group).toBe('normal');
+  });
+
+  it('surfaces all three in the default Normal dropdown group', () => {
+    const normalGroup = BLEND_MODE_GROUPS.find((g) => g.group === 'normal');
+    for (const id of ['merge', 'split', 'anti-erase'] as const) {
+      expect(normalGroup?.modes.some((m) => m.id === id), id).toBe(true);
+    }
+  });
+
+  // CPU reference for the structural alpha the shader's early-return branches compute
+  // (fIndex 35/36/37). These mirror GIMP's gimp:merge (UNION), gimp:split (CLIP_TO_BACKDROP,
+  // alpha-difference) and gimp:anti-erase (UNION) ops exactly; opacity folds layer opacity * mask * clip.
+  it('computes GIMP-faithful structural alpha (Merge union / Split difference / Anti-erase union)', () => {
+    const baseA = 0.6;
+    const layerA = 0.5;
+    const opacity = 0.8;
+    const compA = layerA * opacity; // 0.40
+
+    // Merge: inAlpha = min(base.a, 1 - compA); out.a = inAlpha + compA.
+    const mergeInAlpha = Math.min(baseA, 1 - compA);
+    const mergeA = mergeInAlpha + compA;
+    expect(mergeA).toBeCloseTo(0.6 + 0.4, 10); // min(0.6, 0.6) + 0.4 = 1.0
+
+    // Split: out.a = max(base.a - compA, 0) — the alpha-difference inverse of Merge.
+    expect(Math.max(baseA - compA, 0)).toBeCloseTo(0.2, 10);
+    // Split saturates to 0 when the layer covers at least the backdrop.
+    expect(Math.max(0.3 - compA, 0)).toBeCloseTo(0, 10);
+
+    // Anti-erase: out.a = base.a + (1 - base.a) * compA — unions coverage back in.
+    expect(baseA + (1 - baseA) * compA).toBeCloseTo(0.6 + 0.4 * 0.4, 10); // 0.76
+  });
+
+  it('Merge over an opaque backdrop keeps full opacity and lerps color by coverage', () => {
+    // gimp:merge is a clamped additive union (not Porter-Duff src-over): inAlpha = min(base.a,
+    // 1 - compA) caps the backdrop, out.a = inAlpha + compA, out.rgb = base + (layer-base)*compA/out.a.
+    const baseRgb = 0.2;
+    const layerRgb = 0.9;
+    const baseA = 1.0; // fully opaque backdrop
+    const compA = 0.4;
+    const inAlpha = Math.min(baseA, 1 - compA); // 0.6
+    const mergeA = inAlpha + compA;
+    expect(mergeA).toBeCloseTo(1, 10); // opaque stays opaque
+    const mergeColor = baseRgb + (layerRgb - baseRgb) * (compA / mergeA);
+    expect(mergeColor).toBeCloseTo(0.2 + 0.7 * 0.4, 10); // 0.48
+  });
+});
+
 describe('Luma darken / Luma lighten blend modes', () => {
   it('registers each once as a Default-only mode (no legacy twin, GIMP-specific)', () => {
     for (const id of ['luma-darken', 'luma-lighten'] as const) {

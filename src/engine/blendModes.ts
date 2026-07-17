@@ -49,6 +49,9 @@ export const BLEND_F = {
   ERASE: 32,
   LUMA_DARKEN: 33,
   LUMA_LIGHTEN: 34,
+  MERGE: 35,
+  SPLIT: 36,
+  ANTI_ERASE: 37,
 } as const;
 
 export interface BlendModeDefinition {
@@ -71,6 +74,13 @@ const defaultModes: ModeSeed[] = [
   // It is family-independent in GIMP, so it has no legacy twin; the shader intercepts fIndex ERASE
   // before any blend-space / composite mixing, making blendSpace/compositeAtop/clampBlend inert here.
   { id: 'erase', label: 'Erase', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.ERASE, clampBlend: false },
+  // Merge / Split / Anti-erase are GIMP's remaining structural (alpha-only, family-independent)
+  // modes. Like Erase, the shader intercepts their fIndex before any blend-space / composite mixing,
+  // so blendSpace / compositeAtop / clampBlend are inert and there is no legacy twin. They live in the
+  // Normal group next to Erase. Formulas follow GIMP's gimp:merge / gimp:split / gimp:anti-erase ops.
+  { id: 'merge', label: 'Merge', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.MERGE, clampBlend: false },
+  { id: 'split', label: 'Split', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.SPLIT, clampBlend: false },
+  { id: 'anti-erase', label: 'Anti-erase', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.ANTI_ERASE, clampBlend: false },
   { id: 'multiply', label: 'Multiply', group: 'darken', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.MULTIPLY, clampBlend: false },
   { id: 'color-burn', label: 'Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.BURN, clampBlend: false },
   { id: 'linear-burn', label: 'Linear Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.LINEAR_BURN, clampBlend: true },
