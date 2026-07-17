@@ -13,7 +13,11 @@ const CLOSE_WITHOUT_SAVING_LABEL = 'Close without saving';
 
 export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
-  const title = request?.title ?? '';
+  // Keep the last title through the exit animation: `request` nulls on resolve,
+  // but the dialog stays mounted until Radix's close animation finishes.
+  const lastTitleRef = useRef('');
+  if (request) lastTitleRef.current = request.title;
+  const title = request?.title ?? lastTitleRef.current;
 
   return (
     <Dialog
