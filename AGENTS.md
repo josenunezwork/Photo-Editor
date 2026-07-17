@@ -4,7 +4,10 @@ A browser-based, Photoshop-class photo editor whose **image-processing core fait
 ports GIMP / GEGL algorithms** (blend modes, tone/color ops, spatial filters, selections,
 color management). The image engine is 100% client-side and works offline. An
 optional hosted control plane may provide authentication, global admission, and
-billing, but it must never receive editor pixels or project files.
+billing, and otherwise remains identity/admission/billing-only — **except** for the
+explicit, per-project **opt-in Cloud backup** of Library projects described in the
+guardrails below (see `docs/adr/0002-hosted-project-backup.md`). Absent that opt-in,
+it must never receive editor pixels or project files.
 
 > This file is the **contract** for all implementation work. Read it fully before editing.
 > A companion file `GIMP_ALGORITHMS.md` (when present) is the authoritative math reference —
@@ -144,13 +147,22 @@ supabase test db      # from a running local Supabase stack
 ## Guardrails (do NOT)
 - Do NOT introduce a general application backend, Electron, or native deps. The
   narrowly scoped Supabase control plane is allowed only for identity,
-  admission leases, billing, audit, and runtime configuration.
-- Do NOT upload image pixels, documents, exports, undo history, or recovery data
-  to the hosted control plane. This includes the client-only Home & Library layer:
-  the `gimpshop-library` and `gimpshop-library-tiles` IndexedDB databases (project
-  metadata, thumbnails, and document snapshots), the recents side-table, and any
-  captured File System Access `FileSystemFileHandle`s stay on the user's device and
-  are never sent to the hosted control plane, which remains identity/admission-only.
+  admission leases, billing, audit, runtime configuration, and opt-in project backup.
+- Uploads are default-off and opt-in only, in two parts:
+  - **(a) Unconditional.** Standalone/static builds have **no upload path of any kind**.
+    In every build, nothing is uploaded without an explicit **per-project user opt-in**.
+    Analytics counters, the recents side-table, undo history, recovery data, and captured
+    File System Access `FileSystemFileHandle`s **never leave the device under any
+    circumstances** — they stay in the client-only `gimpshop-library` /
+    `gimpshop-library-tiles` IndexedDB databases and are never sent to the control plane.
+  - **(b) Opt-in exception (Cloud backup).** A signed-in **hosted** user may enable Cloud
+    backup **per project**. Doing so uploads that project's **metadata** (name, notes,
+    color tag, and per-document metadata including the ≤48 KB thumbnails) to the
+    owner-scoped `public.projects` Postgres table, and each **snapshot-source document**'s
+    `.gimpshop` archive (≤50 MiB per object) to the **private** `project-files` Supabase
+    Storage bucket, both under owner-scoped RLS. Handle-source (on-disk) files are never
+    uploaded. Cloud deletion is real deletion (row + objects) and account deletion cascades.
+    Full design: `docs/adr/0002-hosted-project-backup.md`.
 - Do NOT expose Supabase secret/service-role keys or Stripe secrets through
   `VITE_*`, browser code, logs, or committed files. Billing state is webhook
   authoritative; browser redirects never grant entitlement.
