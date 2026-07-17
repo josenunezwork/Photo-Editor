@@ -358,7 +358,11 @@ function parseExportWorkspacePreset(value: unknown): ExportWorkspacePreset | nul
   }
 
   const record = value as Record<string, unknown>;
-  const format = record.format === 'jpeg' || record.format === 'webp' ? record.format : record.format === 'png' ? 'png' : null;
+  const format = record.format === 'jpeg' || record.format === 'webp' || record.format === 'avif'
+    ? record.format
+    : record.format === 'png'
+      ? 'png'
+      : null;
   const background = record.background === 'white' || record.background === 'black'
     ? record.background
     : record.background === 'transparent'
