@@ -47,6 +47,8 @@ export const BLEND_F = {
   LCH_COLOR: 30,
   LCH_LIGHTNESS: 31,
   ERASE: 32,
+  LUMA_DARKEN: 33,
+  LUMA_LIGHTEN: 34,
 } as const;
 
 export interface BlendModeDefinition {
@@ -73,10 +75,12 @@ const defaultModes: ModeSeed[] = [
   { id: 'color-burn', label: 'Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.BURN, clampBlend: false },
   { id: 'linear-burn', label: 'Linear Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.LINEAR_BURN, clampBlend: true },
   { id: 'darken', label: 'Darken', group: 'darken', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.DARKEN, clampBlend: false },
+  { id: 'luma-darken', label: 'Luma Darken', group: 'darken', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.LUMA_DARKEN, clampBlend: false },
   { id: 'screen', label: 'Screen', group: 'lighten', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.SCREEN, clampBlend: false },
   { id: 'color-dodge', label: 'Dodge', group: 'lighten', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.DODGE, clampBlend: false },
   { id: 'addition', label: 'Addition', group: 'lighten', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.ADDITION, clampBlend: true },
   { id: 'lighten', label: 'Lighten', group: 'lighten', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.LIGHTEN, clampBlend: false },
+  { id: 'luma-lighten', label: 'Luma Lighten', group: 'lighten', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.LUMA_LIGHTEN, clampBlend: false },
   { id: 'overlay', label: 'Overlay', group: 'contrast', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.OVERLAY, clampBlend: false },
   { id: 'soft-light', label: 'Soft Light', group: 'contrast', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.SOFT_LIGHT, clampBlend: false },
   { id: 'hard-light', label: 'Hard Light', group: 'contrast', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.HARD_LIGHT, clampBlend: false },

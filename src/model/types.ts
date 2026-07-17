@@ -8,6 +8,8 @@ export type BlendMode =
   | 'overlay'
   | 'darken'
   | 'lighten'
+  | 'luma-darken'
+  | 'luma-lighten'
   | 'color-dodge'
   | 'color-burn'
   | 'hard-light'
