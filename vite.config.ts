@@ -1,9 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
-import { deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
+import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -72,6 +72,29 @@ function hostedArtifactBoundary() {
       const swPath = resolve(dist, 'sw.js');
       const source = readFileSync(swPath, 'utf8');
       writeFileSync(swPath, rewriteServiceWorkerVersion(source, deriveCacheVersion(buildSha)), 'utf8');
+
+      // Emit the install-time precache list. The worker warms these into
+      // Cache Storage on install so a client that goes offline after a deploy
+      // still resolves the brand-new hashed chunks referenced by index.html.
+      // Sourcemaps are 'hidden' (never fetched at runtime), so precaching them
+      // would only bloat the install — list every asset except the .map files.
+      const assetsDir = resolve(dist, 'assets');
+      let assetPaths: string[] = [];
+      try {
+        assetPaths = (readdirSync(assetsDir, { recursive: true, encoding: 'utf8' }) as string[])
+          .map((entry) => `assets/${entry.split(sep).join('/')}`)
+          .filter((entry) => !entry.endsWith('.map'))
+          // readdirSync(recursive) yields directory entries too; keep only
+          // files (those with a real extension, i.e. a dot in the basename).
+          .filter((entry) => entry.slice(entry.lastIndexOf('/') + 1).includes('.'));
+      } catch {
+        assetPaths = [];
+      }
+      writeFileSync(
+        resolve(dist, 'precache-manifest.json'),
+        buildPrecacheManifest(assetPaths),
+        'utf8',
+      );
     },
   };
 }

@@ -45,3 +45,31 @@ export function deriveCacheVersion(buildSha: string, seed: number = Date.now()):
   // change per build so the worker bytes change.
   return `gimpshop-dev-${seed.toString(36)}`;
 }
+
+/**
+ * Build the JSON content of dist/precache-manifest.json — the list of URLs the
+ * service worker's install handler warms into Cache Storage so a client that
+ * goes offline (or lazy-import()s a route chunk) after a deploy still resolves
+ * every hashed asset instead of 503-ing.
+ *
+ * Always includes the two shell entries `./` (the scope-root navigation key)
+ * and `./index.html`; appends every emitted asset as a scope-relative `./…`
+ * URL. Inputs are normalised (leading `./` or `/` stripped), de-duplicated, and
+ * the asset tail is sorted so the output is deterministic and diff-friendly.
+ * The shell entries are kept first regardless of sort order.
+ *
+ * Kept pure (no fs/git) so it is trivially unit-testable; the caller supplies
+ * the emitted-asset paths.
+ */
+export function buildPrecacheManifest(assetPaths: readonly string[]): string {
+  const assets = new Set<string>();
+  for (const raw of assetPaths) {
+    const normalized = raw.replace(/^\.?\/+/, '');
+    // The shell entries are added explicitly below; skip any stray copies so
+    // they are never duplicated or double-sorted into the asset tail.
+    if (!normalized || normalized === 'index.html') continue;
+    assets.add(`./${normalized}`);
+  }
+  const list = ['./', './index.html', ...[...assets].sort()];
+  return `${JSON.stringify(list, null, 2)}\n`;
+}

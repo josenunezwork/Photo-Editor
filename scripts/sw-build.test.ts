@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { deriveCacheVersion, rewriteServiceWorkerVersion } from './sw-build';
+import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './sw-build';
 
 const SAMPLE = [
   '/* header comment */',
@@ -71,5 +71,50 @@ describe('deriveCacheVersion', () => {
 
   it('produces different fallback tokens for different build seeds', () => {
     expect(deriveCacheVersion('dev', 1)).not.toEqual(deriveCacheVersion('dev', 2));
+  });
+});
+
+describe('buildPrecacheManifest', () => {
+  it('always leads with the shell entries and appends the assets', () => {
+    const json = buildPrecacheManifest(['assets/index-abc.js', 'assets/index-xyz.css']);
+    const list = JSON.parse(json) as string[];
+    expect(list[0]).toBe('./');
+    expect(list[1]).toBe('./index.html');
+    expect(list).toContain('./assets/index-abc.js');
+    expect(list).toContain('./assets/index-xyz.css');
+  });
+
+  it('emits deterministic, sorted asset order regardless of input order', () => {
+    const a = buildPrecacheManifest(['assets/b.js', 'assets/a.js', 'assets/c.js']);
+    const b = buildPrecacheManifest(['assets/c.js', 'assets/a.js', 'assets/b.js']);
+    expect(a).toEqual(b);
+    const list = JSON.parse(a) as string[];
+    expect(list.slice(2)).toEqual(['./assets/a.js', './assets/b.js', './assets/c.js']);
+  });
+
+  it('normalises leading ./ and / and de-duplicates entries', () => {
+    const list = JSON.parse(
+      buildPrecacheManifest(['./assets/x.js', '/assets/x.js', 'assets/x.js']),
+    ) as string[];
+    expect(list.filter((u) => u === './assets/x.js')).toHaveLength(1);
+  });
+
+  it('never double-lists the shell even if passed in explicitly', () => {
+    const list = JSON.parse(
+      buildPrecacheManifest(['index.html', './index.html', '', 'assets/y.js']),
+    ) as string[];
+    expect(list.filter((u) => u === './index.html')).toHaveLength(1);
+    expect(list.filter((u) => u === './')).toHaveLength(1);
+    expect(list).toContain('./assets/y.js');
+  });
+
+  it('produces valid JSON ending in a trailing newline', () => {
+    const json = buildPrecacheManifest(['assets/z.js']);
+    expect(json.endsWith('\n')).toBe(true);
+    expect(() => JSON.parse(json)).not.toThrow();
+  });
+
+  it('handles an empty asset list (shell only)', () => {
+    expect(JSON.parse(buildPrecacheManifest([]))).toEqual(['./', './index.html']);
   });
 });

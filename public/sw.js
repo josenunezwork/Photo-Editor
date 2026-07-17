@@ -1,9 +1,12 @@
 /*
  * GIMPshop Web service worker.
  *
- * Strategy: stale-while-revalidate for same-origin GET requests. The first
- * visit warms the cache; subsequent visits serve instantly from cache and
- * refresh in the background, so the editor keeps working fully offline.
+ * Strategy: install-time precache + stale-while-revalidate for same-origin GET
+ * requests. On install the worker warms Cache Storage from the build's emitted
+ * ./precache-manifest.json (shell + every hashed asset) so a client that goes
+ * offline right after a deploy still resolves the new chunks. Subsequent visits
+ * serve instantly from cache and refresh in the background, so the editor keeps
+ * working fully offline.
  *
  * The cache name is versioned. The literal below is a placeholder: at build
  * time vite.config.ts rewrites it in the emitted dist/sw.js to a build-derived
@@ -16,8 +19,35 @@
 const CACHE_VERSION = 'gimpshop-dev';
 
 self.addEventListener('install', (event) => {
-  // Activate this worker as soon as it finishes installing.
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(
+    (async () => {
+      // Warm the cache with the exact assets this build shipped so a client
+      // that goes offline (or lazy-import()s a route chunk) right after a
+      // deploy still resolves the new hashed files instead of 503-ing. The
+      // manifest is emitted into dist by vite.config.ts's closeBundle. The
+      // dev-served raw sw.js has no manifest, so the whole warm-up is guarded:
+      // a missing/invalid manifest must not block installation.
+      try {
+        const res = await fetch('./precache-manifest.json', { cache: 'reload' });
+        if (res && res.ok) {
+          const urls = await res.json();
+          if (Array.isArray(urls)) {
+            const cache = await caches.open(CACHE_VERSION);
+            // Add each URL independently so one 404 or network blip does not
+            // abort the whole precache (cache.addAll is all-or-nothing).
+            await Promise.allSettled(
+              urls.map((url) => cache.add(new Request(url, { cache: 'reload' }))),
+            );
+          }
+        }
+      } catch {
+        // No manifest (dev) or a transient failure — install anyway; the fetch
+        // handler fills the cache lazily on first use.
+      }
+      // Activate this worker as soon as it finishes installing.
+      await self.skipWaiting();
+    })(),
+  );
 });
 
 self.addEventListener('activate', (event) => {
@@ -55,6 +85,13 @@ self.addEventListener('fetch', (event) => {
           // Cache successful, non-opaque, basic responses for offline reuse.
           if (response && response.status === 200 && response.type === 'basic') {
             cache.put(request, response.clone());
+            // Also index navigations under the scope-root key `./` so the
+            // offline navigation fallback below (cache.match('./')) resolves.
+            // Real navigations are keyed by the directory URL (`<scope>/`),
+            // not `./index.html`, so without this the fallback never fires.
+            if (request.mode === 'navigate') {
+              cache.put('./', response.clone());
+            }
           }
           return response;
         })
@@ -69,7 +106,9 @@ self.addEventListener('fetch', (event) => {
       const response = await network;
       if (response) return response;
       if (request.mode === 'navigate') {
-        const shell = await cache.match('./index.html');
+        // Prefer the scope-root key (how navigations are actually cached),
+        // then fall back to the precached './index.html' entry.
+        const shell = (await cache.match('./')) || (await cache.match('./index.html'));
         if (shell) return shell;
       }
       return new Response('Offline', { status: 503, statusText: 'Offline' });
