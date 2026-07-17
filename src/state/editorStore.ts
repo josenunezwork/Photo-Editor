@@ -1519,6 +1519,20 @@ interface DocumentMutationOptions {
   readonly consumesFreshCanvas?: boolean;
 }
 
+/**
+ * Transient signal that the last edit was too large for the undo memory budget. The edit is still
+ * applied and remains undoable (history keeps the newest entry rather than silently dropping it), but
+ * every earlier undo step had to be cleared to make room. The UI consumes this to surface a one-time
+ * toast and then clears it via {@link EditorState.dismissHistoryMemoryWarning}.
+ */
+export interface HistoryMemoryWarning {
+  id: number;
+  message: string;
+}
+
+export const HISTORY_MEMORY_WARNING_MESSAGE =
+  'This edit is too large to keep earlier undo history — only this step can be undone.';
+
 interface EditorState {
   activeTool: ToolId;
   appearance: AppearanceState;
@@ -1552,6 +1566,7 @@ interface EditorState {
   activeLayerId: string | null;
   cursor: CursorPosition | null;
   history: HistoryState;
+  historyMemoryWarning: HistoryMemoryWarning | null;
   layerThumbnails: Record<string, LayerThumbnail>;
   pendingInitialFit: boolean;
   opacityDraft: OpacityDraft | null;
@@ -1670,6 +1685,7 @@ interface EditorState {
   redo: () => void;
   jumpToHistory: (entryIndex: number) => void;
   clearHistory: () => void;
+  dismissHistoryMemoryWarning: () => void;
   addLayer: (options?: NewLayerOptions) => void;
   addGroup: (options?: NewGroupOptions) => void;
   duplicateActiveLayer: (options?: DuplicateLayerOptions) => void;
@@ -1807,22 +1823,38 @@ export const useEditorStore = create<EditorState>((set, get) => {
     };
   };
 
+  // Turns history.ts's pure trim signal into a store-level warning. history.ts never touches UI; the
+  // store records a one-time warning that CanvasView renders as a toast (see dismissHistoryMemoryWarning).
+  let nextHistoryWarningId = 0;
+  const buildHistoryTrimSignalHandler = (
+    warningRef: { warning: HistoryMemoryWarning | null },
+  ): (() => void) => {
+    return () => {
+      nextHistoryWarningId += 1;
+      warningRef.warning = { id: nextHistoryWarningId, message: HISTORY_MEMORY_WARNING_MESSAGE };
+    };
+  };
+
   const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
     const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
     contextualCommand.do();
+    const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
     set((state) => ({
-      history: pushCommand(state.history, contextualCommand),
+      history: pushCommand(state.history, contextualCommand, buildHistoryTrimSignalHandler(warningRef)),
+      historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
       dirty: state.document !== null,
     }));
   };
 
   const pushCompletedCommand = (command: Command, options?: DocumentMutationOptions) => {
     const contextual = commandWithFreshCanvasLifecycle(command, options);
+    const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
 
     set((state) => ({
       document: state.document ? bumpRevision(state.document) : state.document,
       documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
-      history: pushCommand(state.history, contextual.command),
+      history: pushCommand(state.history, contextual.command, buildHistoryTrimSignalHandler(warningRef)),
+      historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
       pendingInitialFit: false,
       dirty: state.document !== null,
     }));
@@ -1976,6 +2008,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     activeLayerId: null,
     cursor: null,
     history: createHistoryState(),
+    historyMemoryWarning: null,
     layerThumbnails: {},
     pendingInitialFit: false,
     opacityDraft: null,
@@ -2454,6 +2487,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           activeLayerId: document?.activeLayerId ?? null,
           cursor: null,
           history: createHistoryState(),
+          historyMemoryWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
@@ -2541,6 +2575,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           activeLayerId: document.activeLayerId,
           cursor: null,
           history: createHistoryState(),
+          historyMemoryWarning: null,
           layerThumbnails: {},
           opacityDraft: null,
           effectDraft: null,
@@ -2884,6 +2919,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
     clearHistory: () => {
       set((state) => ({ history: clearHistoryState(state.history) }));
+    },
+    dismissHistoryMemoryWarning: () => {
+      set((state) => (state.historyMemoryWarning ? { historyMemoryWarning: null } : {}));
     },
     addLayer: (options = {}) => {
       const before = get().document;

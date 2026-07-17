@@ -118,6 +118,24 @@ export interface HistoryState {
   estimatedMemoryBytes: number;
 }
 
+/**
+ * Pure signal describing memory pressure a {@link pushCommand} could not resolve without touching the
+ * just-pushed entry. The store layer turns this into a user-facing toast; history.ts stays UI-free.
+ */
+export interface HistoryTrimSignal {
+  /**
+   * True when the newest command's own footprint exceeds the memory cap, so trimming stopped at the
+   * single newest entry and the retained stack is (temporarily) over budget. GIMP-style: we keep the
+   * most-recent edit undoable rather than silently dropping the pixels' only undo record.
+   */
+  keptOversizedEntry: boolean;
+}
+
+interface HistoryTrimResult {
+  commands: Command[];
+  keptOversizedEntry: boolean;
+}
+
 export interface HistoryTimelineEntry {
   command: Command | null;
   index: number;
@@ -168,7 +186,11 @@ export function createHistoryState(maxDepth = 120, maxMemoryBytes = DEFAULT_MAX_
   };
 }
 
-export function pushCommand(history: HistoryState, command: Command): HistoryState {
+export function pushCommand(
+  history: HistoryState,
+  command: Command,
+  onTrimSignal?: (signal: HistoryTrimSignal) => void,
+): HistoryState {
   const coalescing =
     command.coalesceKey && history.undoStack[history.undoStack.length - 1]?.coalesceKey === command.coalesceKey;
 
@@ -180,7 +202,15 @@ export function pushCommand(history: HistoryState, command: Command): HistorySta
   const mergedUndoStack = coalescing
     ? [...history.undoStack.slice(0, -1), command]
     : [...history.undoStack, command];
-  const undoStack = trimUndoStack(mergedUndoStack, history.maxDepth, history.maxMemoryBytes);
+  const { commands: undoStack, keptOversizedEntry } = trimUndoStack(
+    mergedUndoStack,
+    history.maxDepth,
+    history.maxMemoryBytes,
+  );
+
+  if (keptOversizedEntry) {
+    onTrimSignal?.({ keptOversizedEntry });
+  }
 
   // a divergent edit discards the redo branch permanently
   disposeCommands(history.redoStack);
@@ -221,7 +251,11 @@ export function redoCommand(history: HistoryState): { history: HistoryState; com
     return { history, command };
   }
 
-  const undoStack = trimUndoStack([...history.undoStack, command], history.maxDepth, history.maxMemoryBytes);
+  const { commands: undoStack } = trimUndoStack(
+    [...history.undoStack, command],
+    history.maxDepth,
+    history.maxMemoryBytes,
+  );
   const redoStack = history.redoStack.slice(0, -1);
 
   return {
@@ -504,7 +538,7 @@ function labelHasAny(label: string, terms: readonly string[]): boolean {
   return terms.some((term) => label.includes(term));
 }
 
-function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: number): Command[] {
+function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: number): HistoryTrimResult {
   let trimmed = commands;
 
   if (trimmed.length > maxDepth) {
@@ -515,14 +549,18 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
 
   let memory = estimateStackMemory(trimmed);
 
-  while (trimmed.length > 0 && memory > maxMemoryBytes) {
+  // Evict oldest entries for memory pressure, but never the most-recent command: the edit has already
+  // been applied (do() runs before pushCommand), so dropping the newest entry would leave the user's
+  // pixels changed with no way to undo. GIMP keeps at least one entry; we let the budget temporarily
+  // exceed for a single oversized edit and signal the store so it can warn instead of silently evicting.
+  while (trimmed.length > 1 && memory > maxMemoryBytes) {
     const dropped = trimmed[0];
     trimmed = trimmed.slice(1);
     memory -= dropped?.memoryBytes ?? 0;
     dropped?.dispose?.();
   }
 
-  return trimmed;
+  return { commands: trimmed, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
 }
 
 function estimateStackMemory(commands: Command[]): number {
