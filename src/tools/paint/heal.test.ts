@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildHoleMaskFromCoverage, healRegion } from './heal';
+
+describe('buildHoleMaskFromCoverage', () => {
+  it('marks covered pixels inside the rect as holes', () => {
+    // 4-wide stroke buffer; coverage present on a 2x2 block at (1,1).
+    const strokeWidth = 4;
+    const coverage = new Float32Array(4 * 4);
+    coverage[1 * 4 + 1] = 0.4;
+    coverage[1 * 4 + 2] = 1;
+    coverage[2 * 4 + 1] = 0.9;
+    coverage[2 * 4 + 2] = 0;
+
+    const mask = buildHoleMaskFromCoverage(coverage, strokeWidth, { x: 1, y: 1, w: 2, h: 2 });
+
+    expect(Array.from(mask)).toEqual([
+      1, 1,
+      1, 0,
+    ]);
+  });
+
+  it('honours the coverage threshold', () => {
+    const coverage = new Float32Array([0.1, 0.6, 0.3, 0.8]);
+    const mask = buildHoleMaskFromCoverage(coverage, 2, { x: 0, y: 0, w: 2, h: 2 }, 0.5);
+    expect(Array.from(mask)).toEqual([0, 1, 0, 1]);
+  });
+
+  it('treats pixels outside the stroke buffer as empty', () => {
+    const coverage = new Float32Array([1, 1, 1, 1]);
+    // Rect extends one column past the 2-wide buffer.
+    const mask = buildHoleMaskFromCoverage(coverage, 2, { x: 1, y: 0, w: 2, h: 2 });
+    expect(Array.from(mask)).toEqual([
+      1, 0,
+      1, 0,
+    ]);
+  });
+});
+
+/** Build an RGBA buffer from a per-pixel grey value (alpha forced opaque). */
+function grey(width: number, height: number, valueAt: (x: number, y: number) => number): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const v = valueAt(x, y);
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 255;
+    }
+  }
+  return data;
+}
+
+/** Center hole mask: every non-border pixel is a hole. */
+function borderBoundaryMask(width: number, height: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      mask[y * width + x] = 1;
+    }
+  }
+  return mask;
+}
+
+describe('healRegion', () => {
+  it('blends the hole tone to the destination when boundary correction is constant', () => {
+    // Source is flat 100, destination is flat 160 → constant +60 correction.
+    const w = 7;
+    const h = 7;
+    const source = grey(w, h, () => 100);
+    const destination = grey(w, h, () => 160);
+    const mask = borderBoundaryMask(w, h);
+
+    const out = healRegion(source, destination, mask, w, h);
+
+    // Every hole pixel should reach the destination tone; the membrane of a
+    // constant boundary is exactly that constant.
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        expect(out[(y * w + x) * 4]).toBe(160);
+      }
+    }
+  });
+
+  it('keeps source gradients while matching the destination tone at the seam', () => {
+    // Source carries a horizontal gradient (texture); destination is the same
+    // gradient shifted up by 40 everywhere → dest − source is constant, so the
+    // healed hole should reproduce the destination exactly (texture preserved,
+    // tone matched).
+    const w = 9;
+    const h = 9;
+    const source = grey(w, h, (x) => 40 + x * 10);
+    const destination = grey(w, h, (x) => 80 + x * 10);
+    const mask = borderBoundaryMask(w, h);
+
+    const out = healRegion(source, destination, mask, w, h);
+
+    for (let y = 1; y < h - 1; y += 1) {
+      for (let x = 1; x < w - 1; x += 1) {
+        const healed = out[(y * w + x) * 4];
+        // Healed keeps the source's horizontal texture plus the +40 tone shift.
+        expect(healed).toBe(80 + x * 10);
+      }
+    }
+
+    // Source gradient (10 per column) survives inside the hole.
+    for (let y = 1; y < h - 1; y += 1) {
+      const left = out[(y * w + 2) * 4];
+      const right = out[(y * w + 3) * 4];
+      expect(right - left).toBe(10);
+    }
+  });
+
+  it('leaves non-hole pixels and all alpha untouched', () => {
+    const w = 5;
+    const h = 5;
+    const source = grey(w, h, () => 30);
+    source[3] = 111; // tweak alpha of a hole pixel to confirm it is preserved.
+    const destination = grey(w, h, () => 200);
+    const mask = borderBoundaryMask(w, h);
+
+    const out = healRegion(source, destination, mask, w, h);
+
+    // Corner (non-hole) pixel is copied verbatim from the source.
+    expect(out[0]).toBe(30);
+    // Alpha of the first (hole-row) pixel preserved from source.
+    expect(out[3]).toBe(111);
+    // All alphas stay opaque/unchanged.
+    for (let i = 3; i < out.length; i += 4) {
+      expect(out[i]).toBe(source[i]);
+    }
+  });
+
+  it('produces the same constant-tone result through the downscale cap path', () => {
+    const w = 40;
+    const h = 40;
+    const source = grey(w, h, () => 90);
+    const destination = grey(w, h, () => 150);
+    const mask = borderBoundaryMask(w, h);
+
+    const out = healRegion(source, destination, mask, w, h, { cap: 12 });
+
+    // Constant membrane survives downscale + bilinear upsample within rounding.
+    for (let y = 2; y < h - 2; y += 1) {
+      for (let x = 2; x < w - 2; x += 1) {
+        expect(Math.abs(out[(y * w + x) * 4] - 150)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

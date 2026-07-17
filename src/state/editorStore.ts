@@ -146,6 +146,7 @@ export type ToolId =
   | 'bucket'
   | 'gradient'
   | 'clone'
+  | 'heal'
   | 'liquify'
   | 'text'
   | 'picker'
