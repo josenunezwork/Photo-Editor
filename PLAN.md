@@ -4709,7 +4709,7 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   tests**, SQL parser/semantic smoke, **98 pgTAP assertions**, the real 20-client capacity race,
   documentation/readiness validation, and browser checks of the offline editor plus hosted sign-in/configuration states.
 
-## IMP1 — Autonomous breadth-improvement round  🔵
+## IMP1 — Autonomous breadth-improvement round  ✅
 
 - **Audit sweep (2026-07-16):** a 10-dimension parallel audit (deferred backlog, lib correctness, engine fidelity,
   state/history, a11y, perf, test gaps, docs drift, hosted code, UX polish, dead code) was launched; the
@@ -4735,10 +4735,77 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   the ping-pong FBO framework, staying premultiplied across every level (premult on first downsample,
   un-premult on final upsample) so alpha edges keep no dark fringe. σ ≤ 40 takes the unchanged direct path
   (bit-stable); gaussian-blur Size X/Y UI max raised 40 → 300. Pure level/dimension math is unit-tested
-  (`gaussianPyramid.test.ts`, incl. anisotropic + extent caps); GLSL downsample/upsample passes need in-browser
-  exercise (see verify note).
-- Remaining for this round: findings from the re-run audit dimensions
-  (implement → full verify → adversarial review).
+  (`gaussianPyramid.test.ts`, incl. anisotropic + extent caps); GLSL downsample/upsample passes verified
+  in-browser (σ150 isotropic, σ250/0 anisotropic — no blockiness, no alpha fringes, clean console).
+- The audit-dimension re-run became the IMP2 discovery sweep below; both known-open items landed here, so
+  this round is complete.
+
+## IMP2 — Massively parallel breadth round (2026-07-16)  ✅
+
+Orchestration: a 12-dimension parallel discovery workflow (engine fidelity, filters/tools parity, perf, UX,
+a11y, code health, test gaps, docs drift, robustness, interchange, state/history — 60 raw candidates) fed a
+synthesis judge that deduped, vetted against source, and partitioned 18 winners into 12 file-disjoint buckets;
+18 implementation agents then ran in parallel worktree lanes (serial within a lane), one commit per item.
+All 12 branches merged into main with zero conflicts; typecheck + full suite gated every merge.
+
+- **Selective Color adjustment** ✅ — Photoshop-style per-hue-range CMYK balance (`selective-color`, Color):
+  four length-9 delta arrays (Reds…Blacks) + Relative/Absolute method; HSL range-membership partition of unity
+  in the fragment shader (saturation-weighted hue sextants + desaturation-weighted tonal split); alpha
+  untouched. `SELECTIVE_COLOR_RANGES` labels make ArraySliderControl render named ranges. Verified in-browser
+  (Reds→Cyan shifts only reds; transparency preserved).
+- **Lens Distortion filter** ✅ — GIMP `gegl:lens-distortion` subset (`lens-distortion`, Distort): aspect-corrected
+  radial polynomial r′ = r(1 + main·r² + edge·r⁴), zoom as guarded pre-sample scale, transparent abyss matching
+  twirl/pinch. Verified in-browser (barrel bulge at main=0.8, clean console).
+- **Layer-thumbnail preview throttle** ✅ — effect-param/opacity drags now stamp transient negative render
+  revisions (`withTransientRevision`) while a draft is active; the CanvasView thumbnail effect keys off
+  `document.id + revision` and skips transient revisions, eliminating per-frame sync GPU readbacks during the
+  app's most common interaction. Commit restores a positive monotonic revision (4 new store tests).
+- **Dirty-rect brush pipeline** ✅ — stroke coverage encode/upload/composite now scoped to `stroke.bounds`:
+  bounded `coverageToTextureBytesRegion`, persistent per-stroke coverage texture updated via `texSubImage2D`,
+  scissored restore/composite. Full-canvas path kept as degenerate-bounds fallback (8 new brush tests).
+- **Healing Brush tool** ✅ — new `heal` ToolId (J): clone's source-capture/aligned/sample-merged plumbing +
+  per-dab hole-mask Poisson blend via `solveLaplaceFill`, so texture comes from the source while tone blends
+  into the destination seam. Toolbar Bandage icon, options, keymap/hints/status, Essentials More-tools
+  (7 new heal tests).
+- **Paste/drop error surfacing** ✅ — canvas paste failures now toast instead of dying as unhandled rejections;
+  unsupported file drops explain the supported types.
+- **Draft-input undo batching** ✅ — Properties text-content textarea and offset/rotation/effect-opacity number
+  inputs commit on blur/Enter via shared `draftInput.ts` helpers (one undo entry per edit, Escape reverts;
+  10 new tests).
+- **Effect/style stack keyboard reorder** ✅ — Move Up/Down icon buttons on every effect and layer-style row
+  (boundary-disabled, LayersPanel pattern) driving existing reorder actions (6 new tests). Visible in-browser.
+- **AVIF export** ✅ — `avif` ExportFormat with cached `isAvifExportSupported()` blob-type probe (canvases
+  silently fall back to PNG for unsupported MIMEs); Export for Web lists AVIF only when encodable. Probe
+  fallback confirmed in-browser (correctly hides AVIF where unsupported); 9 new encode/summary tests.
+- **Shared saveTextFile** ✅ — MenuBar/AutomationPanel sync-revoke download helpers replaced by a shared
+  `encode.ts` helper over `downloadBlob` (deferred revoke — Safari truncation fix; 2 new tests).
+- **Light-theme muted-text AA fix** ✅ — `--text-muted` light value #83868e → #63666e; measured 5.50:1 against
+  `--bg-panel-raised` in-browser (was ~2.6–3.6:1, below AA).
+- **Document tab strip keyboard contract** ✅ — roving tabIndex + ArrowLeft/Right/Home/End automatic activation,
+  Delete/Backspace close (5 new tests). Verified live (arrow activation + tabIndex swap).
+- **Navigator minimap keyboard pan** ✅ — focusable minimap with arrow nudge / Shift large-step / Home recenter,
+  aria-label from `navigatorViewSummary`, visible focus ring (8 new tests).
+- **Cyclic parentId hang guard** ✅ — `normalizeLayerParentage` (seen-Set ancestor walk mirroring
+  `buildExportHierarchy`) runs beside `normalizeLayerClipping` for all importers; `getLayerDepth`/
+  `flattenLayerTreeTopDown` bounded defense-in-depth. A hostile `.gimpshop` self-parent/mutual-cycle no longer
+  freezes the tab (10 new tests).
+- **Lazy hosted Supabase SDK** ✅ — dynamic-import seam (`HostedAccessGateImpl`) + `hosted-vendor` manualChunk;
+  offline builds no longer ship the SDK in entry chunks (verified: `GoTrueClient` only in hosted-vendor; main
+  chunk retains only env-var name strings). `hosted:check` passes (19 artifacts).
+- **USER_GUIDE drift fixes** ✅ — new Document Tabs section (8-tab cap, independent state, dirty-dot confirm,
+  middle-click close, 8-bit recovery caveat) + four missing shortcut rows (Clone S, Liquify Shift+L, Cmd+R
+  rulers, Cmd+' pixel grid), table cross-checked against keymap HELP_SECTIONS.
+- **Op-preset malformed-data tests** ✅ — 25 cases: localStorage junk tolerance, round-trip equality, seed
+  preservation vs deterministic injection, opacity clamping, button-meta branches.
+- **IndexedDB open stall protection** ✅ — `onblocked` + 5–10s timeout race on `openTileDb`/`openDb` so a
+  version-upgrade blocked by an old tab can no longer wedge the recovery mutation queue; late success closes
+  the stray db (3 new fake-idb tests).
+
+Verification: every lane green in isolation; after each of 12 serial merges `tsc --noEmit` + full Vitest re-run
+green; final **176 files / 2,226 tests** (2,113 baseline → +113), production build clean, hosted readiness
+passes, and in-browser QA covered both new shaders, Erase, pyramid Gaussian (incl. anisotropic), effect-reorder
+buttons, tab-strip keyboard nav, AVIF capability gating, and the light-theme contrast token — zero console
+errors throughout.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
