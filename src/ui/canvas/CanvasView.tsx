@@ -74,7 +74,17 @@ import {
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
-import { listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } from '@/lib/fsAccess';
+import {
+  ensureReadPermission,
+  getHandleFromDataTransferItem,
+  listOpenableFilesInDirectory,
+  pickDirectory,
+  pickOpenFile,
+  supportsDirectoryPicker,
+  supportsFileSystemAccess,
+} from '@/lib/fsAccess';
+import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
+import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -86,6 +96,7 @@ import {
 } from '@/lib/emptyCanvas';
 import { HomeDashboard } from '@/ui/home/HomeDashboard';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
@@ -451,10 +462,6 @@ function isOpenableFileName(name: string): boolean {
     || lower.endsWith('.jpeg')
     || lower.endsWith('.webp')
   );
-}
-
-function firstOpenableFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find(isOpenableFile) ?? null;
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
@@ -1264,6 +1271,13 @@ export function CanvasView() {
   const restoreComparisonDividerFocusRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const filePickerModeRef = useRef<FilePickerMode>('open');
+  // File System Access handles captured during a picker/drop, keyed by file name.
+  // Read (and consumed) by captureRecentAsset when the matching open/save records a
+  // recent entry, so the Home recents card can reopen the file losslessly later.
+  const pendingHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
+  // Stable indirection so the open/save callbacks (defined above snapshotComposite)
+  // can trigger recents-card capture without pulling it into their dependency arrays.
+  const captureRecentAssetRef = useRef<(name: string, kind: RecentFileKind) => void>(() => {});
   const compositorRef = useRef<Compositor | null>(null);
   const initialDocumentTabRef = useRef<DocumentTabSession | null>(null);
 
@@ -1358,6 +1372,8 @@ export function CanvasView() {
   const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
   const recentFiles = useEditorStore((state) => state.recentFiles);
+  const recentAssets = useLibraryStore((state) => state.recentAssets);
+  const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
@@ -1435,6 +1451,13 @@ export function CanvasView() {
     };
     dirtyRef.current = true;
   }, [canvasSize, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+
+  // Hydrate the Home & Library cache once on mount so the recents cards can show
+  // thumbnails and reopen from captured handles. Best-effort — a failure just
+  // leaves the localStorage MRU (name/kind/time) rendering without thumbnails.
+  useEffect(() => {
+    void useLibraryStore.getState().hydrateLibrary();
+  }, []);
 
   useEffect(() => {
     if (tabTransitionRef.current) {
@@ -3027,6 +3050,7 @@ export function CanvasView() {
           throw error;
         }
         rememberRecentFile(file.name, 'image');
+        captureRecentAssetRef.current(file.name, 'image');
 
         if (warning) {
           showToast(warning, 'info');
@@ -3076,6 +3100,7 @@ export function CanvasView() {
         throw error;
       }
       rememberRecentFile(file.name, 'image');
+      captureRecentAssetRef.current(file.name, 'image');
 
       if (warning) {
         showToast(warning, 'info');
@@ -3231,6 +3256,7 @@ export function CanvasView() {
 
         if (runtimeOptions.rememberRecent !== false) {
           rememberRecentFile(file.name, 'project');
+          captureRecentAssetRef.current(file.name, 'project');
         }
 
         if (runtimeOptions.announce !== false) {
@@ -3322,6 +3348,7 @@ export function CanvasView() {
 
         setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null });
         rememberRecentFile(file.name, 'project');
+        captureRecentAssetRef.current(file.name, 'project');
         const warningSummary = openRasterWarningSummary(project.warnings);
         showToast(
           warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
@@ -3440,6 +3467,7 @@ export function CanvasView() {
         throw error;
       }
       rememberRecentFile(file.name, 'project');
+      captureRecentAssetRef.current(file.name, 'project');
       const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
       showToast(
         warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
@@ -3842,11 +3870,6 @@ export function CanvasView() {
     state.focusPanel(item.targetPanel);
   }, [createSampleInTab]);
 
-  const openFilePicker = useCallback(async () => {
-    filePickerModeRef.current = 'open';
-    fileInputRef.current?.click();
-  }, []);
-
   const placeFilePicker = useCallback(() => {
     filePickerModeRef.current = 'place';
     fileInputRef.current?.click();
@@ -3874,6 +3897,7 @@ export function CanvasView() {
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
       downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
       rememberRecentFile(fileName, 'project');
+      captureRecentAssetRef.current(fileName, 'project');
       const activeNow = activeDocumentTabIdRef.current === savingTabId;
       const latestSession = activeNow
         ? useEditorStore.getState().captureDocumentSession()
@@ -4336,6 +4360,39 @@ export function CanvasView() {
     },
     [],
   );
+
+  // Best-effort side-table capture for the Home recents cards. Runs alongside the
+  // localStorage MRU write (rememberRecentFile): snapshots a small composite
+  // thumbnail and pairs it with any handle captured during the picker/drop. The
+  // handle is consumed (deleted) so a later same-name save can't reuse a stale
+  // one. Everything is caught — a snapshot/IDB failure must never break an open.
+  const captureRecentAsset = useCallback((name: string, kind: RecentFileKind) => {
+    const handle = pendingHandlesRef.current.get(name);
+    pendingHandlesRef.current.delete(name);
+
+    void (async () => {
+      try {
+        const snapshot = await snapshotComposite({ maxEdge: 192 });
+        let thumbnail = snapshot?.dataUrl;
+
+        // Drop an oversized thumbnail rather than let saveRecentAsset reject the
+        // whole record — keeping the handle (for lossless reopen) is worth more.
+        if (thumbnail && new TextEncoder().encode(thumbnail).byteLength > MAX_LIBRARY_THUMBNAIL_BYTES) {
+          thumbnail = undefined;
+        }
+
+        if (!thumbnail && !handle) {
+          return;
+        }
+
+        const id = recentAssetId(name, kind);
+        await putRecentAsset(id, { id, thumbnail, handle, updatedAt: Date.now() });
+      } catch {
+        /* best-effort — never surfaces to the open/save flow */
+      }
+    })();
+  }, [putRecentAsset, snapshotComposite]);
+  captureRecentAssetRef.current = captureRecentAsset;
 
   const quickExportPng = useCallback(async () => {
     try {
@@ -5376,6 +5433,101 @@ export function CanvasView() {
       showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
     }
   }, [openFileList, showToast]);
+
+  // Open a single file. On Chromium the File System Access picker captures a
+  // re-grantable handle (recorded against the file name so captureRecentAsset can
+  // pair it with the recents card); elsewhere it falls back to the hidden
+  // multi-file <input>, whose change handler routes through openPickedFiles.
+  const openFilePicker = useCallback(async () => {
+    if (supportsFileSystemAccess()) {
+      try {
+        const picked = await pickOpenFile();
+
+        if (picked) {
+          pendingHandlesRef.current.set(picked.file.name, picked.handle);
+          await openFileByMode(picked.file, 'open');
+        }
+      } catch (error) {
+        showToast(errorMessage(error, 'Could not open the file.'), 'error');
+      }
+
+      return;
+    }
+
+    filePickerModeRef.current = 'open';
+    fileInputRef.current?.click();
+  }, [openFileByMode, showToast]);
+
+  // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
+  // re-request read permission and open it losslessly; otherwise fall back to the
+  // generic picker so Safari/Firefox keep the existing "pick again" behavior.
+  const openRecentEntry = useCallback(async (entry: RecentFileEntry): Promise<void> => {
+    const asset = useLibraryStore.getState().getRecentAsset(entry.id);
+    const handle = asset?.handle;
+
+    if (handle) {
+      try {
+        if (await ensureReadPermission(handle)) {
+          const file = await handle.getFile();
+          pendingHandlesRef.current.set(file.name, handle);
+          await openFileByMode(file, 'open');
+          return;
+        }
+      } catch {
+        // Handle went stale (moved/deleted/denied) — fall through to the picker.
+      }
+    }
+
+    await openFilePicker();
+  }, [openFilePicker, openFileByMode]);
+
+  // Handle a canvas drop. `handlePromises` are started synchronously in the drop
+  // event (DataTransferItems are neutered once it returns) and captured against
+  // their file names for lossless reopen. A single dropped file preserves the
+  // exact place-vs-open behavior; multiple files each open into their own tab.
+  const handleCanvasDrop = useCallback(async (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ): Promise<void> => {
+    if (handlePromises.length > 0) {
+      const handles = await Promise.all(handlePromises);
+
+      for (const handle of handles) {
+        if (handle && handle.kind === 'file') {
+          pendingHandlesRef.current.set(handle.name, handle);
+        }
+      }
+    }
+
+    const openable = files.filter(isOpenableFile);
+
+    if (openable.length === 0) {
+      if (files.length > 0) {
+        showToast(
+          'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+          'error',
+        );
+      }
+
+      return;
+    }
+
+    if (openable.length === 1) {
+      const file = openable[0];
+      await openFileByMode(
+        file,
+        useEditorStore.getState().document
+          && !isGimpshopProjectFile(file)
+          && !isOpenRasterFile(file)
+          && !isPhotoshopFileCandidate(file)
+          ? 'place'
+          : 'open',
+      );
+      return;
+    }
+
+    await openFileList(openable);
+  }, [openFileByMode, openFileList, showToast]);
 
   // Hydrate an already-constructed document (resources uploaded by the caller)
   // into a fresh tab. Wave-2 ProjectPanel uses this to reopen project documents.
@@ -7797,7 +7949,7 @@ export function CanvasView() {
     ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
     : null;
   const comparisonValueText = effectComparisonSliderValueText(compareEffectsSplit);
-  const recentPreview = recentFiles.slice(0, 3);
+  const recentPreview = recentFiles.slice(0, 12);
   const emptyNewMeta = emptyCanvasActionMeta('new');
   const emptyOpenMeta = emptyCanvasActionMeta('open');
   const emptyPasteMeta = emptyCanvasActionMeta('paste');
@@ -7921,24 +8073,14 @@ export function CanvasView() {
       onDrop={(event) => {
         event.preventDefault();
         setDragActive(false);
-        const file = firstOpenableFile(event.dataTransfer.files);
+        // Read files and start getAsFileSystemHandle() synchronously — the
+        // DataTransfer and its items are invalidated once this handler returns.
+        const files = Array.from(event.dataTransfer.files ?? []);
+        const handlePromises = Array.from(event.dataTransfer.items ?? [])
+          .filter((item) => item.kind === 'file')
+          .map((item) => getHandleFromDataTransferItem(item));
 
-        if (file) {
-          void openFileByMode(
-            file,
-            useEditorStore.getState().document
-              && !isGimpshopProjectFile(file)
-              && !isOpenRasterFile(file)
-              && !isPhotoshopFileCandidate(file)
-              ? 'place'
-              : 'open',
-          );
-        } else if (event.dataTransfer.files.length > 0) {
-          showToast(
-            'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
-            'error',
-          );
-        }
+        void handleCanvasDrop(files, handlePromises);
       }}
       onPointerCancel={endPointer}
       onPointerDown={onPointerDown}
@@ -8341,14 +8483,17 @@ export function CanvasView() {
           newMeta={emptyNewMeta}
           onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
           onCreateSample={() => void createSampleInTab()}
+          onImportFolder={() => void openFolderPicker()}
           onOpenFilePicker={openFilePicker}
           onOpenNewDocumentSetup={openNewDocumentSetup}
+          onOpenRecent={(entry) => void openRecentEntry(entry)}
           onOpenSampleTour={(item) => void openSampleTour(item)}
           onPasteImage={() => void pasteImageFromClipboard()}
           onToggleMoreStartOptions={() => setShowMoreStartOptions((visible) => !visible)}
           openMeta={emptyOpenMeta}
           pasteMeta={emptyPasteMeta}
           quickCanvasRequest={QUICK_CANVAS_REQUEST}
+          recentAssets={recentAssets}
           recentPreview={recentPreview}
           sampleMeta={emptySampleMeta}
           sampleTourItems={sampleTourItems}
