@@ -11,7 +11,7 @@ import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, rea
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { MAX_IMAGE_DATA_DIMENSION, canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffFallbackMeta, editorHandoffLauncherMeta, editorHandoffPayload } from '@/lib/editorHandoff';
-import { decodeBlobToImageData, encodePixelsToBlob, exportExtension, type ExportFormat } from '@/lib/export/encode';
+import { decodeBlobToImageData, encodePixelsToBlob, exportExtension, isAvifExportSupported, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, exportSummary, type ExportBackground } from '@/lib/export/summary';
 import {
   addExportSizeTarget,
@@ -283,7 +283,7 @@ function projectFileNameDraft(documentName: string): string {
 
 function exportFileNameDraft(documentName: string, format: ExportFormat): string {
   const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif)$/i, '');
   return withoutExtension + '.' + exportExtension(format);
 }
 
@@ -4438,6 +4438,7 @@ function ExportDialog({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
   const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
+  const [avifSupported, setAvifSupported] = useState(false);
   const wasOpenRef = useRef(false);
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
@@ -4492,6 +4493,26 @@ function ExportDialog({
       : preview.status === 'ready'
         ? 'Live export preview ready.'
         : 'Live export preview is idle.';
+
+  useEffect(() => {
+    let canceled = false;
+
+    void isAvifExportSupported().then((supported) => {
+      if (!canceled) {
+        setAvifSupported(supported);
+      }
+    });
+
+    return () => {
+      canceled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!avifSupported && exportFormat === 'avif') {
+      onFormatChange('png');
+    }
+  }, [avifSupported, exportFormat, onFormatChange]);
 
   useEffect(() => {
     const opening = open && !wasOpenRef.current;
@@ -4984,11 +5005,14 @@ function ExportDialog({
                       <span className="mb-1 block text-[10px] text-muted">Format</span>
                       <Select
                         label="Export format"
-                        onChange={(value) => onFormatChange(value === 'jpeg' || value === 'webp' ? value : 'png')}
+                        onChange={(value) => onFormatChange(
+                          value === 'jpeg' || value === 'webp' || (value === 'avif' && avifSupported) ? value : 'png',
+                        )}
                         options={[
                           { value: 'png', label: 'PNG' },
                           { value: 'jpeg', label: 'JPEG' },
                           { value: 'webp', label: 'WebP' },
+                          ...(avifSupported ? [{ value: 'avif', label: 'AVIF' }] : []),
                         ]}
                         value={exportFormat}
                       />

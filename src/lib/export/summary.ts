@@ -41,6 +41,18 @@ function backgroundLabel(background: ExportBackground): string {
   return background === 'black' ? 'black' : 'white';
 }
 
+function encodingFormatLabel(format: ExportFormat): string {
+  if (format === 'jpeg') {
+    return 'JPEG ';
+  }
+
+  if (format === 'avif') {
+    return 'AVIF ';
+  }
+
+  return 'WebP ';
+}
+
 export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: number | null, scale: number): string {
   if (!sourceWidth || !sourceHeight) {
     return '-';
@@ -55,7 +67,7 @@ export function exportTargetSizeText(sourceWidth: number | null, sourceHeight: n
 
 export function exportFileNamePreview(fileName: string, format: ExportFormat): ExportFileNamePreview {
   const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif)$/i, '');
   const downloadName = sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
 
   return {
@@ -74,7 +86,7 @@ export function exportSummary(input: ExportSummaryInput): ExportSummary {
       : 'Alpha flattens to ' + input.background;
   const encodingText = input.format === 'png'
     ? 'PNG lossless'
-    : (input.format === 'jpeg' ? 'JPEG ' : 'WebP ') + qualityPercent(input.quality).toString() + '%';
+    : encodingFormatLabel(input.format) + qualityPercent(input.quality).toString() + '%';
 
   return {
     alphaText,
