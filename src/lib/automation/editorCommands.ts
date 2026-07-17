@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 export type EditorCommandSideEffect = 'destructive' | 'external' | 'read' | 'reversible-edit' | 'view';
 
 export interface EditorCommandAutomationMeta {
@@ -187,10 +188,6 @@ export function editorCommandAutomationMeta(
     requiresInput: options.requiresInput ?? false,
     sideEffect,
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export async function executePreparedEditorCommand(prepared: PreparedEditorCommandExecution): Promise<ExecutedEditorCommand> {

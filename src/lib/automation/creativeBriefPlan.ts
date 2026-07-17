@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import {
   automationCreativeBriefFromUnknown,
   automationJobSheetFromCreativeBrief,
@@ -22,10 +23,6 @@ export interface AutomationCreativeBriefAgentPlan {
     warningCount: number;
   };
   warnings: string[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function automationCreativeBriefInputFromUnknown(value: unknown): { brief: AutomationCreativeBrief | null; errors: string[] } {

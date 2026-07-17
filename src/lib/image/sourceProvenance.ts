@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type {
   RasterSourceFingerprintAlgorithm,
   RasterSourceImportMode,
@@ -203,6 +204,3 @@ function validFingerprintValue(algorithm: RasterSourceFingerprintAlgorithm, valu
     : FNV1A_32_HEX_PATTERN.test(value);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}

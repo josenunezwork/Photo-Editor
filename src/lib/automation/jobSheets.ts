@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import {
   automationTaskPackAgentHandoff,
   automationTaskPackBundle,
@@ -136,10 +137,6 @@ export const AUTOMATION_JOB_SHEET_SCHEMA = {
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function nonEmptyString(value: unknown): string | null {
