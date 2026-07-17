@@ -1,4 +1,4 @@
-import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Image as ImageIcon, Layers3, Maximize2, Sparkles, Type } from 'lucide-react';
+import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderKanban, FolderOpen, Image as ImageIcon, Layers3, Maximize2, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/documentPresets';
 import {
@@ -15,6 +15,7 @@ import {
 } from '@/lib/library/recentAssetView';
 import type { RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent';
+import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '../canvas/CanvasActionsContext';
@@ -90,6 +91,11 @@ export function HomeDashboard({
   onCreateNewDocument,
   onOpenSampleTour,
 }: HomeDashboardProps) {
+  // Durable projects count for the "Projects" start tile. The library cache is hydrated once on
+  // mount by CanvasView (this surface's parent), so no local hydrate effect is needed here.
+  const projectCount = useLibraryStore((state) => state.projects.length);
+  const openProjectsBrowser = useLibraryStore((state) => state.openProjectsBrowser);
+
   return (
     <div className="relative z-20 flex h-full items-center justify-start p-4 sm:justify-center sm:p-8">
       <div
@@ -139,6 +145,18 @@ export function HomeDashboard({
               <FolderInput aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
               <span className="block text-[13px] font-medium text-primary">Import folder</span>
               <span className="mt-1 block text-[11px] text-muted">Open every image in a folder</span>
+            </button>
+          </Tooltip>
+          <Tooltip content="Browse every project and the files inside them" side="top">
+            <button
+              aria-label="Browse your projects"
+              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+              onClick={() => openProjectsBrowser()}
+              type="button"
+            >
+              <FolderKanban aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <span className="block text-[13px] font-medium text-primary">Projects</span>
+              <span className="numeric mt-1 block text-[11px] text-muted">{projectCount} saved {projectCount === 1 ? 'project' : 'projects'}</span>
             </button>
           </Tooltip>
           {experienceMode === 'pro' ? (
