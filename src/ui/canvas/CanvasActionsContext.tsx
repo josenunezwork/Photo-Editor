@@ -5,6 +5,7 @@ import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { Document } from '@/model/Document';
 import type { CanvasAnchor, NewDocumentFill } from '@/state/editorStore';
 
 export interface NewDocumentRequest {
@@ -81,6 +82,12 @@ export interface CanvasActions {
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
   /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
   openFileByMode: (file: File, mode: 'open' | 'place') => Promise<void>;
+  /** Open every supported file in the list into its own document tab, stopping at the residency cap. */
+  openFileList: (files: File[]) => Promise<void>;
+  /** Import a folder of supported images (File System Access), falling back to the multi-file picker. */
+  openFolderPicker: () => Promise<void>;
+  /** Hydrate an already-constructed document (resources uploaded by the caller) into a new tab. */
+  openDocumentInTab: (document: Document, title: string) => Promise<void>;
   openProjectFile: (file: File) => Promise<void>;
   openOpenRasterFile: (file: File) => Promise<void>;
   openPhotoshopFile: (file: File) => Promise<void>;
