@@ -12,6 +12,7 @@ import {
   createEmptyDocumentTab,
   documentTabSessionCapacityError,
   documentTabTitle,
+  documentTabStripKeyboardAction,
   documentTabsMemoryBytes,
   estimateDocumentSessionBytes,
   nextDocumentTabIdAfterClose,
@@ -102,5 +103,38 @@ describe('document tabs', () => {
     expect(canAddDocumentTab(tabs.slice(1))).toBe(true);
     expect(nextDocumentTabIdAfterClose(tabs, 'tab-3')).toBe('tab-4');
     expect(nextDocumentTabIdAfterClose(tabs, 'tab-7')).toBe('tab-6');
+  });
+
+  describe('documentTabStripKeyboardAction', () => {
+    const ids = ['a', 'b', 'c'] as const;
+
+    it('moves and activates focus with arrow keys, wrapping at both ends', () => {
+      expect(documentTabStripKeyboardAction('ArrowRight', 'a', ids)).toEqual({ type: 'activate', tabId: 'b' });
+      expect(documentTabStripKeyboardAction('ArrowLeft', 'b', ids)).toEqual({ type: 'activate', tabId: 'a' });
+      expect(documentTabStripKeyboardAction('ArrowRight', 'c', ids)).toEqual({ type: 'activate', tabId: 'a' });
+      expect(documentTabStripKeyboardAction('ArrowLeft', 'a', ids)).toEqual({ type: 'activate', tabId: 'c' });
+    });
+
+    it('jumps to the ends with Home and End', () => {
+      expect(documentTabStripKeyboardAction('Home', 'c', ids)).toEqual({ type: 'activate', tabId: 'a' });
+      expect(documentTabStripKeyboardAction('End', 'a', ids)).toEqual({ type: 'activate', tabId: 'c' });
+    });
+
+    it('closes the focused tab with Delete or Backspace', () => {
+      expect(documentTabStripKeyboardAction('Delete', 'b', ids)).toEqual({ type: 'close', tabId: 'b' });
+      expect(documentTabStripKeyboardAction('Backspace', 'c', ids)).toEqual({ type: 'close', tabId: 'c' });
+    });
+
+    it('ignores unrelated keys, an empty strip, and Delete without a focused tab', () => {
+      expect(documentTabStripKeyboardAction('Enter', 'a', ids)).toBeNull();
+      expect(documentTabStripKeyboardAction(' ', 'a', ids)).toBeNull();
+      expect(documentTabStripKeyboardAction('ArrowRight', 'a', [])).toBeNull();
+      expect(documentTabStripKeyboardAction('Delete', 'missing', ids)).toBeNull();
+    });
+
+    it('falls back to the first tab when focus is on an unknown tab', () => {
+      expect(documentTabStripKeyboardAction('ArrowRight', 'missing', ids)).toEqual({ type: 'activate', tabId: 'b' });
+      expect(documentTabStripKeyboardAction('ArrowLeft', 'missing', ids)).toEqual({ type: 'activate', tabId: 'c' });
+    });
   });
 });

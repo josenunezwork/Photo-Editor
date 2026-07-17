@@ -1,5 +1,7 @@
 import { FilePlus2, X } from 'lucide-react';
+import { useCallback, useRef } from 'react';
 
+import { documentTabStripKeyboardAction } from '@/lib/documentTabs';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 export function DocumentTabStrip() {
@@ -7,6 +9,35 @@ export function DocumentTabStrip() {
   const tabs = actions?.documentTabs ?? [];
   const activeTabId = actions?.activeDocumentTabId ?? '';
   const busy = actions?.documentTabsBusy ?? true;
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (busy || !actions) {
+        return;
+      }
+
+      const action = documentTabStripKeyboardAction(
+        event.key,
+        activeTabId,
+        tabs.map((tab) => tab.id),
+      );
+
+      if (!action) {
+        return;
+      }
+
+      event.preventDefault();
+
+      if (action.type === 'activate') {
+        void actions.switchDocumentTab(action.tabId);
+        tabRefs.current.get(action.tabId)?.focus();
+      } else {
+        void actions.closeDocumentTab(action.tabId);
+      }
+    },
+    [actions, activeTabId, busy, tabs],
+  );
 
   return (
     <nav
@@ -16,7 +47,9 @@ export function DocumentTabStrip() {
     >
       <div
         aria-label="Open document tabs"
+        aria-orientation="horizontal"
         className="flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        onKeyDown={handleKeyDown}
         role="tablist"
       >
         {tabs.map((tab) => {
@@ -45,7 +78,15 @@ export function DocumentTabStrip() {
                   }
                 }}
                 onClick={() => void actions?.switchDocumentTab(tab.id)}
+                ref={(node) => {
+                  if (node) {
+                    tabRefs.current.set(tab.id, node);
+                  } else {
+                    tabRefs.current.delete(tab.id);
+                  }
+                }}
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 title={tab.memoryBytes > 0 ? `${label} · ${(tab.memoryBytes / (1024 * 1024)).toFixed(1)} MB live session` : label}
                 type="button"
               >
@@ -60,6 +101,7 @@ export function DocumentTabStrip() {
                 className="focus-ring mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted opacity-70 transition-colors duration-150 ease-pro hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100"
                 disabled={busy}
                 onClick={() => void actions?.closeDocumentTab(tab.id)}
+                tabIndex={-1}
                 title={tab.dirty ? 'Close tab (confirmation required)' : 'Close tab'}
                 type="button"
               >

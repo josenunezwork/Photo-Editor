@@ -110,6 +110,49 @@ export function nextDocumentTabIdAfterClose(tabs: readonly DocumentTabSession[],
   return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? null;
 }
 
+export type DocumentTabKeyboardAction =
+  | { type: 'activate'; tabId: string }
+  | { type: 'close'; tabId: string };
+
+/**
+ * Maps a keydown on the horizontal document tab strip to a navigation intent,
+ * following the WAI-ARIA APG tabs pattern with automatic activation:
+ * ArrowLeft/ArrowRight move (and activate) focus with wrap-around, Home/End
+ * jump to the ends, and Delete/Backspace closes the focused tab (the roving
+ * order excludes the close buttons, so this is how the keyboard closes a tab).
+ * Returns `null` for keys the strip does not handle so callers can leave the
+ * event's default behavior intact.
+ */
+export function documentTabStripKeyboardAction(
+  key: string,
+  activeTabId: string,
+  tabIds: readonly string[],
+): DocumentTabKeyboardAction | null {
+  if (tabIds.length === 0) {
+    return null;
+  }
+
+  const currentIndex = tabIds.indexOf(activeTabId);
+  const lastIndex = tabIds.length - 1;
+  const anchor = currentIndex < 0 ? 0 : currentIndex;
+
+  switch (key) {
+    case 'ArrowRight':
+      return { type: 'activate', tabId: tabIds[(anchor + 1) % tabIds.length] };
+    case 'ArrowLeft':
+      return { type: 'activate', tabId: tabIds[(anchor - 1 + tabIds.length) % tabIds.length] };
+    case 'Home':
+      return { type: 'activate', tabId: tabIds[0] };
+    case 'End':
+      return { type: 'activate', tabId: tabIds[lastIndex] };
+    case 'Delete':
+    case 'Backspace':
+      return currentIndex < 0 ? null : { type: 'close', tabId: tabIds[currentIndex] };
+    default:
+      return null;
+  }
+}
+
 export function toDocumentTabSummary(tab: DocumentTabSession): DocumentTabSummary {
   const { id, title, kind, dirty, memoryBytes } = tab;
   return { id, title, kind, dirty, memoryBytes };
