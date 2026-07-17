@@ -197,11 +197,34 @@ describe('resolveContextualCommands', () => {
     ]);
   });
 
-  it('suggests layout and handoff outcomes for editable text', () => {
+  it('opens text properties before suggesting layout outcomes for editable text', () => {
     const commands = [
       command('editor.layer.copy-text-html-and-css'),
       command('editor.layer.center-text-in-canvas'),
       command('editor.layer.fit-text-to-canvas'),
+      command('editor.window.focus-properties-panel', { title: 'Focus Adjust Panel' }),
+    ];
+
+    const suggestions = resolveContextualCommands(
+      { ...cleanRasterContext, activeLayerType: 'text' },
+      commands,
+    );
+
+    expect(suggestions.map((suggestion) => suggestion.command.id)).toEqual([
+      'editor.window.focus-properties-panel',
+      'editor.layer.fit-text-to-canvas',
+      'editor.layer.center-text-in-canvas',
+    ]);
+    expect(suggestions[0]?.label).toBe('Edit Text');
+    expect(suggestions[0]?.rationale).toBe('Open text properties to edit content, type, and color.');
+  });
+
+  it('falls through to layout and handoff when text properties are already focused', () => {
+    const commands = [
+      command('editor.window.focus-properties-panel', { enabled: false }),
+      command('editor.layer.fit-text-to-canvas'),
+      command('editor.layer.center-text-in-canvas'),
+      command('editor.layer.copy-text-html-and-css'),
     ];
 
     expect(ids({ ...cleanRasterContext, activeLayerType: 'text' }, commands)).toEqual([
@@ -211,7 +234,7 @@ describe('resolveContextualCommands', () => {
     ]);
   });
 
-  it('routes an adjustment layer to its live Adjust panel command', () => {
+  it('routes an adjustment layer to its live Inspector command', () => {
     const commands = [
       command('editor.layer.new-layer'),
       command('editor.layer.duplicate-layer'),
@@ -223,6 +246,10 @@ describe('resolveContextualCommands', () => {
       'editor.layer.duplicate-layer',
       'editor.layer.new-layer',
     ]);
+    expect(resolveContextualCommands(
+      { ...cleanRasterContext, activeLayerType: 'adjustment' },
+      commands,
+    )[0]?.label).toBe('Edit Adjustment');
   });
 
   it('preserves two contextual edits and promotes Save Project into slot three when dirty', () => {

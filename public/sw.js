@@ -9,7 +9,7 @@
  * each deploy because Vite emits content-hashed asset filenames) and pruning
  * old caches on activate keeps storage bounded and avoids stale-asset bugs.
  */
-const CACHE_VERSION = 'gimpshop-v1';
+const CACHE_VERSION = 'gimpshop-v2';
 
 self.addEventListener('install', (event) => {
   // Activate this worker as soon as it finishes installing.
@@ -36,6 +36,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Authentication callbacks carry one-time PKCE codes in the query string.
+  // Never copy query-bearing responses into Cache Storage.
+  if (url.search) return;
 
   event.respondWith(
     (async () => {

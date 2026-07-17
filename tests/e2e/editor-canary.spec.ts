@@ -292,7 +292,7 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await expect(page.getByRole('tab', { name: 'layered-import' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Export As...' }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web\.\.\./ }).click();
   const exportDialog = page.getByRole('dialog', { name: 'Export for Web' });
   await exportDialog.getByRole('radio', { name: 'Layer', exact: true }).click();
   const scopedWidth = exportDialog.getByRole('spinbutton', { name: 'Width' });
@@ -302,12 +302,44 @@ test('PSD opens as a layered document tab and exports the truthful common subset
   await scopedWidth.fill('4');
   await expect(scopedHeight).toHaveValue('2');
   await expect(exportDialog.getByRole('list', { name: 'Queued export sizes' })).toContainText('4 × 2');
+  await exportDialog.getByRole('radio', { name: 'Black', exact: true }).click();
+  await exportDialog.getByRole('textbox', { name: 'Export preset name' }).fill('PSD layer delivery');
+  await exportDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(exportDialog).toContainText('Saved PSD layer delivery locally.');
+  const savedExportPresets: unknown = await page.evaluate(() => {
+    const raw = localStorage.getItem('gimpshop:export-workspace-presets');
+    return raw ? JSON.parse(raw) : null;
+  });
+  expect(savedExportPresets).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      name: 'PSD layer delivery',
+      previewBackdrop: 'black',
+      scope: 'active-layer',
+      sizes: [expect.objectContaining({ scale: 2 })],
+    }),
+  ]));
   await exportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(exportDialog).toBeHidden();
 
   await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^Export for Web\.\.\./ }).click();
+  const reopenedExportDialog = page.getByRole('dialog', { name: 'Export for Web' });
+  await expect(reopenedExportDialog.getByRole('radio', { name: 'Layer', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(reopenedExportDialog.getByRole('radio', { name: 'Black', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Width' })).toHaveValue('4');
+  await expect(reopenedExportDialog.getByRole('spinbutton', { name: 'Height' })).toHaveValue('2');
+  await expect(reopenedExportDialog.getByRole('combobox', { name: 'Saved export preset' })).toContainText('PSD layer delivery');
+  await reopenedExportDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(reopenedExportDialog).toBeHidden();
+
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  const layeredInterchangeItem = page.getByRole('menuitem', { name: 'Layered Interchange', exact: true });
+  await layeredInterchangeItem.hover();
+  const exportPhotoshopItem = page.getByRole('menuitem', { name: 'Export Photoshop (.psd)', exact: true });
+  await expect(exportPhotoshopItem).toBeVisible();
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('menuitem', { name: 'Export Photoshop (.psd)' }).click(),
+    exportPhotoshopItem.click(),
   ]);
   const exportedPath = testInfo.outputPath('layered-export.psd');
   await download.saveAs(exportedPath);

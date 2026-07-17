@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/appearance';
 import { applyExperienceMode, loadExperienceMode } from './lib/experienceMode';
+import { hostedAccessConfig } from './lib/hosted/config';
 import './index.css';
 
 // Apply the persisted theme/accent before the first paint so there is no flash
@@ -11,6 +12,26 @@ import './index.css';
 applyAppearance(loadAppearance());
 watchSystemAppearance();
 applyExperienceMode(loadExperienceMode());
+
+const hostedAccessEnabled = hostedAccessConfig().config.enabled;
+
+// A hosted build requires a current server lease. Start retiring any worker and
+// cache left by an older offline build before React mounts; the hosted output
+// also serves a non-fetching kill-switch worker so returning clients converge
+// even before this bundle executes.
+if (import.meta.env.PROD && hostedAccessEnabled) {
+  document.querySelector('link[rel="manifest"]')?.remove();
+  if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker.getRegistrations().then((registrations) => (
+      Promise.all(registrations.map((registration) => registration.unregister()))
+    ));
+  }
+  if ('caches' in window) {
+    void window.caches.keys().then((keys) => (
+      Promise.all(keys.filter((key) => key.startsWith('gimpshop-')).map((key) => window.caches.delete(key)))
+    ));
+  }
+}
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
@@ -21,7 +42,7 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
 // Register the service worker in production builds only, so the dev server is
 // never shadowed by a cached shell. Resolved against BASE_URL so it works from
 // a GitHub Pages project subpath as well as a root deploy.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !hostedAccessEnabled && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     const swUrl = `${import.meta.env.BASE_URL}sw.js`;
     navigator.serviceWorker.register(swUrl).catch(() => {

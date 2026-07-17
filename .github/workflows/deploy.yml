@@ -1,28 +1,53 @@
-name: Deploy to GitHub Pages
+name: Deploy hosted production
 
-# Builds the client-side editor and publishes dist/ to GitHub Pages on every
-# push to main. The app is 100% static, so no server runtime is required.
+# Production is an ordered release, never a parallel push job or arbitrary
+# workflow dispatch. It runs only after the complete CI workflow (including the
+# PostgreSQL control-plane job) succeeds for a push to main, then checks out the
+# exact SHA that CI verified.
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  workflow_dispatch:
 
-# Allow the workflow to publish to Pages.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Never cancel an in-progress deploy; queue the next one instead.
 concurrency:
-  group: pages
+  group: hosted-production
   cancel-in-progress: false
 
 jobs:
-  build:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.deployment-url }}
     runs-on: ubuntu-latest
+    env:
+      VITE_HOSTED_ACCESS_ENABLED: true
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      VITE_TURNSTILE_SITE_KEY: ${{ vars.VITE_TURNSTILE_SITE_KEY }}
+      VITE_BILLING_PRICE_LABEL: ${{ vars.VITE_BILLING_PRICE_LABEL }}
+      VITE_SUPPORT_EMAIL: ${{ vars.VITE_SUPPORT_EMAIL }}
+      VITE_PRIVACY_URL: ${{ vars.VITE_PRIVACY_URL }}
+      VITE_TERMS_URL: ${{ vars.VITE_TERMS_URL }}
+      HOSTED_FRESH_ORIGIN_CONFIRMED: ${{ vars.HOSTED_FRESH_ORIGIN_CONFIRMED }}
+      HOSTED_DEPLOY_SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HOSTED_DEPLOY_SOURCE_EVENT: ${{ github.event.workflow_run.event }}
+      HOSTED_DEPLOY_SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      HOSTED_APP_URL: ${{ vars.HOSTED_APP_URL }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Use Node.js 20
         uses: actions/setup-node@v4
@@ -30,29 +55,80 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Install dependencies
+      - name: Install locked dependencies
         run: npm ci
 
-      - name: Type-check and test
-        run: |
-          npm run typecheck
-          npm test
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v2
+        with:
+          version: 2.109.1
 
-      - name: Build
+      - name: Validate production release inputs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
+        run: npm run hosted:check:deploy
+
+      - name: Build fail-closed hosted artifact
         run: npm run build
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+      - name: Inspect hosted artifact boundary
+        run: npm run hosted:inspect:dist
 
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
+      # The control plane is advanced before the static client. If any database,
+      # function, or smoke step fails, the previously published client remains
+      # canonical and no incompatible frontend can reach production.
+      - name: Link the production Supabase project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Preview pending production migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db push --linked --dry-run
+
+      - name: Apply production database migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db push --linked
+
+      - name: Synchronize server-authoritative Stripe Price configuration
+        env:
+          STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: npm run hosted:configure:runtime
+
+      - name: Synchronize safe Edge Function runtime values
+        env:
+          STRIPE_PRICE_ID: ${{ secrets.STRIPE_PRICE_ID }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: >-
+          supabase secrets set
+          APP_URL="$HOSTED_APP_URL"
+          STRIPE_PRICE_ID="$STRIPE_PRICE_ID"
+          STRIPE_EXPECT_LIVEMODE=true
+          --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Deploy all Supabase Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF" --use-api
+
+      - name: Smoke function availability and CORS boundaries
+        run: npm run hosted:functions:smoke
+
+      - name: Deploy the CI-verified main commit to canonical production
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }} --commit-dirty=true

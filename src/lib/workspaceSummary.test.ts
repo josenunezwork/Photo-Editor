@@ -36,7 +36,7 @@ describe('workspaceSummaryPayload', () => {
         'Experience: Pro',
         'Panel dock: Shown',
         'Panel width: 288 px',
-        'Expanded panels: Layers, Properties, History, Color',
+        'Expanded panels: Layers, Inspector, History, Color',
         'Collapsed panels: Scopes, Navigator',
         'Focused panel: None',
         'Reset drift: None',
@@ -53,7 +53,7 @@ describe('workspaceSummaryPayload', () => {
   it('keeps Pro panel reporting independent from the remembered Essentials tab', () => {
     const payload = workspaceSummaryPayload(makeInput({ activeEssentialPanel: 'color' }));
 
-    expect(payload.text).toContain('Expanded panels: Layers, Properties, History, Color');
+    expect(payload.text).toContain('Expanded panels: Layers, Inspector, History, Color');
     expect(payload.text).toContain('Collapsed panels: Scopes, Navigator');
     expect(payload.text).toContain('Focused panel: None');
     expect(payload.text).not.toContain('Focus Dock panel:');
@@ -83,9 +83,9 @@ describe('workspaceSummaryPayload', () => {
       'Panel dock: Hidden',
       'Panel width: 352 px (default 288 px)',
       'Expanded panels: Scopes, Navigator',
-      'Collapsed panels: Layers, Properties, History, Color',
+      'Collapsed panels: Layers, Inspector, History, Color',
       'Focused panel: None',
-      'Reset drift: show dock; restore width; expand Layers, Properties, History, Color; collapse Scopes, Navigator; show rulers; hide pixel grid; hide performance HUD',
+      'Reset drift: show dock; restore width; expand Layers, Inspector, History, Color; collapse Scopes, Navigator; show rulers; hide pixel grid; hide performance HUD',
       'Rulers: Off',
       'Guides: On',
       'Guide snapping: On',
@@ -192,8 +192,8 @@ describe('workspaceSummaryPayload', () => {
       },
     }));
 
-    expect(payload.text).toContain('Expanded panels: Properties');
-    expect(payload.text).toContain('Focused panel: Properties');
+    expect(payload.text).toContain('Expanded panels: Inspector');
+    expect(payload.text).toContain('Focused panel: Inspector');
     expect(workspaceSummaryPayload(makeInput({ showPanels: false })).text).toContain('Focused panel: None');
   });
 });

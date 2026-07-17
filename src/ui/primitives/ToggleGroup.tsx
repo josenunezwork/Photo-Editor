@@ -6,12 +6,13 @@ import { clsx } from 'clsx';
 import { Tooltip } from './Tooltip';
 
 export interface ToggleGroupItem {
-  value: string;
-  label: string;
   ariaLabel?: string;
-  icon?: ReactNode;
-  tooltip?: string;
   disabled?: boolean;
+  disabledReason?: string;
+  icon?: ReactNode;
+  label: string;
+  tooltip?: string;
+  value: string;
 }
 
 interface ToggleGroupProps {
@@ -35,22 +36,44 @@ export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupP
       value={value}
     >
       {items.map((item) => {
-        const control = (
-          <ToggleGroupPrimitive.Item
-            aria-label={item.ariaLabel ?? item.label}
-            className={clsx(
-              'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[disabled]:hover:bg-transparent data-[disabled]:hover:text-secondary',
-            )}
-            disabled={item.disabled}
-            value={item.value}
-          >
+        const itemLabel = toggleGroupItemAriaLabel(item);
+        const itemClassName = clsx(
+          'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro last:border-r-0 hover:bg-hover hover:text-primary data-[state=on]:bg-active data-[state=on]:text-primary',
+          item.disabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary',
+        );
+        const content = (
+          <>
             {item.icon}
             <span>{item.label}</span>
+          </>
+        );
+        const control = item.disabled ? (
+          <button
+            aria-disabled="true"
+            aria-label={itemLabel}
+            aria-pressed={item.value === value}
+            className={itemClassName}
+            data-disabled=""
+            data-state={item.value === value ? 'on' : 'off'}
+            onClick={(event) => event.preventDefault()}
+            type="button"
+          >
+            {content}
+          </button>
+        ) : (
+          <ToggleGroupPrimitive.Item
+            aria-label={itemLabel}
+            className={itemClassName}
+            value={item.value}
+          >
+            {content}
           </ToggleGroupPrimitive.Item>
         );
 
-        return item.tooltip ? (
-          <Tooltip content={item.tooltip} key={item.value} side="bottom">
+        const tooltip = item.disabledReason ?? item.tooltip;
+
+        return tooltip ? (
+          <Tooltip content={tooltip} key={item.value} side="bottom">
             {control}
           </Tooltip>
         ) : (
@@ -59,4 +82,15 @@ export function ToggleGroup({ value, items, label, onValueChange }: ToggleGroupP
       })}
     </ToggleGroupPrimitive.Root>
   );
+}
+
+export function toggleGroupItemAriaLabel(item: ToggleGroupItem): string {
+  const label = item.ariaLabel ?? item.label;
+
+  if (!item.disabled) {
+    return label;
+  }
+
+  const reason = item.disabledReason ?? item.tooltip;
+  return reason ? label + '. Unavailable: ' + reason : label + '. Unavailable.';
 }

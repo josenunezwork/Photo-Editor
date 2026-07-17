@@ -6,9 +6,12 @@ import {
   ariaKeyShortcut,
   countShortcutRows,
   filterShortcutSections,
+  isCommandPaletteShortcut,
   isEditableTarget,
   isLocalShortcutBoundary,
   shortcutAccessibleLabel,
+  shortcutDisplayLabel,
+  shortcutPlatform,
   shortcutSearchEmptyState,
 } from './keymap';
 
@@ -237,20 +240,30 @@ describe('shortcut search helpers', () => {
 });
 
 describe('shortcut accessibility helpers', () => {
+  it('uses platform-correct primary-modifier labels', () => {
+    expect(shortcutPlatform('MacIntel')).toBe('mac');
+    expect(shortcutPlatform('iPhone')).toBe('mac');
+    expect(shortcutPlatform('Win32')).toBe('other');
+    expect(shortcutPlatform('Linux x86_64')).toBe('other');
+    expect(shortcutDisplayLabel('Shift+Cmd+E', 'MacIntel')).toBe('Shift+Cmd+E');
+    expect(shortcutDisplayLabel('Shift+Cmd+E', 'Win32')).toBe('Shift+Ctrl+E');
+  });
+
   it('leaves single-key tool shortcuts ready for aria-keyshortcuts', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.brush)).toBe('B');
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.hand)).toBe('H');
   });
 
-  it('normalizes command and control modifiers for aria-keyshortcuts', () => {
-    expect(ariaKeyShortcut(TOOL_SHORTCUTS.transform)).toBe('Meta+T');
+  it('publishes both accepted primary-modifier chords for aria-keyshortcuts', () => {
+    expect(ariaKeyShortcut(TOOL_SHORTCUTS.transform)).toBe('Meta+T Control+T');
+    expect(ariaKeyShortcut(SHORTCUTS.commandPalette)).toBe('Meta+K Control+K');
     expect(ariaKeyShortcut(SHORTCUTS.redoAlt)).toBe('Control+Y');
   });
 
   it('preserves shifted tool shortcuts while normalizing command chords', () => {
     expect(ariaKeyShortcut(TOOL_SHORTCUTS.bucket)).toBe('Shift+G');
-    expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E');
-    expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H');
+    expect(ariaKeyShortcut(SHORTCUTS.export)).toBe('Shift+Meta+E Shift+Control+E');
+    expect(ariaKeyShortcut(SHORTCUTS.copyEditorHandoffPack)).toBe('Shift+Meta+H Shift+Control+H');
     expect(ariaKeyShortcut(SHORTCUTS.peekBeforeEffects)).toBe('\\');
   });
 
@@ -347,5 +360,29 @@ describe('isEditableTarget', () => {
     const weird = new StubHTMLInputElement();
     weird.tagName = 'input'; // lowercase / arbitrary
     expect(isEditableTarget(weird as unknown as EventTarget)).toBe(true);
+  });
+
+  it('does not claim Cmd/Ctrl+K from editable targets', () => {
+    const input = new StubHTMLInputElement();
+    const plain = new StubHTMLElement();
+
+    expect(isCommandPaletteShortcut({
+      ctrlKey: false,
+      key: 'k',
+      metaKey: true,
+      target: input as unknown as EventTarget,
+    })).toBe(false);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: true,
+      key: 'K',
+      metaKey: false,
+      target: plain as unknown as EventTarget,
+    })).toBe(true);
+    expect(isCommandPaletteShortcut({
+      ctrlKey: true,
+      key: 'j',
+      metaKey: false,
+      target: plain as unknown as EventTarget,
+    })).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { clsx } from 'clsx';
 
 import {
   Brush,
@@ -147,7 +148,14 @@ export function Toolbar() {
   );
 
   return (
-    <aside className="flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2">
+    <aside
+      aria-label="Editor tools"
+      className={clsx(
+        'flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2 transition-colors duration-150 ease-pro',
+        !document && 'bg-app',
+      )}
+      data-document-state={document ? 'ready' : 'empty'}
+    >
       <div className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1">
         {directTools.map((tool) => {
           const Icon = tool.icon;
@@ -168,10 +176,12 @@ export function Toolbar() {
               key={tool.id}
             >
               <IconButton
-                active={activeTool === tool.id}
+                active={document !== null && activeTool === tool.id}
+                aria-disabled={document === null}
                 aria-keyshortcuts={ariaShortcut}
-                label={meta.ariaLabel}
-                onClick={() => setActiveTool(tool.id)}
+                className={clsx(document === null && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
+                label={document ? meta.ariaLabel : meta.ariaLabel + '. Open or create a document to use this tool.'}
+                onClick={document ? () => setActiveTool(tool.id) : undefined}
               >
                 <Icon aria-hidden="true" className="h-4 w-4" />
               </IconButton>
@@ -187,6 +197,8 @@ export function Toolbar() {
 
                 return {
                   checked: activeTool === tool.id,
+                  disabled: document === null,
+                  disabledReason: document === null ? 'Open or create a document to use this tool.' : undefined,
                   label: meta.label,
                   shortcut: meta.shortcut,
                   onSelect: () => setActiveTool(tool.id),
@@ -194,17 +206,19 @@ export function Toolbar() {
               })}
               side="right"
               trigger={(
-                <IconButton active={activeMoreTool !== null} label={moreToolsLabel}>
+                <IconButton active={document !== null && activeMoreTool !== null} label={moreToolsLabel}>
                   <Ellipsis aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               )}
+              triggerDisabled={document === null}
+              triggerDisabledLabel="More tools unavailable. Open or create a document to start editing."
               triggerTooltip={moreToolsTooltip}
               triggerTooltipSide="right"
             />
           </>
         ) : null}
       </div>
-      <div className="mb-1 mt-2 flex flex-col items-center gap-1">
+      <div className={clsx('mb-1 mt-2 flex flex-col items-center gap-1 transition-opacity duration-150 ease-pro', !document && 'opacity-55')}>
         <div className="relative h-10 w-10">
           <ToolbarColorSwatch
             className="focus-ring absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm"

@@ -2,13 +2,42 @@
 
 This guide describes the current editor surface from a working user point of view. It is intentionally practical: where to find things, which commands exist, and how common workflows fit together.
 
+## Workspace Tour
+
+### Essentials
+
+[![Essentials workspace with the Focus Dock and contextual next-action strip](./screenshots/essentials-workspace.jpg)](./screenshots/essentials-workspace.jpg)
+
+<sub>Layered sample · 47% · editable text selected · click for full resolution</sub>
+
+Use Essentials when you want the canvas, core tools, four Focus Dock destinations, and the next useful actions
+to stay in view without the full diagnostic surface.
+
+### Pro
+
+[![Pro workspace with the layer stack and selected-layer inspector](./screenshots/pro-workspace.jpg)](./screenshots/pro-workspace.jpg)
+
+<sub>The same document with the expanded stack, history, and Inspector · click for full resolution</sub>
+
+Use Pro when you want Layers and History visible beside the full Inspector, including typography, live effects,
+automation, scopes, and navigator controls.
+
+### Delivery preview
+
+[![Export for Web preview cropped to the selected text layer](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
+
+<sub>Layer-scope PNG · transparent 476 × 152 crop · click for full resolution</sub>
+
+**File > Export for Web** opens the live export workspace. This example uses **Layer** scope, so the 1600 × 1000
+document becomes a transparent 476 × 152 output cropped to the editable text layer.
+
 ## Essentials And Pro Workspaces
 
 GIMPshop Web has two workspace experiences over the same editor:
 
 - **Essentials** keeps Move, Transform, Marquee, Crop, Brush, Eraser, Bucket, Gradient, Text, Color Picker,
   Zoom, and Hand directly on the toolbar. Lasso, Magic Wand, Pencil, Clone, and Liquify remain available
-  from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Adjust,
+  from **More tools** with their normal shortcuts. Its compact **Focus Dock** keeps Layers, Inspector,
   History, and Color visible as four tabs while giving the selected panel the full dock height; the
   status bar keeps a concise **Hint** line; a contextual action bar exposes the best live next steps over
   the canvas; and the empty canvas initially favors New Canvas and Open File.
@@ -46,9 +75,10 @@ Use the File menu to:
 Browser security means recent files can be remembered by name, but real file handles may need to be picked again.
 
 When no document is open, Essentials presents New Canvas and Open File as the two primary choices, with compact Paste
-and guided-sample actions beneath them. Choose **More starting options** to reveal canvas presets and the complete
+and guided-sample actions beneath them. **New Canvas** opens the full size, DPI, and fill setup; **Quick canvas** creates
+the ready-to-edit 1600 × 1000 transparent default. Choose **More starting options** to reveal canvas presets and the complete
 Sample tour strip. Pro shows the full start surface immediately. Each tour card opens the layered sample and focuses
-the relevant panel: Editable type and Handoff open Properties, while Live stack opens Layers. The same guided paths
+the relevant panel: Editable type and Handoff open Inspector, while Live stack opens Layers. The same guided paths
 are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
 from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
@@ -64,8 +94,8 @@ actions that are enabled for the current document. The suggestions adapt without
   that first authored content restores the launchpad, and redo advances it again.
 - An editable raster can offer Auto Contrast, a polished look, and editable text.
 - A selection on an unlocked raster prioritizes Content-Aware Fill, a reversible mask, and Crop to Selection.
-- A locked layer starts with Unlock Layer; editable text favors fit, center, and web-handoff actions; an adjustment
-  layer points back to the live Adjust panel.
+- A locked layer starts with Unlock Layer; editable text starts with **Edit Text** in Inspector before fit, center, and
+  web-handoff actions; an adjustment layer points back to the live Inspector panel.
 - A document with unsaved edits can reserve the third suggestion for Save Project. If a preferred action is missing
   or unavailable, the command center skips it and fills the space with another enabled, safe action.
 
@@ -75,8 +105,8 @@ history. Use Tab and
 Shift+Tab to move through cards, or start typing to switch immediately to the full searchable command list.
 
 The same suggestions appear in Essentials' **Suggested canvas actions** bar above the status bar, so the likely next
-step is available without opening the command center. The first action remains visible on narrow screens; wider layouts add the
-other two. **More** opens the complete command center, and the chevron collapses the surface to a small **next
+step is available without opening the command center. The first action and its reason remain visible on narrow screens;
+wider layouts add the other two. **More** opens the complete command center, and **Hide** collapses the surface to a small **next
 actions** pill that can be reopened at any time during the session. The bar updates as the active layer, selection,
 lock state, or save state changes. It gets out of the way in Pro, Zen mode, the command center, and while Crop or
 Transform owns the canvas. On a fresh blank canvas, selecting Brush leaves the launchpad visible until the first
@@ -128,6 +158,8 @@ Use the center canvas to inspect and edit the document.
 - The Navigator panel includes a log-scaled zoom slider spanning 2 to 6400 percent for fast, precise zoom.
 - Long-running CPU filters (seam carve, content-aware fill, dehaze, equalize, and similar) show a busy indicator on the canvas while they work.
 - The status bar shows zoom, dimensions, cursor position, document memory, selection footprint, and active tool context.
+- Empty workspaces mute document-only tools and replace the options strip with a short start hint, so disabled editing chrome does not compete with onboarding.
+- Success and informational notices clear after a readable interval. Errors stay until dismissed, and the bell at the lower-right of the canvas reopens recent notices and any available retry action.
 - The on-canvas selection HUD also includes that footprint percentage beside bounds and feather radius.
 - The same HUD has Fit and Copy actions for selection navigation and selection-status handoff without opening a menu.
 
@@ -188,11 +220,11 @@ handoff or copy layer hierarchy copy the full current stack view.
 The bottom status bar's document structure readout also reports group and collapsed-group counts.
 When a group layer is active, the Layer section of the status bar includes that group's direct child count too.
 
-Text layers include Type Styles in the Properties panel and in the Text tool options bar. Built-in styles cover headline, poster, editorial, caption, annotation, and mono-label treatments, and custom Type Styles save the selected text layer's typography locally for reuse. The Properties Type Styles row is searchable by style name and typography traits such as Display, italic, center, Track 1, size, line height, and color. Type Style buttons also summarize the typography they apply, including font family, size, weight, alignment, line height, tracking, and color. Size, line height, alignment, and tracking remain editable after creation. Choosing a Type Style before clicking the canvas makes the new text layer start with that typography. The Properties text section includes quick actions for center, fit to canvas, fit to width, text-to-selection, and rasterize. Its Handoff preview shows literal content for Text format or the generated class name for CSS/HTML/SVG formats before copying. The header can also copy plain text content, matching HTML, CSS, a combined HTML+CSS snippet, or SVG text. The same Copy Text Content, Copy Text CSS, Copy Text HTML, Copy Text HTML and CSS, and Copy Text SVG commands are available from the Layer menu, command palette, and text-layer context menu in the Layers panel. Use Layer > Center Text in Canvas, or Center text in canvas from the Layers panel context menu, to center rendered editable type without rasterizing it; horizontal and vertical variants are also available from the Layer menu. Use Layer > Fit Text to Canvas, or Fit text to canvas from the Layers panel context menu, to scale editable type into the document bounds while keeping it editable. Layer > Fit Text to Canvas Width scales only to the document width. Layer > Fit Text to Selection and Layer > Fit Text to Selection Width do the same against the active selection when one exists. Layer > Center Layer in Canvas and Center Layer in Selection center an unlocked raster or text layer on both axes; Layer > Align Layer commands snap it to canvas edges or centers, and the matching Align Layer to Selection commands snap it to the active selection bounds. Layer > Snap Layer to Canvas and Layer > Snap Layer to Selection commands place the layer on a 3x3 anchor such as top left, center, or bottom right in one undoable step. Layer > Fit Layer to Canvas and Layer > Fit Layer to Selection resample an unlocked pixel layer and its mask proportionally into the canvas or active selection while leaving editable text to the text-fit commands. Layer > Fill Layer to Canvas and Layer > Fill Layer to Selection cover those targets and crop the layer as needed. Layer > Crop Layer to Canvas and Layer > Crop Layer to Selection trim pixel layers and masks to the overlapping target bounds without scaling. Layer > Rotate Layer 90° CW and Layer > Rotate Layer 90° CCW apply undoable quarter-turn rotation deltas; Layer > Flip Layer Horizontal and Layer > Flip Layer Vertical mirror the selected raster or text layer's pixels and mask without flipping the whole document; Layer > Reset Layer Transform restores an unlocked raster or text layer to x 0, y 0, and rotation 0 in one undoable step. The Properties panel's Layer Position section exposes the same X/Y, degrees rotation, nudge, fit, fill, crop, anchor, quick 90-degree rotate, flip, reset, center, and align controls beside the selected layer's live geometry, with 1 px and 10 px nudge steps; its Handoff preview exports CSS, HTML, or HTML+CSS snippets for that layer's geometry. The same Copy Layer Position CSS, Copy Layer Position HTML, and Copy Layer Position HTML and CSS actions are available from the Layer menu, command palette, and layer-row context menu. Use Layer > Layer Bounds to Selection, or Layer bounds to selection from the Layers panel context menu, to turn the selected non-group layer's document footprint into an active rectangular selection. The Layer menu and layer-row context menu also include add, subtract, and intersect variants for combining layer bounds with the current selection. Use Layer > Text to Selection, or Text to selection from the Layers panel context menu, to turn rendered type alpha into an active selection for masks, fills, and effects. The Layer menu and text-layer context menu also include add, subtract, and intersect variants for combining editable type with the current selection. Use Layer > Rasterize Text Layer, or Rasterize text from the Layers panel context menu, when you want to keep the rendered pixels but stop treating the layer as editable type.
+Text layers include Type Styles in the Inspector and in the Text tool options bar. Built-in styles cover headline, poster, editorial, caption, annotation, and mono-label treatments, and custom Type Styles save the selected text layer's typography locally for reuse. The Inspector Type Styles row is searchable by style name and typography traits such as Display, italic, center, Track 1, size, line height, and color. Type Style buttons also summarize the typography they apply, including font family, size, weight, alignment, line height, tracking, and color. Size, line height, alignment, and tracking remain editable after creation. Choosing a Type Style before clicking the canvas makes the new text layer start with that typography. The Inspector text section includes quick actions for center, fit to canvas, fit to width, text-to-selection, and rasterize. Its Handoff preview shows literal content for Text format or the generated class name for CSS/HTML/SVG formats before copying. The header can also copy plain text content, matching HTML, CSS, a combined HTML+CSS snippet, or SVG text. The same Copy Text Content, Copy Text CSS, Copy Text HTML, Copy Text HTML and CSS, and Copy Text SVG commands are available from the Layer menu, command palette, and text-layer context menu in the Layers panel. Use Layer > Center Text in Canvas, or Center text in canvas from the Layers panel context menu, to center rendered editable type without rasterizing it; horizontal and vertical variants are also available from the Layer menu. Use Layer > Fit Text to Canvas, or Fit text to canvas from the Layers panel context menu, to scale editable type into the document bounds while keeping it editable. Layer > Fit Text to Canvas Width scales only to the document width. Layer > Fit Text to Selection and Layer > Fit Text to Selection Width do the same against the active selection when one exists. Layer > Center Layer in Canvas and Center Layer in Selection center an unlocked raster or text layer on both axes; Layer > Align Layer commands snap it to canvas edges or centers, and the matching Align Layer to Selection commands snap it to the active selection bounds. Layer > Snap Layer to Canvas and Layer > Snap Layer to Selection commands place the layer on a 3x3 anchor such as top left, center, or bottom right in one undoable step. Layer > Fit Layer to Canvas and Layer > Fit Layer to Selection resample an unlocked pixel layer and its mask proportionally into the canvas or active selection while leaving editable text to the text-fit commands. Layer > Fill Layer to Canvas and Layer > Fill Layer to Selection cover those targets and crop the layer as needed. Layer > Crop Layer to Canvas and Layer > Crop Layer to Selection trim pixel layers and masks to the overlapping target bounds without scaling. Layer > Rotate Layer 90° CW and Layer > Rotate Layer 90° CCW apply undoable quarter-turn rotation deltas; Layer > Flip Layer Horizontal and Layer > Flip Layer Vertical mirror the selected raster or text layer's pixels and mask without flipping the whole document; Layer > Reset Layer Transform restores an unlocked raster or text layer to x 0, y 0, and rotation 0 in one undoable step. The Inspector's Layer Position section exposes the same X/Y, degrees rotation, nudge, fit, fill, crop, anchor, quick 90-degree rotate, flip, reset, center, and align controls beside the selected layer's live geometry, with 1 px and 10 px nudge steps; its Handoff preview exports CSS, HTML, or HTML+CSS snippets for that layer's geometry. The same Copy Layer Position CSS, Copy Layer Position HTML, and Copy Layer Position HTML and CSS actions are available from the Layer menu, command palette, and layer-row context menu. Use Layer > Layer Bounds to Selection, or Layer bounds to selection from the Layers panel context menu, to turn the selected non-group layer's document footprint into an active rectangular selection. The Layer menu and layer-row context menu also include add, subtract, and intersect variants for combining layer bounds with the current selection. Use Layer > Text to Selection, or Text to selection from the Layers panel context menu, to turn rendered type alpha into an active selection for masks, fills, and effects. The Layer menu and text-layer context menu also include add, subtract, and intersect variants for combining editable type with the current selection. Use Layer > Rasterize Text Layer, or Rasterize text from the Layers panel context menu, when you want to keep the rendered pixels but stop treating the layer as editable type.
 
 ## Adjustments And Filters
 
-The Properties panel edits the selected layer's effect stack. Its dock badge summarizes the selected layer's live
+The Inspector edits the selected layer's effect stack. Its dock badge summarizes the selected layer's live
 effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
 layer without baking the result into pixels.
 
@@ -235,11 +267,11 @@ canonical export, snapshot, recovery, Scopes, Navigator, handoff, or automation 
 
 Every numeric parameter readout is a scrubby control: drag it left/right to change the value (hold Shift for ×10 coarse steps, Alt for ×0.1 fine steps), double-click to reset to the parameter default, or focus it and use the arrow keys. The Layers-panel opacity value works the same way.
 
-Each effect node's header has a Reset button that returns every parameter (and its Effect Opacity) to the operation's defaults in one undoable step. The Properties histogram can isolate a single channel (RGB, R, G, or B) and switch between linear and log scale so detail hidden beneath tall spikes stays readable.
+Each effect node's header has a Reset button that returns every parameter (and its Effect Opacity) to the operation's defaults in one undoable step. The Inspector histogram can isolate a single channel (RGB, R, G, or B) and switch between linear and log scale so detail hidden beneath tall spikes stays readable.
 
 ## Presets And Auto Enhance
 
-The Properties panel includes 24 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype, and Risograph.
+The Inspector includes 24 one-click look presets that append editable effect stacks: Vivid, Dramatic, Warm Sunset, Cool Cinematic, Vintage, Matte Fade, Portra Soft, B&W Film, Sepia, Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sketch, Comic Book, Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype, and Risograph.
 
 **Audition before applying.** Hover a built-in or saved look with a mouse or pen to preview it after a short delay, or
 focus its button from the keyboard for an immediate preview. The highlighted chip and canvas HUD name the look and its
@@ -253,10 +285,10 @@ Preset buttons describe how many editable adjustment nodes they append. The effe
 many nodes it will bypass or re-enable. Custom presets can save the active layer's current effect stack and persist
 locally. The look preset search box can find presets by name, node count, nested adjustment type, or category, so queries
 like Portra, grain, Stylize, or 3 nodes narrow the chip row quickly. Applying a preset creates real effect nodes that
-remain editable. Layer effects preset buttons use the same count-aware tooltip pattern for editable layer-style stacks.
-The save-preset buttons also say how many adjustment nodes or layer effects will be saved.
-Layer effects stack toggles likewise name how many style effects they bypass or re-enable.
-The built-in layer effects presets include Gold Foil for editable metallic title/card treatments, and the FX preset
+remain editable. Layer Styles preset buttons use the same count-aware tooltip pattern for editable layer-style stacks.
+The save-preset buttons also say how many adjustment nodes or Layer Styles will be saved.
+Layer Styles stack toggles likewise name how many style effects they bypass or re-enable.
+The built-in Layer Styles presets include Gold Foil for editable metallic title/card treatments, and the FX preset
 search can find presets by names, style counts, and nested style types such as bevel, shadow, or outer-glow.
 The command palette also exposes look presets, layer FX presets, and Type Styles as runnable commands, so searches like
 Portra Soft Look, grain, Gold Foil FX, bevel, Poster Type Style, or Display can apply the right preset without visiting
@@ -431,7 +463,7 @@ Destructive operations should appear in history so they can be undone.
 ## Workspace And Panels
 
 The Essentials right dock is a keyboard-accessible **Focus Dock** with four always-visible destinations: Layers,
-Adjust (the non-destructive Properties controls), History, and Color. Click a tab or focus one and use the arrow keys
+Inspector, History, and Color. Click a tab or focus one and use the arrow keys
 to switch; only the selected panel is visible, and it gets an independent scroll area for the full remaining dock
 height. Panel searches and drafts stay mounted while switching tabs. Pro retains the traditional vertical accordion
 and adds Automation, Scopes, and Navigator after the four core panels.
@@ -439,10 +471,10 @@ and adds Automation, Scopes, and Navigator after the four core panels.
 Drag the divider beside the dock to resize it, double-click the divider to reset its width, or use arrow keys on the
 divider for keyboard resizing. Dock visibility and width are shared between workspaces. The selected Essentials tab
 and Pro's collapsed/expanded accordion state persist independently, so switching workspaces restores the exact panel
-context used in each without touching the document. Automation starts collapsed and its open state lasts only for the
-current app session.
+context used in each without touching the document. Automation starts collapsed and persists with the rest of the Pro
+panel layout.
 
-In Essentials, Window > Open/Focus Layers, Adjust, History, or Color selects that Focus Dock tab and restores the dock
+In Essentials, Window > Open/Focus Layers, Inspector, History, or Color selects that Focus Dock tab and restores the dock
 if it was hidden. Collapse All Panels and Expand All Panels remain registered for command compatibility but explain
 that one focused panel always stays open. In Pro, those bulk commands collapse or expand the store-backed accordion,
 and Window > Focus commands expand one panel while collapsing the other visible panels. Option-clicking a Pro panel

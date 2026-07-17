@@ -113,7 +113,10 @@ export function ContextualActionBar({
               <span className="flex min-w-0 flex-1 flex-col justify-center">
                 <span className="truncate text-[11px] font-medium">{action.label}</span>
                 {action.emphasis === 'primary' ? (
-                  <span className="mt-0.5 hidden truncate text-[9px] leading-3 text-muted xl:block">
+                  <span
+                    className="mt-0.5 block max-w-full truncate text-[9px] leading-3 text-muted"
+                    data-contextual-action-rationale="true"
+                  >
                     {action.rationale}
                   </span>
                 ) : null}
@@ -135,7 +138,7 @@ export function ContextualActionBar({
             type="button"
           >
             <MoreHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">More</span>
+            <span>More</span>
           </button>
         </Tooltip>
 
@@ -143,12 +146,13 @@ export function ContextualActionBar({
           <button
             aria-expanded={disclosureMeta.ariaExpanded}
             aria-label={disclosureMeta.ariaLabel}
-            className="focus-ring grid w-7 shrink-0 place-items-center rounded-md border border-transparent text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+            className="focus-ring inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-[10px] text-muted transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
             onClick={() => onCollapsedChange(disclosureMeta.nextCollapsed)}
             ref={expandedDisclosureRef}
             type="button"
           >
             <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+            <span>Hide</span>
           </button>
         </Tooltip>
       </section>

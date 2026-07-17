@@ -49,7 +49,7 @@ export interface WorkspaceResetSummary {
 
 const PANEL_LABELS: Record<WorkspacePanelId, string> = {
   layers: 'Layers',
-  properties: 'Properties',
+  properties: 'Inspector',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',

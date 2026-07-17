@@ -1,0 +1,444 @@
+import { Buffer } from 'node:buffer';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export type Environment = Readonly<Record<string, string | undefined>>;
+
+const root = resolve(import.meta.dirname, '..');
+const PLACEHOLDER_PATTERN = /(?:change[-_ ]?me|example\.(?:com|net|org|test)|fake(?:[-_ ]|$)|placeholder|replace(?:[-_ ]?with)?|your[-_ ]|<[^>]+>)/i;
+const TURNSTILE_TEST_KEYS = new Set([
+  '1x00000000000000000000AA',
+  '2x00000000000000000000AB',
+  '3x00000000000000000000FF',
+]);
+const LEGACY_JWT_PATTERN = /[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g;
+
+function normalized(value: string | undefined): string {
+  return value?.trim() ?? '';
+}
+
+function isPlaceholder(value: string): boolean {
+  return !value || PLACEHOLDER_PATTERN.test(value);
+}
+
+function jwtRole(value: string): string | null {
+  const parts = value.split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as unknown;
+    if (typeof payload !== 'object' || payload === null || !('role' in payload)) return null;
+    const role = (payload as { role?: unknown }).role;
+    return typeof role === 'string' ? role : null;
+  } catch {
+    return null;
+  }
+}
+
+function containsServiceRoleJwt(content: string): boolean {
+  for (const match of content.matchAll(LEGACY_JWT_PATTERN)) {
+    if (match[0] && jwtRole(match[0]) === 'service_role') return true;
+  }
+  return false;
+}
+
+export function validateBrowserSupabaseKey(rawValue: string | undefined): string | null {
+  const value = normalized(rawValue);
+  if (isPlaceholder(value)) return 'VITE_SUPABASE_ANON_KEY must be a real browser-safe Supabase key, not a placeholder.';
+  if (value.startsWith('sb_secret_')) return 'VITE_SUPABASE_ANON_KEY must not contain a Supabase secret key.';
+
+  if (value.startsWith('sb_publishable_')) {
+    return /^sb_publishable_[A-Za-z0-9_-]{20,}$/.test(value)
+      ? null
+      : 'VITE_SUPABASE_ANON_KEY has an invalid Supabase publishable-key format.';
+  }
+
+  const role = jwtRole(value);
+  if (role === 'service_role') {
+    return 'VITE_SUPABASE_ANON_KEY contains a legacy service_role JWT and would expose administrative access.';
+  }
+  if (role !== 'anon') {
+    return 'VITE_SUPABASE_ANON_KEY must be a Supabase publishable key or a legacy JWT whose role is anon.';
+  }
+  return null;
+}
+
+function validatePublicHttpsUrl(name: string, rawValue: string | undefined): string | null {
+  const value = normalized(rawValue);
+  if (isPlaceholder(value)) return `${name} must be a published production URL, not a placeholder.`;
+
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) {
+      return `${name} must be an HTTPS URL without embedded credentials.`;
+    }
+    if (url.hostname === 'localhost' || url.hostname.endsWith('.localhost') || url.hostname.endsWith('.local')) {
+      return `${name} must not use a local-development hostname.`;
+    }
+    return null;
+  } catch {
+    return `${name} must be a valid absolute HTTPS URL.`;
+  }
+}
+
+function requireProductionValue(
+  errors: string[],
+  environment: Environment,
+  name: string,
+  predicate?: (value: string) => boolean,
+  message?: string,
+): string {
+  const value = normalized(environment[name]);
+  if (isPlaceholder(value) || (predicate && !predicate(value))) {
+    errors.push(message ?? `${name} must be a real production value, not a placeholder.`);
+  }
+  return value;
+}
+
+function functionConfigSection(source: string, functionName: string): string {
+  const header = `[functions.${functionName}]`;
+  const start = source.indexOf(header);
+  if (start < 0) return '';
+  const nextSection = source.indexOf('\n[', start + header.length);
+  return source.slice(start, nextSection < 0 ? undefined : nextSection);
+}
+
+export function validateHostedProductionEnvironment(environment: Environment): string[] {
+  const errors: string[] = [];
+  let urlProjectRef = '';
+
+  if (environment.VITE_HOSTED_ACCESS_ENABLED !== 'true') {
+    errors.push('VITE_HOSTED_ACCESS_ENABLED must equal true for a production deploy.');
+  }
+
+  const supabaseUrl = requireProductionValue(
+    errors,
+    environment,
+    'VITE_SUPABASE_URL',
+    (value) => /^https:\/\/[a-z0-9]{20}\.supabase\.co\/?$/i.test(value),
+    'VITE_SUPABASE_URL must be an HTTPS Supabase project URL with a real 20-character project ref.',
+  );
+  if (supabaseUrl) {
+    try {
+      const projectRef = new URL(supabaseUrl).hostname.split('.')[0] ?? '';
+      urlProjectRef = projectRef;
+      if (/^(?:0+|a+|x+)$/i.test(projectRef)) {
+        errors.push('VITE_SUPABASE_URL uses a synthetic project ref rather than a reviewed production project.');
+      }
+    } catch {
+      // The format error above is the actionable result.
+    }
+  }
+
+  const keyError = validateBrowserSupabaseKey(environment.VITE_SUPABASE_ANON_KEY);
+  if (keyError) errors.push(keyError);
+
+  const projectRef = requireProductionValue(
+    errors,
+    environment,
+    'SUPABASE_PROJECT_REF',
+    (value) => /^[a-z0-9]{20}$/.test(value) && !/^(?:0+|a+|x+)$/i.test(value),
+    'SUPABASE_PROJECT_REF must be the reviewed 20-character production project ref.',
+  );
+  if (projectRef && urlProjectRef && projectRef !== urlProjectRef) {
+    errors.push('SUPABASE_PROJECT_REF must match the project ref in VITE_SUPABASE_URL.');
+  }
+  requireProductionValue(
+    errors,
+    environment,
+    'SUPABASE_ACCESS_TOKEN',
+    (value) => /^sbp_[A-Za-z0-9_-]{20,}$/.test(value),
+    'SUPABASE_ACCESS_TOKEN must be a real Supabase CLI personal access token.',
+  );
+  requireProductionValue(
+    errors,
+    environment,
+    'SUPABASE_DB_PASSWORD',
+    (value) => value.length >= 12,
+    'SUPABASE_DB_PASSWORD must be the non-placeholder production database password.',
+  );
+  requireProductionValue(
+    errors,
+    environment,
+    'STRIPE_PRICE_ID',
+    (value) => /^price_[A-Za-z0-9]{8,}$/.test(value),
+    'STRIPE_PRICE_ID must be the reviewed production recurring Price ID.',
+  );
+
+  const appUrlError = validatePublicHttpsUrl('HOSTED_APP_URL', environment.HOSTED_APP_URL);
+  if (appUrlError) {
+    errors.push(appUrlError);
+  } else {
+    const appUrl = new URL(normalized(environment.HOSTED_APP_URL));
+    if ((appUrl.pathname !== '/' && appUrl.pathname !== '') || appUrl.search || appUrl.hash) {
+      errors.push('HOSTED_APP_URL must be the canonical application origin without a path, query, or fragment.');
+    }
+  }
+
+  const turnstileKey = requireProductionValue(
+    errors,
+    environment,
+    'VITE_TURNSTILE_SITE_KEY',
+    (value) => value.length >= 20,
+    'VITE_TURNSTILE_SITE_KEY must be a real production site key.',
+  );
+  if (TURNSTILE_TEST_KEYS.has(turnstileKey)) {
+    errors.push('VITE_TURNSTILE_SITE_KEY is a Cloudflare test key and must not be used in production.');
+  }
+
+  requireProductionValue(
+    errors,
+    environment,
+    'VITE_BILLING_PRICE_LABEL',
+    (value) => value.length <= 80 && /\d/.test(value),
+    'VITE_BILLING_PRICE_LABEL must be a reviewed customer-facing price label containing the billed amount.',
+  );
+
+  requireProductionValue(
+    errors,
+    environment,
+    'VITE_SUPPORT_EMAIL',
+    (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value),
+    'VITE_SUPPORT_EMAIL must be a monitored production email address.',
+  );
+
+  for (const name of ['VITE_PRIVACY_URL', 'VITE_TERMS_URL'] as const) {
+    const error = validatePublicHttpsUrl(name, environment[name]);
+    if (error) errors.push(error);
+  }
+
+  requireProductionValue(
+    errors,
+    environment,
+    'CLOUDFLARE_ACCOUNT_ID',
+    (value) => /^[a-f0-9]{32}$/i.test(value),
+    'CLOUDFLARE_ACCOUNT_ID must be a real 32-character Cloudflare account ID.',
+  );
+  requireProductionValue(
+    errors,
+    environment,
+    'CLOUDFLARE_API_TOKEN',
+    (value) => /^[A-Za-z0-9_-]{30,}$/.test(value),
+    'CLOUDFLARE_API_TOKEN must be a non-placeholder least-privilege API token.',
+  );
+  requireProductionValue(
+    errors,
+    environment,
+    'CLOUDFLARE_PAGES_PROJECT',
+    (value) => /^[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?$/.test(value),
+    'CLOUDFLARE_PAGES_PROJECT must be a real lowercase Cloudflare Pages project slug.',
+  );
+
+  if (environment.HOSTED_FRESH_ORIGIN_CONFIRMED !== 'true') {
+    errors.push('HOSTED_FRESH_ORIGIN_CONFIRMED must equal true after confirming the production origin never served the offline PWA.');
+  }
+  if (environment.HOSTED_DEPLOY_SOURCE_BRANCH !== 'main') {
+    errors.push('HOSTED_DEPLOY_SOURCE_BRANCH must equal main. Production deploys from other refs are forbidden.');
+  }
+  if (environment.HOSTED_DEPLOY_SOURCE_EVENT !== 'push') {
+    errors.push('HOSTED_DEPLOY_SOURCE_EVENT must equal push. Production deploys must follow the completed main CI run.');
+  }
+  requireProductionValue(
+    errors,
+    environment,
+    'HOSTED_DEPLOY_SOURCE_SHA',
+    (value) => /^[a-f0-9]{40}$/i.test(value),
+    'HOSTED_DEPLOY_SOURCE_SHA must be the exact 40-character commit verified by CI.',
+  );
+
+  return errors;
+}
+
+function run(): void {
+  const deployMode = process.argv.includes('--deploy');
+  const errors: string[] = [];
+  const secretPatterns = [
+    /sk_(?:live|test)_[A-Za-z0-9]{24,}/,
+    /whsec_[A-Za-z0-9]{24,}/,
+    /sb_secret_[A-Za-z0-9_-]{20,}/,
+  ];
+
+  const repositoryFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).split('\0').filter(Boolean);
+
+  for (const file of repositoryFiles) {
+    const path = resolve(root, file);
+    try {
+      const content = readFileSync(path, 'utf8');
+      if (secretPatterns.some((pattern) => pattern.test(content)) || containsServiceRoleJwt(content)) {
+        errors.push(`Potential live secret found in repository file: ${file}`);
+      }
+    } catch {
+      // Binary assets and concurrently removed files are outside the text scan.
+    }
+  }
+
+  const requiredFiles = [
+    '.env.hosted.example',
+    'docs/DATABASE_ARCHITECTURE.md',
+    'docs/HOSTED_COSTS.md',
+    'docs/HOSTED_DEPLOYMENT.md',
+    'public/_headers',
+    'scripts/configure-hosted-runtime.ts',
+    'scripts/inspect-hosted-dist.ts',
+    'scripts/smoke-hosted-functions.ts',
+    'src/ui/hosted/HostedAccessGate.tsx',
+    'supabase/config.toml',
+    'supabase/functions/access-session/index.ts',
+    'supabase/functions/create-billing-portal/index.ts',
+    'supabase/functions/create-checkout-session/index.ts',
+    'supabase/functions/delete-account/index.ts',
+    'supabase/functions/stripe-webhook/index.ts',
+    'supabase/migrations/20260713000100_hosted_control_plane.sql',
+    'supabase/migrations/20260714000100_billing_account_hardening.sql',
+    'supabase/tests/concurrent_capacity.mjs',
+    'supabase/tests/hosted_control_plane.test.sql',
+  ];
+
+  for (const file of requiredFiles) {
+    if (!existsSync(resolve(root, file))) errors.push(`Missing required hosted artifact: ${file}`);
+  }
+
+  const packageSource = readFileSync(resolve(root, 'package.json'), 'utf8');
+  const packageJson = JSON.parse(packageSource) as { dependencies?: Record<string, string> };
+  if (!packageJson.dependencies?.['@supabase/supabase-js']) {
+    errors.push('package.json must include @supabase/supabase-js.');
+  }
+  for (const scriptName of [
+    'hosted:build',
+    'hosted:configure:runtime',
+    'hosted:inspect:dist',
+    'hosted:functions:smoke',
+    'hosted:test:capacity',
+  ]) {
+    if (!packageSource.includes(`\"${scriptName}\"`)) errors.push(`package.json must define ${scriptName}.`);
+  }
+
+  const appSource = readFileSync(resolve(root, 'src/App.tsx'), 'utf8');
+  if (!appSource.includes('<HostedAccessGate>')) {
+    errors.push('HostedAccessGate is not wired around the application root.');
+  }
+
+  const deployWorkflow = readFileSync(resolve(root, '.github/workflows/deploy.yml'), 'utf8');
+  if (deployWorkflow.includes('actions/deploy-pages')) {
+    errors.push('The legacy ungated GitHub Pages deployment is still active.');
+  }
+  if (deployWorkflow.includes('workflow_dispatch:') || /\n\s*push:\s*(?:\n|$)/.test(deployWorkflow)) {
+    errors.push('Production deployment must be triggered only by the completed CI workflow for main.');
+  }
+  for (const requiredSnippet of [
+    'workflow_run:',
+    'workflows: [CI]',
+    'types: [completed]',
+    'branches: [main]',
+    "github.event.workflow_run.conclusion == 'success'",
+    "github.event.workflow_run.event == 'push'",
+    "github.event.workflow_run.head_branch == 'main'",
+    'github.event.workflow_run.head_sha',
+    'npm run hosted:check:deploy',
+    'npm run build',
+    'npm run hosted:inspect:dist',
+    'supabase/setup-cli@v2',
+    'version: 2.109.1',
+    'supabase link --project-ref "$SUPABASE_PROJECT_REF"',
+    'supabase db push --linked --dry-run',
+    'supabase db push --linked',
+    'npm run hosted:configure:runtime',
+    'supabase secrets set',
+    'supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF" --use-api',
+    'npm run hosted:functions:smoke',
+    '--branch=main',
+  ]) {
+    if (!deployWorkflow.includes(requiredSnippet)) {
+      errors.push(`Production workflow is missing ordered-release guard: ${requiredSnippet}`);
+    }
+  }
+  if (!deployWorkflow.includes('VITE_HOSTED_ACCESS_ENABLED: true')) {
+    errors.push('The production deployment does not force hosted access on.');
+  }
+
+  let previousReleaseStep = -1;
+  for (const releaseStep of [
+    'npm run hosted:check:deploy',
+    'run: npm run build',
+    'npm run hosted:inspect:dist',
+    'supabase db push --linked\n',
+    'npm run hosted:configure:runtime',
+    'supabase secrets set',
+    'supabase functions deploy --project-ref',
+    'npm run hosted:functions:smoke',
+    'cloudflare/wrangler-action@v3',
+  ]) {
+    const stepIndex = deployWorkflow.indexOf(releaseStep);
+    if (stepIndex < 0 || stepIndex <= previousReleaseStep) {
+      errors.push('Production release must apply migrations, deploy functions, pass smoke checks, then publish the static frontend.');
+      break;
+    }
+    previousReleaseStep = stepIndex;
+  }
+
+  const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
+  for (const requiredGate of [
+    'npm audit --audit-level=high',
+    'npm run docs:check',
+    'npm run hosted:check',
+    'npm run hosted:functions:verify',
+    'npm run test:coverage',
+    'npm run test:e2e',
+    'npm run build',
+    'supabase test db',
+    'npm run hosted:test:capacity',
+  ]) {
+    if (!ciWorkflow.includes(requiredGate)) {
+      errors.push(`CI is missing a production release gate: ${requiredGate}`);
+    }
+  }
+
+  const functionConfig = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
+  if (!/verify_jwt\s*=\s*false/.test(functionConfigSection(functionConfig, 'stripe-webhook'))) {
+    errors.push('stripe-webhook must have verify_jwt=false in supabase/config.toml.');
+  }
+  for (const functionName of [
+    'access-session',
+    'create-checkout-session',
+    'create-billing-portal',
+    'delete-account',
+  ]) {
+    if (!/verify_jwt\s*=\s*true/.test(functionConfigSection(functionConfig, functionName))) {
+      errors.push(`${functionName} must have verify_jwt=true in supabase/config.toml.`);
+    }
+  }
+
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!name.startsWith('VITE_') || !value) continue;
+    if (/^(sk_(?:test|live)_|whsec_|sb_secret_)/.test(value) || jwtRole(value) === 'service_role' || /service.?role/i.test(name)) {
+      errors.push(`${name} appears to expose a server-only secret to the browser build.`);
+    }
+  }
+
+  if (deployMode) {
+    errors.push(...validateHostedProductionEnvironment(process.env));
+    const expectedSha = normalized(process.env.HOSTED_DEPLOY_SOURCE_SHA).toLowerCase();
+    if (/^[a-f0-9]{40}$/.test(expectedSha)) {
+      const checkedOutSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim().toLowerCase();
+      if (checkedOutSha !== expectedSha) {
+        errors.push(`HOSTED_DEPLOY_SOURCE_SHA (${expectedSha}) does not match checked-out commit ${checkedOutSha}.`);
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    console.error('Hosted readiness failed:');
+    for (const error of [...new Set(errors)]) console.error(`- ${error}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`Hosted readiness passed (${requiredFiles.length.toString()} artifacts${deployMode ? ', verified main production environment' : ''}).`);
+  }
+}
+
+// This file is a CLI entrypoint; Vitest imports the exported validators without
+// executing repository/environment side effects.
+if (!process.env.VITEST) run();

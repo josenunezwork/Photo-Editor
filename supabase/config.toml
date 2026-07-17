@@ -1,0 +1,18 @@
+project_id = "gimpshop-web"
+
+[functions.access-session]
+verify_jwt = true
+
+[functions.create-checkout-session]
+verify_jwt = true
+
+[functions.create-billing-portal]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+# Stripe authenticates this endpoint with its signed raw request body. The
+# function verifies STRIPE_WEBHOOK_SECRET and rejects test/live-mode mismatch.
+[functions.stripe-webhook]
+verify_jwt = false

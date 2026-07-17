@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { Bell, CheckCircle2, CircleAlert, Info, Trash2, X } from 'lucide-react';
+
+import { notificationAgeLabel, type EditorNotification } from '@/lib/notifications';
+import { IconButton, Tooltip } from '@/ui/primitives';
+
+interface NotificationCenterProps {
+  active: readonly EditorNotification[];
+  history: readonly EditorNotification[];
+  onClearHistory: () => void;
+  onDismiss: (id: number) => void;
+}
+
+function toneIcon(tone: EditorNotification['tone']) {
+  if (tone === 'error') {
+    return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
+  }
+
+  if (tone === 'success') {
+    return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent-hover" />;
+  }
+
+  return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
+}
+
+export function NotificationCenter({ active, history, onClearHistory, onDismiss }: NotificationCenterProps) {
+  const [open, setOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  const closePanel = useCallback((restoreFocus = true) => {
+    setOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => triggerRef.current?.focus());
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closePanel();
+      }
+    };
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node) || panelRef.current?.contains(target) || triggerRef.current?.contains(target)) {
+        return;
+      }
+
+      closePanel(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [closePanel, open]);
+
+  return (
+    <>
+      {active.length > 0 ? (
+        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(560px,calc(100%-24px))] -translate-x-1/2 flex-col gap-2">
+          <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
+            {active.filter((notification) => notification.tone === 'error').map((notification) => (
+              <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
+            ))}
+          </div>
+          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
+            {active.filter((notification) => notification.tone !== 'error').map((notification) => (
+              <NotificationToast key={notification.id} notification={notification} onDismiss={onDismiss} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {history.length > 0 ? (
+        <div className="absolute bottom-3 right-3 z-30">
+          {open ? (
+            <div
+              aria-label="Recent notifications"
+              className="absolute bottom-10 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded border border-border bg-panel-raised shadow-xl shadow-black/40"
+              ref={panelRef}
+              role="region"
+            >
+              <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5">
+                <Bell aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">Recent notifications</span>
+                <Tooltip content="Clear notification history" side="top">
+                  <IconButton label="Clear notification history" onClick={onClearHistory} size="sm">
+                    <Trash2 aria-hidden="true" className="h-3 w-3" />
+                  </IconButton>
+                </Tooltip>
+                <IconButton label="Close recent notifications" onClick={() => closePanel()} size="sm">
+                  <X aria-hidden="true" className="h-3 w-3" />
+                </IconButton>
+              </header>
+              <div className="min-h-0 overflow-y-auto p-1.5">
+                {[...history].reverse().map((notification) => (
+                  <div className="flex items-start gap-2 rounded px-2 py-2 hover:bg-hover" key={notification.id}>
+                    {toneIcon(notification.tone)}
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words text-[11px] leading-4 text-secondary">{notification.message}</div>
+                      <div className="mt-0.5 text-[9px] text-muted">{notificationAgeLabel(notification.createdAt)}</div>
+                    </div>
+                    {notification.action ? (
+                      <button
+                        className="focus-ring h-6 shrink-0 rounded border border-border bg-input px-2 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                        onClick={() => notification.action?.run()}
+                        type="button"
+                      >
+                        {notification.action.label}
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <Tooltip content="Review recent editor notifications" side="left">
+            <button
+              aria-expanded={open}
+              aria-haspopup="true"
+              aria-label={'Recent notifications, ' + history.length.toString() + ' total' + (errorCount > 0 ? ', ' + errorCount.toString() + ' errors' : '')}
+              className="focus-ring relative grid h-8 w-8 place-items-center rounded-full border border-border bg-panel/95 text-secondary shadow-xl shadow-black/30 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => setOpen((current) => !current)}
+              ref={triggerRef}
+              type="button"
+            >
+              <Bell aria-hidden="true" className="h-3.5 w-3.5" />
+              {errorCount > 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
+            </button>
+          </Tooltip>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function NotificationToast({ notification, onDismiss }: { notification: EditorNotification; onDismiss: (id: number) => void }) {
+  return (
+    <div
+      className={notification.tone === 'error'
+        ? 'pointer-events-auto flex items-start gap-2 rounded border border-danger bg-danger/20 px-3 py-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+        : notification.tone === 'success'
+          ? 'pointer-events-auto flex items-start gap-2 rounded border border-accent-muted bg-accent-muted/70 px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
+          : 'pointer-events-auto flex items-start gap-2 rounded border border-border bg-panel/95 px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
+    >
+      {toneIcon(notification.tone)}
+      <span className="min-w-0 flex-1 break-words text-left leading-4">{notification.message}</span>
+      {notification.action ? (
+        <button
+          className="focus-ring h-6 shrink-0 rounded border border-current/30 bg-black/10 px-2 text-[10px] font-semibold text-primary transition-colors duration-150 ease-pro hover:bg-black/20"
+          onClick={() => {
+            onDismiss(notification.id);
+            notification.action?.run();
+          }}
+          type="button"
+        >
+          {notification.action.label}
+        </button>
+      ) : null}
+      <IconButton
+        label={'Dismiss notification: ' + notification.message}
+        onClick={() => onDismiss(notification.id)}
+        size="sm"
+      >
+        <X aria-hidden="true" className="h-3 w-3" />
+      </IconButton>
+    </div>
+  );
+}

@@ -23,11 +23,14 @@ export interface ContextualEditorContext {
 /** A live command from the canonical palette plus concise, contextual guidance. */
 export interface ContextualCommandSuggestion {
   readonly command: PaletteCommand;
+  /** Optional outcome-first copy for the compact canvas surface. */
+  readonly label?: string;
   readonly rationale: string;
 }
 
 interface Candidate {
   readonly id: string;
+  readonly label?: string;
   readonly rationale: string;
 }
 
@@ -130,6 +133,11 @@ const RASTER_LAYER: readonly Candidate[] = [
 
 const TEXT_LAYER: readonly Candidate[] = [
   {
+    id: 'editor.window.focus-properties-panel',
+    label: 'Edit Text',
+    rationale: 'Open text properties to edit content, type, and color.',
+  },
+  {
     id: 'editor.layer.fit-text-to-canvas',
     rationale: 'Fit the text cleanly inside the canvas.',
   },
@@ -146,7 +154,8 @@ const TEXT_LAYER: readonly Candidate[] = [
 const ADJUSTMENT_LAYER: readonly Candidate[] = [
   {
     id: 'editor.window.focus-properties-panel',
-    rationale: 'Fine-tune this adjustment in the Adjust panel.',
+    label: 'Edit Adjustment',
+    rationale: 'Fine-tune this adjustment in the Inspector.',
   },
   {
     id: 'editor.layer.duplicate-layer',
@@ -276,7 +285,11 @@ export function resolveContextualCommands(
       continue;
     }
 
-    suggestions.push({ command, rationale: candidate.rationale });
+    suggestions.push({
+      command,
+      ...(candidate.label ? { label: candidate.label } : {}),
+      rationale: candidate.rationale,
+    });
 
     if (suggestions.length === MAX_CONTEXTUAL_COMMANDS) {
       break;

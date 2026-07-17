@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const port = 4179;
+const hostedPort = 4187;
 
 export default defineConfig({
   expect: {
@@ -12,13 +13,21 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-desktop',
-      testMatch: /editor-canary\.spec\.ts/,
+      testMatch: /(?:editor-canary|ux-intuitiveness)\.spec\.ts/,
       use: { viewport: { width: 1440, height: 1000 } },
     },
     {
       name: 'chromium-narrow',
       testMatch: /responsive-canary\.spec\.ts/,
       use: { viewport: { width: 720, height: 900 } },
+    },
+    {
+      name: 'chromium-hosted',
+      testMatch: /hosted-access\.spec\.ts/,
+      use: {
+        baseURL: `http://127.0.0.1:${hostedPort.toString()}`,
+        viewport: { width: 1280, height: 900 },
+      },
     },
   ],
   reporter: process.env.CI
@@ -36,11 +45,29 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
-  webServer: {
-    command: `npm run dev -- --host 127.0.0.1 --port ${port.toString()} --strictPort`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    url: `http://127.0.0.1:${port.toString()}`,
-  },
+  webServer: [
+    {
+      command: `npm run dev -- --host 127.0.0.1 --port ${port.toString()} --strictPort`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      url: `http://127.0.0.1:${port.toString()}`,
+    },
+    {
+      command: [
+        'VITE_HOSTED_ACCESS_ENABLED=true',
+        'VITE_SUPABASE_URL=https://abcdefghijklmnopqrst.supabase.co',
+        'VITE_SUPABASE_ANON_KEY=hosted-browser-test-public-key',
+        'VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA',
+        'VITE_SUPPORT_EMAIL=support@example.com',
+        'VITE_PRIVACY_URL=https://example.com/privacy',
+        'VITE_TERMS_URL=https://example.com/terms',
+        'npm run dev -- --host 127.0.0.1',
+        `--port ${hostedPort.toString()} --strictPort`,
+      ].join(' '),
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+      url: `http://127.0.0.1:${hostedPort.toString()}`,
+    },
+  ],
   workers: 1,
 });

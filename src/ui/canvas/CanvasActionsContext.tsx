@@ -61,6 +61,11 @@ export interface OpenImageFileOptions {
 
 export type ToastTone = 'info' | 'success' | 'error';
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface CanvasActions {
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */
   renderPrecision: 'float16' | 'uint8' | null;
@@ -125,7 +130,7 @@ export interface CanvasActions {
   stampVisible: () => void;
   flattenImage: () => void;
   mergeDown: () => void;
-  showToast: (message: string, tone?: ToastTone) => void;
+  showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
   fitToWindow: () => void;
   actualSize: () => void;
 }

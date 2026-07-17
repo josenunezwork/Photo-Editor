@@ -114,17 +114,18 @@ export function contextualActionBarItemMetas(
 ): ContextualActionBarItemMeta[] {
   return suggestions.slice(0, CONTEXTUAL_ACTION_BAR_MAX_ITEMS).map((suggestion, index) => {
     const { command } = suggestion;
+    const label = suggestion.label?.trim() || command.title;
     const rationale = sentence(suggestion.rationale, 'Suggested for the current editor state');
     const shortcut = command.shortcut?.trim() || null;
     const shortcutSentence = shortcut ? ' Shortcut ' + shortcut + '.' : '';
 
     return {
-      ariaLabel: 'Run ' + command.title + '. ' + rationale + shortcutSentence,
+      ariaLabel: 'Run ' + label + '. ' + rationale + shortcutSentence,
       command,
       emphasis: index === 0 ? 'primary' : 'secondary',
       group: command.group,
       id: command.id,
-      label: command.title,
+      label,
       rationale,
       shortcut,
       suggestion,

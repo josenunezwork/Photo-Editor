@@ -67,12 +67,20 @@ import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/
 import type { BlendMode } from '@/model/types';
 import { useEditorStore, type LayerAnchor, type LayerDropPosition } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dropdown, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
+import { ConfirmDialog, Dropdown, IconButton, ScrubValue, SearchInput, Select, Slider, Tooltip, TooltipIconButton, type SelectOptionGroup } from '@/ui/primitives';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 
 interface DropIndicator {
   layerId: string;
   position: LayerDropPosition;
+}
+
+interface LayerContextMenuItem {
+  action?: string;
+  children?: LayerContextMenuItem[];
+  disabled?: boolean;
+  disabledReason?: string;
+  label: string;
 }
 
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string; color: string | null }> = [
@@ -159,7 +167,7 @@ function dropPosition(event: DragEvent<HTMLElement>, layer: Layer): LayerDropPos
   return y < rect.height / 2 ? 'above' : 'below';
 }
 
-function contextMenuItems(document: Document, layer: Layer, hasSelection: boolean) {
+function contextMenuItems(document: Document, layer: Layer, hasSelection: boolean): LayerContextMenuItem[] {
   const maskCreateOptions = layerMaskCreateOptions(layer, hasSelection);
   const mergeDownMeta = layerMergeDownActionMeta(document, layer);
   const stampVisibleMeta = stampVisibleActionMeta(document);
@@ -181,7 +189,7 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
     && document.layers.some((candidate) => candidate.id === layer.parentId && candidate.type === 'group'),
   );
 
-  return [
+  const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename' },
     { label: 'Duplicate', action: 'duplicate' },
     {
@@ -621,7 +629,100 @@ function contextMenuItems(document: Document, layer: Layer, hasSelection: boolea
       disabled: !layer.hasMask,
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : undefined,
     },
-  ] as const;
+  ];
+  const byAction = new Map(
+    allItems
+      .filter((item): item is LayerContextMenuItem & { action: string } => Boolean(item.action))
+      .map((item) => [item.action, item]),
+  );
+  const take = (...actions: string[]): LayerContextMenuItem[] => actions
+    .map((action) => byAction.get(action))
+    .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
+  const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
+  const common = take(
+    'rename',
+    'duplicate',
+    'merge-down',
+    'stamp-visible',
+    'delete',
+    'lock',
+    'visibility',
+    'solo',
+    'show-all',
+  );
+  const clippingAndScope = layer.type === 'adjustment'
+    ? takePrefix('adjustment-scope-')
+    : take('clipping-toggle');
+  const transform = layer.type === 'group' ? [] : take(
+    'fit-layer-view',
+    'fit-layer-canvas',
+    'fit-layer-selection',
+    'fill-layer-canvas',
+    'fill-layer-selection',
+    'crop-layer-canvas',
+    'crop-layer-selection',
+    'reset-layer-transform',
+    'rotate-layer-90-ccw',
+    'rotate-layer-90-cw',
+    'flip-layer-horizontal',
+    'flip-layer-vertical',
+  );
+  const alignAndSnap = layer.type === 'group'
+    ? []
+    : [
+        ...take('center-layer-canvas'),
+        ...takePrefix('snap-layer-canvas:'),
+        ...take('center-layer-selection'),
+        ...takePrefix('snap-layer-selection:'),
+      ];
+  const selection = layer.type === 'group'
+    ? []
+    : [
+        ...take(
+          'layer-bounds-selection',
+          'layer-bounds-selection-add',
+          'layer-bounds-selection-subtract',
+          'layer-bounds-selection-intersect',
+        ),
+        ...(layer.text
+          ? take(
+              'text-to-selection',
+              'text-to-selection-add',
+              'text-to-selection-subtract',
+              'text-to-selection-intersect',
+            )
+          : []),
+      ];
+  const textItems = layer.text
+    ? take('center-text', 'fit-text-canvas', 'fit-text-bounds', 'rasterize-text')
+    : [];
+  const handoff = [
+    ...take('copy-layer-css', 'copy-layer-html', 'copy-layer-html-css'),
+    ...(layer.text
+      ? take('copy-text-content', 'copy-text-css', 'copy-text-html', 'copy-text-html-css', 'copy-text-svg')
+      : []),
+  ];
+  const groups = [
+    ...(layer.type === 'group' ? take('ungroup') : take('group')),
+    ...take('collapse-all-groups', 'expand-all-groups'),
+    ...(layer.type === 'group' ? take('group-pass-through', 'group-normal') : []),
+  ];
+
+  return [
+    ...common.slice(0, 5),
+    { label: '-' },
+    ...common.slice(5),
+    { label: 'Clipping & Scope', children: clippingAndScope },
+    { label: '-' },
+    ...(transform.length > 0 ? [{ label: 'Transform', children: transform }] : []),
+    ...(alignAndSnap.length > 0 ? [{ label: 'Align & Snap', children: alignAndSnap }] : []),
+    ...(selection.length > 0 ? [{ label: 'Selection', children: selection }] : []),
+    ...(textItems.length > 0 ? [{ label: 'Text', children: textItems }] : []),
+    { label: 'Handoff', children: handoff },
+    { label: 'Groups', children: groups },
+    { label: 'Labels', children: takePrefix('label:') },
+    { label: 'Masks', children: takePrefix('mask-') },
+  ];
 }
 
 export function LayersPanel() {
@@ -645,7 +746,6 @@ export function LayersPanel() {
   const setLayerLocked = useEditorStore((state) => state.setLayerLocked);
   const setLayerName = useEditorStore((state) => state.setLayerName);
   const setLayerColorLabel = useEditorStore((state) => state.setLayerColorLabel);
-  const setLayerOpacity = useEditorStore((state) => state.setLayerOpacity);
   const beginLayerOpacityChange = useEditorStore((state) => state.beginLayerOpacityChange);
   const previewLayerOpacity = useEditorStore((state) => state.previewLayerOpacity);
   const commitLayerOpacityChange = useEditorStore((state) => state.commitLayerOpacityChange);
@@ -763,6 +863,18 @@ export function LayersPanel() {
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
   const opacity = opacityPercent(activeLayer);
   const opacityDisplay = activeLayer ? opacity.toString() + '%' : '--';
+  const activeLayerCanClip = Boolean(
+    document
+    && activeLayer
+    && (activeLayer.clipToBelow || canLayerClipToBelow(document.layers, activeLayer.id)),
+  );
+  const clippingControlTooltip = !activeLayer
+    ? 'Select a layer before changing clipping'
+    : activeLayer.clipToBelow
+      ? 'Release ' + activeLayer.name + ' from its clipping base'
+      : activeLayerCanClip
+        ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
+        : 'Move this layer above a raster or group in the same parent first';
   const pendingDelete = useMemo(() => layerDeleteSummary(document, deleteLayerId), [deleteLayerId, document]);
   const pendingMaskDelete = useMemo(() => layerMaskDeleteSummary(document, deleteMaskLayerId), [deleteMaskLayerId, document]);
   const pendingMaskApply = useMemo(() => layerMaskApplySummary(document, applyMaskLayerId), [applyMaskLayerId, document]);
@@ -1029,84 +1141,83 @@ export function LayersPanel() {
   };
 
   return (
-    <div className="flex min-h-[420px] flex-col gap-2 p-3">
-      <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2">
-        <div className="min-w-0">
-          <Select
-            className="w-full"
-            disabled={!activeLayer || activeLayer.type === 'adjustment'}
-            groups={blendGroups}
-            key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer')}
-            label={blendControlMeta.ariaLabel}
-            onChange={(value) => {
-              if (activeLayer && value !== activeLayer.blendMode) {
-                setLayerBlendMode(activeLayer.id, value as BlendMode);
-              }
-            }}
-            preview={activeLayer && activeLayer.type !== 'adjustment' && actions
-              ? {
-                  description: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
-                  onChange: (value) => actions.previewLayerBlendMode(
-                    activeLayer.id,
-                    value as BlendMode | null,
-                  ),
+    <div className="flex min-h-0 flex-col gap-2 p-3">
+      <div className="overflow-hidden rounded border border-border bg-panel" data-selected-layer-strip="true">
+        <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-2 p-2">
+          <div className="min-w-0">
+            <Select
+              className="w-full"
+              disabled={!activeLayer || activeLayer.type === 'adjustment'}
+              groups={blendGroups}
+              key={(document?.id ?? 'no-document') + ':' + (activeLayer?.id ?? 'no-active-layer')}
+              label={blendControlMeta.ariaLabel}
+              onChange={(value) => {
+                if (activeLayer && value !== activeLayer.blendMode) {
+                  setLayerBlendMode(activeLayer.id, value as BlendMode);
                 }
-              : undefined}
-            tooltip={blendControlMeta.tooltip}
-            value={activeLayer?.blendMode ?? 'normal'}
-          />
-        </div>
-        <div
-          aria-disabled={!activeLayer}
-          className={clsx(
-            'flex items-center gap-2 rounded border border-border bg-input px-2 transition-opacity duration-150 ease-pro',
-            !activeLayer && 'cursor-not-allowed opacity-60',
-          )}
-          onPointerDown={() => {
-            if (activeLayer) {
-              beginLayerOpacityChange(activeLayer.id);
-            }
-          }}
-        >
-          <Slider
-            ariaLabel={opacityControlMeta.ariaLabel}
-            disabled={!activeLayer}
-            label="Layer opacity"
-            onChange={(value) => {
+              }}
+              preview={activeLayer && activeLayer.type !== 'adjustment' && actions
+                ? {
+                    description: 'Open the menu, then hover or use the Up and Down Arrow keys to preview blend modes on the canvas. Press Enter or Space to apply. Press Escape to restore.',
+                    onChange: (value) => actions.previewLayerBlendMode(
+                      activeLayer.id,
+                      value as BlendMode | null,
+                    ),
+                  }
+                : undefined}
+              tooltip={blendControlMeta.tooltip}
+              value={activeLayer?.blendMode ?? 'normal'}
+            />
+          </div>
+          <div
+            aria-disabled={!activeLayer}
+            className={clsx(
+              'flex items-center gap-2 rounded border border-border bg-input px-2 transition-opacity duration-150 ease-pro',
+              !activeLayer && 'cursor-not-allowed opacity-60',
+            )}
+            onPointerDown={() => {
               if (activeLayer) {
-                previewLayerOpacity(activeLayer.id, value / 100);
+                beginLayerOpacityChange(activeLayer.id);
               }
             }}
-            onCommit={() => {
-              if (activeLayer) {
-                commitLayerOpacityChange(activeLayer.id);
-              }
-            }}
-            tooltip={opacityControlMeta.tooltip}
-            value={opacity}
-            valueText={opacityDisplay}
-          />
-          <ScrubValue
-            begin={() => activeLayer && beginLayerOpacityChange(activeLayer.id)}
-            className="w-10 text-right text-[11px]"
-            commit={() => activeLayer && commitLayerOpacityChange(activeLayer.id)}
-            defaultValue={100}
-            disabled={!activeLayer}
-            format={(next) => (activeLayer ? Math.round(next).toString() : '--')}
-            label="Layer opacity"
-            max={100}
-            min={0}
-            preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
-            step={1}
-            suffix={activeLayer ? '%' : ''}
-            value={opacity}
-          />
+          >
+            <Slider
+              ariaLabel={opacityControlMeta.ariaLabel}
+              disabled={!activeLayer}
+              label="Layer opacity"
+              onChange={(value) => {
+                if (activeLayer) {
+                  previewLayerOpacity(activeLayer.id, value / 100);
+                }
+              }}
+              onCommit={() => {
+                if (activeLayer) {
+                  commitLayerOpacityChange(activeLayer.id);
+                }
+              }}
+              tooltip={opacityControlMeta.tooltip}
+              value={opacity}
+              valueText={opacityDisplay}
+            />
+            <ScrubValue
+              begin={() => activeLayer && beginLayerOpacityChange(activeLayer.id)}
+              className="w-10 text-right text-[11px]"
+              commit={() => activeLayer && commitLayerOpacityChange(activeLayer.id)}
+              defaultValue={100}
+              disabled={!activeLayer}
+              format={(next) => (activeLayer ? Math.round(next).toString() : '--')}
+              label="Layer opacity"
+              max={100}
+              min={0}
+              preview={(next) => activeLayer && previewLayerOpacity(activeLayer.id, next / 100)}
+              step={1}
+              suffix={activeLayer ? '%' : ''}
+              value={opacity}
+            />
+          </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-[1fr_76px] gap-2">
-        <div className="flex items-center gap-1 rounded border border-border bg-input px-2 py-1 text-[11px] text-muted">
-          <span className="mr-1">Lock</span>
+        <div className="flex min-h-9 items-center gap-1.5 border-t border-border bg-input px-2 py-1">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
             disabled={!activeLayer}
@@ -1118,35 +1229,45 @@ export function LayersPanel() {
           >
             {activeLayer?.locked ? <Lock aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlock aria-hidden="true" className="h-3.5 w-3.5" />}
           </TooltipIconButton>
-          <span className="ml-auto truncate">{activeLayer ? activeLayer.name : 'No layer'}</span>
+          <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">
+            {activeLayer ? activeLayer.name : 'No layer selected'}
+          </span>
+          {activeLayer?.type === 'adjustment' ? (
+            <div className="w-[142px] shrink-0">
+              <Select
+                className="w-full"
+                label={'Adjustment scope for ' + activeLayer.name}
+                onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
+                options={adjustmentScopeOptions}
+                tooltip="Adjustment scope: backdrop, parent group, or clipping base."
+                value={activeLayer.adjustmentScope}
+              />
+            </div>
+          ) : (
+            <Tooltip content={clippingControlTooltip} side="bottom">
+              <span className={clsx('inline-flex shrink-0 rounded', !activeLayerCanClip && 'cursor-not-allowed')} tabIndex={!activeLayerCanClip ? 0 : undefined}>
+                <button
+                  aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
+                  aria-pressed={activeLayer?.clipToBelow ?? false}
+                  className={clsx(
+                    'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] transition-colors duration-150 ease-pro',
+                    activeLayer?.clipToBelow
+                      ? 'border-accent bg-accent-muted text-primary'
+                      : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary',
+                    !activeLayerCanClip && 'pointer-events-none opacity-45',
+                  )}
+                  disabled={!activeLayerCanClip}
+                  onClick={() => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow)}
+                  type="button"
+                >
+                  <CornerDownRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  {activeLayer?.clipToBelow ? 'Unclip' : 'Clip'}
+                </button>
+              </span>
+            </Tooltip>
+          )}
         </div>
-        <NumberInput
-          aria-label={opacityControlMeta.ariaLabel}
-          className="h-7"
-          disabled={!activeLayer}
-          label="Op"
-          max={100}
-          min={0}
-          onChange={(event) => activeLayer && setLayerOpacity(activeLayer.id, Number(event.currentTarget.value) / 100)}
-          placeholder="--"
-          tooltip={opacityControlMeta.tooltip}
-          value={activeLayer ? opacity : ''}
-        />
       </div>
-
-      {activeLayer?.type === 'adjustment' ? (
-        <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2 rounded border border-border bg-panel px-2 py-1.5">
-          <span className="text-[11px] text-muted">Scope</span>
-          <Select
-            className="w-full"
-            label={'Adjustment scope for ' + activeLayer.name}
-            onChange={(value) => setAdjustmentScope(activeLayer.id, value as AdjustmentScope)}
-            options={adjustmentScopeOptions}
-            tooltip="Backdrop affects the stack below. Parent group isolates the nearest group. Clipping base limits the adjustment to the clipping run."
-            value={activeLayer.adjustmentScope}
-          />
-        </div>
-      ) : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
         <SearchInput
@@ -1288,7 +1409,7 @@ export function LayersPanel() {
             ) : null}
           </div>
         ) : (
-          <div className="max-h-[420px] overflow-y-auto">
+          <div className="min-h-0">
             {layers.map((layer) => (
               <LayerRow
                 active={layer.id === activeLayerId}
@@ -1475,6 +1596,66 @@ export function LayersPanel() {
       ) : null}
     </div>
   );
+}
+
+function LayerContextMenuEntries({
+  items,
+  layer,
+  onContextAction,
+}: {
+  items: LayerContextMenuItem[];
+  layer: Layer;
+  onContextAction: (layer: Layer, action: string) => void;
+}) {
+  return items.map((item, index) => {
+    if (item.label === '-') {
+      return <ContextMenu.Separator className="my-1 h-px bg-border" key={'separator-' + index.toString()} />;
+    }
+
+    const disabledMeta = dropdownItemDisabledMeta(item.label, item.disabled, item.disabledReason);
+    const itemClassName = 'focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-3 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+
+    if (item.children?.length) {
+      return (
+        <ContextMenu.Sub key={item.label + '-' + index.toString()}>
+          <ContextMenu.SubTrigger
+            aria-label={disabledMeta.ariaLabel}
+            className={itemClassName}
+            disabled={item.disabled}
+          >
+            <span className="min-w-0 truncate">{item.label}</span>
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          </ContextMenu.SubTrigger>
+          <ContextMenu.Portal>
+            <ContextMenu.SubContent
+              alignOffset={-4}
+              className="z-50 max-h-[calc(100vh-24px)] min-w-[220px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30"
+              sideOffset={2}
+            >
+              <LayerContextMenuEntries items={item.children} layer={layer} onContextAction={onContextAction} />
+            </ContextMenu.SubContent>
+          </ContextMenu.Portal>
+        </ContextMenu.Sub>
+      );
+    }
+
+    return (
+      <ContextMenu.Item
+        aria-label={disabledMeta.ariaLabel}
+        className={itemClassName}
+        disabled={item.disabled}
+        key={item.label + '-' + index.toString()}
+        onSelect={() => item.action && onContextAction(layer, item.action)}
+      >
+        <span className="min-w-0 truncate">{item.label}</span>
+        {disabledMeta.reasonLabel ? (
+          <span className="max-w-[150px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
+            {disabledMeta.reasonLabel}
+          </span>
+        ) : null}
+      </ContextMenu.Item>
+    );
+  });
 }
 
 interface LayerRowProps {
@@ -1742,33 +1923,11 @@ function LayerRow({
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className="z-50 max-h-[calc(100vh-24px)] min-w-[190px] overflow-y-auto rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30">
-          {contextMenuItems(document, layer, hasSelection).map((item, index) => {
-            if (item.label === '-') {
-              return <ContextMenu.Separator className="my-1 h-px bg-border" key={'separator-' + index.toString()} />;
-            }
-
-            const action = 'action' in item ? item.action : '';
-            const disabled = 'disabled' in item ? item.disabled : false;
-            const disabledReason = 'disabledReason' in item ? item.disabledReason : undefined;
-            const disabledMeta = dropdownItemDisabledMeta(item.label, disabled, disabledReason);
-
-            return (
-              <ContextMenu.Item
-                aria-label={disabledMeta.ariaLabel}
-                className="focus-ring flex min-h-7 cursor-default select-none items-center justify-between gap-3 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[disabled]:opacity-55 data-[highlighted]:bg-hover data-[highlighted]:text-primary"
-                disabled={disabled}
-                key={item.label}
-                onSelect={() => action && onContextAction(layer, action)}
-              >
-                <span className="min-w-0 truncate">{item.label}</span>
-                {disabledMeta.reasonLabel ? (
-                  <span className="max-w-[150px] truncate rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-muted">
-                    {disabledMeta.reasonLabel}
-                  </span>
-                ) : null}
-              </ContextMenu.Item>
-            );
-          })}
+          <LayerContextMenuEntries
+            items={contextMenuItems(document, layer, hasSelection)}
+            layer={layer}
+            onContextAction={onContextAction}
+          />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

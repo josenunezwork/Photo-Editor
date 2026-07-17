@@ -1,35 +1,32 @@
 <div align="center">
 
-<img src="./public/og-image.jpg" alt="GIMPshop Web — a Photoshop-class photo editor in the browser" width="680" />
-
 # GIMPshop Web
 
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Live demo](https://img.shields.io/badge/Live_demo-Open_the_editor-3b82f6?style=for-the-badge)](https://USERNAME.github.io/gimpshop-web/)
-
-[![Tests](https://img.shields.io/badge/tests-2067_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-2113_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-91.6%25_statements-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
-[![No backend](https://img.shields.io/badge/100%25-client--side-6366f1)](#why-this-is-hard)
-[![License](https://img.shields.io/badge/license-MIT-555)](./LICENSE)
+[![Hosted](https://img.shields.io/badge/hosted_control_plane-optional-6366f1)](#hosted-production--10-free-concurrent-users)
+
+<a href="./docs/screenshots/essentials-workspace.jpg">
+  <img src="./docs/screenshots/essentials-workspace.jpg" alt="Essentials workspace with the sample canvas, Focus Dock layer controls, and contextual action bar" width="1100" />
+</a>
+
+<sub>Essentials workspace · layered sample at 47% · editable text selected · click for full resolution</sub>
 
 </div>
-
-> **Live demo:** `https://USERNAME.github.io/gimpshop-web/` — the included GitHub Actions workflow
-> publishes the app to GitHub Pages on every push to `main`. Replace `USERNAME` with your GitHub
-> handle and enable **Settings → Pages → Source: GitHub Actions** to go live.
 
 ---
 
 ## What it is
 
 GIMPshop Web is **not** a toy filter demo. It is a real, layered image editor — built like a
-desktop application but shipped as a single static web page. There is no server, no upload, and no
-native dependency: open it, drop in an image, and every pixel is processed on your GPU. Your photos
-never leave the browser.
+desktop application but shipped as a static web app. The default build has no server or upload path:
+open it, drop in an image, and every pixel is processed on your GPU. An optional hosted control plane
+adds sign-in, admission, and billing metadata without receiving photos or project files.
 
 The image-processing core deliberately **ports GIMP / GEGL algorithms** — blend modes, tone and
 color operations, spatial filters, selections, and color management all follow documented formulas
@@ -42,14 +39,14 @@ color operations, spatial filters, selections, and color management all follow d
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
-<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 160-file Vitest suite.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 170-file Vitest suite.</sub>
 
 The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
 workspace with every precision and automation surface visible. This is progressive disclosure, not
 a reduced-capability edition: documents, history, file formats, shortcuts, menu commands, the command
 palette, and automation all use the same underlying engine in both workspaces. Switch at any time from
 the top-bar mode control, View menu, or Preferences without changing the open document. Essentials uses
-a compact **Focus Dock**—Layers, Adjust, History, and Color are always one click away while only the
+a compact **Focus Dock**—Layers, Inspector, History, and Color are always one click away while only the
 selected panel fills the dock—so opening a document does not bury everyday controls below a long scroll.
 Its top-bar **What do you want to do?** launcher turns `Cmd/Ctrl+K` into a contextual command center:
 with a document open it offers up to three enabled next actions for the current layer, selection, lock,
@@ -61,6 +58,26 @@ On a newly created blank canvas, that guidance becomes a **Fresh Canvas Launchpa
 Place as Layer, and Brush replace photo corrections that cannot produce a visible result yet. Tools,
 workspace changes, zoom, guides, selections, and layer organization keep the launchpad available; the
 first authored content advances to ordinary context-aware suggestions, and undo brings the launchpad back.
+
+## Product tour
+
+### Pro workspace
+
+[![GIMPshop Web Pro workspace showing the layer stack and selected-layer inspector](./docs/screenshots/pro-workspace.jpg)](./docs/screenshots/pro-workspace.jpg)
+
+<sub>The same layered sample in Pro · expanded stack, history, and Inspector · click for full resolution</sub>
+
+Pro opens the complete split dock on the same document: the layer stack and history stay visible alongside selected-layer
+inspection, typography, effects, automation, scopes, and navigation.
+
+### Export for Web
+
+[![GIMPshop Web Export for Web dialog previewing a transparent active-layer export](./docs/screenshots/export-for-web.jpg)](./docs/screenshots/export-for-web.jpg)
+
+<sub>Active-layer PNG · transparent 476 × 152 crop · responsive size queue · click for full resolution</sub>
+
+The export workspace previews real compositor output, measures encoded size, supports document, selection, and
+layer scopes, and queues responsive dimensions without changing the canvas.
 
 ## Why this is hard
 
@@ -194,7 +211,7 @@ estimated working-set size, so regressions are visible while you edit.
   stack; history, save state, project data, exports, and other layers remain canonical throughout.
 - **Layers** — raster, group, adjustment, and text layers; masks, opacity, visibility, lock, grouping,
   reorder, viewport-bounded render-only blend-mode preview on hover/arrow navigation with single-command apply or Escape restore,
-  alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Properties position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Properties quick actions,
+  alignment and anchor placement, pixel-layer fit/fill/crop commands, menu/context 90-degree rotation and layer flips, Inspector position/reset/rotation/fit/fill/crop/anchor/flip quick controls and CSS handoff, transforms, color labels, editable typography with line-height/tracking plus Inspector quick actions,
   Type Style presets, live Text/HTML/CSS/SVG handoff preview, menu/palette/context text handoff, and layer-position CSS/HTML handoff, layer-bounds
   and text-to-selection combine workflows, rasterize workflows, search/filter, and a visible stack composition readout.
 - **Ruler guides** — persistent horizontal/vertical guides dragged from live rulers, exact-position dialog, keyboard
@@ -286,6 +303,34 @@ action. Once installed it launches in its own window and works **with no network
 app shell and all assets are cached on first visit (stale-while-revalidate). Fitting, since the
 editor never needed a server in the first place.
 
+The optional commercial hosted build deliberately removes the manifest and replaces the offline
+worker with a cache-clearing, self-unregistering kill switch because it must maintain a current
+admission lease. Production additionally uses a fresh origin and no-store shell responses. The
+default/local build remains the full offline PWA.
+
+## Hosted production · 10 free concurrent users
+
+Hosted mode wraps the same local image engine in a production control plane:
+
+- Supabase passwordless Auth with PKCE and Cloudflare Turnstile protection.
+- An atomic PostgreSQL lease admits up to **10 simultaneous free users** globally.
+- The 11th free user sees a clear upgrade screen; a current Stripe subscriber bypasses the free pool.
+- 90-second leases, 30-second heartbeats, per-account rate limits, and automatic expiry reclaim abandoned seats.
+- Stripe Checkout, signed/idempotent webhooks, and Customer Portal self-service keep billing server-authoritative.
+- Hosted builds fail closed when Supabase, CAPTCHA, support, privacy, or terms configuration is missing.
+
+The expected small-production baseline is approximately **$25.83–$26.67/month** plus Stripe transaction
+fees; paid transactional email raises that to roughly **$45.83–$46.67/month**. A vendor-free-tier pilot
+can be $0, but is not the production recommendation. See [the cost model](./docs/HOSTED_COSTS.md) for
+current assumptions and official sources.
+
+Start with the [database architecture](./docs/DATABASE_ARCHITECTURE.md), then follow the
+[production deployment runbook](./docs/HOSTED_DEPLOYMENT.md). A normal `npm run build` remains offline-first;
+only `npm run hosted:build` creates and inspects a commercial artifact. Production releases run after the
+complete CI workflow succeeds for the exact `main` commit and reject placeholder, test, or administrative keys.
+The ordered publisher applies reviewed migrations, deploys every Edge Function, and passes remote CORS and
+webhook availability checks before it publishes the matching frontend.
+
 ## Architecture
 
 ```mermaid
@@ -297,6 +342,9 @@ flowchart LR
   Model["Document model<br/>Layer · Mask · Selection · AdjustmentNode"] --> Store
   Bridge --> Compositor
   Compositor -->|sRGB blit| Canvas([Canvas])
+  HostedGate["Optional hosted gate"] -. "auth · lease · billing metadata" .-> ControlPlane["Supabase + Stripe"]
+  HostedGate --> UI
+  Canvas -. "pixels never sent" .-> ControlPlane
 ```
 
 TypeScript model objects hold document data; the canvas bridge owns all GPU-side resources and
@@ -329,7 +377,9 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
 | Files | `fflate` (ZIP), `ag-psd` (lazy PSD adapter), native File/Clipboard/Drag-drop APIs |
 | Tests | Vitest + V8 coverage, Playwright browser canaries |
 
-No backend, no WASM toolchain, no native dependencies — the entire editor is static assets.
+The default editor needs no backend, WASM toolchain, or native dependencies: it ships as static,
+offline-capable assets. The optional hosted build adds only the narrow Supabase/Stripe identity,
+admission, and billing control plane described above; pixels and project files remain local.
 
 ## Run locally
 
@@ -338,9 +388,9 @@ Requires **Node 20+** and npm.
 ```bash
 npm install
 npm run dev        # start the Vite dev server
-npm run build      # tsc -b + production build (also what CI/Pages run)
+npm run build      # tsc -b + the default offline production build
 npm test           # run the Vitest suite once
-npm run test:e2e   # run the five Playwright browser canaries
+npm run test:e2e   # run 15 Playwright checks across desktop, narrow, and hosted profiles
 ```
 
 ### Useful scripts
@@ -354,7 +404,7 @@ npm run test:e2e   # run the five Playwright browser canaries
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:e2e` | Run the five Chromium Playwright canaries |
+| `npm run test:e2e` | Run 15 Chromium checks across desktop, narrow, and hosted profiles |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 
@@ -375,7 +425,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **2,067 tests across 160 Vitest files** cover the pure-function core and integration contracts: color management
+- **2,113 tests across 170 Vitest files** cover the pure-function core and integration contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
   raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
@@ -388,10 +438,15 @@ Layer-style presets            11
   harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
   the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
   quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
-  **Bowyer–Watson Delaunay** triangulation. **91.6% statement / 86.79% branch coverage** on that core.
-- **5 Playwright canaries** exercise desktop and narrow responsive workspaces, rendered project round-trip,
-  multi-document pixel/history continuity and close confirmation, exact WebGL context restoration, and lazy PSD
-  layered import/export. Failure artifacts retain the browser report and test results for diagnosis.
+  **Bowyer–Watson Delaunay** triangulation. Current coverage is **91.53% statements / 86.64% branches /
+  95.05% functions** on that core.
+- **15 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
+  responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
+  exact WebGL context restoration, lazy PSD layered import/export, hosted sign-in, the 11th-user upgrade boundary,
+  and lease-expiry recovery. Failure artifacts retain the browser report and test results for diagnosis.
+- **21 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
+  CORS, request parsing, Stripe signatures, and subscription normalization; the 98-assertion pgTAP suite plus a
+  real 20-client race prove the database contract and ten-seat limit against local Supabase.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.
@@ -402,9 +457,14 @@ Layer-style presets            11
   audits; findings (an unbounded GPU-texture leak, a flood-fill queue overflow, a `.gimpshop`
   layer-style allowlist that dropped three style types, command-palette a11y issues) are fixed and
   regression-tested.
-- **CI** (`.github/workflows/ci.yml`) runs strict type-check, coverage, automation validation, all five Playwright
-  canaries, feature stats, and a production build on every push and PR. **Deploy**
-  (`.github/workflows/deploy.yml`) publishes to GitHub Pages on `main`.
+- **CI** (`.github/workflows/ci.yml`) runs strict type-check, coverage, automation validation, Playwright
+  canaries, hosted static checks, Edge Function verification, the PostgreSQL pgTAP suite, a real 20-client
+  concurrency race proving the ten-seat cap, feature stats,
+  and a production build on every push and PR. **Deploy** (`.github/workflows/deploy.yml`) starts only after
+  the full CI workflow—including the PostgreSQL job—passes for a push to `main`, checks out that exact SHA,
+  advances the database and all Edge Functions, verifies the live CORS/webhook boundary, and only then publishes
+  the inspected fail-closed hosted artifact; arbitrary dispatches and the legacy ungated GitHub Pages publisher
+  are disabled.
 - TypeScript runs in **strict** mode with no `any` in committed code.
 
 ## Project structure
@@ -421,9 +481,11 @@ src/
                command palette, geometry, seam carving, PatchMatch inpainting,
                and other pure-function modules
   ui/          app shell, canvas, panels, layout, themed Radix primitives
+    hosted/     sign-in, admission, capacity paywall, account and billing UX
 public/        PWA manifest, service worker, icons
 scripts/       stats generator
 docs/          architecture + user guide
+supabase/      migrations, pgTAP tests, Edge Functions, local function config
 ```
 
 ## Documentation
@@ -433,6 +495,9 @@ docs/          architecture + user guide
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
 - [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
+- [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
+- [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
+- [docs/HOSTED_COSTS.md](./docs/HOSTED_COSTS.md) — dated vendor pricing, break-even assumptions, and scaling costs.
 
 ## Browser support
 
