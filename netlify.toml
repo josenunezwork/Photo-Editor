@@ -1,0 +1,19 @@
+# Netlify build configuration for the default, offline-first GIMPshop Web build.
+#
+# This is the free, 100% client-side PWA — the primary product. A dashboard
+# "connect repo" flow on Netlify picks up this file so the build never has to be
+# reverse-engineered from the UI.
+#
+# CRITICAL: VITE_HOSTED_ACCESS_ENABLED must stay UNSET (or empty) here. Setting it
+# to "true" flips vite.config.ts into the hosted kill-switch artifact (strips the
+# PWA manifest, replaces sw.js with the cache-clearing unregister worker), which
+# would silently ship a broken offline build. `npm run build` alone never runs the
+# hosted deploy checks (npm run hosted:check:deploy), so nothing else would catch
+# the mistake. Leave the variable out of the Netlify site environment entirely.
+#
+# public/_headers is emitted into the publish dir (dist/) by the build and is
+# picked up automatically by Netlify — no [[headers]] blocks are needed here.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
