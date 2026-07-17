@@ -21,6 +21,11 @@ import { duplicateLayerNameDraft } from '@/lib/layerNames';
 import { effectComparisonSummary, normalizeEffectComparisonSplit } from '@/lib/effectComparison';
 import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effectSoloPreview';
 import {
+  INITIAL_TRANSIENT_RENDER_REVISION,
+  isTransientRenderRevision,
+  nextTransientRenderRevision,
+} from '@/lib/layerBlendPreview';
+import {
   flipGuides,
   normalizeGuidePosition,
   rotateGuides90,
@@ -1232,6 +1237,27 @@ function updateEffect(
 
     return changed ? { ...layer, effects } : layer;
   });
+}
+
+/**
+ * Monotonically decreasing cursor of transient (negative) render revisions.
+ * Live-preview ticks (slider/scrub drags) stamp one of these onto the document
+ * so the compositor still re-renders each frame (unique revision) while UI that
+ * only cares about committed state — e.g. the layer-thumbnail readback — can cheaply
+ * detect the transient revision and skip its synchronous GPU work until commit.
+ */
+let transientRevisionCursor = INITIAL_TRANSIENT_RENDER_REVISION;
+
+function withTransientRevision(document: Document): Document {
+  transientRevisionCursor = nextTransientRenderRevision(transientRevisionCursor);
+  return { ...document, revision: transientRevisionCursor };
+}
+
+/** Restore a real (positive, monotonic) revision after transient preview ticks. */
+function committedRevisionAfterPreview(after: Document, before: Document): Document {
+  return isTransientRenderRevision(after.revision)
+    ? { ...after, revision: before.revision + 1 }
+    : after;
 }
 
 function setEffectParamValue(
@@ -4314,7 +4340,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      set((state) => setDocumentForLayerMutation(setEffectOpacityValue(document, layerId, nodeId, value), state));
+      const next = setEffectOpacityValue(document, layerId, nodeId, value);
+      const staged = get().effectDraft ? withTransientRevision(next) : next;
+      set((state) => setDocumentForLayerMutation(staged, state));
     },
     beginEffectParamChange: (layerId, nodeId) => {
       const document = get().document;
@@ -4332,7 +4360,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      set((state) => setDocumentForLayerMutation(setEffectParamValue(document, layerId, nodeId, paramName, value), state));
+      const next = setEffectParamValue(document, layerId, nodeId, paramName, value);
+      const staged = get().effectDraft ? withTransientRevision(next) : next;
+      set((state) => setDocumentForLayerMutation(staged, state));
     },
     commitEffectParamChange: (layerId, nodeId) => {
       const draft = get().effectDraft;
@@ -4345,13 +4375,21 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       set({ effectDraft: null });
 
+      // Preview ticks may have stamped a transient revision; restore a committed one.
+      const committed = committedRevisionAfterPreview(after, draft.before);
+
       if (findLayerEffect(draft.before, layerId, nodeId) === findLayerEffect(after, layerId, nodeId)) {
+        // No net effect change, but a transient preview left the document on a
+        // temporary revision — settle it back so thumbnails/scopes refresh.
+        if (committed !== after) {
+          set((state) => setDocumentForLayerMutation(committed, state));
+        }
         return;
       }
 
       executeCommand({
         label: 'Change effect parameter',
-        do: () => setDocumentFromCommand(after),
+        do: () => setDocumentFromCommand(committed),
         undo: () => setDocumentFromCommand(draft.before),
       });
     },

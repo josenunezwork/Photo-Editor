@@ -146,6 +146,7 @@ import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
   INITIAL_TRANSIENT_RENDER_REVISION,
+  isTransientRenderRevision,
   layerBlendPreviewMatches,
   nextTransientRenderRevision,
   type LayerBlendPreview,
@@ -3038,18 +3039,35 @@ export function CanvasView() {
     return () => window.cancelAnimationFrame(frame);
   }, [activeTool, canvasSize.dpr, canvasSize.height, canvasSize.width, document, guideDraft, interaction, lastPickedColor, selectedGuideId, showGuides, showPixelGrid, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, viewport]);
 
+  const thumbnailDocumentId = document?.id ?? null;
+  const thumbnailDocumentRevision = document?.revision ?? null;
+
   useEffect(() => {
     const compositor = compositorRef.current;
 
-    if (!compositor || !document) {
+    if (!compositor || thumbnailDocumentId === null || thumbnailDocumentRevision === null) {
       setLayerThumbnails({});
       return undefined;
     }
 
+    // captureLayerThumbnail issues a synchronous GPU readback per layer. During a
+    // live preview (slider/scrub drags) the store stamps a transient (negative)
+    // revision on every tick — skip the readback until the interaction commits and
+    // a real revision lands. Keyed off id + revision so committed edits still refresh.
+    if (isTransientRenderRevision(thumbnailDocumentRevision)) {
+      return undefined;
+    }
+
     const frame = window.requestAnimationFrame(() => {
+      const current = useEditorStore.getState().document;
+
+      if (!current) {
+        return;
+      }
+
       const thumbnails: Record<string, LayerThumbnail> = {};
 
-      for (const layer of document.layers) {
+      for (const layer of current.layers) {
         const layerThumb = layer.type === 'raster' ? compositor.captureLayerThumbnail(layer) : null;
         const maskThumb = layer.hasMask ? compositor.captureLayerThumbnail(layer, true) : null;
         thumbnails[layer.id] = {
@@ -3062,7 +3080,7 @@ export function CanvasView() {
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [document, setLayerThumbnails]);
+  }, [thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const showZoomReadout = useCallback((zoom: number) => {
     setZoomReadout(zoom);
