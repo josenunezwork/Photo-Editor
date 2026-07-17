@@ -1,5 +1,6 @@
 export { Dialog } from './Dialog';
 export { ConfirmDialog } from './ConfirmDialog';
+export { DialogButtons } from './dialogLayout';
 export { Dropdown, SubmenuIndicator } from './Dropdown';
 export type { DropdownItem } from './Dropdown';
 export { IconButton } from './IconButton';
