@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
+import { buildCspMetaValue } from './src/lib/security/cspPolicy';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -99,6 +100,32 @@ function hostedArtifactBoundary() {
   };
 }
 
+// Inject the Content-Security-Policy as a <meta http-equiv> tag into the built
+// index.html for BOTH hosted and standalone builds. This is the only CSP the
+// default `npm run build` artifact carries on a header-less static host (GitHub
+// Pages, an object bucket, `vite preview`), where public/_headers is inert.
+// Build-only (apply: 'build'): the dev server's React fast-refresh preamble is
+// an inline <script> that a `script-src 'self'` policy would block, and dev
+// never ships to users, so it gets no meta CSP. The <meta> value omits
+// frame-ancestors (spec-invalid in a meta policy); header hosts still enforce
+// framing via X-Frame-Options + the full CSP in _headers.
+function cspMetaInjection() {
+  const metaTag = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue()}" />`;
+  return {
+    name: 'gimpshop-csp-meta',
+    apply: 'build' as const,
+    transformIndexHtml(html: string) {
+      const anchor = '<meta charset="UTF-8" />';
+      if (html.includes(anchor)) {
+        // Place the policy immediately after the charset declaration so it
+        // governs every subsequent resource-loading tag in the document.
+        return html.replace(anchor, `${anchor}\n    ${metaTag}`);
+      }
+      return html.replace('</head>', `    ${metaTag}\n  </head>`);
+    },
+  };
+}
+
 // Relative base so the same build runs from any static host: a GitHub Pages
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
 // local `vite preview`. The app is a single client-side page, so relative
@@ -146,7 +173,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), hostedArtifactBoundary()],
+  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary()],
   resolve: {
     alias: {
       '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
