@@ -4860,9 +4860,53 @@ Verification: typecheck + full suite after each of 10 serial merges; final **181
 (radial blur, waves, spread, Merge/Split/Anti-erase, Luma pair) with zero new console errors.
 
 Remaining pre-vetted backlog for a future round: wand tolerance preview; tile-based paint undo snapshots;
-layers-panel multi-select (L); perspective/skew transform (L, AGENTS.md scope change); clamp-helper
-consolidation; PDF/BMP export; export copyright metadata; copy-clipboard scale; radial-N symmetry;
-Color-erase structural mode.
+layers-panel multi-select (L); perspective/skew transform (L, AGENTS.md scope change); PDF/BMP export;
+export copyright metadata; copy-clipboard scale; radial-N symmetry; Color-erase structural mode.
+(Clamp-helper consolidation landed in IMP4 below.)
+
+## IMP4 — Architecture-quality round (2026-07-17)  ✅
+
+Behavior-preserving refactor round via the fleet pipeline: 13-agent discovery (74 candidates) → synthesis
+into an 18-item bucketed slate → two implementation waves (bucket 0 alone first, then 9 parallel lanes,
+18 opus agents total). Zero merge conflicts across all 10 serial merges; typecheck + full vitest gated each,
+production build + hosted readiness + all 15 Playwright canaries green after, plus in-browser smoke of every
+runtime-sensitive surface. God-file shrinkage: executor.ts 3359→1397, MenuBar.tsx 5800→3998,
+PropertiesPanel.tsx 4155→3520, CanvasView.tsx 9297→8729, editorStore.ts 4676→4367 (**−5,276 lines
+relocated into focused modules**). Suite grew 2,312 → **2,340 tests / 183 files**.
+
+- **Shared helpers (bucket 0, ran alone first)** ✅ — `src/lib/mathUtils.ts` (clampNumber/clampFinite/clamp01,
+  replacing 12 byte-identical copies; NaN-divergent layerCss/gradient copies deliberately untouched) and
+  `src/lib/errors.ts` (`errorMessage(error, fallback)`, replacing all 47 inline ternaries + folding four
+  private near-duplicates; exact semantics, no .trim()).
+- **CanvasView lane** ✅ — pure geometry (15 fns + CropGeometryInput → `geometry/rectTransform.tsx`),
+  coverage/fill pixel math (fillSelectionRegion core → `pixelOps/coverage.ts`), and the 21 whole-layer
+  filter wrappers table-driven via `pixelOps/wholeLayerFilterRegistry.ts` (named useCallbacks kept so the
+  CanvasActions fan-out is untouched). CLAHE smoke-verified via the table end-to-end.
+- **MenuBar lane** ✅ — new `src/ui/dialogs/` with nine entity-setup dialogs + the 893-line ExportDialog
+  extracted verbatim; DialogButtons relocated into the dialogLayout primitive. New Document dialog
+  smoke-verified from its new home.
+- **editorStore lane** ✅ — `model/EditorValueTypes.ts` (ToolId/PanelId/Viewport/… value types; 14 lib/
+  files now import from model/, fixing the lib→state layering violation; store re-exports keep every other
+  consumer compiling) and `lib/layerAlign.ts` (~420 lines of pure align/anchor/fit/fill/crop helpers).
+- **PropertiesPanel lane** ✅ — `properties/ToneWidgets.tsx` (Levels/Curves/Histogram widget cluster) and
+  `properties/ParamControl.tsx` (registry-spec-driven param renderer).
+- **Executor lane** ✅ — ~1,800 lines of GLSL relocated to `engine/shaders/ops/{tone,color,blur,stylize,
+  distort,noise,pixel,composite}.ts` per the AGENTS.md target layout (one op per family exercised in-browser
+  post-merge: levels, hue-saturation, box-blur, oil-paint, twirl, film-grain, pixelize, glow — all clean),
+  plus `curveMath.ts` extraction with a new 21-test suite for the previously untested spline/param math.
+- **Compositor lane** ✅ — FBO/Framebuffer leak-on-exception fixes (try/finally parity with the file's own
+  pattern in drawGroup, rotateLayerResources, and three readback sites) and `engine/histogram.ts` extraction
+  with its first unit tests (7).
+- **Type safety** ✅ — OP_DEFINITIONS now compile-time exhaustive over AdjustmentOpType
+  (`Record`-derived, order-preserving); dead hasOp pre-cast removed.
+- **Test infra** ✅ — `src/test/factories.ts` fixture builders; 7 highest-duplication suites migrated.
+- **Dead exports** ✅ — four re-verified zero-reference exports deleted.
+
+Deferred by the synthesis judge with reasons (next architecture round): executor uniform-table dispatch
+(runtime-only verification risk), remaining CanvasView seams (clone/heal sampling, export/clipboard region,
+ruler/guide overlays, keymap hook split), MenuBar recent-files/preferences/help dialogs + menu-item factories,
+editorStore layer-tree/effect-stack extraction + workspace-UI slice pilot, PropertiesPanel section moves,
+shared browser-storage accessor family, active-layer selector consolidation, HSL GLSL dedupe.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
