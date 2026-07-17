@@ -2023,6 +2023,18 @@ export function MenuBar() {
         { label: 'Try Sample', onSelect: () => actions?.createSample() },
         ...sampleTourItems.map((item) => ({ label: item.commandTitle, onSelect: () => openSampleTourCommand(item) })),
         { label: 'Open Recent...', onSelect: () => setRecentDialogOpen(true) },
+        { label: 'Open Folder...', commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
+        {
+          label: 'Close Document',
+          commandId: 'editor.file.close-document',
+          disabled: !hasDocument,
+          disabledReason: 'Open a document first.',
+          onSelect: () => {
+            if (actions) {
+              void actions.closeDocumentTab(actions.activeDocumentTabId);
+            }
+          },
+        },
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
