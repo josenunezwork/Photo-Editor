@@ -1,0 +1,468 @@
+import { useState } from 'react';
+
+import {
+  AlertTriangle,
+  Check,
+  Cloud,
+  CloudOff,
+  Download,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+
+import type { LibraryProject } from '@/lib/library/types';
+import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
+import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
+import { Dialog, Tooltip } from '@/ui/primitives';
+
+import {
+  handleSourceDocCount,
+  isBackupEnabled,
+  syncBadgeLabel,
+  syncStateForProject,
+  type SyncState,
+} from './syncModel';
+
+/**
+ * Cloud-backup UI for the IMP7 Projects browser (see the design brief). Every
+ * export here early-returns `null` unless `useHostedAccess().enabled && grant`,
+ * mirroring {@link HostedAccountButton}: standalone builds (and signed-out
+ * states) render zero cloud strings and never touch the sync seam. The UI talks
+ * ONLY to the store seam — `getProjectSyncBackend()` + the ephemeral `syncBusy`
+ * map + persisted `sync` meta — so the Supabase SDK stays out of this chunk.
+ *
+ * When no backend is registered yet (the hosted engine mounts lazily) the
+ * controls stay visible but disabled with a "Cloud backup unavailable" tooltip.
+ */
+
+const BACKEND_UNAVAILABLE = 'Cloud backup unavailable';
+
+/** Per-state icon + accent for the {@link SyncBadge}. */
+const BADGE_META: Record<SyncState, { Icon: typeof Cloud; className: string; spin: boolean }> = {
+  local: { Icon: CloudOff, className: 'text-muted', spin: false },
+  syncing: { Icon: RefreshCw, className: 'text-accent', spin: true },
+  synced: { Icon: Check, className: 'text-accent', spin: false },
+  error: { Icon: AlertTriangle, className: 'text-danger', spin: false },
+  conflict: { Icon: AlertTriangle, className: 'text-accent-hover', spin: false },
+};
+
+/**
+ * The presentational sync badge — a bare span (no nested interactive controls) so
+ * it is safe inside the `<button>` project card. `data-sync-state` carries the
+ * resolved state for tests / styling; the label is honest per the brief.
+ */
+export function SyncBadge({ state, label }: { state: SyncState; label: string }) {
+  const meta = BADGE_META[state];
+  const Icon = meta.Icon;
+  return (
+    <span
+      aria-label={'Cloud backup: ' + label}
+      className={
+        'inline-flex max-w-full items-center gap-1 rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-medium ' +
+        meta.className
+      }
+      data-sync-state={state}
+      title={label}
+    >
+      <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + (meta.spin ? 'animate-spin' : '')} />
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * Card-slot badge: renders the {@link SyncBadge} only for hosted builds AND only
+ * for backup-enabled projects (plain "Local only" cards stay clean, per the
+ * brief). Presentational-only so it is valid inside the card's `<button>`.
+ */
+export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
+  const hosted = useHostedAccess();
+  const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
+  if (!hosted.enabled || !hosted.grant || !isBackupEnabled(project)) {
+    return null;
+  }
+  const state = syncStateForProject(project, busyLabel);
+  return (
+    <span className="ml-auto shrink-0">
+      <SyncBadge label={syncBadgeLabel(state, project, busyLabel)} state={state} />
+    </span>
+  );
+}
+
+/**
+ * The Projects-browser header Refresh button — pulls the remote project list via
+ * the sync seam. Hosted-only; disabled (with a tooltip) when no backend is wired.
+ */
+export function BrowserRefreshButton() {
+  const hosted = useHostedAccess();
+  const [busy, setBusy] = useState(false);
+  if (!hosted.enabled || !hosted.grant) {
+    return null;
+  }
+  const backend = getProjectSyncBackend();
+  const disabled = !backend || busy;
+  const refresh = () => {
+    if (!backend) {
+      return;
+    }
+    setBusy(true);
+    void Promise.resolve(backend.refresh())
+      .catch(() => {
+        /* Errors surface through the store's sync meta; nothing to do here. */
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Tooltip content={backend ? 'Refresh cloud projects' : BACKEND_UNAVAILABLE}>
+      <button
+        aria-label="Refresh cloud projects"
+        className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        data-cloud-refresh="true"
+        disabled={disabled}
+        onClick={refresh}
+        type="button"
+      >
+        <RefreshCw aria-hidden="true" className={'h-3.5 w-3.5 ' + (busy ? 'animate-spin' : '')} />
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
+ * Download / Delete-from-cloud actions for a remote-only ("In cloud") card.
+ * Hosted-only. The delete confirm is a Radix dialog; it reports its open state up
+ * so the browser overlay's Esc-to-close handler stands down while it is showing.
+ */
+export function RemoteProjectActions({
+  remoteId,
+  remoteName,
+  onDialogOpenChange,
+}: {
+  remoteId: string;
+  remoteName: string;
+  onDialogOpenChange: (open: boolean) => void;
+}) {
+  const hosted = useHostedAccess();
+  const busyLabel = useLibraryStore((state) => state.syncBusy[remoteId]);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  if (!hosted.enabled || !hosted.grant) {
+    return null;
+  }
+  const backend = getProjectSyncBackend();
+  const busy = Boolean(busyLabel);
+  const disabled = !backend || busy;
+
+  const setDialog = (open: boolean) => {
+    setConfirmOpen(open);
+    onDialogOpenChange(open);
+  };
+
+  const download = () => {
+    if (!backend) {
+      return;
+    }
+    void Promise.resolve(backend.downloadRemoteProject(remoteId)).catch(() => {
+      /* Busy label + error surface through the store. */
+    });
+  };
+  const confirmDelete = () => {
+    if (!backend) {
+      return;
+    }
+    void Promise.resolve(backend.deleteRemoteProject(remoteId)).catch(() => {
+      /* Surfaced through the store. */
+    });
+    setDialog(false);
+  };
+
+  return (
+    <>
+      <div className="mt-1.5 flex items-center gap-1.5">
+        <button
+          aria-label={'Download ' + remoteName + ' from cloud'}
+          className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+          data-remote-download={remoteId}
+          disabled={disabled}
+          onClick={download}
+          type="button"
+        >
+          <Download aria-hidden="true" className="h-3 w-3" />
+          {busy ? busyLabel : 'Download'}
+        </button>
+        <button
+          aria-label={'Delete ' + remoteName + ' from cloud'}
+          className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+          data-remote-delete={remoteId}
+          disabled={disabled}
+          onClick={() => setDialog(true)}
+          type="button"
+        >
+          <Trash2 aria-hidden="true" className="h-3 w-3" />
+        </button>
+      </div>
+      <Dialog
+        description={
+          'Permanently delete the cloud backup of “' +
+          remoteName +
+          '”? This removes the stored copy and its files from your account. Copies already on other devices are untouched.'
+        }
+        onOpenChange={setDialog}
+        open={confirmOpen}
+        role="alertdialog"
+        title="Delete from cloud?"
+      >
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => setDialog(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            data-remote-delete-confirm={remoteId}
+            onClick={confirmDelete}
+            type="button"
+          >
+            Delete from cloud
+          </button>
+        </div>
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * Per-tile "Download" button for a placeholder ("On another device") document,
+ * pulling its cloud artifact into the local project. Hosted-only.
+ */
+export function PlaceholderDownloadButton({
+  projectId,
+  documentId,
+  title,
+}: {
+  projectId: string;
+  documentId: string;
+  title: string;
+}) {
+  const hosted = useHostedAccess();
+  const busyLabel = useLibraryStore((state) => state.syncBusy[projectId]);
+  if (!hosted.enabled || !hosted.grant) {
+    return null;
+  }
+  const backend = getProjectSyncBackend();
+  const disabled = !backend || Boolean(busyLabel);
+  const download = () => {
+    if (!backend) {
+      return;
+    }
+    void Promise.resolve(backend.downloadRemoteDocument(projectId, documentId)).catch(() => {
+      /* Surfaced through the store. */
+    });
+  };
+  return (
+    <Tooltip content={backend ? 'Download this document from the cloud' : BACKEND_UNAVAILABLE} side="top">
+      <button
+        aria-label={'Download ' + title + ' from cloud'}
+        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+        data-project-doc-download={documentId}
+        disabled={disabled}
+        onClick={download}
+        type="button"
+      >
+        <Download aria-hidden="true" className="h-3 w-3" />
+      </button>
+    </Tooltip>
+  );
+}
+
+/**
+ * The detail-view "Cloud backup" section: a toggle to opt the project in/out, a
+ * status line (badge + Back up now / Retry / dismiss), and the handle-source
+ * note. Hosted-only. The disable-flow dialog reports its open state up so the
+ * overlay Esc-guard stands down while it is showing.
+ */
+export function CloudBackupSection({
+  project,
+  onDialogOpenChange,
+}: {
+  project: LibraryProject;
+  onDialogOpenChange: (open: boolean) => void;
+}) {
+  const hosted = useHostedAccess();
+  const busyLabel = useLibraryStore((state) => state.syncBusy[project.id]);
+  const updateProjectSyncMeta = useLibraryStore((state) => state.updateProjectSyncMeta);
+  const [disableOpen, setDisableOpen] = useState(false);
+  if (!hosted.enabled || !hosted.grant) {
+    return null;
+  }
+
+  const backend = getProjectSyncBackend();
+  const busy = Boolean(busyLabel);
+  const enabled = Boolean(project.sync?.enabled);
+  const state = syncStateForProject(project, busyLabel);
+  const label = syncBadgeLabel(state, project, busyLabel);
+  const handleCount = handleSourceDocCount(project);
+  const controlsDisabled = !backend || busy;
+
+  const setDialog = (open: boolean) => {
+    setDisableOpen(open);
+    onDialogOpenChange(open);
+  };
+
+  const toggle = () => {
+    if (!backend || busy) {
+      return;
+    }
+    if (enabled) {
+      setDialog(true);
+      return;
+    }
+    void Promise.resolve(backend.enableBackup(project.id)).catch(() => {
+      /* Surfaced through the store's sync meta. */
+    });
+  };
+
+  const disableBackup = (deleteRemote: boolean) => {
+    if (!backend) {
+      return;
+    }
+    void Promise.resolve(backend.disableBackup(project.id, { deleteRemote })).catch(() => {
+      /* Surfaced through the store. */
+    });
+    setDialog(false);
+  };
+
+  const backupNow = () => {
+    if (!backend || busy) {
+      return;
+    }
+    void Promise.resolve(backend.backupNow(project.id)).catch(() => {
+      /* Surfaced through the store. */
+    });
+  };
+
+  const dismissConflict = () => {
+    if (!project.sync) {
+      return;
+    }
+    void updateProjectSyncMeta(project.id, { ...project.sync, replacedRemoteAt: null });
+  };
+
+  return (
+    <section aria-label="Cloud backup" className="mt-5" data-cloud-backup-section="true">
+      <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-primary">
+        <Cloud aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
+        Cloud backup
+      </h3>
+      <div className="rounded border border-border bg-panel-raised p-3">
+        <div className="flex items-center justify-between gap-3">
+          <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
+            Back up this project to your account
+          </label>
+          <button
+            aria-checked={enabled}
+            aria-label="Back up this project to your account"
+            className={
+              'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
+              (enabled ? 'border-accent bg-accent' : 'border-border bg-input')
+            }
+            data-cloud-backup-toggle="true"
+            disabled={controlsDisabled}
+            id="cloud-backup-toggle"
+            onClick={toggle}
+            role="switch"
+            type="button"
+          >
+            <span
+              className={
+                'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' +
+                (enabled ? 'translate-x-4' : 'translate-x-0.5')
+              }
+            />
+          </button>
+        </div>
+
+        {enabled ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
+            <SyncBadge label={label} state={state} />
+            <button
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              data-cloud-backup-now="true"
+              disabled={controlsDisabled}
+              onClick={backupNow}
+              type="button"
+            >
+              <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
+              {state === 'error' ? 'Retry' : 'Back up now'}
+            </button>
+            {state === 'conflict' ? (
+              <button
+                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                data-cloud-conflict-dismiss="true"
+                onClick={dismissConflict}
+                type="button"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+                Dismiss
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="mt-2 text-[11px] leading-4 text-muted">
+            Off — this project stays on this device only. Turn on backup to keep a copy in your account
+            and restore it on any device.
+          </p>
+        )}
+
+        {enabled && handleCount > 0 ? (
+          <p className="mt-2 text-[11px] leading-4 text-muted" data-cloud-handle-note="true">
+            {handleCount === 1
+              ? '1 document is a file on this device and isn’t uploaded — snapshot it to include it in the backup.'
+              : handleCount.toString() +
+                ' documents are files on this device and aren’t uploaded — snapshot them to include them in the backup.'}
+          </p>
+        ) : null}
+      </div>
+
+      <Dialog
+        description={
+          'Keep the cloud copy of “' +
+          project.name +
+          '”, or delete it? Turning off backup stops future uploads either way; your local project stays on this device.'
+        }
+        onOpenChange={setDialog}
+        open={disableOpen}
+        title="Turn off cloud backup"
+      >
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            onClick={() => setDialog(false)}
+            type="button"
+          >
+            Cancel
+          </button>
+          <button
+            className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+            data-cloud-backup-keep="true"
+            onClick={() => disableBackup(false)}
+            type="button"
+          >
+            Keep cloud copy
+          </button>
+          <button
+            className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+            data-cloud-backup-delete="true"
+            onClick={() => disableBackup(true)}
+            type="button"
+          >
+            Delete cloud copy
+          </button>
+        </div>
+      </Dialog>
+    </section>
+  );
+}
