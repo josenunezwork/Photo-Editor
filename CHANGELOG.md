@@ -14,7 +14,30 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+- **Home dashboard** — when no document is open (at boot or after closing the last
+  tab) the canvas area now shows **Home**: the existing start choices plus a
+  **Recent** strip with thumbnail cards and a folder-import row. Home appears only
+  while zero documents are open and disappears the moment a document exists.
+- **Recents with one-click reopen** — recent cards show a thumbnail, name, kind, and
+  relative time, and the recent list grew from 8 to 12 entries. On Chromium browsers
+  a captured file handle reopens the exact file in one click (after a first-use
+  permission confirm); Safari and Firefox reopen the picker pre-named for that entry
+  (Pick again).
+- **Multi-file open and folder import** — **Open File** now accepts multiple files at
+  once, each opening in its own tab. New **File → Open Folder…**
+  (`editor.file.open-folder`) imports every supported image in a folder — the native
+  folder picker on Chromium, the multi-file picker as a fallback on Safari/Firefox.
+  Drag-and-drop opens every dropped supported file. New **File → Close Document**
+  (`editor.file.close-document`) closes the active document.
+- **Projects (Pro)** — a dockable **Projects** panel for durable, named collections of
+  documents. Add the current document as a durable local snapshot, reopen documents
+  into tabs (snapshot- or file-handle-backed), rename/remove/delete, and **Export all
+  documents** as one PNG per document. Also available as a **Project documents** batch
+  source in the Automation panel and via the `gimpshop.run_project_batch` agent tool.
+- All Home & Library data — recents thumbnails, captured file handles, project
+  metadata, and document snapshots — is stored in IndexedDB on your device only and is
+  never uploaded.
 
 ## [0.0.0] — Initial shipped state
 

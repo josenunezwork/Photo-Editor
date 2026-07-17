@@ -125,6 +125,34 @@ GPU resources stay in the shared compositor and are keyed by runtime ids. Every 
 selection, effect, and style id is remapped before installation so two source archives cannot alias each other's
 textures or history backups.
 
+### Home and Library data layer
+
+The Home dashboard and the Pro Projects panel share a small dedicated store, `src/state/libraryStore.ts`, kept
+deliberately separate from the ~5k-line `editorStore` so the Home, Project-panel, and Automation surfaces can all
+consume library state without any one of them monopolizing the editor store (which the library layer leaves
+untouched). `useLibraryStore` is a hydrated cache with no `persist` middleware: every write flows through the
+`src/lib/library/libraryDb.ts` helpers first and the in-memory state mirrors what was durably persisted, matching the
+repo's hand-rolled-module convention.
+
+Persistence uses a third hand-rolled IndexedDB database, `gimpshop-library` (v1), with two in-line-keyed object
+stores: `projects` holds durable, unbounded `LibraryProject` records (metadata, document references, and small
+data-URL thumbnails) and `recentAssets` holds the heavy, non-JSON side-table for the recents strip (a thumbnail plus
+an optional re-grantable `FileSystemFileHandle`, keyed by a deterministic name+kind id). `libraryDb.ts` copies
+`sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling and its module-level serialized mutation queue
+verbatim, applies the same corrupt-record tolerance (bad records are skipped on load, never thrown), and enforces
+self-imposed byte budgets (a ~48 KB thumbnail cap, a 4 MiB per-project metadata budget, and a 24-record recents
+residency cap). The localStorage MRU `gimpshop.recentFiles.v1` (`recent.ts`) stays the authoritative ordered list for
+JSON-safe metadata (cap raised 8 → 12); IndexedDB holds only the bits localStorage cannot.
+
+A Pro project document is either a re-grantable file handle (Chromium) or a durable tile snapshot. Snapshots live in
+`src/lib/library/projectDocuments.ts`, which reuses the content-addressed `IndexedDbTileStore` primitive pointed at a
+second database, `gimpshop-library-tiles` — separate from crash recovery's `gimpshop-tile-checkpoints`, keyed by a
+stable generated tile-document id, and persisted until its project deletes it. Snapshot byte budgets mirror
+`sessionRecovery.ts` exactly (256 MiB per record, 512 MiB aggregate). `src/lib/library/batchExport.ts` holds the pure,
+unit-tested "Export all documents" planner (safe de-collided filenames, order preservation, per-document failure
+aggregation, and summary copy); the File-resolution and download side effects are injected so the Project panel stays
+UI-only.
+
 `src/lib/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
 estimate per tab, and 1 GiB across live tabs. Estimates include float16 raster sources, masks, selection storage, and
 history's tracked GPU snapshots. Opening, switching, closing, and asynchronous save paths preserve tab-local dirty
@@ -319,6 +347,19 @@ File and project IO lives under src/lib/.
   lossless paths.
 - archiveLimits.ts and gpuTextureLimits.ts: shared ZIP-expansion and WebGL-allocation preflight boundaries.
 - recent.ts: local recent-file metadata. Browser security still requires re-picking real files.
+- fsAccess.ts: a thin, feature-detected wrapper around the File System Access API (`showOpenFilePicker`,
+  `showDirectoryPicker`, `DataTransferItem.getAsFileSystemHandle`, and `queryPermission`/`requestPermission`
+  re-grant). Every caller gates its UI on `supportsFileSystemAccess()` / `supportsDirectoryPicker()` and branches to a
+  fallback — a multi-file `<input>`, the multi-file picker for folder import, and drag-drop — so Safari and Firefox
+  never break; handles are simply absent there. The module is `window`/handle injectable and typed via
+  `src/types/fs-access.d.ts` so the whole flow (unsupported → null, directory depth/count caps, permission ordering)
+  is unit-tested in the Node vitest env, following the `eyeDropper.ts` idiom. This is what lets Chromium capture
+  re-openable handles on open, folder import, and drop, and re-open recent/project documents losslessly.
+- library/: the Home & Library data layer (see **Home and Library data layer** under **State And Commands**).
+  `library/libraryDb.ts` owns the `gimpshop-library` IndexedDB database (durable projects + the recents side-table),
+  `library/projectDocuments.ts` owns durable document snapshots in the separate `gimpshop-library-tiles` tile
+  database, and `library/batchExport.ts` is the pure per-file "Export all documents" planner. The multi-file open,
+  `Open Folder…` import, and drag-drop-into-tabs flows are wired through these plus `fsAccess.ts`.
 
 Project save/load should preserve document dimensions, color/profile metadata, canonical source/display geometry,
 layer metadata (including clipping membership and adjustment scope), masks, selection, ruler guides, effect stacks,
@@ -409,6 +450,18 @@ shortcuts, command-palette entries, semantic command ids, and `AutomationBridge`
 in both modes. A command that targets a Pro-only Scopes or Navigator panel may switch to Pro before revealing
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
+
+The Home dashboard (`src/ui/home/HomeDashboard.tsx`) is the `!document` branch of the always-mounted
+`#canvas-workspace` section rather than a route or gate: it renders whenever zero documents are open and disappears the
+moment a document exists, which keeps the openFreshEditor and pixel-canary Playwright flows untouched. It is imported
+synchronously (no lazy chunk, per the PanelDock layout-shift precedent) and exposes semantic hooks — `id="home-dashboard"`
+and purpose-named `data-home-section` attributes — following the repo convention (no `data-testid`, and never the
+`data-automation-*` prefix owned by the AI-automation feature). The Pro **Projects** panel
+(`src/ui/panels/ProjectPanel.tsx`) is added to the `PanelDockPanelId` union and the `PRO_ONLY` set, so the compiler
+enumerates every Record site and the Window-menu Toggle/Focus commands generate automatically; it is workspace-gated
+only (`experienceMode === 'pro'`), adds zero hosted/paywall/entitlement code, and — like the AutomationPanel — is
+lazy-loaded behind a fixed-size placeholder so its IndexedDB-backed library code stays out of the eager main chunk
+without a canary-disturbing layout shift.
 
 ### Export for Web workspace
 
