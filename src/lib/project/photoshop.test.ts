@@ -777,14 +777,13 @@ describe('Photoshop PSD common-subset export', () => {
     const groupB = createGroupLayer({ height: 2, id: 'group-b', name: 'Group B', parentId: 'group-a', width: 2 });
     const colorSettings = createDocumentColorSettings();
     colorSettings.sourceProfile.source = 'embedded';
-    const document = createDocument({
+    // Build the document raw (bypassing createDocument's parentage sanitizer) so the
+    // malformed hierarchy reaches the PSD export guard, which is under test here.
+    const document = {
+      ...createDocument({ colorSettings, height: 2, layers: [], name: 'Warning export', width: 2 }),
       activeLayerId: groupA.id,
-      colorSettings,
-      height: 2,
       layers: [legacy, luminance, unsupported, groupA, groupB],
-      name: 'Warning export',
-      width: 2,
-    });
+    };
     document.dpi = Number.NaN;
     document.selection = {
       bounds: { h: 1, w: 1, x: 0, y: 0 },

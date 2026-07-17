@@ -445,13 +445,13 @@ describe('OpenRaster export', () => {
     });
     const cycleA = createGroupLayer({ id: 'cycle-a', name: 'Cycle A', width: 2, height: 2, parentId: 'cycle-b' });
     const cycleB = createGroupLayer({ id: 'cycle-b', name: 'Cycle B', width: 2, height: 2, parentId: 'cycle-a' });
-    const document = createDocument({
-      dpi: 72.5,
-      height: 2,
+    // Build the document raw (bypassing createDocument's parentage sanitizer) so the
+    // malformed hierarchy reaches the OpenRaster export guard, which is under test here.
+    const document = {
+      ...createDocument({ dpi: 72.5, height: 2, layers: [], name: 'Recovery export', width: 2 }),
       layers: [base, isolated, legacy, unsupportedLegacy, missingParent, rasterParent, cycleA, cycleB],
-      name: 'Recovery export',
-      width: 2,
-    });
+      activeLayerId: base.id,
+    };
     const result = await createOpenRasterArchive({
       document,
       encodePng: encoder,

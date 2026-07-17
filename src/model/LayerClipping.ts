@@ -136,6 +136,44 @@ export function normalizeLayerClipping(layers: readonly Layer[]): Layer[] {
   return normalized;
 }
 
+/**
+ * Sanitizes layer `parentId` links after load. A parent reference is valid only
+ * when it resolves to an existing group layer and the ancestor chain is acyclic;
+ * any dangling, non-group, self-referencing, or cyclic parent is reset to `null`
+ * so the layer re-roots at the top level. Mirrors the export-path hierarchy guard
+ * (`buildExportHierarchy`) so untrusted project files cannot smuggle a
+ * self-parenting or mutually cyclic tree past import — an unguarded cycle would
+ * otherwise hang synchronous parent-chain walks (`getLayerDepth`) and freeze the
+ * tab on first render.
+ */
+export function normalizeLayerParentage(layers: readonly Layer[]): Layer[] {
+  const byId = new Map(layers.map((layer) => [layer.id, layer]));
+
+  return layers.map((layer) => {
+    if (!layer.parentId) {
+      return layer;
+    }
+
+    const parent = byId.get(layer.parentId);
+    const seen = new Set<string>([layer.id]);
+    let cursor: Layer | undefined = parent;
+    let valid = Boolean(parent && parent.type === 'group');
+
+    while (valid && cursor?.parentId) {
+      if (seen.has(cursor.id)) {
+        valid = false;
+        break;
+      }
+
+      seen.add(cursor.id);
+      cursor = byId.get(cursor.parentId);
+      valid = Boolean(cursor && cursor.type === 'group');
+    }
+
+    return valid ? layer : { ...layer, parentId: null };
+  });
+}
+
 /** Groups an already-normalized sibling sequence into ordinary layers and clipping runs. */
 export function buildLayerSequence(layers: readonly Layer[]): LayerSequenceEntry[] {
   const entries: LayerSequenceEntry[] = [];

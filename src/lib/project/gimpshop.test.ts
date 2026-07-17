@@ -210,6 +210,47 @@ describe('.gimpshop archive safety', () => {
   });
 });
 
+describe('cyclic layer parentage guard', () => {
+  async function twoGroupArchive(): Promise<Uint8Array> {
+    return createGimpshopArchive({
+      document: createDocument({
+        height: 10,
+        layers: [
+          createGroupLayer({ id: 'alpha', name: 'Alpha', width: 10, height: 10 }),
+          createGroupLayer({ id: 'beta', name: 'Beta', width: 10, height: 10 }),
+        ],
+        name: 'Cycle project',
+        width: 10,
+      }),
+      readLayerPixels: () => null,
+      readMaskPixels: () => null,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+  }
+
+  it('re-roots a self-referencing layer parent so import cannot freeze the tab', async () => {
+    const archive = rewriteProjectArchive(await simpleProjectArchive(), (manifest) => {
+      const layer = manifest.layers[0]!;
+      layer.parentId = layer.id;
+    });
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers[0]?.parentId).toBeNull();
+  });
+
+  it('re-roots both members of a mutual parent cycle', async () => {
+    const archive = rewriteProjectArchive(await twoGroupArchive(), (manifest) => {
+      manifest.layers[0]!.parentId = 'beta';
+      manifest.layers[1]!.parentId = 'alpha';
+    });
+
+    const parsed = await parseGimpshopProject(projectFile(archive));
+
+    expect(parsed.document.layers.map((layer) => layer.parentId)).toEqual([null, null]);
+  });
+});
+
 describe('project clipping and adjustment scope', () => {
   it('defaults missing or unknown adjustment scope metadata to backdrop', () => {
     expect(parseAdjustmentScope(undefined)).toBe('backdrop');

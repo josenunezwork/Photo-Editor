@@ -306,6 +306,23 @@ describe('getLayerDepth', () => {
     const doc = createDocument({ name: 'x', width: 1, height: 1, layers: [orphan] });
     expect(getLayerDepth(doc, orphan)).toBe(0);
   });
+
+  it('terminates instead of hanging on a self-referencing parent chain', () => {
+    // A hand-edited project could smuggle a self-parent past import; the parentage
+    // guard normally re-roots it, but getLayerDepth must not spin even if handed a
+    // raw cyclic document directly.
+    const selfParent = createGroupLayer({ id: 'loop', name: 'Loop', width: 1, height: 1, parentId: 'loop' });
+    const doc = { ...createDocument({ name: 'x', width: 1, height: 1, layers: [] }), layers: [selfParent] };
+    expect(getLayerDepth(doc, selfParent)).toBe(0);
+  });
+
+  it('terminates instead of hanging on a mutual parent cycle', () => {
+    const a = createGroupLayer({ id: 'a', name: 'A', width: 1, height: 1, parentId: 'b' });
+    const b = createGroupLayer({ id: 'b', name: 'B', width: 1, height: 1, parentId: 'a' });
+    const doc = { ...createDocument({ name: 'x', width: 1, height: 1, layers: [] }), layers: [a, b] };
+    expect(getLayerDepth(doc, a)).toBe(1);
+    expect(getLayerDepth(doc, b)).toBe(1);
+  });
 });
 
 describe('getLayerChildren', () => {
@@ -353,6 +370,25 @@ describe('flattenLayerTreeTopDown', () => {
     // closed group is on top (last in array), then open group with its child
     expect(flat).toEqual([collapsed.id, expanded.id, expandedChild.id]);
     expect(flat).not.toContain(collapsedChild.id);
+  });
+
+  it('bounds recursion instead of hanging on a cyclic parent chain', () => {
+    // Hand-built cyclic document (bypassing createDocument's parentage guard) to
+    // prove the visited-set bounds each layer to a single emit.
+    const root = createGroupLayer({ id: 'root', name: 'Root', width: 1, height: 1, collapsed: false });
+    const loop = createGroupLayer({ id: 'loop', name: 'Loop', width: 1, height: 1, collapsed: false, parentId: 'root' });
+    const childOfLoop = createGroupLayer({ id: 'child', name: 'Child', width: 1, height: 1, collapsed: false, parentId: 'loop' });
+    // childOfLoop is also (incorrectly) a parent of loop, forming a cycle.
+    const cyclicLoop = { ...loop, parentId: 'child' };
+    const doc = {
+      ...createDocument({ name: 'x', width: 1, height: 1, layers: [] }),
+      layers: [root, cyclicLoop, childOfLoop],
+    };
+
+    const flat = flattenLayerTreeTopDown(doc).map((l) => l.id);
+    // Every layer appears at most once; recursion terminates.
+    expect(new Set(flat).size).toBe(flat.length);
+    expect(flat).toContain('root');
   });
 });
 
