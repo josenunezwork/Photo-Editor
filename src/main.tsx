@@ -5,6 +5,7 @@ import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/appearance';
 import { applyExperienceMode, loadExperienceMode } from './lib/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
+import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/swUpdate';
 import './index.css';
 
 // Announce the running build once so a bug report screenshot of the console
@@ -49,8 +50,16 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
 if (import.meta.env.PROD && !hostedAccessEnabled && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     const swUrl = `${import.meta.env.BASE_URL}sw.js`;
-    navigator.serviceWorker.register(swUrl).catch(() => {
-      /* offline support is a progressive enhancement; ignore registration errors */
-    });
+    navigator.serviceWorker
+      .register(swUrl)
+      .then((registration) => {
+        // A new worker activates immediately (skipWaiting + clients.claim), so
+        // an open tab would otherwise run stale JS against the fresh cache with
+        // no signal. Surface a Reload affordance instead of swapping silently.
+        watchForServiceWorkerUpdate(registration, markServiceWorkerUpdateReady);
+      })
+      .catch(() => {
+        /* offline support is a progressive enhancement; ignore registration errors */
+      });
   });
 }
