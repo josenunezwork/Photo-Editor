@@ -570,6 +570,7 @@ function rectMask(width: number, height: number, x: number, y: number, w: number
 function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): LayerResourceBridge {
   return {
     applyCoverage: () => {},
+    applyCoverageRegion: () => {},
     applyDisplacementWarp: () => {},
     applyImage: () => {},
     applyMask: () => {},

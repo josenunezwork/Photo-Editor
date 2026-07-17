@@ -109,7 +109,14 @@ import {
 } from '@/lib/notifications';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
-import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
+import {
+  beginBrushStroke,
+  coverageToTextureBytes,
+  coverageToTextureBytesRegion,
+  extendBrushStroke,
+  strokeDirtyRect,
+  type BrushStroke,
+} from '@/tools/paint/brush';
 import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
 import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
@@ -2258,6 +2265,8 @@ export function CanvasView() {
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId),
         applyCoverage: (layerId, kind, width, height, coverage, color, opacity, erase, blendMode) =>
           compositor.applyCoverageToDrawable(layerId, kind, width, height, coverage, color, opacity, erase, blendMode),
+        applyCoverageRegion: (layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode) =>
+          compositor.applyCoverageRegionToDrawable(layerId, kind, backupId, width, height, rect, coverage, color, opacity, erase, blendMode),
         applyImage: (layerId, kind, width, height, pixels, opacity) =>
           compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity),
         applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement) =>
@@ -5996,6 +6005,75 @@ export function CanvasView() {
     [foregroundColor, toolOptions.brushOpacity],
   );
 
+  const applyCoverageRegion = useCallback(
+    (
+      target: DrawableTarget,
+      backupId: string,
+      rect: { x: number; y: number; w: number; h: number },
+      coverage: Uint8Array,
+      erase: boolean,
+      blendMode: BlendMode = 'normal',
+      opacity = toolOptions.brushOpacity / 100,
+    ) => {
+      const fg = hexToRgba(foregroundColor);
+      const maskValue = lumaSrgb(fg);
+      const color = target.kind === 'mask'
+        ? [maskValue, maskValue, maskValue, 1] as const
+        : rgbaToLinearTuple(fg);
+      useEditorStore.getState().resourceBridge?.applyCoverageRegion(
+        target.layer.id,
+        target.kind,
+        backupId,
+        target.width,
+        target.height,
+        rect,
+        coverage,
+        color,
+        opacity,
+        erase,
+        blendMode,
+      );
+      dirtyRef.current = true;
+    },
+    [foregroundColor, toolOptions.brushOpacity],
+  );
+
+  // Push the current accumulated stroke coverage to the drawable. Prefers the dirty-rect path
+  // (bounded encode + scissored composite straight from the backup); falls back to the
+  // full-canvas restore+apply when the stroke has no valid bounds. `restoreForFallback`
+  // controls whether the full path first restores the drawable (needed mid-stroke only).
+  const applyStrokeCoverage = useCallback(
+    (
+      target: DrawableTarget,
+      backupId: string,
+      stroke: BrushStroke,
+      erase: boolean,
+      blendMode: BlendMode,
+      restoreForFallback: boolean,
+    ) => {
+      const rect = strokeDirtyRect(stroke);
+
+      if (rect) {
+        applyCoverageRegion(
+          target,
+          backupId,
+          rect,
+          coverageToTextureBytesRegion(stroke.coverage, stroke.width, rect),
+          erase,
+          blendMode,
+        );
+        return;
+      }
+
+      if (restoreForFallback) {
+        restoreTarget(target, backupId);
+      }
+
+      applyCoverage(target, coverageToTextureBytes(stroke.coverage), erase, blendMode);
+    },
+    [applyCoverage, applyCoverageRegion, restoreTarget],
+  );
+
   const applyImage = useCallback(
     (target: DrawableTarget, pixels: Uint8Array, opacity: number) => {
       useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity);
@@ -6045,10 +6123,17 @@ export function CanvasView() {
         backupId,
         stroke,
       };
-      applyCoverage(target, coverageToTextureBytes(stroke.coverage), activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode);
+      applyStrokeCoverage(
+        target,
+        backupId,
+        stroke,
+        activeTool === 'eraser',
+        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+        false,
+      );
       return true;
     },
-    [activeTool, applyCoverage, copyTarget, document, getDrawableTarget, toolOptions],
+    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, toolOptions],
   );
 
   const continuePaint = useCallback(
@@ -6074,11 +6159,17 @@ export function CanvasView() {
         },
         document?.selection ?? null,
       );
-      restoreTarget(target, session.backupId);
-      applyCoverage(target, coverageToTextureBytes(session.stroke.coverage), activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode);
+      applyStrokeCoverage(
+        target,
+        session.backupId,
+        session.stroke,
+        activeTool === 'eraser',
+        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+        true,
+      );
       return true;
     },
-    [activeTool, applyCoverage, document, getDrawableTarget, restoreTarget, toolOptions],
+    [activeTool, applyStrokeCoverage, document, getDrawableTarget, toolOptions],
   );
 
   const finishPaint = useCallback(
