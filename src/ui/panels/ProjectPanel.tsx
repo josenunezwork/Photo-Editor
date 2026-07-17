@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { Download, ExternalLink, FolderPlus, ImagePlus, Pencil, Trash2, X } from 'lucide-react';
+import { Download, ExternalLink, FolderKanban, FolderPlus, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -11,7 +11,7 @@ import { ensureReadPermission } from '@/lib/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES } from '@/lib/library/libraryDb';
 import {
   projectDocumentToFile,
-  saveProjectDocumentSnapshot,
+  saveProjectDocumentSnapshotDetailed,
 } from '@/lib/library/projectDocuments';
 import {
   projectExportTone,
@@ -19,7 +19,29 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { createId } from '@/model/Layer';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+
+/**
+ * The eight fixed project color-tag swatches → their dot fill. Defined locally in
+ * the panel to avoid a cross-bucket import this wave; the Projects browser detail
+ * view owns the canonical 8-swatch picker. TODO consolidate onto one shared map.
+ */
+const PROJECT_COLOR_DOT: Record<ProjectColorTag, string> = {
+  red: '#ef4444',
+  orange: '#f97316',
+  yellow: '#eab308',
+  green: '#22c55e',
+  blue: '#3b82f6',
+  purple: '#a855f7',
+  pink: '#ec4899',
+  gray: '#6b7280',
+};
+
+/** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
+function notesPreview(notes: string): string {
+  const collapsed = notes.replace(/\s+/g, ' ').trim();
+  return collapsed.length > 100 ? collapsed.slice(0, 100) + '…' : collapsed;
+}
 
 /**
  * `ProjectPanel` — the Pro-only Projects dock surface (IMP6 Home & Library).
@@ -43,6 +65,8 @@ export function ProjectPanel() {
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const openProjectsBrowser = useLibraryStore((state) => state.openProjectsBrowser);
+  const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
@@ -145,7 +169,7 @@ export function ProjectPanel() {
       }
 
       const composite = await decodeCompositePixels(full.blob);
-      const tileDocumentId = await saveProjectDocumentSnapshot({
+      const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
         document: activeDocument,
         composite,
         // Composite-only snapshot: reopening flattens to a single layer, so the
@@ -164,6 +188,11 @@ export function ProjectPanel() {
         thumbnail,
         source: { kind: 'snapshot', tileDocumentId },
         addedAt: Date.now(),
+        // IMP7 analytics: capture the revision at add time and the snapshot's
+        // residency estimate so the Projects browser can report honest, local
+        // megapixel/size figures without re-reading the tile database.
+        revisionAtAdd: activeDocument.revision,
+        storageBytes: estimatedBytes,
       };
 
       await addDocumentToProject(project.id, ref);
@@ -175,8 +204,13 @@ export function ProjectPanel() {
     }
   };
 
-  const handleOpenDocument = async (ref: LibraryDocumentRef): Promise<void> => {
+  const handleOpenDocument = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
     if (!actions || working) {
+      return;
+    }
+
+    if (ref.source.kind === 'placeholder') {
+      actions.showToast('This document is on another device. Download its cloud backup first.', 'error');
       return;
     }
 
@@ -196,6 +230,8 @@ export function ProjectPanel() {
       }
 
       await actions.openFileByMode(file, 'open');
+      // Best-effort open-tracking analytics (never blocks or fails the open).
+      void touchProjectOpened(project.id, ref.id);
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not open the document.', 'error');
     } finally {
@@ -261,8 +297,30 @@ export function ProjectPanel() {
             >
               <div className="flex items-center gap-2 border-b border-border/60 px-2.5 py-2">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[12px] font-medium text-primary" data-project-name="true">
-                    {project.name}
+                  <div className="flex items-center gap-1.5">
+                    {project.colorTag ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        data-project-color-dot={project.id}
+                        style={{ backgroundColor: PROJECT_COLOR_DOT[project.colorTag] }}
+                      />
+                    ) : null}
+                    <span className="truncate text-[12px] font-medium text-primary" data-project-name="true">
+                      {project.name}
+                    </span>
+                    {project.notes && project.notes.trim().length > 0 ? (
+                      <Tooltip content={notesPreview(project.notes)} side="top">
+                        <span
+                          aria-label={'Notes: ' + notesPreview(project.notes)}
+                          className="inline-flex shrink-0 text-muted"
+                          data-project-notes-indicator={project.id}
+                          role="img"
+                        >
+                          <StickyNote aria-hidden="true" className="h-3 w-3" />
+                        </span>
+                      </Tooltip>
+                    ) : null}
                   </div>
                   <div className="numeric text-[10px] text-muted">
                     {project.documents.length === 1
@@ -270,6 +328,17 @@ export function ProjectPanel() {
                       : project.documents.length.toString() + ' documents'}
                   </div>
                 </div>
+                <Tooltip content="Open in the Projects browser" side="left">
+                  <button
+                    aria-label={'Open ' + project.name + ' in the Projects browser'}
+                    className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
+                    data-project-open-browser={project.id}
+                    onClick={() => openProjectsBrowser(project.id)}
+                    type="button"
+                  >
+                    <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
                 <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
                   <button
                     aria-label={'Add current document to ' + project.name}
@@ -327,7 +396,10 @@ export function ProjectPanel() {
                 </div>
               ) : (
                 <ul className="space-y-1 p-1.5" data-project-document-list={project.id}>
-                  {project.documents.map((ref) => (
+                  {project.documents.map((ref) => {
+                    const isPlaceholder = ref.source.kind === 'placeholder';
+
+                    return (
                     <li
                       className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-hover"
                       data-project-document-row={ref.id}
@@ -349,18 +421,31 @@ export function ProjectPanel() {
                         <div className="truncate text-[11px] font-medium text-primary" data-project-document-title={ref.id}>
                           {ref.title}
                         </div>
-                        <div className="numeric text-[10px] text-muted">
-                          {ref.width.toString() + '×' + ref.height.toString()}
-                          {ref.source.kind === 'handle' ? ' · linked file' : ''}
+                        <div className="numeric flex items-center gap-1.5 text-[10px] text-muted">
+                          <span>
+                            {ref.width.toString() + '×' + ref.height.toString()}
+                            {ref.source.kind === 'handle' ? ' · linked file' : ''}
+                          </span>
+                          {isPlaceholder ? (
+                            <span
+                              className="rounded bg-input px-1 py-px text-[9px] font-medium uppercase tracking-wide text-muted"
+                              data-project-document-remote={ref.id}
+                            >
+                              On another device
+                            </span>
+                          ) : null}
                         </div>
                       </div>
-                      <Tooltip content="Open in a new tab" side="left">
+                      <Tooltip
+                        content={isPlaceholder ? 'This document is on another device' : 'Open in a new tab'}
+                        side="left"
+                      >
                         <button
                           aria-label={'Open ' + ref.title}
                           className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-panel-raised hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
                           data-project-document-open={ref.id}
-                          disabled={working}
-                          onClick={() => void handleOpenDocument(ref)}
+                          disabled={working || isPlaceholder}
+                          onClick={() => void handleOpenDocument(project, ref)}
                           type="button"
                         >
                           <ExternalLink aria-hidden="true" className="h-3 w-3" />
@@ -379,7 +464,8 @@ export function ProjectPanel() {
                         </button>
                       </Tooltip>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </li>
