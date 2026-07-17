@@ -30,7 +30,7 @@ describe('layerDeleteSummary', () => {
 
   it('counts nested descendants when deleting a layer group', () => {
     const group = createGroupLayer({ id: 'group', name: 'Retouch Group', width: 10, height: 10 });
-    const child = createRasterLayer({ id: 'child', name: 'Dodge', width: 10, height: 10, parentId: group.id });
+    const child = createGroupLayer({ id: 'child', name: 'Dodge', width: 10, height: 10, parentId: group.id });
     const grandchild = createRasterLayer({ id: 'grandchild', name: 'Burn', width: 10, height: 10, parentId: child.id });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [group, child, grandchild] });
 
