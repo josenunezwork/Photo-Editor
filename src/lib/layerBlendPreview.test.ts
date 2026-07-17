@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import {
-  createAdjustmentLayer,
-  createGroupLayer,
-  createRasterLayer,
-} from '@/model/Layer';
+import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 import type { BlendMode } from '@/model/types';
 
 import {
@@ -18,13 +14,13 @@ import {
 } from './layerBlendPreview';
 
 function makeDocument(): Document {
-  const background = createRasterLayer({
+  const background = makeRasterLayer({
     id: 'background',
     name: 'Background',
     width: 100,
     height: 80,
   });
-  const subject = createRasterLayer({
+  const subject = makeRasterLayer({
     id: 'subject',
     name: 'Subject',
     width: 100,
@@ -102,7 +98,7 @@ describe('createLayerBlendPreview', () => {
   });
 
   it('rejects adjustment layers and pass-through on raster layers', () => {
-    const adjustment = createAdjustmentLayer({
+    const adjustment = makeAdjustmentLayer({
       id: 'grade',
       name: 'Grade',
       width: 100,
@@ -124,7 +120,7 @@ describe('createLayerBlendPreview', () => {
   });
 
   it('accepts pass-through for an active group', () => {
-    const group = createGroupLayer({
+    const group = makeGroupLayer({
       id: 'group',
       name: 'Group',
       width: 100,
@@ -190,7 +186,7 @@ describe('documentForLayerBlendPreview', () => {
   });
 
   it('rejects forged adjustment and raster pass-through metadata at render time', () => {
-    const adjustment = createAdjustmentLayer({
+    const adjustment = makeAdjustmentLayer({
       id: 'grade',
       name: 'Grade',
       width: 100,

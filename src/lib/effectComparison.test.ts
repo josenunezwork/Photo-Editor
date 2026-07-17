@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import {
-  createAdjustmentLayer,
-  createGroupLayer,
-  createLayerStyle,
-  createRasterLayer,
-  type Layer,
-} from '@/model/Layer';
+import { createLayerStyle, type Layer } from '@/model/Layer';
+import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
 import {
   DEFAULT_EFFECT_COMPARISON_SPLIT,
@@ -59,10 +54,10 @@ describe('effectComparisonSummary', () => {
   });
 
   it('counts contributing effects, adjustment nodes, and renderable styles', () => {
-    const raster = createRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 80 });
+    const raster = makeRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 80 });
     raster.effects = [effect('raster-effect')];
     raster.styles = [createLayerStyle('drop-shadow')];
-    const adjustment = createAdjustmentLayer({
+    const adjustment = makeAdjustmentLayer({
       id: 'grade',
       name: 'Grade',
       width: 100,
@@ -85,14 +80,14 @@ describe('effectComparisonSummary', () => {
   });
 
   it('excludes disabled, zero-opacity, hidden, and zero-opacity-ancestor branches', () => {
-    const visible = createRasterLayer({ id: 'visible', name: 'Visible', width: 100, height: 80 });
+    const visible = makeRasterLayer({ id: 'visible', name: 'Visible', width: 100, height: 80 });
     visible.effects = [effect('enabled'), effect('disabled', false), effect('zero', true, 0)];
-    const hidden = createRasterLayer({ id: 'hidden', name: 'Hidden', width: 100, height: 80, visible: false });
+    const hidden = makeRasterLayer({ id: 'hidden', name: 'Hidden', width: 100, height: 80, visible: false });
     hidden.effects = [effect('hidden-effect')];
-    const transparent = createRasterLayer({ id: 'transparent', name: 'Transparent', width: 100, height: 80, opacity: 0 });
+    const transparent = makeRasterLayer({ id: 'transparent', name: 'Transparent', width: 100, height: 80, opacity: 0 });
     transparent.effects = [effect('transparent-effect')];
-    const group = createGroupLayer({ id: 'group', name: 'Group', width: 100, height: 80, opacity: 0 });
-    const child = createRasterLayer({ id: 'child', name: 'Child', width: 100, height: 80, parentId: group.id });
+    const group = makeGroupLayer({ id: 'group', name: 'Group', width: 100, height: 80, opacity: 0 });
+    const child = makeRasterLayer({ id: 'child', name: 'Child', width: 100, height: 80, parentId: group.id });
     child.effects = [effect('child-effect')];
     const zeroStyle = createLayerStyle('stroke');
     zeroStyle.params.opacity = 0;
@@ -107,21 +102,21 @@ describe('effectComparisonSummary', () => {
   });
 
   it('requires every parent to be a unique, visible group and rejects cycles', () => {
-    const root = createGroupLayer({ id: 'root', name: 'Root', width: 100, height: 80 });
-    const nested = createGroupLayer({ id: 'nested', name: 'Nested', width: 100, height: 80, parentId: root.id });
-    const valid = createRasterLayer({ id: 'valid', name: 'Valid', width: 100, height: 80, parentId: nested.id });
+    const root = makeGroupLayer({ id: 'root', name: 'Root', width: 100, height: 80 });
+    const nested = makeGroupLayer({ id: 'nested', name: 'Nested', width: 100, height: 80, parentId: root.id });
+    const valid = makeRasterLayer({ id: 'valid', name: 'Valid', width: 100, height: 80, parentId: nested.id });
     valid.effects = [effect('valid-effect')];
-    const nonGroupParent = createRasterLayer({ id: 'not-group', name: 'Not group', width: 100, height: 80 });
-    const invalidChild = createRasterLayer({ id: 'invalid-child', name: 'Invalid', width: 100, height: 80, parentId: nonGroupParent.id });
+    const nonGroupParent = makeRasterLayer({ id: 'not-group', name: 'Not group', width: 100, height: 80 });
+    const invalidChild = makeRasterLayer({ id: 'invalid-child', name: 'Invalid', width: 100, height: 80, parentId: nonGroupParent.id });
     invalidChild.effects = [effect('invalid-effect')];
-    const missingParent = createRasterLayer({ id: 'missing-child', name: 'Missing', width: 100, height: 80, parentId: 'missing' });
+    const missingParent = makeRasterLayer({ id: 'missing-child', name: 'Missing', width: 100, height: 80, parentId: 'missing' });
     missingParent.effects = [effect('missing-effect')];
-    const cycleA = createGroupLayer({ id: 'cycle-a', name: 'A', width: 100, height: 80, parentId: 'cycle-b' });
-    const cycleB = createGroupLayer({ id: 'cycle-b', name: 'B', width: 100, height: 80, parentId: cycleA.id });
+    const cycleA = makeGroupLayer({ id: 'cycle-a', name: 'A', width: 100, height: 80, parentId: 'cycle-b' });
+    const cycleB = makeGroupLayer({ id: 'cycle-b', name: 'B', width: 100, height: 80, parentId: cycleA.id });
     cycleA.effects = [effect('cycle-effect')];
-    const duplicateA = createGroupLayer({ id: 'duplicate', name: 'Duplicate A', width: 100, height: 80 });
-    const duplicateB = createGroupLayer({ id: 'duplicate', name: 'Duplicate B', width: 100, height: 80 });
-    const duplicateChild = createRasterLayer({ id: 'duplicate-child', name: 'Duplicate child', width: 100, height: 80, parentId: 'duplicate' });
+    const duplicateA = makeGroupLayer({ id: 'duplicate', name: 'Duplicate A', width: 100, height: 80 });
+    const duplicateB = makeGroupLayer({ id: 'duplicate', name: 'Duplicate B', width: 100, height: 80 });
+    const duplicateChild = makeRasterLayer({ id: 'duplicate-child', name: 'Duplicate child', width: 100, height: 80, parentId: 'duplicate' });
     duplicateChild.effects = [effect('duplicate-effect')];
 
     // Build the document raw (bypassing createDocument's parentage sanitizer) so
@@ -150,15 +145,15 @@ describe('effectComparisonSummary', () => {
   });
 
   it('counts styles on offset, rotated, and partial raster layers after document alignment', () => {
-    const eligible = createRasterLayer({ id: 'eligible', name: 'Eligible', width: 100, height: 80 });
+    const eligible = makeRasterLayer({ id: 'eligible', name: 'Eligible', width: 100, height: 80 });
     eligible.styles = [createLayerStyle('outer-glow')];
-    const offset = createRasterLayer({ id: 'offset', name: 'Offset', width: 100, height: 80, offset: { x: 1, y: 0 } });
+    const offset = makeRasterLayer({ id: 'offset', name: 'Offset', width: 100, height: 80, offset: { x: 1, y: 0 } });
     offset.styles = [createLayerStyle('stroke')];
-    const rotated = createRasterLayer({ id: 'rotated', name: 'Rotated', width: 100, height: 80, rotation: 0.2 });
+    const rotated = makeRasterLayer({ id: 'rotated', name: 'Rotated', width: 100, height: 80, rotation: 0.2 });
     rotated.styles = [createLayerStyle('stroke')];
-    const partial = createRasterLayer({ id: 'partial', name: 'Partial', width: 50, height: 40 });
+    const partial = makeRasterLayer({ id: 'partial', name: 'Partial', width: 50, height: 40 });
     partial.styles = [createLayerStyle('stroke')];
-    const group = createGroupLayer({ id: 'styled-group', name: 'Group', width: 100, height: 80 });
+    const group = makeGroupLayer({ id: 'styled-group', name: 'Group', width: 100, height: 80 });
     group.styles = [createLayerStyle('stroke')];
 
     expect(effectComparisonSummary(documentWith([eligible, offset, rotated, partial, group]))).toMatchObject({
@@ -170,7 +165,7 @@ describe('effectComparisonSummary', () => {
   });
 
   it('coerces imported style opacity the same way as the compositor', () => {
-    const layer = createRasterLayer({ id: 'styled', name: 'Styled', width: 100, height: 80 });
+    const layer = makeRasterLayer({ id: 'styled', name: 'Styled', width: 100, height: 80 });
     const stringZero = createLayerStyle('stroke');
     stringZero.params.opacity = '0';
     const falseZero = createLayerStyle('outer-glow');
@@ -187,14 +182,14 @@ describe('effectComparisonSummary', () => {
   });
 
   it('counts enabled modifiers that structurally isolate an otherwise pass-through group', () => {
-    const effectGroup = createGroupLayer({ id: 'effect-group', name: 'Effect group', width: 100, height: 80 });
+    const effectGroup = makeGroupLayer({ id: 'effect-group', name: 'Effect group', width: 100, height: 80 });
     effectGroup.effects = [effect('zero-strength-effect', true, 0)];
-    const effectChild = createRasterLayer({ id: 'effect-child', name: 'Effect child', width: 100, height: 80, parentId: effectGroup.id });
-    const styleGroup = createGroupLayer({ id: 'style-group', name: 'Style group', width: 100, height: 80 });
+    const effectChild = makeRasterLayer({ id: 'effect-child', name: 'Effect child', width: 100, height: 80, parentId: effectGroup.id });
+    const styleGroup = makeGroupLayer({ id: 'style-group', name: 'Style group', width: 100, height: 80 });
     const zeroStyle = createLayerStyle('stroke');
     zeroStyle.params.opacity = 0;
     styleGroup.styles = [zeroStyle];
-    const styleChild = createRasterLayer({ id: 'style-child', name: 'Style child', width: 100, height: 80, parentId: styleGroup.id });
+    const styleChild = makeRasterLayer({ id: 'style-child', name: 'Style child', width: 100, height: 80, parentId: styleGroup.id });
 
     expect(effectComparisonSummary(documentWith([effectGroup, effectChild, styleGroup, styleChild]))).toMatchObject({
       affectedLayerCount: 2,
@@ -206,12 +201,12 @@ describe('effectComparisonSummary', () => {
   });
 
   it('does not count zero-strength group modifiers when another property already requires isolation', () => {
-    const group = createGroupLayer({ id: 'isolated-group', name: 'Isolated group', width: 100, height: 80, opacity: 0.5 });
+    const group = makeGroupLayer({ id: 'isolated-group', name: 'Isolated group', width: 100, height: 80, opacity: 0.5 });
     group.effects = [effect('zero-strength-effect', true, 0)];
     const zeroStyle = createLayerStyle('stroke');
     zeroStyle.params.opacity = 0;
     group.styles = [zeroStyle];
-    const child = createRasterLayer({ id: 'isolated-child', name: 'Isolated child', width: 100, height: 80, parentId: group.id });
+    const child = makeRasterLayer({ id: 'isolated-child', name: 'Isolated child', width: 100, height: 80, parentId: group.id });
 
     expect(effectComparisonSummary(documentWith([group, child]))).toMatchObject({
       available: false,
@@ -222,9 +217,9 @@ describe('effectComparisonSummary', () => {
   });
 
   it('does not count structural group modifiers without effectively visible child content', () => {
-    const group = createGroupLayer({ id: 'hidden-content-group', name: 'Hidden content', width: 100, height: 80 });
+    const group = makeGroupLayer({ id: 'hidden-content-group', name: 'Hidden content', width: 100, height: 80 });
     group.effects = [effect('zero-strength-effect', true, 0)];
-    const child = createRasterLayer({
+    const child = makeRasterLayer({
       id: 'hidden-content-child',
       name: 'Hidden child',
       width: 100,
@@ -248,13 +243,13 @@ describe('effectComparisonSummary', () => {
       params: {},
       opacity: 1,
     } as unknown as Layer['effects'][number];
-    const raster = createRasterLayer({ id: 'future-raster', name: 'Future raster', width: 100, height: 80 });
+    const raster = makeRasterLayer({ id: 'future-raster', name: 'Future raster', width: 100, height: 80 });
     raster.effects = [unknownEffect];
     expect(effectComparisonSummary(documentWith([raster]))).toMatchObject({ available: false, effectCount: 0 });
 
-    const group = createGroupLayer({ id: 'future-group', name: 'Future group', width: 100, height: 80 });
+    const group = makeGroupLayer({ id: 'future-group', name: 'Future group', width: 100, height: 80 });
     group.effects = [{ ...unknownEffect, id: 'future-group-effect' }];
-    const child = createRasterLayer({ id: 'future-child', name: 'Future child', width: 100, height: 80, parentId: group.id });
+    const child = makeRasterLayer({ id: 'future-child', name: 'Future child', width: 100, height: 80, parentId: group.id });
     expect(effectComparisonSummary(documentWith([group, child]))).toMatchObject({ available: true, effectCount: 1 });
   });
 });
@@ -355,7 +350,7 @@ describe('effectComparisonVisibleGeometry', () => {
 
 describe('effect comparison metadata', () => {
   it('keeps the menu title stable and explains the truthful Before-effects boundary', () => {
-    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 80 });
+    const layer = makeRasterLayer({ id: 'photo', name: 'Photo', width: 100, height: 80 });
     layer.effects = [effect('effect')];
     const meta = effectComparisonControlMeta(documentWith([layer]), false);
 

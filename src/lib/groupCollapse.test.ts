@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
 import { groupCollapseActionMeta } from './groupCollapse';
 
 describe('groupCollapseActionMeta', () => {
   it('explains missing document and missing group states', () => {
-    const layer = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
+    const layer = makeRasterLayer({ id: 'base', name: 'Base' });
     const doc = createDocument({ name: 'No groups', width: 10, height: 10, layers: [layer] });
 
     expect(groupCollapseActionMeta(null, 'collapse')).toEqual({
@@ -23,8 +23,8 @@ describe('groupCollapseActionMeta', () => {
   });
 
   it('disables commands that would not change any group', () => {
-    const collapsed = createGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed', width: 10, height: 10 });
-    const expanded = createGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded', width: 10, height: 10 });
+    const collapsed = makeGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed' });
+    const expanded = makeGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded' });
 
     expect(groupCollapseActionMeta(createDocument({ name: 'Collapsed', width: 10, height: 10, layers: [collapsed] }), 'collapse')).toEqual({
       disabled: true,
@@ -39,8 +39,8 @@ describe('groupCollapseActionMeta', () => {
   });
 
   it('enables commands when at least one group changes', () => {
-    const collapsed = createGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed', width: 10, height: 10 });
-    const expanded = createGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded', width: 10, height: 10 });
+    const collapsed = makeGroupLayer({ collapsed: true, id: 'collapsed', name: 'Collapsed' });
+    const expanded = makeGroupLayer({ collapsed: false, id: 'expanded', name: 'Expanded' });
     const doc = createDocument({ name: 'Mixed', width: 10, height: 10, layers: [collapsed, expanded] });
 
     expect(groupCollapseActionMeta(doc, 'collapse')).toEqual({
