@@ -919,6 +919,11 @@ describe('editorStore.resetLayerStyleParams', () => {
 });
 
 describe('editorStore effect-param preview revisions', () => {
+  function topUndoLabel(): string | undefined {
+    const { undoStack } = useEditorStore.getState().history;
+    return undoStack[undoStack.length - 1]?.label;
+  }
+
   function setupEffectDraft() {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     const layerId = useEditorStore.getState().document?.activeLayerId;
@@ -987,6 +992,29 @@ describe('editorStore effect-param preview revisions', () => {
     expect(after as number).toBeGreaterThan(before);
     expect(activeLayer().effects[0]?.params[firstParam]).toBe(0.7);
     expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore + 1);
+    expect(topUndoLabel()).toBe('Change effect parameter');
+  });
+
+  it('labels a param-slider drag "Change effect parameter"', () => {
+    const { layerId, nodeId, firstParam } = setupEffectDraft();
+
+    useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'param');
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+
+    expect(topUndoLabel()).toBe('Change effect parameter');
+  });
+
+  it('labels an opacity-slider drag "Change effect opacity" regardless of input method', () => {
+    const { layerId, nodeId } = setupEffectDraft();
+
+    useEditorStore.getState().beginEffectParamChange(layerId, nodeId, 'opacity');
+    useEditorStore.getState().previewEffectOpacity(layerId, nodeId, 0.5);
+    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+
+    expect(activeLayer().effects[0]?.opacity).toBe(0.5);
+    // Direct number entry (setEffectOpacity) and slider drag must share one label.
+    expect(topUndoLabel()).toBe('Change effect opacity');
   });
 
   it('restores a real revision on the opacity preview/commit path too', () => {

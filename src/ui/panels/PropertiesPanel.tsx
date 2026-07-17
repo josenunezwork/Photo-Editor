@@ -3429,7 +3429,7 @@ function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, no
 }
 
 interface NodeEditorProps {
-  beginEffectParamChange: (layerId: string, nodeId: string) => void;
+  beginEffectParamChange: (layerId: string, nodeId: string, kind?: 'param' | 'opacity') => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
   histogram: HistogramData | null;
   layerId: string;
@@ -3454,7 +3454,8 @@ function NodeEditor({
   setEffectParam,
 }: NodeEditorProps) {
   const definition = getOpDefinition(node.type);
-  const begin = () => beginEffectParamChange(layerId, node.id);
+  const begin = () => beginEffectParamChange(layerId, node.id, 'param');
+  const beginOpacity = () => beginEffectParamChange(layerId, node.id, 'opacity');
   const commit = () => commitEffectParamChange(layerId, node.id);
   const preview = (paramName: string, value: AdjustmentParamValue) => previewEffectParam(layerId, node.id, paramName, value);
   const setParam = (paramName: string, value: AdjustmentParamValue) => setEffectParam(layerId, node.id, paramName, value);
@@ -3484,7 +3485,7 @@ function NodeEditor({
         </div>
         <div
           className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2"
-          onPointerDown={begin}
+          onPointerDown={beginOpacity}
         >
           <Slider
             label="Adjustment or filter opacity"
