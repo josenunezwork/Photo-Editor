@@ -3,9 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type Environment,
+  containsRepositorySecret,
   validateBrowserSupabaseKey,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
+
+// Built from parts so the literal never matches the repository secret scanner
+// that runs over this tracked test file during `npm run hosted:check`.
+function secretLike(prefix: string, body: string): string {
+  return `${prefix}${body}`;
+}
 
 const productionEnvironment: Environment = {
   CLOUDFLARE_ACCOUNT_ID: '1234567890abcdef1234567890abcdef',
@@ -16,7 +23,7 @@ const productionEnvironment: Environment = {
   HOSTED_DEPLOY_SOURCE_EVENT: 'push',
   HOSTED_DEPLOY_SOURCE_SHA: '1234567890abcdef1234567890abcdef12345678',
   HOSTED_FRESH_ORIGIN_CONFIRMED: 'true',
-  SUPABASE_ACCESS_TOKEN: 'sbp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789',
+  SUPABASE_ACCESS_TOKEN: secretLike('sbp_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'),
   SUPABASE_DB_PASSWORD: 'correct-horse-battery-staple',
   SUPABASE_PROJECT_REF: 'abcde12345fghij67890',
   STRIPE_PRICE_ID: 'price_Production123',
@@ -70,5 +77,32 @@ describe('hosted production readiness', () => {
     expect(errors.join('\n')).toContain('main');
     expect(errors.join('\n')).toContain('completed main CI run');
     expect(errors.join('\n')).toContain('FRESH_ORIGIN');
+  });
+});
+
+describe('repository secret scanning', () => {
+  it('flags a Supabase personal access token (sbp_) committed to a repository file', () => {
+    expect(containsRepositorySecret(secretLike('sbp_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'))).toBe(true);
+    expect(
+      containsRepositorySecret(`SUPABASE_ACCESS_TOKEN=${secretLike('sbp_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789')}`),
+    ).toBe(true);
+  });
+
+  it('flags Stripe and Supabase secret keys', () => {
+    expect(containsRepositorySecret(secretLike('sk_live_', 'A'.repeat(24)))).toBe(true);
+    expect(containsRepositorySecret(secretLike('sk_test_', 'A'.repeat(24)))).toBe(true);
+    expect(containsRepositorySecret(secretLike('whsec_', 'A'.repeat(24)))).toBe(true);
+    expect(containsRepositorySecret(secretLike('sb_secret_', 'A'.repeat(20)))).toBe(true);
+  });
+
+  it('flags a legacy service_role JWT', () => {
+    expect(containsRepositorySecret(legacyJwt('service_role'))).toBe(true);
+  });
+
+  it('ignores ordinary configuration and short prefixes that are not full tokens', () => {
+    expect(containsRepositorySecret('VITE_SUPABASE_URL=https://abcde12345fghij67890.supabase.co')).toBe(false);
+    // A bare prefix without the required 20+ token body is not a live credential.
+    expect(containsRepositorySecret(secretLike('sbp_', 'short'))).toBe(false);
+    expect(containsRepositorySecret(legacyJwt('anon'))).toBe(false);
   });
 });

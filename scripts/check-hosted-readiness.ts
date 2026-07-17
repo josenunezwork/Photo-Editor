@@ -43,6 +43,20 @@ function containsServiceRoleJwt(content: string): boolean {
   return false;
 }
 
+// Patterns for live credentials that must never be committed. `sbp_` is the
+// Supabase personal access token prefix (SUPABASE_ACCESS_TOKEN) — an
+// account-level API credential validated in validateHostedProductionEnvironment.
+const REPOSITORY_SECRET_PATTERNS: readonly RegExp[] = [
+  /sk_(?:live|test)_[A-Za-z0-9]{24,}/,
+  /whsec_[A-Za-z0-9]{24,}/,
+  /sb_secret_[A-Za-z0-9_-]{20,}/,
+  /sbp_[A-Za-z0-9_-]{20,}/,
+];
+
+export function containsRepositorySecret(content: string): boolean {
+  return REPOSITORY_SECRET_PATTERNS.some((pattern) => pattern.test(content)) || containsServiceRoleJwt(content);
+}
+
 export function validateBrowserSupabaseKey(rawValue: string | undefined): string | null {
   const value = normalized(rawValue);
   if (isPlaceholder(value)) return 'VITE_SUPABASE_ANON_KEY must be a real browser-safe Supabase key, not a placeholder.';
@@ -253,11 +267,6 @@ export function validateHostedProductionEnvironment(environment: Environment): s
 function run(): void {
   const deployMode = process.argv.includes('--deploy');
   const errors: string[] = [];
-  const secretPatterns = [
-    /sk_(?:live|test)_[A-Za-z0-9]{24,}/,
-    /whsec_[A-Za-z0-9]{24,}/,
-    /sb_secret_[A-Za-z0-9_-]{20,}/,
-  ];
 
   const repositoryFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
     cwd: root,
@@ -268,7 +277,7 @@ function run(): void {
     const path = resolve(root, file);
     try {
       const content = readFileSync(path, 'utf8');
-      if (secretPatterns.some((pattern) => pattern.test(content)) || containsServiceRoleJwt(content)) {
+      if (containsRepositorySecret(content)) {
         errors.push(`Potential live secret found in repository file: ${file}`);
       }
     } catch {
