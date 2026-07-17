@@ -48,6 +48,8 @@ export type CompactToolNumberField =
 
 export interface CompactToolNumberMeta {
   ariaLabel: string;
+  /** Store default, used to power double-click-to-reset on the scrubby readout. */
+  defaultValue: number;
   label: string;
   tooltip: string;
 }
@@ -61,6 +63,8 @@ export type ToolSliderField =
 
 export interface ToolSliderMeta {
   ariaLabel: string;
+  /** Store default, used to power double-click-to-reset on the scrubby readout. */
+  defaultValue: number;
   label: string;
   tooltip: string;
 }
@@ -199,41 +203,49 @@ const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
 const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
   'bucket-threshold': {
     ariaLabel: 'Bucket fill threshold',
+    defaultValue: 15,
     label: 'Thr',
     tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill.',
   },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
+    defaultValue: 10,
     label: 'Spc',
     tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
   },
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
+    defaultValue: 0,
     label: 'Fea',
     tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
   },
   'text-font-size': {
     ariaLabel: 'Text font size',
+    defaultValue: 48,
     label: 'Size',
     tooltip: 'Text font size sets the inserted text size in pixels.',
   },
   'text-letter-spacing': {
     ariaLabel: 'Text tracking',
+    defaultValue: 0,
     label: 'Track',
     tooltip: 'Text tracking controls extra space between letters in pixels.',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
+    defaultValue: 1.25,
     label: 'Line',
     tooltip: 'Text line height controls vertical spacing between text lines.',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
+    defaultValue: 0,
     label: 'Fea',
     tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
   },
   'wand-threshold': {
     ariaLabel: 'Magic wand threshold',
+    defaultValue: 15,
     label: 'Thr',
     tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
   },
@@ -241,26 +253,31 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
 const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
   'brush-flow': {
     ariaLabel: 'Brush flow',
+    defaultValue: 35,
     label: 'Flow',
     tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
   },
   'brush-hardness': {
     ariaLabel: 'Brush hardness',
+    defaultValue: 80,
     label: 'Hard',
     tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
+    defaultValue: 100,
     label: 'Opac',
     tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
+    defaultValue: 48,
     label: 'Size',
     tooltip: 'Brush size controls the paint diameter in pixels.',
   },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',
+    defaultValue: 100,
     label: 'Opac',
     tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
   },
