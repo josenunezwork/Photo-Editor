@@ -1,4 +1,4 @@
-import { ClipboardPaste, Code2, FilePlus2, FolderOpen, Layers3, Maximize2, Sparkles, Type } from 'lucide-react';
+import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Image as ImageIcon, Layers3, Maximize2, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/documentPresets';
 import {
@@ -8,6 +8,12 @@ import {
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
 import type { ExperienceMode } from '@/lib/experienceMode';
+import {
+  formatRecentRelativeTime,
+  recentAssetHasHandle,
+  recentAssetThumbnail,
+} from '@/lib/library/recentAssetView';
+import type { RecentAsset } from '@/lib/library/types';
 import type { RecentFileEntry } from '@/lib/recent';
 import { Tooltip } from '@/ui/primitives';
 
@@ -31,17 +37,6 @@ function recentKindLabel(kind: RecentFileEntry['kind']): string {
   return 'Image';
 }
 
-function formatRecentTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp)) {
-    return '-';
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
-}
-
 export interface HomeDashboardProps {
   experienceMode: ExperienceMode;
   newMeta: EmptyCanvasActionMeta;
@@ -50,11 +45,17 @@ export interface HomeDashboardProps {
   sampleMeta: EmptyCanvasActionMeta;
   sampleTourItems: EmptyCanvasSampleTourItem[];
   recentPreview: RecentFileEntry[];
+  /** Library side-table (thumbnails + re-grantable handles), keyed by entry id. */
+  recentAssets: Record<string, RecentAsset>;
   showMoreStartOptions: boolean;
   quickCanvasRequest: NewDocumentRequest;
   onToggleMoreStartOptions: () => void;
   onOpenNewDocumentSetup: () => void;
   onOpenFilePicker: () => void;
+  /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
+  onOpenRecent: (entry: RecentFileEntry) => void;
+  /** Import every supported image in a folder (multi-file picker fallback). */
+  onImportFolder: () => void;
   onPasteImage: () => void;
   onCreateSample: () => void;
   onCreateNewDocument: (request: NewDocumentRequest) => void;
@@ -76,11 +77,14 @@ export function HomeDashboard({
   sampleMeta,
   sampleTourItems,
   recentPreview,
+  recentAssets,
   showMoreStartOptions,
   quickCanvasRequest,
   onToggleMoreStartOptions,
   onOpenNewDocumentSetup,
   onOpenFilePicker,
+  onOpenRecent,
+  onImportFolder,
   onPasteImage,
   onCreateSample,
   onCreateNewDocument,
@@ -123,6 +127,18 @@ export function HomeDashboard({
               <FolderOpen aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
               <span className="block text-[13px] font-medium text-primary">{openMeta.label}</span>
               <span className="mt-1 block text-[11px] text-muted">{openMeta.subtitle}</span>
+            </button>
+          </Tooltip>
+          <Tooltip content="Open every supported image in a folder as its own tab" side="top">
+            <button
+              aria-label="Import a folder of images"
+              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
+              onClick={onImportFolder}
+              type="button"
+            >
+              <FolderInput aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
+              <span className="block text-[13px] font-medium text-primary">Import folder</span>
+              <span className="mt-1 block text-[11px] text-muted">Open every image in a folder</span>
             </button>
           </Tooltip>
           {experienceMode === 'pro' ? (
@@ -287,7 +303,7 @@ export function HomeDashboard({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Recent activity</div>
-                <div className="mt-0.5 text-[11px] text-secondary">Pick the file again to reopen it.</div>
+                <div className="mt-0.5 text-[11px] text-secondary">Reopen a recent file, or pick a new one.</div>
               </div>
               <button
                 className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -297,16 +313,39 @@ export function HomeDashboard({
                 Pick file...
               </button>
             </div>
-            <div className="mt-2 divide-y divide-border rounded border border-border bg-input">
-              {recentPreview.map((entry) => (
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 px-2 py-1.5" key={entry.kind + '-' + entry.name + '-' + entry.timestamp.toString()}>
-                  <div className="min-w-0">
-                    <div className="truncate text-[12px] text-primary">{entry.name}</div>
-                    <div className="mt-0.5 text-[10px] uppercase tracking-normal text-muted">{recentKindLabel(entry.kind)}</div>
-                  </div>
-                  <div className="numeric text-right text-[10px] text-muted">{formatRecentTime(entry.timestamp)}</div>
-                </div>
-              ))}
+            <div className="mt-2 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3">
+              {recentPreview.map((entry) => {
+                const thumbnail = recentAssetThumbnail(recentAssets, entry);
+                const hasHandle = recentAssetHasHandle(recentAssets, entry);
+
+                return (
+                  <Tooltip content={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`} key={entry.id} side="top">
+                    <button
+                      aria-label={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`}
+                      className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
+                      onClick={() => onOpenRecent(entry)}
+                      type="button"
+                    >
+                      <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-canvas">
+                        {thumbnail ? (
+                          <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail} />
+                        ) : (
+                          <span className="grid h-full w-full place-items-center text-muted">
+                            <ImageIcon aria-hidden="true" className="h-6 w-6" />
+                          </span>
+                        )}
+                      </span>
+                      <span className="block px-2 py-1.5">
+                        <span className="block truncate text-[11px] font-medium text-primary">{entry.name}</span>
+                        <span className="mt-0.5 flex items-center justify-between gap-2 text-[9px] uppercase tracking-normal text-muted">
+                          <span>{recentKindLabel(entry.kind)}</span>
+                          <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>
+                        </span>
+                      </span>
+                    </button>
+                  </Tooltip>
+                );
+              })}
             </div>
           </div>
         ) : null}
