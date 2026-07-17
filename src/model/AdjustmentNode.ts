@@ -16,6 +16,7 @@ export type AdjustmentOpType =
   | 'sharpen'
   | 'noise-rgb'
   | 'noise-hsv'
+  | 'spread'
   | 'pixelize'
   | 'vibrance'
   | 'color-temperature'

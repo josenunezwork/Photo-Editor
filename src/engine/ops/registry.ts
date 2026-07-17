@@ -324,6 +324,15 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'spread',
+    label: 'Spread',
+    category: 'Noise',
+    params: [
+      { name: 'amountX', label: 'Amount X', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 5 },
+      { name: 'amountY', label: 'Amount Y', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 5 },
+    ],
+  },
+  {
     type: 'pixelize',
     label: 'Pixelize',
     category: 'Pixel',
@@ -807,7 +816,7 @@ export function opDefinitionsByCategory(): Array<{ category: OpCategory; ops: Op
 // param (so it can't be detected from the param specs). Kept as an explicit set alongside the
 // param-driven detection below so newly-added ops that *declare* a seed param randomize
 // automatically, while these three keep their existing per-instance randomization.
-const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch']);
+const SEED_INJECTED_OPS = new Set<AdjustmentOpType>(['film-grain', 'clouds', 'glitch', 'spread']);
 
 /** Whether a fresh instance of this op should spawn with a random seed for per-instance variety. */
 export function opUsesSeed(definition: OpDefinition): boolean {
