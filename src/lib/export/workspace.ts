@@ -1,4 +1,5 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
+import { errorMessage } from '@/lib/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 
@@ -155,7 +156,7 @@ export function exportTargetValidationError(
     checkedRgba8BufferByteLength(dimensions.width, dimensions.height, 'Export target');
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : 'The export target is too large.';
+    return errorMessage(error, 'The export target is too large.');
   }
 }
 

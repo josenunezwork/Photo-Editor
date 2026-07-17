@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { automationCreativeBriefExample } from './briefs';
 import {
@@ -50,7 +51,7 @@ function parseArguments(value: unknown, errors: string[]): Record<string, unknow
       errors.push('Tool call arguments JSON must parse to an object.');
       return {};
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'Tool call arguments JSON could not be parsed.');
+      errors.push(errorMessage(error, 'Tool call arguments JSON could not be parsed.'));
       return {};
     }
   }
@@ -274,7 +275,7 @@ export function automationToolCallTextToAgentCommand(text: string): { errors: st
     parsed = JSON.parse(text) as unknown;
   } catch (error) {
     return {
-      errors: [error instanceof Error ? error.message : 'Tool call JSON could not be parsed.'],
+      errors: [errorMessage(error, 'Tool call JSON could not be parsed.')],
       result: null,
     };
   }

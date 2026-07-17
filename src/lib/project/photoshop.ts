@@ -16,6 +16,7 @@ import {
   formatBytes,
   validateProjectDimension,
 } from '@/lib/dimensions';
+import { errorMessage } from '@/lib/errors';
 import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/colorProfile';
 import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
@@ -321,7 +322,7 @@ export function parsePhotoshopBuffer(
       useImageData: true,
     });
   } catch (error) {
-    throw new Error(`Unable to read PSD: ${errorMessage(error)}`);
+    throw new Error(`Unable to read PSD: ${errorMessage(error, String(error))}`);
   }
 
   const warnings: PhotoshopWarning[] = [];
@@ -511,7 +512,7 @@ export function createPhotoshopDocument({
       noBackground: true,
     });
   } catch (error) {
-    throw new Error(`Unable to write PSD: ${errorMessage(error)}`);
+    throw new Error(`Unable to write PSD: ${errorMessage(error, String(error))}`);
   }
 
   if (data.byteLength > outputLimit) {
@@ -1536,10 +1537,6 @@ function formatMegabytes(bytes: number): string {
 
 function formatNumber(value: number): string {
   return Number(value.toFixed(2)).toString();
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function capitalize(value: string): string {

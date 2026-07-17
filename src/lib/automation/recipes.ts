@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import type { ExportFormat } from '@/lib/export/encode';
 
@@ -655,7 +656,7 @@ export function parseAutomationRecipeJson(text: string): { errors: string[]; rec
     parsed = JSON.parse(text);
   } catch (error) {
     return {
-      errors: [error instanceof Error ? error.message : 'Recipe JSON could not be parsed.'],
+      errors: [errorMessage(error, 'Recipe JSON could not be parsed.')],
       recipe: null,
     };
   }
@@ -757,7 +758,7 @@ export function parseAutomationVariablesJson(text: string): { errors: string[]; 
     parsed = JSON.parse(text);
   } catch (error) {
     return {
-      errors: [error instanceof Error ? error.message : 'Parameter JSON could not be parsed.'],
+      errors: [errorMessage(error, 'Parameter JSON could not be parsed.')],
       variables: {},
     };
   }
@@ -817,7 +818,7 @@ export function parseAutomationVariantQueueJson(text: string): { errors: string[
     parsed = JSON.parse(text);
   } catch (error) {
     return {
-      errors: [error instanceof Error ? error.message : 'Variant queue JSON could not be parsed.'],
+      errors: [errorMessage(error, 'Variant queue JSON could not be parsed.')],
       jobs: [],
     };
   }

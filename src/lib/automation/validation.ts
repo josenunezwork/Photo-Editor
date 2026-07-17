@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { parseAutomationCommandJson, type AutomationPanelCommand } from './commands';
 import {
   automationCreativeBriefExample,
@@ -74,7 +75,7 @@ export function validateAutomationJobSheetText(text: string): AutomationValidati
     parsedJson = JSON.parse(text);
   } catch (error) {
     return invalidReport([
-      error instanceof Error ? error.message : 'Job sheet JSON could not be parsed.',
+      errorMessage(error, 'Job sheet JSON could not be parsed.'),
     ], 'Automation job sheet JSON is invalid.');
   }
 
@@ -104,7 +105,7 @@ export function validateAutomationBriefText(text: string): AutomationValidationR
     parsedJson = JSON.parse(text);
   } catch (error) {
     return invalidReport([
-      error instanceof Error ? error.message : 'Creative brief JSON could not be parsed.',
+      errorMessage(error, 'Creative brief JSON could not be parsed.'),
     ], 'Automation creative brief JSON is invalid.');
   }
 

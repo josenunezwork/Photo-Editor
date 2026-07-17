@@ -57,6 +57,7 @@ import {
 } from '@/lib/automation/creativeBriefPlan';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/sourceImage';
 import { automationEditorStatus } from '@/lib/automation/status';
+import { errorMessage } from '@/lib/errors';
 import {
   findAutomationEditorCommand,
   executePreparedEditorCommand,
@@ -608,7 +609,7 @@ export function AutomationPanel() {
       });
       actions?.showToast('Ran ' + selectedRecipe.name, 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Automation recipe failed.', 'error');
+      actions?.showToast(errorMessage(error, 'Automation recipe failed.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -648,7 +649,7 @@ export function AutomationPanel() {
       });
       actions.showToast('Ran ' + selectedRecipe.name + ' on ' + batchFiles.length.toString() + ' files', 'success');
     } catch (error) {
-      actions.showToast(error instanceof Error ? error.message : 'Batch automation failed.', 'error');
+      actions.showToast(errorMessage(error, 'Batch automation failed.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -685,7 +686,7 @@ export function AutomationPanel() {
       });
       actions?.showToast('Ran ' + result.processedVariantCount.toString() + ' variants for ' + selectedRecipe.name, 'success');
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Variant automation failed.', 'error');
+      actions?.showToast(errorMessage(error, 'Variant automation failed.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -1205,7 +1206,7 @@ export function AutomationPanel() {
         const outcomeLabel = outcome === 'completed' ? 'Completed' : outcome === 'opened-ui' ? 'Opened UI for' : 'Invoked';
         actions?.showToast(outcomeLabel + ' editor command: ' + prepared.descriptor.title, 'success');
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Editor command failed.';
+        const message = errorMessage(error, 'Editor command failed.');
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
@@ -1652,7 +1653,7 @@ export function AutomationPanel() {
         actions?.showToast('Ran ' + result.processedVariantCount.toString() + ' agent command variants', 'success');
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Agent command failed.';
+      const message = errorMessage(error, 'Agent command failed.');
 
       setAgentCommandErrors([message]);
       actions?.showToast(message, 'error');
@@ -1739,7 +1740,7 @@ export function AutomationPanel() {
     try {
       await executeTaskPack(pack);
     } catch (error) {
-      actions?.showToast(error instanceof Error ? error.message : 'Task pack failed.', 'error');
+      actions?.showToast(errorMessage(error, 'Task pack failed.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -1751,7 +1752,7 @@ export function AutomationPanel() {
     try {
       parsedJson = JSON.parse(creativeBriefText);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Creative brief JSON could not be parsed.';
+      const message = errorMessage(error, 'Creative brief JSON could not be parsed.');
 
       setCreativeBriefErrors([message]);
       setCreativeBriefResult('');
@@ -1827,7 +1828,7 @@ export function AutomationPanel() {
     try {
       parsedJson = JSON.parse(creativeBriefText);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Creative brief JSON could not be parsed.';
+      const message = errorMessage(error, 'Creative brief JSON could not be parsed.');
 
       setCreativeBriefErrors([message]);
       actions?.showToast('Creative brief JSON needs fixes before loading a command.', 'error');

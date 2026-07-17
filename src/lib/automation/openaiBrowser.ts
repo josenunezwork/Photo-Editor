@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
@@ -102,10 +103,6 @@ export interface RunOpenAiAutomationBrowserMockEditOptions
   createDocument?: () => void;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Snapshot capture failed.';
-}
-
 export function isOpenAiAutomationBrowserRunEventDetail(value: unknown): value is OpenAiAutomationBrowserRunEventDetail {
   if (!isRecord(value)) {
     return false;
@@ -188,7 +185,7 @@ export async function resolveOpenAiAutomationImageContext(
         };
       }
     } catch (error) {
-      snapshotError = errorMessage(error);
+      snapshotError = errorMessage(error, 'Snapshot capture failed.');
     }
   }
 

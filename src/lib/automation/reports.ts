@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import type { AutomationBatchRunResult, AutomationRunResult, AutomationVariantRunResult } from './runtime';
 
@@ -102,10 +103,6 @@ export function isAutomationReportEventDetail(value: unknown): value is Automati
   return false;
 }
 
-function automationErrorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback;
-}
-
 export function redactOpenAiAutomationSecrets(value: string): string {
   return value
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-...redacted')
@@ -113,7 +110,7 @@ export function redactOpenAiAutomationSecrets(value: string): string {
 }
 
 export function openAiAutomationErrorLines(error: unknown, fallback: string): string[] {
-  const message = redactOpenAiAutomationSecrets(automationErrorMessage(error, fallback));
+  const message = redactOpenAiAutomationSecrets(errorMessage(error, fallback));
   const lines = message.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
 
   return lines.length > 0 ? lines : [fallback];
