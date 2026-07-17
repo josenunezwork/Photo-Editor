@@ -1,6 +1,8 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif';
+import { encodeTiff } from './tiff';
+
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif' | 'tiff';
 
 export interface PixelBuffer {
   width: number;
@@ -35,11 +37,23 @@ export function exportMimeType(format: ExportFormat): string {
     return 'image/avif';
   }
 
+  if (format === 'tiff') {
+    return 'image/tiff';
+  }
+
   return 'image/png';
 }
 
 export function exportExtension(format: ExportFormat): string {
-  return format === 'jpeg' ? 'jpg' : format;
+  if (format === 'jpeg') {
+    return 'jpg';
+  }
+
+  if (format === 'tiff') {
+    return 'tif';
+  }
+
+  return format;
 }
 
 let avifExportSupportProbe: Promise<boolean> | null = null;
@@ -118,6 +132,21 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
   const targetWidth = Math.max(1, Math.round(pixels.width * scale));
   const targetHeight = Math.max(1, Math.round(pixels.height * scale));
   const scaling = targetWidth !== pixels.width || targetHeight !== pixels.height;
+
+  if (options.format === 'tiff') {
+    // Canvases cannot encode TIFF, so emit it from our own baseline writer.
+    // The source pixels (already flattened onto the matte when required) are
+    // scaled through a canvas so we hand the writer the final target buffer.
+    const tiffPixels: PixelBuffer = scaling
+      ? rasterizeScaledRgba8(imageData, targetWidth, targetHeight, alpha)
+      : {
+          width: pixels.width,
+          height: pixels.height,
+          data: new Uint8Array(imageData.data),
+        };
+
+    return new Blob([uint8ArrayToArrayBuffer(encodeTiff(tiffPixels))], { type: mimeType });
+  }
 
   if (typeof OffscreenCanvas !== 'undefined') {
     const source = new OffscreenCanvas(pixels.width, pixels.height);
@@ -317,6 +346,68 @@ export function imageDataToMask(imageData: ImageData): Float32Array {
   }
 
   return mask;
+}
+
+/**
+ * Scale an ImageData through a 2D canvas and read the result back as a packed
+ * RGBA8 buffer. Used by the TIFF path, which has no canvas encoder of its own
+ * to lean on for resampling.
+ */
+function rasterizeScaledRgba8(
+  imageData: ImageData,
+  targetWidth: number,
+  targetHeight: number,
+  alpha: boolean,
+): PixelBuffer {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const source = new OffscreenCanvas(imageData.width, imageData.height);
+    const sourceContext = source.getContext('2d', { alpha });
+
+    if (!sourceContext) {
+      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+    }
+
+    sourceContext.putImageData(imageData, 0, 0);
+
+    const target = new OffscreenCanvas(targetWidth, targetHeight);
+    const targetContext = target.getContext('2d', { alpha });
+
+    if (!targetContext) {
+      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+    }
+
+    targetContext.imageSmoothingEnabled = true;
+    targetContext.imageSmoothingQuality = 'high';
+    targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
+    const scaled = targetContext.getImageData(0, 0, targetWidth, targetHeight);
+    return { width: targetWidth, height: targetHeight, data: new Uint8Array(scaled.data) };
+  }
+
+  const source = document.createElement('canvas');
+  source.width = imageData.width;
+  source.height = imageData.height;
+  const sourceContext = source.getContext('2d', { alpha });
+
+  if (!sourceContext) {
+    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+  }
+
+  sourceContext.putImageData(imageData, 0, 0);
+
+  const target = document.createElement('canvas');
+  target.width = targetWidth;
+  target.height = targetHeight;
+  const targetContext = target.getContext('2d', { alpha });
+
+  if (!targetContext) {
+    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+  }
+
+  targetContext.imageSmoothingEnabled = true;
+  targetContext.imageSmoothingQuality = 'high';
+  targetContext.drawImage(source, 0, 0, targetWidth, targetHeight);
+  const scaled = targetContext.getImageData(0, 0, targetWidth, targetHeight);
+  return { width: targetWidth, height: targetHeight, data: new Uint8Array(scaled.data) };
 }
 
 function flattenAlphaForOpaqueFormat(
