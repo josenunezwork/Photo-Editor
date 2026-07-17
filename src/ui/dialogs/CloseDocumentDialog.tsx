@@ -1,0 +1,52 @@
+import { useRef } from 'react';
+
+import { Dialog } from '@/ui/primitives';
+import { CONFIRM_DIALOG_ACCESSIBILITY } from '@/ui/primitives/ConfirmDialog';
+import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+
+export interface CloseDocumentRequest {
+  resolve: (confirmed: boolean) => void;
+  title: string;
+}
+
+const CLOSE_WITHOUT_SAVING_LABEL = 'Close without saving';
+
+export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest | null }) {
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const title = request?.title ?? '';
+
+  return (
+    <Dialog
+      description={`Close “${title}”? Unsaved changes will be lost.`}
+      descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+      dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
+      initialFocusRef={cancelButtonRef}
+      onOpenChange={(open) => {
+        if (!open) request?.resolve(false);
+      }}
+      open={request !== null}
+      role={CONFIRM_DIALOG_ACCESSIBILITY.role}
+      showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
+      title="Close document"
+    >
+      <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
+        <button
+          className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => request?.resolve(false)}
+          ref={cancelButtonRef}
+          type="button"
+        >
+          Cancel
+        </button>
+        <button
+          aria-label={CLOSE_WITHOUT_SAVING_LABEL}
+          className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110"
+          onClick={() => request?.resolve(true)}
+          type="button"
+        >
+          Close Without Saving
+        </button>
+      </div>
+    </Dialog>
+  );
+}
