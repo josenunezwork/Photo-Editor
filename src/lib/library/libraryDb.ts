@@ -19,11 +19,15 @@ import type {
   LibraryDocumentRef,
   LibraryDocumentSource,
   LibraryProject,
+  LibraryProjectSyncMeta,
+  ProjectColorTag,
   RecentAsset,
 } from './types';
 
 const DB_NAME = 'gimpshop-library';
-const DB_VERSION = 1;
+// Version 2 (IMP7) adds only optional fields to existing records — no new stores
+// and no record rewrite — so the object stores are byte-identical to v1.
+const DB_VERSION = 2;
 const PROJECTS_STORE = 'projects';
 const RECENT_ASSETS_STORE = 'recentAssets';
 const KEY_PATH = 'id';
@@ -34,8 +38,22 @@ const LIBRARY_DB_OPEN_TIMEOUT_MS = 8000;
 export const MAX_LIBRARY_THUMBNAIL_BYTES = 48 * 1024;
 /** Per-project serialized-metadata cap (thumbnails included, handles excluded). */
 export const MAX_LIBRARY_PROJECT_BYTES = 4 * 1024 * 1024;
+/** Hard cap on a project's free-form `notes` field. */
+export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
+
+/** The eight valid project color-tag values (see {@link ProjectColorTag}). */
+const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'gray',
+]);
 
 let libraryMutationQueue: Promise<void> = Promise.resolve();
 
@@ -71,6 +89,12 @@ function openDb(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => {
       const db = request.result;
 
+      // This is the repo's first versioned upgrade (v1 → v2). The upgrade is
+      // deliberately trivial: v2 only added *optional* fields to existing
+      // records, so there is nothing to migrate — a v1 record is already a valid
+      // v2 record. We therefore run the same idempotent, oldVersion-agnostic
+      // store-creation as the initial install (guarded by `contains`), which
+      // covers both a fresh v2 install and an in-place v1 → v2 open.
       if (!db.objectStoreNames.contains(PROJECTS_STORE)) {
         db.createObjectStore(PROJECTS_STORE, { keyPath: KEY_PATH });
       }
@@ -170,9 +194,10 @@ function utf8ByteLength(value: string): number {
 /**
  * Serialized metadata size of a project. Thumbnails count against the budget;
  * file handles are replaced with a placeholder because IndexedDB structure-clones
- * them independently (and they are not JSON-serializable).
+ * them independently (and they are not JSON-serializable). Exported for the IMP7
+ * analytics strip, which reports this same figure as the project's metadata bytes.
  */
-function projectMetadataBytes(project: LibraryProject): number {
+export function projectMetadataBytes(project: LibraryProject): number {
   const serializable = {
     ...project,
     documents: project.documents.map((doc) => ({
@@ -186,6 +211,17 @@ function projectMetadataBytes(project: LibraryProject): number {
 
 /** Throws if a project fails a shape or byte-budget invariant. */
 function assertProjectStorable(project: LibraryProject): void {
+  // Distinct-message checks run first so a valid-string-but-too-long notes field
+  // or an out-of-set color tag reports the specific reason rather than being
+  // swallowed by the generic `isLibraryProject` rejection below.
+  if (typeof project.notes === 'string' && project.notes.length > MAX_LIBRARY_PROJECT_NOTES_CHARS) {
+    throw new Error(`Library project notes exceed the ${MAX_LIBRARY_PROJECT_NOTES_CHARS}-character cap.`);
+  }
+
+  if (project.colorTag !== undefined && !PROJECT_COLOR_TAGS.has(project.colorTag)) {
+    throw new Error(`Library project color tag "${String(project.colorTag)}" is not one of the eight allowed swatches.`);
+  }
+
   if (!isNonEmptyString(project.id) || !isLibraryProject(project)) {
     throw new Error('Cannot store a malformed library project.');
   }
@@ -364,12 +400,22 @@ function validDimension(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0;
 }
 
+/** Optional finite number: absent, or a finite `number` when present. */
+function isOptionalFiniteNumber(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value));
+}
+
 function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource {
   if (!value || typeof value !== 'object') {
     return false;
   }
 
-  const source = value as { kind?: unknown; handle?: unknown; tileDocumentId?: unknown };
+  const source = value as {
+    kind?: unknown;
+    handle?: unknown;
+    tileDocumentId?: unknown;
+    reason?: unknown;
+  };
 
   if (source.kind === 'handle') {
     return Boolean(source.handle) && typeof source.handle === 'object';
@@ -377,6 +423,10 @@ function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource
 
   if (source.kind === 'snapshot') {
     return isNonEmptyString(source.tileDocumentId);
+  }
+
+  if (source.kind === 'placeholder') {
+    return source.reason === 'remote-handle' || source.reason === 'remote-pending';
   }
 
   return false;
@@ -397,7 +447,31 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && (ref.thumbnail === null || typeof ref.thumbnail === 'string')
     && typeof ref.addedAt === 'number'
     && Number.isFinite(ref.addedAt)
-    && isLibraryDocumentSource(ref.source);
+    && isLibraryDocumentSource(ref.source)
+    // Optional IMP7 analytics fields: absent on v1 records, finite when present.
+    && isOptionalFiniteNumber(ref.lastOpenedAt)
+    && isOptionalFiniteNumber(ref.openCount)
+    && isOptionalFiniteNumber(ref.revisionAtAdd)
+    && isOptionalFiniteNumber(ref.storageBytes);
+}
+
+/** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */
+function isLibraryProjectSyncMeta(value: unknown): value is LibraryProjectSyncMeta | undefined {
+  if (value === undefined) {
+    return true;
+  }
+
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const meta = value as Partial<LibraryProjectSyncMeta>;
+  return typeof meta.enabled === 'boolean'
+    && (meta.syncedAt === null || (typeof meta.syncedAt === 'number' && Number.isFinite(meta.syncedAt)))
+    && (meta.remoteRev === null || (typeof meta.remoteRev === 'number' && Number.isFinite(meta.remoteRev)))
+    && (meta.lastError === null || typeof meta.lastError === 'string')
+    && (meta.replacedRemoteAt === null
+      || (typeof meta.replacedRemoteAt === 'number' && Number.isFinite(meta.replacedRemoteAt)));
 }
 
 function isLibraryProject(value: unknown): value is LibraryProject {
@@ -413,7 +487,13 @@ function isLibraryProject(value: unknown): value is LibraryProject {
     && typeof project.updatedAt === 'number'
     && Number.isFinite(project.updatedAt)
     && Array.isArray(project.documents)
-    && project.documents.every(isLibraryDocumentRef);
+    && project.documents.every(isLibraryDocumentRef)
+    // Optional IMP7 fields: absent on v1 records, well-typed when present.
+    && (project.notes === undefined || typeof project.notes === 'string')
+    && (project.colorTag === undefined || (typeof project.colorTag === 'string' && PROJECT_COLOR_TAGS.has(project.colorTag)))
+    && isOptionalFiniteNumber(project.lastOpenedAt)
+    && isOptionalFiniteNumber(project.openCount)
+    && isLibraryProjectSyncMeta(project.sync);
 }
 
 function isRecentAsset(value: unknown): value is RecentAsset {
