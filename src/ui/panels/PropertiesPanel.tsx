@@ -139,6 +139,7 @@ import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, Scrub
 import { resolveTextDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
+import { stackMoveTarget } from './stackReorder';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
@@ -1105,15 +1106,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           </div>
         ) : (
           <div>
-            {activeLayer.effects.map((node) => (
+            {activeLayer.effects.map((node, index) => (
               <EffectRow
                 active={selectedNode?.id === node.id}
+                canMoveDown={index < activeLayer.effects.length - 1}
+                canMoveUp={index > 0}
                 dragging={draggingNodeId === node.id}
                 dropIndicator={effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
                 key={node.id}
                 node={node}
                 onDelete={() => deleteEffect(activeLayer.id, node.id)}
                 onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
+                onMoveDown={() => {
+                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'down');
+                  if (move) {
+                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
+                  }
+                }}
+                onMoveUp={() => {
+                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'up');
+                  if (move) {
+                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
+                  }
+                }}
                 onDragEnd={() => {
                   setDraggingNodeId(null);
                   setEffectDropIndicator(null);
@@ -3016,11 +3031,16 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           </div>
         </div>
       ) : (
-        styles.map((style) => {
+        styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];
           const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleLabel;
           const duplicateStyleLabel = 'Duplicate ' + styleLabel;
           const deleteStyleLabel = 'Delete ' + styleLabel;
+          const moveStyleUpLabel = 'Move ' + styleLabel + ' up';
+          const moveStyleDownLabel = 'Move ' + styleLabel + ' down';
+          const styleIds = styles.map((candidate) => candidate.id);
+          const moveStyleUp = stackMoveTarget(styleIds, index, 'up');
+          const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
 
           return (
             <div
@@ -3080,6 +3100,36 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Tooltip content={moveStyleUpLabel} side="left">
+                    <button
+                      aria-label={moveStyleUpLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      disabled={!moveStyleUp}
+                      onClick={() => {
+                        if (moveStyleUp) {
+                          reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position);
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={moveStyleDownLabel} side="left">
+                    <button
+                      aria-label={moveStyleDownLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      disabled={!moveStyleDown}
+                      onClick={() => {
+                        if (moveStyleDown) {
+                          reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position);
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
@@ -3196,6 +3246,8 @@ function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropP
 
 interface EffectRowProps {
   active: boolean;
+  canMoveDown: boolean;
+  canMoveUp: boolean;
   dragging: boolean;
   dropIndicator: EffectDropPosition | null;
   node: AdjustmentNode;
@@ -3205,12 +3257,14 @@ interface EffectRowProps {
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
   onDrop: (event: React.DragEvent<HTMLElement>) => void;
+  onMoveDown: () => void;
+  onMoveUp: () => void;
   onSelect: () => void;
   onToggle: () => void;
   soloing: boolean;
 }
 
-function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, soloing }: EffectRowProps) {
+function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onMoveDown, onMoveUp, onSelect, onToggle, soloing }: EffectRowProps) {
   const definition = getOpDefinition(node.type);
   const rowMeta = effectRowMetaText(node);
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
@@ -3219,7 +3273,7 @@ function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicat
   return (
     <div
       className={clsx(
-        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
+        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
         soloing && 'bg-accent-muted/35 ring-1 ring-inset ring-accent-muted',
@@ -3246,6 +3300,32 @@ function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicat
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
         <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
+      <Tooltip content={'Move ' + definition.label + ' up'} side="left">
+        <IconButton
+          disabled={!canMoveUp}
+          label={'Move ' + definition.label + ' up'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMoveUp();
+          }}
+          size="sm"
+        >
+          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip content={'Move ' + definition.label + ' down'} side="left">
+        <IconButton
+          disabled={!canMoveDown}
+          label={'Move ' + definition.label + ' down'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMoveDown();
+          }}
+          size="sm"
+        >
+          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      </Tooltip>
       <Tooltip content={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
         <IconButton
           active={!node.enabled}
