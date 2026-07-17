@@ -57,6 +57,13 @@ export interface GimpshopManifest {
     selection: GimpshopSelectionManifest | null;
     colorSettings: DocumentColorSettings;
     embeddedColorProfileAsset: string | null;
+    /**
+     * Optional flattened-composite asset path (IMP7 cloud backup). Present only
+     * when a sync caller passed `compositePixels`; the normal Save Project path
+     * leaves it `null`, so legacy archives (which omit the field entirely) parse
+     * unchanged.
+     */
+    compositeAsset: string | null;
   };
   viewport: Viewport;
   layers: GimpshopLayerManifest[];
@@ -67,6 +74,13 @@ export interface CreateProjectArchiveOptions {
   viewport: Viewport;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   readMaskPixels: (layer: Layer) => ReadbackPixels | null;
+  /**
+   * Optional flattened full-document composite (IMP7 cloud backup). When
+   * supplied, a `composite.png` entry is written and `document.compositeAsset`
+   * records its path. The normal Save Project flow omits it, keeping saved
+   * archives byte-identical.
+   */
+  compositePixels?: ReadbackPixels;
   /** Test/host seam; browser saves use the production PNG encoder by default. */
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
 }
@@ -76,6 +90,11 @@ export interface ParsedGimpshopProject {
   document: Document;
   viewport: Viewport;
   files: Record<string, Uint8Array>;
+  /**
+   * Flattened-composite asset path, mirrored from `manifest.document.compositeAsset`
+   * for convenience. `null` for archives saved without a composite (the norm).
+   */
+  compositeAsset: string | null;
 }
 
 export async function createGimpshopArchive({
@@ -83,6 +102,7 @@ export async function createGimpshopArchive({
   viewport,
   readLayerPixels,
   readMaskPixels,
+  compositePixels,
   encodePixels = encodeProjectPixels,
 }: CreateProjectArchiveOptions): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
@@ -135,6 +155,12 @@ export async function createGimpshopArchive({
     );
   }
 
+  const compositeAsset = compositePixels ? 'composite.png' : null;
+
+  if (compositePixels && compositeAsset) {
+    files[compositeAsset] = await encodePixels(compositePixels);
+  }
+
   const embeddedColorProfile = document.embeddedColorProfile;
   assertEmbeddedProfileConsistency(document.colorSettings, embeddedColorProfile, 'Document');
   const embeddedColorProfileAsset = embeddedColorProfile ? 'profiles/source.icc' : null;
@@ -162,6 +188,7 @@ export async function createGimpshopArchive({
       selection,
       colorSettings,
       embeddedColorProfileAsset,
+      compositeAsset,
     },
     viewport,
     layers: layerManifests,
@@ -230,6 +257,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
     },
     viewport: manifest.viewport,
     files,
+    compositeAsset: manifest.document.compositeAsset,
   };
 }
 
@@ -313,6 +341,7 @@ function parseManifest(value: unknown): GimpshopManifest {
       selection: parseSelectionManifest(documentRecord.selection),
       colorSettings: normalizeDocumentColorSettings(documentRecord.colorSettings),
       embeddedColorProfileAsset: nullableString(documentRecord.embeddedColorProfileAsset),
+      compositeAsset: nullableString(documentRecord.compositeAsset),
     },
     viewport: parseViewport(manifest.viewport),
     layers,
@@ -491,6 +520,12 @@ function validateManifestAssets(manifest: GimpshopManifest, files: Record<string
 
   if (selectionAsset && !files[selectionAsset]) {
     throw new Error('Project asset "' + selectionAsset + '" is missing.');
+  }
+
+  const compositeAsset = manifest.document.compositeAsset;
+
+  if (compositeAsset && !files[compositeAsset]) {
+    throw new Error('Project asset "' + compositeAsset + '" is missing.');
   }
 
   const colorProfileAsset = manifest.document.embeddedColorProfileAsset;

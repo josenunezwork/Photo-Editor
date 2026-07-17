@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  MAX_LIBRARY_PROJECT_NOTES_CHARS,
   MAX_LIBRARY_THUMBNAIL_BYTES,
   MAX_RECENT_ASSETS,
   clearRecentAssets,
@@ -15,7 +16,7 @@ import {
   saveProject,
   saveRecentAsset,
 } from './libraryDb';
-import type { LibraryProject, RecentAsset } from './types';
+import type { LibraryProject, LibraryProjectSyncMeta, RecentAsset } from './types';
 
 function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
   return {
@@ -39,10 +40,25 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
   };
 }
 
-/** Inserts a raw (unvalidated) record straight into a store to exercise load tolerance. */
-function putRaw(store: string, value: unknown): Promise<void> {
+/**
+ * Inserts a raw (unvalidated) record straight into a store to exercise load
+ * tolerance. Defaults to the current DB version (2); pass `version: 1` to
+ * simulate a database created before the IMP7 v1 → v2 upgrade.
+ */
+function putRaw(store: string, value: unknown, version = 2): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('gimpshop-library', 1);
+    const request = indexedDB.open('gimpshop-library', version);
+    // Create the stores when this is the first open (e.g. the v1-migration test
+    // opens a fresh factory at version 1 before the module ever touches it).
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('projects')) {
+        db.createObjectStore('projects', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('recentAssets')) {
+        db.createObjectStore('recentAssets', { keyPath: 'id' });
+      }
+    };
     request.onsuccess = () => {
       const db = request.result;
       const tx = db.transaction(store, 'readwrite');
@@ -155,6 +171,132 @@ describe('libraryDb projects', () => {
     );
 
     expect(await loadProjects()).toHaveLength(12);
+  });
+
+  it('loads a raw v1-shaped record with the new IMP7 fields undefined', async () => {
+    // Only the fields a pre-IMP7 record ever had; no notes/colorTag/sync, and a
+    // document ref without lastOpenedAt/openCount/revisionAtAdd/storageBytes.
+    const legacy = {
+      id: 'legacy',
+      name: 'Legacy project',
+      createdAt: 1,
+      updatedAt: 2,
+      documents: [
+        {
+          id: 'legacy-doc',
+          title: 'old.png',
+          width: 640,
+          height: 480,
+          layerCount: 2,
+          thumbnail: null,
+          source: { kind: 'snapshot', tileDocumentId: 'library/legacy-doc' },
+          addedAt: 1,
+        },
+      ],
+    };
+    await putRaw('projects', legacy);
+
+    const loaded = await loadProject('legacy');
+    expect(loaded).toEqual(legacy);
+    expect(loaded?.notes).toBeUndefined();
+    expect(loaded?.colorTag).toBeUndefined();
+    expect(loaded?.lastOpenedAt).toBeUndefined();
+    expect(loaded?.openCount).toBeUndefined();
+    expect(loaded?.sync).toBeUndefined();
+    const doc = loaded?.documents[0];
+    expect(doc?.lastOpenedAt).toBeUndefined();
+    expect(doc?.revisionAtAdd).toBeUndefined();
+    expect(doc?.storageBytes).toBeUndefined();
+  });
+
+  it('round-trips notes, color, analytics counters, sync meta and placeholder sources', async () => {
+    const sync: LibraryProjectSyncMeta = {
+      enabled: true,
+      syncedAt: 4_200,
+      remoteRev: 7,
+      lastError: null,
+      replacedRemoteAt: null,
+    };
+    const project = makeProject({
+      id: 'rich',
+      notes: 'Colour-grade the sunset frames.',
+      colorTag: 'purple',
+      lastOpenedAt: 5_000,
+      openCount: 3,
+      sync,
+      documents: [
+        {
+          id: 'snap-doc',
+          title: 'hero.png',
+          width: 1600,
+          height: 1000,
+          layerCount: 3,
+          thumbnail: 'data:image/png;base64,AAAA',
+          source: { kind: 'snapshot', tileDocumentId: 'library/snap-doc' },
+          addedAt: 1_500,
+          lastOpenedAt: 4_800,
+          openCount: 2,
+          revisionAtAdd: 11,
+          storageBytes: 2_048,
+        },
+        {
+          id: 'placeholder-doc',
+          title: 'onlaptop.psd',
+          width: 800,
+          height: 600,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'placeholder', reason: 'remote-handle' },
+          addedAt: 1_600,
+        },
+      ],
+    });
+    await saveProject(project);
+
+    expect(await loadProject('rich')).toEqual(project);
+  });
+
+  it('rejects a non-string notes value and drops the corrupt record on load', async () => {
+    await expect(
+      saveProject(makeProject({ notes: 42 as unknown as string })),
+    ).rejects.toThrow();
+
+    await putRaw('projects', { ...makeProject({ id: 'bad-notes' }), notes: 42 });
+    expect(await loadProject('bad-notes')).toBeNull();
+  });
+
+  it('rejects notes longer than the character cap', async () => {
+    await expect(
+      saveProject(makeProject({ notes: 'x'.repeat(MAX_LIBRARY_PROJECT_NOTES_CHARS + 1) })),
+    ).rejects.toThrow(/notes exceed/);
+    expect(await loadProjects()).toEqual([]);
+  });
+
+  it('rejects a color tag outside the eight-value set and drops it on load', async () => {
+    await expect(
+      saveProject(makeProject({ colorTag: 'chartreuse' as never })),
+    ).rejects.toThrow(/color tag/);
+
+    await putRaw('projects', { ...makeProject({ id: 'bad-color' }), colorTag: 'chartreuse' });
+    expect(await loadProject('bad-color')).toBeNull();
+  });
+
+  it('drops a project whose sync meta is malformed', async () => {
+    await putRaw('projects', {
+      ...makeProject({ id: 'bad-sync' }),
+      sync: { enabled: 'yes', syncedAt: 'nope' },
+    });
+    expect(await loadProject('bad-sync')).toBeNull();
+  });
+
+  it('opens a database created at version 1 and reads it back at version 2', async () => {
+    // Simulate a pre-IMP7 install: create the DB at version 1 and write a valid
+    // record before the module (which opens at version 2) ever touches it.
+    const legacy = makeProject({ id: 'v1-record' });
+    await putRaw('projects', legacy, 1);
+
+    // The first module open triggers the v1 → v2 upgrade; the record survives.
+    expect(await loadProject('v1-record')).toEqual(legacy);
   });
 });
 
