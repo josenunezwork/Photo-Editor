@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { Copy, Layers3, Maximize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import {
+  navigatorCenterPan,
   navigatorFitRectViewport,
+  navigatorNudgePan,
   navigatorRecenterPan,
   navigatorThumb,
   navigatorViewCopyMeta,
   navigatorViewCopyPayload,
   navigatorViewRect,
   navigatorViewSummary,
+  type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/navigator';
 import { nextZoomPercent, viewportZoomActionLabel, viewportZoomActionTooltip } from '@/lib/viewportZoom';
@@ -22,6 +25,17 @@ import { Slider, Tooltip, TooltipIconButton } from '@/ui/primitives';
 const MINIMAP_WIDTH = 240;
 const MINIMAP_HEIGHT = 150;
 const SAMPLE_MAX_EDGE = 240;
+// Keyboard pan step as a fraction of the visible document span along the moved
+// axis. Shift takes a larger stride for coarse navigation.
+const NUDGE_STEP = 0.1;
+const NUDGE_STEP_LARGE = 0.5;
+
+const ARROW_DIRECTIONS: Record<string, NavigatorPanDirection> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+};
 
 function NavigatorActionButton({
   children,
@@ -234,6 +248,30 @@ export function NavigatorPanel() {
     setViewport(navigatorRecenterPan(thumb, minimapX, minimapY, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
   }, []);
 
+  const handleKeyDown = useCallback((event: ReactKeyboardEvent<HTMLCanvasElement>) => {
+    const { document, viewport: currentViewport, canvasSize: currentCanvasSize, setViewport } = useEditorStore.getState();
+
+    if (!document) {
+      return;
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault();
+      setViewport(navigatorCenterPan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport));
+      return;
+    }
+
+    const direction = ARROW_DIRECTIONS[event.key];
+
+    if (!direction) {
+      return;
+    }
+
+    event.preventDefault();
+    const fraction = event.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP;
+    setViewport(navigatorNudgePan(document.width, document.height, currentCanvasSize.width, currentCanvasSize.height, currentViewport, direction, fraction));
+  }, []);
+
   const stepZoom = useCallback((direction: 'in' | 'out') => {
     zoomTo(nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
   }, [zoomTo]);
@@ -295,8 +333,12 @@ export function NavigatorPanel() {
       {hasDocument ? (
         <>
           <canvas
-            aria-label="Navigator minimap. Click or drag to recenter the view."
-            className="cursor-pointer rounded border border-border bg-canvas"
+            aria-label={
+              (summary?.ariaLabel ?? 'Navigator minimap') +
+              '. Click or drag to recenter the view; arrow keys pan, Shift+arrow pans faster, Home recenters.'
+            }
+            className="focus-ring cursor-pointer rounded border border-border bg-canvas"
+            onKeyDown={handleKeyDown}
             onPointerDown={(event) => {
               // Recenter first so a click still works even if pointer capture is
               // unavailable; capture only enables the optional drag-to-pan.
@@ -314,7 +356,9 @@ export function NavigatorPanel() {
               }
             }}
             ref={canvasRef}
+            role="application"
             style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
+            tabIndex={0}
           />
           <div className="flex w-full max-w-[240px] items-center gap-2">
             <Slider
