@@ -17,6 +17,7 @@ import {
   validateProjectDimension,
 } from '@/lib/dimensions';
 import { createDocumentColorSettings, type ColorProfileSummary } from '@/lib/image/colorProfile';
+import { clampNumber } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import {
@@ -919,13 +920,13 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
     content: text.text || '',
     fontFamily: quoteFontFamily(fontName),
     fontSize,
-    fontStretch: clamp(finiteNumber(style.horizontalScale, 100), 50, 200),
+    fontStretch: clampNumber(finiteNumber(style.horizontalScale, 100), 50, 200),
     fontWeight: bold ? 700 : 400,
     italic,
     letterSpacing: tracking / 1000 * fontSize,
-    lineHeight: clamp(lineHeight, 0.5, 4),
-    x: clamp(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
-    y: clamp(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    lineHeight: clampNumber(lineHeight, 0.5, 4),
+    x: clampNumber(x, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
+    y: clampNumber(y, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE),
   };
 }
 
@@ -1199,7 +1200,7 @@ function readResolution(psd: Psd, warnings: PhotoshopWarning[]): number {
     addWarning(warnings, 'non-square-resolution', `PSD uses ${formatNumber(horizontal)} x ${formatNumber(vertical)} ppi; the editor uses ${formatNumber(horizontal)} ppi for both axes.`, 'lossy');
   }
 
-  return clamp(horizontal, 1, 12000);
+  return clampNumber(horizontal, 1, 12000);
 }
 
 function readGuides(psd: Psd, width: number, height: number, warnings: PhotoshopWarning[]): Guide[] {
@@ -1298,7 +1299,7 @@ function importedCoordinate(
   }
 
   const rounded = Math.round(value);
-  const bounded = clamp(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+  const bounded = clampNumber(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
 
   if (bounded !== rounded) {
     addWarning(warnings, 'layer-coordinate-clamped', `PSD ${label} coordinate was clamped to the safe layer range.`, 'compatibility', layer);
@@ -1324,7 +1325,7 @@ function exportedCoordinate(
     addWarning(warnings, 'fractional-position-rounded', `Fractional ${label} position was rounded to ${rounded.toString()}px for PSD.`, 'lossy', layer);
   }
 
-  return clamp(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
+  return clampNumber(rounded, -MAX_LAYER_COORDINATE, MAX_LAYER_COORDINATE);
 }
 
 function importLayerColor(value: PsdLayer['layerColor']): LayerColorLabel {
@@ -1390,7 +1391,7 @@ function psdColorToHex(
 
 function rgbHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b]
-    .map((value) => Math.round(clamp(value, 0, 255)).toString(16).padStart(2, '0'))
+    .map((value) => Math.round(clampNumber(value, 0, 255)).toString(16).padStart(2, '0'))
     .join('');
 }
 
@@ -1458,7 +1459,7 @@ function pixelBitDepth(source: PsdPixelData, _layer: PsdLayer): number {
 }
 
 function finiteByte(value: number | undefined, fallback: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? clamp(Math.round(value), 0, 255) : fallback;
+  return typeof value === 'number' && Number.isFinite(value) ? clampNumber(Math.round(value), 0, 255) : fallback;
 }
 
 function finiteNumber(value: number | undefined, fallback: number): number {
@@ -1470,7 +1471,7 @@ function finitePositive(value: number | undefined, fallback: number): number {
 }
 
 function finiteDpi(value: number): number {
-  return Number.isFinite(value) && value > 0 ? clamp(value, 1, 12000) : 72;
+  return Number.isFinite(value) && value > 0 ? clampNumber(value, 1, 12000) : 72;
 }
 
 function resolutionToPpi(value: number, unit: 'PPI' | 'PPCM'): number {
@@ -1526,11 +1527,7 @@ function fidelityFromWarnings(warnings: readonly PhotoshopWarning[]): PhotoshopF
 }
 
 function clamp01(value: number): number {
-  return clamp(value, 0, 1);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
+  return clampNumber(value, 0, 1);
 }
 
 function formatMegabytes(bytes: number): string {

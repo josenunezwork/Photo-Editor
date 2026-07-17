@@ -1,3 +1,7 @@
+import { clamp01 } from '@/lib/mathUtils';
+
+export { clamp01 };
+
 export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect';
 
 export interface SelectionBounds {
@@ -47,10 +51,6 @@ function createSelectionId(): string {
   }
 
   return `selection-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 export function cloneSelection(selection: Selection): Selection {

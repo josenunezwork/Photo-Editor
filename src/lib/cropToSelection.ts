@@ -1,3 +1,4 @@
+import { clampNumber } from '@/lib/mathUtils';
 import type { Document } from '@/model/Document';
 import type { SelectionBounds } from '@/model/Selection';
 
@@ -12,10 +13,6 @@ export interface CropToSelectionSummary {
   rasterLayerCount: number;
   selectionBounds: SelectionBounds;
   title: string;
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function countLabel(count: number, singular: string, plural = singular + 's'): string {
