@@ -69,10 +69,6 @@ export function createDocumentColorSettings(sourceProfile: ColorProfileSummary =
   };
 }
 
-export async function extractColorProfile(file: Blob): Promise<ExtractedColorProfile> {
-  return extractColorProfileFromBytes(new Uint8Array(await file.arrayBuffer()));
-}
-
 export function extractColorProfileFromBytes(bytes: Uint8Array): ExtractedColorProfile {
   const container = detectContainer(bytes);
 
