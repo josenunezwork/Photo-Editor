@@ -1,5 +1,5 @@
 import type { Document } from '@/model/Document';
-import { emptyHistogramData, type HistogramData } from '@/model/Histogram';
+import type { HistogramData } from '@/model/Histogram';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { buildLayerSequence } from '@/model/LayerClipping';
 import type { BlendMode } from '@/model/types';
@@ -17,6 +17,7 @@ import {
 
 import { getBlendModeDefinition } from './blendModes';
 import { passThroughGroupEligibility, passThroughGroupIsolationReasons } from './groupCompositing';
+import { histogramFromPixels, paintBlendModeIndex } from './histogram';
 import {
   ResourceManager,
   type LayerResourceSnapshot,
@@ -627,18 +628,6 @@ const paintImageFragmentShader = [
   '  }',
   '}',
 ].join('\n');
-
-function paintBlendModeIndex(mode: BlendMode): number {
-  if (mode === 'multiply') {
-    return 1;
-  }
-
-  if (mode === 'screen') {
-    return 2;
-  }
-
-  return 0;
-}
 
 const resampleFragmentShader = [
   '#version 300 es',
@@ -1629,16 +1618,20 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.thumbnailProgram.use();
-    texture.bind(0);
-    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
-    this.quad.drawFullscreen(this.thumbnailProgram);
-
     const pixels = new Uint8ClampedArray(width * height * 4);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.thumbnailProgram.use();
+      texture.bind(0);
+      this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+      this.quad.drawFullscreen(this.thumbnailProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    } finally {
+      target.destroy();
+    }
 
     const flipped = new Uint8ClampedArray(pixels.length);
     const rowBytes = width * 4;
@@ -1691,15 +1684,19 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.histogramProgram.use();
-    texture.bind(0);
-    this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.quad.drawFullscreen(this.histogramProgram);
-
     const pixels = new Uint8Array(width * height * 4);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.histogramProgram.use();
+      texture.bind(0);
+      this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.histogramProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    } finally {
+      target.destroy();
+    }
 
     return histogramFromPixels(pixels, bins);
   }
@@ -1851,23 +1848,26 @@ export class Compositor {
 
     const groupRead = this.pool.acquire(document.width, document.height);
     const groupWrite = this.pool.acquire(document.width, document.height);
-    groupRead.bind();
-    this.gl.clearColor(0, 0, 0, 0);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
-    const effectedTexture = variant === 'full'
-      ? this.ops.applyLayerEffects(
-          group.id,
-          result.texture,
-          group.effects,
-          document.revision,
-          this.selectionClip(document, group, true),
-        )
-      : result.texture;
-    const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
-    this.pool.release(groupRead);
-    this.pool.release(groupWrite);
-    return didDraw;
+
+    try {
+      groupRead.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
+      const effectedTexture = variant === 'full'
+        ? this.ops.applyLayerEffects(
+            group.id,
+            result.texture,
+            group.effects,
+            document.revision,
+            this.selectionClip(document, group, true),
+          )
+        : result.texture;
+      return this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
+    } finally {
+      this.pool.release(groupRead);
+      this.pool.release(groupWrite);
+    }
   }
 
   private passThroughGroupEligible(group: Layer, variant: CompositeVariant, children: readonly Layer[]): boolean {
@@ -2349,26 +2349,34 @@ export class Compositor {
     const newHeight = oldTexture.width;
 
     const tempTexture = this.pool.acquire(newWidth, newHeight);
-    this.renderRotate(oldTexture, tempTexture, clockwise);
-    const tempMask = oldMask ? this.pool.acquire(oldMask.height, oldMask.width) : null;
+    let tempMask: Framebuffer | null = null;
 
-    if (oldMask && tempMask) {
-      this.renderRotate(oldMask, tempMask, clockwise);
+    try {
+      this.renderRotate(oldTexture, tempTexture, clockwise);
+      tempMask = oldMask ? this.pool.acquire(oldMask.height, oldMask.width) : null;
+
+      if (oldMask && tempMask) {
+        this.renderRotate(oldMask, tempMask, clockwise);
+      }
+
+      // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
+      const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
+      this.copyTexture(tempTexture.texture, newTexture);
+
+      if (tempMask) {
+        const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
+        this.copyTexture(tempMask.texture, newMask);
+      }
+
+      this.bumpLayerSourceRevision(layerId);
+      this.invalidate();
+    } finally {
+      this.pool.release(tempTexture);
+
+      if (tempMask) {
+        this.pool.release(tempMask);
+      }
     }
-
-    // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
-    const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
-    this.copyTexture(tempTexture.texture, newTexture);
-    this.pool.release(tempTexture);
-
-    if (tempMask) {
-      const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
-      this.copyTexture(tempMask.texture, newMask);
-      this.pool.release(tempMask);
-    }
-
-    this.bumpLayerSourceRevision(layerId);
-    this.invalidate();
   }
 
   private renderRotate(source: Texture, target: Framebuffer, clockwise: boolean): void {
@@ -2405,16 +2413,21 @@ export class Compositor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.thumbnailProgram.use();
-    texture.bind(0);
-    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
-    this.quad.drawFullscreen(this.thumbnailProgram);
-
     const data = new Uint8Array(byteLength);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.thumbnailProgram.use();
+      texture.bind(0);
+      this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+      this.quad.drawFullscreen(this.thumbnailProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+    } finally {
+      target.destroy();
+    }
+
     return { width, height, data };
   }
 
@@ -2536,43 +2549,4 @@ export class Compositor {
     this.ops.invalidateLayer(layerId);
     this.invalidate();
   }
-}
-
-function histogramFromPixels(pixels: Uint8Array, bins: number): HistogramData {
-  const histogram = emptyHistogramData(bins);
-  const maxBin = bins - 1;
-
-  for (let index = 0; index < pixels.length; index += 4) {
-    const alpha = pixels[index + 3] ?? 0;
-
-    if (alpha === 0) {
-      continue;
-    }
-
-    const red = pixels[index] ?? 0;
-    const green = pixels[index + 1] ?? 0;
-    const blue = pixels[index + 2] ?? 0;
-    const lum = Math.round(0.2126 * red + 0.7152 * green + 0.0722 * blue);
-    const rBin = Math.min(maxBin, Math.round((red / 255) * maxBin));
-    const gBin = Math.min(maxBin, Math.round((green / 255) * maxBin));
-    const bBin = Math.min(maxBin, Math.round((blue / 255) * maxBin));
-    const lBin = Math.min(maxBin, Math.round((lum / 255) * maxBin));
-    histogram.red[rBin] += 1;
-    histogram.green[gBin] += 1;
-    histogram.blue[bBin] += 1;
-    histogram.luminance[lBin] += 1;
-    histogram.sampleCount += 1;
-  }
-
-  for (let index = 0; index < bins; index += 1) {
-    histogram.max = Math.max(
-      histogram.max,
-      histogram.red[index] ?? 0,
-      histogram.green[index] ?? 0,
-      histogram.blue[index] ?? 0,
-      histogram.luminance[index] ?? 0,
-    );
-  }
-
-  return histogram;
 }
