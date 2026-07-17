@@ -6,6 +6,7 @@ import { getTextStylePreset } from '@/lib/textStylePresets';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
+import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 
 import { initializeBlankDocumentResources, useEditorStore, type LayerResourceBridge } from './editorStore';
 
@@ -859,6 +860,90 @@ describe('editorStore.resetEffectParams', () => {
     const undoBefore = useEditorStore.getState().history.undoStack.length;
     useEditorStore.getState().resetEffectParams(layerId, node.id);
     expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
+  });
+});
+
+describe('editorStore effect-param preview revisions', () => {
+  function setupEffectDraft() {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const node = activeLayer().effects[0];
+
+    if (!node) {
+      throw new Error('Expected an effect node');
+    }
+
+    const firstParam = Object.keys(node.params)[0];
+
+    if (!firstParam) {
+      throw new Error('Expected at least one parameter');
+    }
+
+    return { layerId, nodeId: node.id, firstParam };
+  }
+
+  it('stamps a transient (negative) revision on preview ticks while a draft is active', () => {
+    const { layerId, nodeId, firstParam } = setupEffectDraft();
+    const committedRevision = useEditorStore.getState().document?.revision ?? null;
+    expect(committedRevision).not.toBeNull();
+    expect(isTransientRenderRevision(committedRevision as number)).toBe(false);
+
+    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    const firstTick = useEditorStore.getState().document?.revision ?? null;
+    expect(firstTick).not.toBeNull();
+    expect(isTransientRenderRevision(firstTick as number)).toBe(true);
+
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.6);
+    const secondTick = useEditorStore.getState().document?.revision ?? null;
+    // Unique per tick so the compositor re-renders each frame during the drag.
+    expect(secondTick).not.toBe(firstTick);
+    expect(isTransientRenderRevision(secondTick as number)).toBe(true);
+  });
+
+  it('does not stamp a transient revision when there is no active draft (keyboard/discrete edits)', () => {
+    const { layerId, nodeId, firstParam } = setupEffectDraft();
+
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    const revision = useEditorStore.getState().document?.revision ?? null;
+    expect(revision).not.toBeNull();
+    expect(isTransientRenderRevision(revision as number)).toBe(false);
+  });
+
+  it('restores a real, positive, monotonic revision on commit and records history', () => {
+    const { layerId, nodeId, firstParam } = setupEffectDraft();
+    const before = useEditorStore.getState().document?.revision ?? 0;
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+
+    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.4);
+    useEditorStore.getState().previewEffectParam(layerId, nodeId, firstParam, 0.7);
+    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+
+    const after = useEditorStore.getState().document?.revision ?? null;
+    expect(after).not.toBeNull();
+    expect(isTransientRenderRevision(after as number)).toBe(false);
+    expect(after as number).toBeGreaterThan(before);
+    expect(activeLayer().effects[0]?.params[firstParam]).toBe(0.7);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore + 1);
+  });
+
+  it('restores a real revision on the opacity preview/commit path too', () => {
+    const { layerId, nodeId } = setupEffectDraft();
+
+    useEditorStore.getState().beginEffectParamChange(layerId, nodeId);
+    useEditorStore.getState().previewEffectOpacity(layerId, nodeId, 0.5);
+    expect(isTransientRenderRevision(useEditorStore.getState().document?.revision as number)).toBe(true);
+
+    useEditorStore.getState().commitEffectParamChange(layerId, nodeId);
+    expect(isTransientRenderRevision(useEditorStore.getState().document?.revision as number)).toBe(false);
+    expect(activeLayer().effects[0]?.opacity).toBe(0.5);
   });
 });
 
