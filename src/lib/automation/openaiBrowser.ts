@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
 } from './bridge';
@@ -103,10 +104,6 @@ export interface RunOpenAiAutomationBrowserMockEditOptions
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Snapshot capture failed.';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function isOpenAiAutomationBrowserRunEventDetail(value: unknown): value is OpenAiAutomationBrowserRunEventDetail {

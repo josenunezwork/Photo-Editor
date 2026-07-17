@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from './bridge';
 import {
   automationApiToolDefinitions,
@@ -154,10 +155,6 @@ export interface OpenAiAutomationCanvasSnapshotOptions {
   documentRef?: Document;
   maxEdge?: number;
   selector?: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function asString(value: unknown): string | null {

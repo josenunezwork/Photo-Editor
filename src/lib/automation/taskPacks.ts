@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import {
   AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
   bindAutomationRecipeParameters,
@@ -88,10 +89,6 @@ export interface AutomationTaskPackConfig {
 
 function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function automationVariablesFromUnknown(value: unknown, path: string, errors: string[]): AutomationRecipeVariables | undefined {

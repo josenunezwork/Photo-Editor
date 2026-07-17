@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
@@ -70,10 +71,6 @@ export type AutomationPanelCommand =
   | { command: 'run-openai-edit'; document?: AutomationCreateBlankDocumentPayload; includeImageContext: boolean; instruction: string; maxRounds?: number; model?: string; sourceImage?: AutomationOpenImageDataUrlPayload }
   | { command: 'run-task-pack-by-id'; id: string }
   | { command: 'validate-recipe'; json: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function variablesFromUnknown(value: unknown, errors: string[], path: string): AutomationRecipeVariables {
   if (value === undefined) {

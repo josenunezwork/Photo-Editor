@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type { AutomationJobSheet, AutomationJobSheetJob } from './jobSheets';
 import type { AutomationRecipeVariables } from './recipes';
 
@@ -100,10 +101,6 @@ const DELIVERABLE_ALIASES: Record<string, AutomationCreativeBriefDeliverable> = 
   'watermark-proof': 'watermark',
   youtube: 'thumbnail',
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
