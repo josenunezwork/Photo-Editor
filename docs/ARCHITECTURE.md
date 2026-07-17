@@ -48,16 +48,28 @@ The model intentionally stores metadata and command state, not raw WebGL handles
 
 The normal build remains an offline-capable single-page editor. A production
 build can opt into `HostedAccessGate`, which blocks the editor until Supabase
-Auth and the atomic lease service grant access. The hosted database contains
-only account, subscription, short-lived lease, rate-limit, configuration, and
-audit metadata; document pixels and project files never cross that boundary.
+Auth and the atomic lease service grant access. The hosted database holds
+account, subscription, short-lived lease, rate-limit, configuration, and audit
+metadata. It also holds one further, strictly **opt-in** payload: per-project
+**Cloud backup**. A signed-in hosted user may back an individual project up to
+the owner-scoped `public.projects` table (its metadata plus per-document
+metadata and ≤48 KB thumbnails) and the private `project-files` Storage bucket
+(one lossless `.gimpshop` archive per snapshot-source document, ≤50 MiB each).
+Nothing crosses that boundary without an explicit per-project opt-in;
+handle-source (on-disk) files, analytics counters, recents, undo, recovery data,
+and file handles never leave the device in any build. Standalone builds ship no
+cloud UI and load no Supabase code, so their upload path does not exist.
 
 The authoritative schema, RLS policy, 10-seat algorithm, Stripe webhook flow,
 and failure model live in [DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
 Deployment and vendor configuration live in
-[HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). Do not add hosted document
-storage through this seam without a separate encryption, retention, privacy,
-and threat-model design.
+[HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). The opt-in backup boundary — its
+storage model, last-write-wins reconciliation, real-delete and account-deletion
+cascade, and the reasons it uses direct supabase-js under RLS rather than a new
+Edge Function — is recorded in
+[adr/0002-hosted-project-backup.md](./adr/0002-hosted-project-backup.md); widen
+the boundary further only through a similar recorded decision covering
+encryption, retention, privacy, and threat model.
 
 ### Raster source pixels and display geometry
 
@@ -134,10 +146,17 @@ untouched). `useLibraryStore` is a hydrated cache with no `persist` middleware: 
 `src/lib/library/libraryDb.ts` helpers first and the in-memory state mirrors what was durably persisted, matching the
 repo's hand-rolled-module convention.
 
-Persistence uses a third hand-rolled IndexedDB database, `gimpshop-library` (v1), with two in-line-keyed object
-stores: `projects` holds durable, unbounded `LibraryProject` records (metadata, document references, and small
-data-URL thumbnails) and `recentAssets` holds the heavy, non-JSON side-table for the recents strip (a thumbnail plus
-an optional re-grantable `FileSystemFileHandle`, keyed by a deterministic name+kind id). `libraryDb.ts` copies
+Persistence uses a third hand-rolled IndexedDB database, `gimpshop-library` (now `DB_VERSION = 2`), with two
+in-line-keyed object stores: `projects` holds durable, unbounded `LibraryProject` records (metadata, document
+references, and small data-URL thumbnails) and `recentAssets` holds the heavy, non-JSON side-table for the recents
+strip (a thumbnail plus an optional re-grantable `FileSystemFileHandle`, keyed by a deterministic name+kind id).
+The v2 upgrade is deliberately schema-light: the IMP7 Projects-Round-2 fields are all **optional** additions to the
+existing records — per-project `notes`, `colorTag`, `lastOpenedAt`/`openCount`, and a `sync` bookkeeping block, plus
+per-document-ref `lastOpenedAt`, `openCount`, `revisionAtAdd`, and `storageBytes` (see `src/lib/library/types.ts`).
+Because every new field is optional, the `onupgradeneeded` handler is `oldVersion`-aware and idempotent — it needs
+no data migration and a v1 record loads unchanged. A new `placeholder` document source (`remote-handle` /
+`remote-pending`) represents a document known only from a cloud backup whose bytes are not on this device.
+`libraryDb.ts` copies
 `sessionRecovery.ts`'s open-with-timeout / `onblocked` race handling and its module-level serialized mutation queue
 verbatim, applies the same corrupt-record tolerance (bad records are skipped on load, never thrown), and enforces
 self-imposed byte budgets (a ~48 KB thumbnail cap, a 4 MiB per-project metadata budget, and a 24-record recents
@@ -152,6 +171,33 @@ stable generated tile-document id, and persisted until its project deletes it. S
 unit-tested "Export all documents" planner (safe de-collided filenames, order preservation, per-document failure
 aggregation, and summary copy); the File-resolution and download side effects are injected so the Project panel stays
 UI-only.
+
+The IMP7 Projects browser (`src/ui/projects/ProjectsBrowser.tsx`, lazy-loaded like `ProjectPanel`) is an
+absolutely-positioned overlay inside the always-mounted `#canvas-workspace`, toggled by `browserOpen` view state in
+`useLibraryStore` rather than a route, so it never unmounts the canvas or Home branch (the IMP6 e2e-safe contract).
+Its pure logic lives in unit-tested sibling modules — `browserModel.ts` (grid filtering/sort, cover-thumbnail
+selection), `detailModel.ts` (metadata/analytics presentation), and `syncModel.ts` (sync-state label derivation).
+The analytics are **honest and local**: `src/lib/library/projectStats.ts` derives every strip figure (`projectRollup`
+for document/megapixel/layer/source-kind counts, `editsSinceAdded`, and the megapixel/byte formatters) purely from
+`documents[]`, the tile store's `estimatedBytes`, and the `revisionAtAdd` captured on add, and
+`src/lib/library/storageUsage.ts` feature-detects `navigator.storage.estimate()` for the device-storage meter (whose
+markup mirrors the HistoryPanel memory meter). None of these counters is ever uploaded.
+
+Cloud backup keeps its transport out of `useLibraryStore` behind a seam. The store owns the view state
+(`browserOpen`), per-project `sync` meta, an ephemeral `syncBusy` label map, and a `remoteProjects` list, and exposes
+`registerProjectSyncBackend(backend)` — a narrow structural interface (`refresh`, `enableBackup`, `disableBackup`,
+`backupNow`, `downloadRemoteProject`, `downloadRemoteDocument`, `deleteRemoteProject`) the browser UI calls. The
+engine that implements it (`src/lib/hosted/syncEngine.ts`) and the direct-supabase-js client
+(`src/lib/hosted/projectSync.ts`) live inside the hosted lazy chunk and are mounted by
+`src/ui/hosted/ProjectSyncController.tsx` only when `useHostedAccess().enabled`; in a standalone build nothing here is
+imported. Reconciliation is **last-write-wins by client `updatedAt`** at project granularity, with a server-owned
+`rev` counter detecting that the remote advanced since the last pull. The upload artifact is produced by the CPU-only
+codec `src/lib/library/syncArchive.ts`, which packs a rehydrated tile snapshot into the existing `.gimpshop` ZIP
+extended with a `composite.png` entry (so a backup archive is a strict superset of a saved project) and refuses to
+build one over the 50 MiB per-object cap. Analytics, sync bookkeeping, recents, undo/recovery, and
+`FileSystemFileHandle`s are never part of that payload. The full design is
+[adr/0002-hosted-project-backup.md](./adr/0002-hosted-project-backup.md); the server schema and RLS live in
+[DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
 
 `src/lib/documentTabs.ts` enforces the product bounds: at most eight tabs, a conservative 512 MiB retained-memory
 estimate per tab, and 1 GiB across live tabs. Estimates include float16 raster sources, masks, selection storage, and

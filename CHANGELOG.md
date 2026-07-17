@@ -35,9 +35,32 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   into tabs (snapshot- or file-handle-backed), rename/remove/delete, and **Export all
   documents** as one PNG per document. Also available as a **Project documents** batch
   source in the Automation panel and via the `gimpshop.run_project_batch` agent tool.
-- All Home & Library data — recents thumbnails, captured file handles, project
-  metadata, and document snapshots — is stored in IndexedDB on your device only and is
-  never uploaded.
+- **Projects browser** — a full-content view of every project and every document,
+  **free in both Essentials and Pro**. Open it from **Window → Projects…**, the **Browse
+  your projects** Home tile, or a Projects-panel row. Grid of project cards (cover
+  thumbnail, color dot, document count, updated time) with a filter and **New Project**;
+  a detail view per project with inline rename, an eight-swatch color tag, a **none**
+  option, and delete.
+- **Project notes & honest local analytics** — each project gains autosaved notes (capped
+  at 10,000 characters) and an analytics strip: documents, total size on this device,
+  total megapixels, layers, and a device-storage meter. Every figure is computed and
+  stored locally from data the app already holds, and the analytics counters are never
+  uploaded.
+- **Cloud backup (hosted builds only)** — a signed-in hosted user can opt an individual
+  project into **Cloud backup** and restore it on another device. It uploads the project's
+  metadata (name, notes, color, per-document metadata + thumbnails) and one lossless
+  `.gimpshop` archive per snapshot document (≤50 MiB each) to a private, owner-scoped
+  Supabase Storage bucket; reconciliation is last-write-wins ("backup", not sync). States
+  surface as **Local only**, **Backing up…**, **Backed up**, **Backup error — Retry**, and
+  **Cloud copy replaced**. Deleting a backup is real deletion, deleting a hosted account
+  removes all backed-up projects and files, and standalone builds render no Cloud backup UI
+  at all. Documents backed by an on-disk file are never uploaded (they appear "on another
+  device" remotely).
+- Home & Library data — recents thumbnails, captured file handles, project metadata, and
+  document snapshots — is stored in IndexedDB on your device. Nothing is uploaded except a
+  project you personally opt into **Cloud backup** (hosted builds only), and even then only
+  that project's metadata and snapshot documents are uploaded — never your recents,
+  analytics counters, undo history, recovery data, or file handles.
 
 ## [0.0.0] — Initial shipped state
 

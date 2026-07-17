@@ -129,8 +129,14 @@ re-adds these headers.
 The optional commercial build wraps the same local image engine in a Supabase +
 Stripe control plane (passwordless Auth, a 10-seat PostgreSQL admission lease,
 and server-authoritative billing). It requires live cloud accounts, a domain,
-SMTP, and a gated CI-driven release pipeline, and it never receives document
-pixels.
+SMTP, and a gated CI-driven release pipeline. Editing stays fully client-side;
+the control plane receives document data only through the **opt-in Cloud backup**
+path (a signed-in user backing up an individual project uploads that project's
+metadata plus a lossless `.gimpshop` archive per snapshot document to a private,
+owner-scoped Supabase Storage bucket — see
+[HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md) and
+[DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md)). Nothing else — pixels
+from ordinary editing, exports, undo, recovery, or on-disk files — is ever sent.
 
 That deployment has its own end-to-end runbook — prerequisites, database and
 Edge Function validation, Stripe wiring, GitHub environment bootstrap, the

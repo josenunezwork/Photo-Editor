@@ -12,16 +12,26 @@ answers five questions:
 4. Can operators prove what the admission and billing systems did?
 5. Can an authenticated user be deleted without leaving a live Stripe charge?
 
-It does **not** store or process canvas pixels, layer textures, native
-`.gimpshop` projects, imported files, exports, undo history, clipboard content,
-automation image context, or IndexedDB recovery archives. Those remain on the
-user's device. Supabase Storage is not part of this architecture.
+By default it does **not** store or process canvas pixels, layer textures,
+native `.gimpshop` projects, imported files, exports, undo history, clipboard
+content, automation image context, or IndexedDB recovery archives — those remain
+on the user's device. There is now one deliberate, **opt-in** exception: the
+per-project **Cloud backup** feature (IMP7 "Projects, Round 2"). A signed-in
+hosted user may back an individual project up to the owner-scoped
+`public.projects` table and the private `project-files` Supabase Storage bucket.
+Supabase Storage is therefore **part of this architecture, but only for that
+opt-in path**; nothing is uploaded without an explicit per-project user opt-in,
+and analytics, recents, undo/recovery data, and file handles are never uploaded
+even for a backed-up project. The design record is
+[adr/0002-hosted-project-backup.md](./adr/0002-hosted-project-backup.md); the
+schema, RLS, and cascades are documented under **Opt-in project backup** below.
 
 The implementation is versioned in
 `supabase/migrations/20260713000100_hosted_control_plane.sql`,
-`supabase/migrations/20260714000100_billing_account_hardening.sql`, and
-`supabase/functions/`. This document describes that implementation, not a
-hypothetical future schema.
+`supabase/migrations/20260714000100_billing_account_hardening.sql`, the
+subsequent hardening migrations, `supabase/migrations/20260718000100_project_sync.sql`
+(the opt-in backup table + bucket), and `supabase/functions/`. This document
+describes that implementation, not a hypothetical future schema.
 
 ## System context
 
@@ -815,6 +825,75 @@ order by key;
 There are no raw webhook payloads in PostgreSQL. Prefer aggregates and event
 IDs, and restrict production SQL access.
 
+## Opt-in project backup
+
+`supabase/migrations/20260718000100_project_sync.sql` adds the only part of the
+control plane that stores user content, and only for projects a signed-in hosted
+user explicitly opts in. It is strictly additive — it alters no existing object —
+and follows the same least-privilege style as the control-plane migration (enable
+RLS → owner-scoped policies to `authenticated` → revoke everything from the
+browser roles → re-grant only the exact writable columns → grant all to
+`service_role`).
+
+### `public.projects` (metadata row per backed-up project)
+
+One row per opted-in project, primary-keyed `(user_id, id)` where `user_id`
+references `auth.users(id) on delete cascade`:
+
+- `name text`, `notes text default ''`, `color_tag text` — the project metadata.
+- `documents jsonb default '[]'` — per-document metadata including the ≤48 KB
+  thumbnails. **No pixels live here**; document bytes are Storage objects.
+- `created_at_ms bigint`, `updated_at_ms bigint` — client clocks; `updated_at_ms`
+  is the **last-write-wins** key.
+- `rev bigint default 1`, `server_updated_at timestamptz default now()` —
+  server-owned drift detection. Clients hold **no update grant** on either
+  column, so `rev` cannot be forged from the browser.
+
+`CHECK` constraints bound the row so it cannot become a bulk-data channel: the id
+format (`^[A-Za-z0-9_.:-]{1,64}$`), name length (1–200), notes length (≤10,000),
+`color_tag` restricted to the eight fixed swatches, and `documents` required to
+be a JSON array of ≤64 elements whose `pg_column_size` is ≤4 MiB.
+
+**Triggers.** `projects_touch` (BEFORE UPDATE) increments `rev` and refreshes
+`server_updated_at` on every owner update — this is how a pull detects that the
+remote advanced. `projects_enforce_cap` (BEFORE INSERT) bounds the per-account
+footprint at **100 projects** (raising `23514` with a clear message when
+exceeded). Both are plain `SECURITY INVOKER` functions — clients use direct
+table/Storage access under RLS this round, so there are no RPCs.
+
+**RLS and grants.** Row-level security is enabled with four owner-scoped policies
+(`select`/`insert`/`update`/`delete` all keyed on `auth.uid() = user_id`). All
+privileges are revoked from `anon`/`authenticated`, then re-granted narrowly:
+`select`/`delete` on the table, `insert` on
+`(user_id, id, name, notes, color_tag, documents, created_at_ms, updated_at_ms)`,
+and `update` on only `(name, notes, color_tag, updated_at_ms)` — so `rev` and
+`server_updated_at` stay server-owned. `service_role` retains full access.
+
+### `project-files` Storage bucket (one archive per snapshot document)
+
+A **private** (`public = false`) bucket capped at **50 MiB per object**
+(`file_size_limit = 52428800`), created idempotently (`on conflict do nothing`).
+Objects live at `project-files/<userId>/<projectId>/<docId>` and each is the
+lossless `.gimpshop` archive (extended with an optional `composite.png`) for one
+**snapshot-source** document. Four owner-scoped `storage.objects` policies gate
+`select`/`insert`/`update`/`delete` on `bucket_id = 'project-files'` **and**
+`(storage.foldername(name))[1] = auth.uid()::text`, so the first path segment
+must be the caller's own user id. Handle-source (on-disk) documents are never
+uploaded.
+
+### Reconciliation, deletion, and cascade
+
+Reconciliation is **last-write-wins by `updated_at_ms`** at project granularity;
+the server `rev` counter is the drift signal, not an authority on content. Cloud
+deletion is **real deletion**: removing a backup deletes the `public.projects`
+row and its Storage objects. Two cascades keep the two stores consistent with
+account lifecycle: the `on delete cascade` foreign key drops a user's project
+rows when the `auth.users` row is deleted, and the `delete-account` Edge Function
+walks `project-files/<userId>/` depth-first and removes every object before
+deleting the Auth user, so no orphaned Storage bytes survive an account deletion.
+The pgTAP suite `supabase/tests/project_sync.test.sql` regression-gates the table
+constraints, triggers, RLS policies, and grants in CI (`supabase test db`).
+
 ## Capacity and scale path
 
 At the initial target, the database footprint is tiny: one profile, at most one
@@ -835,9 +914,13 @@ Scale in this order:
 5. If multi-product or team billing appears, replace the one-subscription-per-
    user invariant with explicit accounts, memberships, products, and
    entitlements in a new migration—do not overload `profiles`.
-6. If uploaded/cloud documents become a product requirement, design a separate
-   encrypted object-storage and data-governance architecture. It is explicitly
-   outside this control plane.
+6. Opt-in project backup (the `public.projects` table + `project-files` bucket,
+   see **Opt-in project backup** above) is bounded only by the per-object 50 MiB
+   cap and the 100-projects-per-user trigger. Add a per-user **aggregate**
+   storage quota over `storage.objects`, resumable/chunked uploads, and — if the
+   confidentiality bar rises above private-bucket + owner-scoped RLS —
+   client-side end-to-end encryption, in that order, if usage justifies it. All
+   three are deferred in ADR 0002.
 
 ## Architectural limitations
 
@@ -851,7 +934,10 @@ Scale in this order:
 - `past_due` has no grace period.
 - The database stores only a bounded Stripe event summary until retention
   cleanup; the raw signed body is never persisted.
-- There is no server-side document sync, collaboration, or image backup.
+- There is no server-side document *sync* or collaboration. Opt-in per-project
+  Cloud backup exists (last-write-wins "backup", not live merge); concurrent
+  multi-device edits are resolved after the fact by last-write-wins, not
+  prevented.
 - Availability inherits Supabase, Stripe, Cloudflare, DNS, and SMTP provider
   dependencies; the initial plan has no multi-region database failover.
 
