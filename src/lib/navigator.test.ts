@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  navigatorCenterPan,
   navigatorFitRectViewport,
+  navigatorNudgePan,
   navigatorRecenterPan,
   navigatorThumb,
   navigatorViewCopyMeta,
@@ -63,6 +65,47 @@ describe('navigatorRecenterPan', () => {
   it('keeps the prior pan for a degenerate thumb', () => {
     const pan = navigatorRecenterPan({ x: 0, y: 0, w: 0, h: 0, scale: 0 }, 10, 10, 500, 500, { zoom: 1, panX: 7, panY: 9 });
     expect(pan).toEqual({ panX: 7, panY: 9 });
+  });
+});
+
+describe('navigatorNudgePan', () => {
+  it('shifts the viewport center one small step along the arrow axis', () => {
+    // zoom 1, centered on doc (250,250); step = 10% of the 500px visible span = 50px.
+    const pan = navigatorNudgePan(1000, 1000, 500, 500, { zoom: 1, panX: 0, panY: 0 }, 'right', 0.1);
+    expect(pan).toEqual({ panX: -50, panY: 0 });
+  });
+
+  it('takes a larger stride for the shift step', () => {
+    const pan = navigatorNudgePan(1000, 1000, 500, 500, { zoom: 1, panX: 0, panY: 0 }, 'down', 0.5);
+    expect(pan).toEqual({ panX: 0, panY: -250 });
+  });
+
+  it('clamps the recentered point to the document bounds', () => {
+    // panX 250 → center already at doc x=0; nudging left cannot pan past the edge.
+    const pan = navigatorNudgePan(1000, 1000, 500, 500, { zoom: 1, panX: 250, panY: 250 }, 'left', 0.1);
+    expect(pan).toEqual({ panX: 250, panY: 250 });
+  });
+
+  it('scales the step with zoom so it feels consistent', () => {
+    // zoom 2: visible span is 250 doc px, so a 10% step is 25 doc px = 50 screen px.
+    const pan = navigatorNudgePan(1000, 1000, 500, 500, { zoom: 2, panX: 0, panY: 0 }, 'right', 0.1);
+    expect(pan).toEqual({ panX: -50, panY: 0 });
+  });
+
+  it('keeps the prior pan for degenerate inputs', () => {
+    expect(navigatorNudgePan(0, 1000, 500, 500, { zoom: 1, panX: 7, panY: 9 }, 'right', 0.1)).toEqual({ panX: 7, panY: 9 });
+    expect(navigatorNudgePan(1000, 1000, 500, 500, { zoom: 0, panX: 7, panY: 9 }, 'right', 0.1)).toEqual({ panX: 7, panY: 9 });
+  });
+});
+
+describe('navigatorCenterPan', () => {
+  it('centers the viewport on the whole document at the current zoom', () => {
+    expect(navigatorCenterPan(1000, 1000, 500, 500, { zoom: 1, panX: 999, panY: -12 })).toEqual({ panX: -250, panY: -250 });
+    expect(navigatorCenterPan(1000, 1000, 500, 500, { zoom: 2, panX: 0, panY: 0 })).toEqual({ panX: -750, panY: -750 });
+  });
+
+  it('keeps the prior pan for a degenerate document', () => {
+    expect(navigatorCenterPan(0, 1000, 500, 500, { zoom: 1, panX: 7, panY: 9 })).toEqual({ panX: 7, panY: 9 });
   });
 });
 

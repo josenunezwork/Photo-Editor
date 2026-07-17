@@ -144,6 +144,76 @@ export function navigatorRecenterPan(
   };
 }
 
+export type NavigatorPanDirection = 'left' | 'right' | 'up' | 'down';
+
+/**
+ * Pan that keeps the current zoom and centers the viewport on the whole
+ * document (keyboard Home). Shares the recenter pan formula.
+ */
+export function navigatorCenterPan(
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  viewport: Viewport,
+): { panX: number; panY: number } {
+  if (documentWidth <= 0 || documentHeight <= 0) {
+    return { panX: viewport.panX, panY: viewport.panY };
+  }
+
+  return {
+    panX: Math.round(canvasWidth / 2 - (documentWidth / 2) * viewport.zoom),
+    panY: Math.round(canvasHeight / 2 - (documentHeight / 2) * viewport.zoom),
+  };
+}
+
+/**
+ * Pan that nudges the viewport one keyboard step in `direction`, keeping the
+ * current zoom. The step is a fraction of the visible document span along the
+ * moved axis, so it feels consistent at any zoom. The recentered document point
+ * is clamped to document bounds and fed through the same pan formula the pointer
+ * recenter path uses, so keyboard and click panning stay in sync.
+ */
+export function navigatorNudgePan(
+  documentWidth: number,
+  documentHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+  viewport: Viewport,
+  direction: NavigatorPanDirection,
+  fraction: number,
+): { panX: number; panY: number } {
+  if (documentWidth <= 0 || documentHeight <= 0 || viewport.zoom <= 0) {
+    return { panX: viewport.panX, panY: viewport.panY };
+  }
+
+  const centerX = (canvasWidth / 2 - viewport.panX) / viewport.zoom;
+  const centerY = (canvasHeight / 2 - viewport.panY) / viewport.zoom;
+  const stepX = (canvasWidth / viewport.zoom) * fraction;
+  const stepY = (canvasHeight / viewport.zoom) * fraction;
+
+  let nextCenterX = centerX;
+  let nextCenterY = centerY;
+
+  if (direction === 'left') {
+    nextCenterX -= stepX;
+  } else if (direction === 'right') {
+    nextCenterX += stepX;
+  } else if (direction === 'up') {
+    nextCenterY -= stepY;
+  } else {
+    nextCenterY += stepY;
+  }
+
+  nextCenterX = clampNumber(nextCenterX, 0, documentWidth);
+  nextCenterY = clampNumber(nextCenterY, 0, documentHeight);
+
+  return {
+    panX: Math.round(canvasWidth / 2 - nextCenterX * viewport.zoom),
+    panY: Math.round(canvasHeight / 2 - nextCenterY * viewport.zoom),
+  };
+}
+
 /**
  * The visible document span in document pixels. Values are rounded outwards so
  * partially visible pixels count as visible, matching the user's mental model.
