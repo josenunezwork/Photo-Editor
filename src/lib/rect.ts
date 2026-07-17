@@ -1,3 +1,5 @@
+import { clampNumber } from '@/lib/mathUtils';
+
 export interface RectPoint {
   x: number;
   y: number;
@@ -27,10 +29,6 @@ export interface RectResizeOptions {
   aspectRatio?: number | null;
   bounds?: RectBounds | null;
   minSize?: number;
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function normalizedRectFromEdges(left: number, top: number, right: number, bottom: number): RectShape {

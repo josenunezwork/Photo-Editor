@@ -1,3 +1,4 @@
+import { clamp01 } from '@/lib/mathUtils';
 import type { AdjustmentNode, AdjustmentParamValue, CurveControlPoint, CurveMap, LevelsMap } from '@/model/AdjustmentNode';
 
 import type { GLTextureFormats } from '../gl/context';
@@ -3352,8 +3353,4 @@ function slope(a: CurveControlPoint, b: CurveControlPoint): number {
 function cubic(y0: number, y1: number, y2: number, y3: number, t: number): number {
   const omt = 1 - t;
   return y0 * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + y3 * t * t * t;
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }

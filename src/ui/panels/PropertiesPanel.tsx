@@ -98,6 +98,7 @@ import {
   layerStyleStackToggleMeta,
 } from '@/lib/layerStyleMeta';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layerCss';
+import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
 import {
@@ -2715,7 +2716,7 @@ function LayerStyleSliderControl({ spec, value, defaultValue, onSet }: LayerStyl
           label={spec.label}
           max={max}
           min={min}
-          onChange={(event) => onSet(clamp(Number(event.currentTarget.value), min, max))}
+          onChange={(event) => onSet(clampFinite(Number(event.currentTarget.value), min, max))}
           step={step}
           value={Number(value.toFixed(3))}
         />
@@ -3501,7 +3502,7 @@ function NodeEditor({
             label=""
             max={100}
             min={0}
-            onCommit={(value) => setEffectOpacity(layerId, node.id, clamp(value, 0, 100) / 100)}
+            onCommit={(value) => setEffectOpacity(layerId, node.id, clampFinite(value, 0, 100) / 100)}
             step={1}
             value={opacityPercent}
           />
@@ -3645,7 +3646,7 @@ function ScalarSliderControl({ begin, commit, spec, value, onPreview, onSet }: S
           label=""
           max={spec.max}
           min={spec.min}
-          onChange={(event) => onSet(clamp(Number(event.currentTarget.value), spec.min, spec.max))}
+          onChange={(event) => onSet(clampFinite(Number(event.currentTarget.value), spec.min, spec.max))}
           step={spec.step}
           value={Number(value.toFixed(3))}
         />
@@ -3673,7 +3674,7 @@ function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: Ar
         const label = labels[index] ?? 'Value ' + (index + 1).toString();
         const update = (next: number, live: boolean) => {
           const copy = [...value];
-          copy[index] = clamp(next, spec.min, spec.max);
+          copy[index] = clampFinite(next, spec.min, spec.max);
 
           if (live) {
             onPreview(copy);
@@ -3819,8 +3820,8 @@ function CurvesWidget({ begin, commit, curves, histogram, onPreview, onSet }: Cu
     }
 
     return {
-      x: clamp((event.clientX - rect.left) / rect.width, 0, 1),
-      y: clamp(1 - (event.clientY - rect.top) / rect.height, 0, 1),
+      x: clampFinite((event.clientX - rect.left) / rect.width, 0, 1),
+      y: clampFinite(1 - (event.clientY - rect.top) / rect.height, 0, 1),
     };
   };
 
@@ -4097,7 +4098,7 @@ function evaluateCurve(points: CurveControlPoint[], x: number): number {
   const p0 = sorted[segment]!;
   const p3 = sorted[Math.min(segment + 1, sorted.length - 1)]!;
   const dx = Math.max(p3.x - p0.x, 1e-6);
-  const t = clamp((x - p0.x) / dx, 0, 1);
+  const t = clampFinite((x - p0.x) / dx, 0, 1);
   const prev = sorted[Math.max(0, segment - 1)]!;
   const next = sorted[Math.min(sorted.length - 1, segment + 2)]!;
   const slope0 = slope(prev, p3);
@@ -4107,13 +4108,13 @@ function evaluateCurve(points: CurveControlPoint[], x: number): number {
   const y1 = p0.y + slope0 * (x1 - p0.x);
   const y2 = p3.y - slope3 * (p3.x - x2);
   const omt = 1 - t;
-  return clamp(p0.y * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + p3.y * t * t * t, 0, 1);
+  return clampFinite(p0.y * omt * omt * omt + 3 * y1 * omt * omt * t + 3 * y2 * omt * t * t + p3.y * t * t * t, 0, 1);
 }
 
 function normalizedPoints(points: CurveControlPoint[]): CurveControlPoint[] {
   const sorted = points
     .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
-    .map((point) => ({ x: clamp(point.x, 0, 1), y: clamp(point.y, 0, 1) }))
+    .map((point) => ({ x: clampFinite(point.x, 0, 1), y: clampFinite(point.y, 0, 1) }))
     .sort((a, b) => a.x - b.x);
 
   if (sorted.length === 0) {
@@ -4140,10 +4141,6 @@ function identityPoints(): CurveControlPoint[] {
 
 function slope(a: CurveControlPoint, b: CurveControlPoint): number {
   return (b.y - a.y) / Math.max(b.x - a.x, 1e-6);
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 }
 
 function formatNumber(value: number): string {

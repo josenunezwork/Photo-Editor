@@ -47,6 +47,7 @@ import {
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
 } from '@/lib/effectComparison';
+import { clampNumber } from '@/lib/mathUtils';
 import { navigatorFitRectViewport } from '@/lib/navigator';
 import { viewportForPinch } from '@/lib/touchGesture';
 import {
@@ -835,10 +836,6 @@ function clampRectToDocument(rect: RectShape, document: EditorDocument): RectSha
 
 function rectHasArea(rect: RectShape): boolean {
   return rect.w >= 1 && rect.h >= 1;
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];

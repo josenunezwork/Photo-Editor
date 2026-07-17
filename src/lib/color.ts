@@ -1,12 +1,12 @@
+import { clamp01 } from '@/lib/mathUtils';
+
+export { clamp01 };
+
 export interface RgbaColor {
   r: number;
   g: number;
   b: number;
   a: number;
-}
-
-export function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 export function srgbToLinearChannel(value: number): number {

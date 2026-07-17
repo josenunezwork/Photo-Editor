@@ -4,6 +4,7 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { blobToUint8Array, encodePixelsToBlob } from '@/lib/export/encode';
 import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
+import { clamp01 } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
@@ -1186,10 +1187,6 @@ function fidelityFromWarnings(warnings: OpenRasterWarning[]): OpenRasterFidelity
 
 function baselineCompatibleFromWarnings(warnings: OpenRasterWarning[]): boolean {
   return !warnings.some((warning) => warning.baselineViolation);
-}
-
-function clamp01(value: number): number {
-  return Math.min(1, Math.max(0, value));
 }
 
 function formatNumber(value: number): string {

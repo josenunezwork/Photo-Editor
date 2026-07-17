@@ -6,6 +6,7 @@
 // Screen↔document convention matches the compositor/CanvasView:
 //   screen = doc * zoom + pan      doc = (screen - pan) / zoom
 
+import { clampNumber } from '@/lib/mathUtils';
 import type { Viewport } from '@/state/editorStore';
 
 const MIN_ZOOM = 0.02;
@@ -68,10 +69,6 @@ function clampSpan(start: number, length: number, min: number, max: number): { s
   const end = Math.min(max, start + length);
   const clampedStart = Math.max(min, start);
   return { start: clampedStart, length: Math.max(0, end - clampedStart) };
-}
-
-function clampNumber(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
 }
 
 function clampZoom(zoom: number): number {

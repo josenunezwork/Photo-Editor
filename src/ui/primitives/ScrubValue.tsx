@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 
+import { clampFinite } from '@/lib/mathUtils';
 import { isScrubGesture, scrubValue } from '@/lib/scrub';
 
 import { Tooltip } from './Tooltip';
@@ -32,10 +33,6 @@ function defaultFormat(value: number): string {
   }
 
   return value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
-}
-
-function clampValue(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 }
 
 /**
@@ -149,7 +146,7 @@ export function ScrubValue({
 
     event.preventDefault();
     begin();
-    preview(clampValue(next, min, max));
+    preview(clampFinite(next, min, max));
     commit();
   };
 
