@@ -1277,6 +1277,119 @@ describe('editorStore.reorderLayerStyle', () => {
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
   });
+
+  it('honors above/below drop placement in both drag directions', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    useEditorStore.getState().addLayerStyle('stroke');
+    useEditorStore.getState().addLayerStyle('outer-glow');
+    const [shadow, stroke, glow] = activeLayer().styles;
+
+    if (!shadow || !stroke || !glow) {
+      throw new Error('Expected three styles');
+    }
+
+    useEditorStore.getState().reorderLayerStyle(layerId, shadow.id, glow.id, 'above');
+
+    expect(activeLayer().styles.map((style) => style.id)).toEqual([stroke.id, shadow.id, glow.id]);
+
+    useEditorStore.getState().reorderLayerStyle(layerId, shadow.id, glow.id, 'below');
+
+    expect(activeLayer().styles.map((style) => style.id)).toEqual([stroke.id, glow.id, shadow.id]);
+
+    useEditorStore.getState().reorderLayerStyle(layerId, shadow.id, stroke.id, 'above');
+
+    expect(activeLayer().styles.map((style) => style.id)).toEqual([shadow.id, stroke.id, glow.id]);
+  });
+
+  it('does not add history when the placed drop keeps the current order', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    useEditorStore.getState().addLayerStyle('stroke');
+    const [shadow, stroke] = activeLayer().styles;
+
+    if (!shadow || !stroke) {
+      throw new Error('Expected two styles');
+    }
+
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().reorderLayerStyle(layerId, shadow.id, stroke.id, 'above');
+    useEditorStore.getState().reorderLayerStyle(layerId, stroke.id, shadow.id, 'below');
+
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+    expect(activeLayer().styles.map((style) => style.id)).toEqual([shadow.id, stroke.id]);
+  });
+});
+
+describe('editorStore.reorderEffect drop placement', () => {
+  it('inserts above or below the target row in both drag directions', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const [first, second, third] = activeLayer().effects;
+
+    if (!first || !second || !third) {
+      throw new Error('Expected three effects');
+    }
+
+    useEditorStore.getState().reorderEffect(layerId, first.id, third.id, 'above');
+
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([second.id, first.id, third.id]);
+
+    useEditorStore.getState().reorderEffect(layerId, third.id, second.id, 'above');
+
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([third.id, second.id, first.id]);
+
+    useEditorStore.getState().reorderEffect(layerId, third.id, first.id, 'below');
+
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([second.id, first.id, third.id]);
+
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder effect');
+  });
+
+  it('does not add history when the placed drop keeps the current order', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = useEditorStore.getState().document?.activeLayerId;
+
+    if (!layerId) {
+      throw new Error('Expected an active layer id');
+    }
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    useEditorStore.getState().addEffectToActiveLayer('levels');
+    const [top, bottom] = activeLayer().effects;
+
+    if (!top || !bottom) {
+      throw new Error('Expected two effects');
+    }
+
+    const historyLength = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().reorderEffect(layerId, top.id, bottom.id, 'above');
+    useEditorStore.getState().reorderEffect(layerId, bottom.id, top.id, 'below');
+
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+    expect(activeLayer().effects.map((effect) => effect.id)).toEqual([top.id, bottom.id]);
+  });
 });
 
 describe('editorStore.customLayerStylePresets', () => {
