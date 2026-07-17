@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IndexedDbTileStore, blitRgbaTiles, extractRgbaTiles, tileFingerprint, tileStorageKey, tilesForRect } from './tileStore';
 
@@ -283,5 +283,68 @@ describe('IndexedDbTileStore', () => {
     });
 
     await expect(store.loadLayer('doc', 'layer')).resolves.toBeNull();
+  });
+});
+
+describe('openTileDb stall protection', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects (rather than hanging forever) when a database open never settles', async () => {
+    vi.useFakeTimers();
+    const open = vi.fn(() => ({
+      onupgradeneeded: null,
+      onsuccess: null,
+      onerror: null,
+      onblocked: null,
+      result: null,
+    }));
+    vi.stubGlobal('indexedDB', { open });
+
+    const store = new IndexedDbTileStore();
+    const load = store.loadDocuments();
+    const assertion = expect(load).rejects.toThrow(/Timed out/);
+
+    await vi.advanceTimersByTimeAsync(8000);
+    await assertion;
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a database that resolves after the open already timed out', async () => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    type FakeOpenRequest = {
+      onupgradeneeded: (() => void) | null;
+      onsuccess: (() => void) | null;
+      onerror: (() => void) | null;
+      onblocked: (() => void) | null;
+      result: { close: () => void };
+    };
+    const captured: { request: FakeOpenRequest | null } = { request: null };
+    vi.stubGlobal('indexedDB', {
+      open: vi.fn(() => {
+        const request: FakeOpenRequest = {
+          onupgradeneeded: null,
+          onsuccess: null,
+          onerror: null,
+          onblocked: null,
+          result: { close },
+        };
+        captured.request = request;
+        return request;
+      }),
+    });
+
+    const store = new IndexedDbTileStore();
+    const load = store.loadDocuments();
+    const assertion = expect(load).rejects.toThrow(/Timed out/);
+    await vi.advanceTimersByTimeAsync(8000);
+    await assertion;
+
+    // A late, successful open must be closed so it cannot re-block upgrades.
+    captured.request?.onsuccess?.();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });
