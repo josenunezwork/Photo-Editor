@@ -508,6 +508,18 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'waves',
+    label: 'Waves',
+    category: 'Distort',
+    params: [
+      { name: 'amplitude', label: 'Amplitude', kind: 'slider', min: 0, max: 50, step: 0.5, suffix: ' px', defaultValue: 10 },
+      { name: 'wavelength', label: 'Wavelength', kind: 'slider', min: 4, max: 200, step: 1, suffix: ' px', defaultValue: 40 },
+      { name: 'phase', label: 'Phase', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+    ],
+  },
+  {
     type: 'pinch',
     label: 'Pinch / Bulge',
     category: 'Distort',
