@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(102);
+select plan(106);
 
 -- Schema and RPC contract.
 select has_table('public', 'profiles', 'profiles table exists');
@@ -218,6 +218,24 @@ select ok(
   'browser users cannot bypass provider-first account deletion'
 );
 
+-- Schema hardening (20260717000200): the append-only audit trail must not be
+-- deletable by the caller role; the SECURITY DEFINER purge keeps working.
+select ok(
+  not has_table_privilege('service_role', 'public.audit_log', 'DELETE'),
+  'service role cannot delete from the append-only audit trail'
+);
+select ok(
+  has_function_privilege('service_role', 'public.cleanup_control_plane_data()', 'EXECUTE'),
+  'retention cleanup still runs via SECURITY DEFINER rights, no caller DELETE grant needed'
+);
+-- The write-only ordering index was dropped; it must not silently return.
+select hasnt_index(
+  'public',
+  'subscriptions',
+  'subscriptions_event_order_idx',
+  'the unused provider_event_created_at ordering index is dropped'
+);
+
 -- Create twelve deterministic test users. The auth trigger must create profiles.
 insert into auth.users (
   id,
@@ -248,6 +266,24 @@ select is(
   (select count(*) from public.profiles where id::text like '10000000-0000-0000-0000-%'),
   12::bigint,
   'auth user trigger creates a profile for every user'
+);
+
+-- Schema hardening (20260717000200): heartbeat_at must stay inside the lease's
+-- own [claimed_at, expires_at] window. A direct write with heartbeat_at past
+-- expiry is rejected by the schema, not only by RPC code.
+select throws_ok(
+  $$insert into public.access_leases
+      (user_id, seat_consuming, claimed_at, heartbeat_at, expires_at)
+    values (
+      '10000000-0000-0000-0000-000000000011',
+      true,
+      clock_timestamp(),
+      clock_timestamp() + interval '10 minutes',
+      clock_timestamp() + interval '90 seconds'
+    )$$,
+  '23514',
+  null,
+  'a lease heartbeat outside its validity window is rejected by access_leases_heartbeat_range'
 );
 
 update public.runtime_config
