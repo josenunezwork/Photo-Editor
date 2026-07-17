@@ -1,0 +1,240 @@
+// Thin, feature-detected wrapper around the File System Access API
+// (https://developer.mozilla.org/docs/Web/API/File_System_API). Chromium-only
+// today, so every caller must gate its UI on supportsFileSystemAccess() /
+// supportsDirectoryPicker() and branch to a fallback (multi-file <input>,
+// drag-drop) when they return false — Safari/Firefox never break. Kept separate,
+// typed via src/types/fs-access.d.ts, and window/handle injectable so the whole
+// flow (unsupported → null, depth/count caps, permission ordering) can be
+// unit-tested in the Node vitest env. Mirrors the eyeDropper.ts idiom.
+
+/** A file selected via the picker, paired with its re-openable handle. */
+export interface PickedFile {
+  file: File;
+  handle: FileSystemFileHandle;
+}
+
+/** One openable entry discovered while enumerating a picked directory. */
+export interface OpenableFile {
+  file: File;
+  handle: FileSystemFileHandle;
+  /** Slash-joined path relative to the scanned directory, e.g. "sub/pic.png". */
+  path: string;
+}
+
+/** Caps for {@link listOpenableFilesInDirectory} — keep folder imports bounded. */
+export interface DirectoryScanOptions {
+  /** Levels to descend; 1 = direct children only. Default 2. */
+  maxDepth?: number;
+  /** Hard ceiling on files collected. Default 200. */
+  maxFiles?: number;
+}
+
+const DEFAULT_MAX_DEPTH = 2;
+const DEFAULT_MAX_FILES = 200;
+
+/** The subset of `window` we touch — structural so tests can inject a fake. */
+interface FsAccessWindow {
+  showOpenFilePicker?: (
+    options?: OpenFilePickerOptions,
+  ) => Promise<FileSystemFileHandle[]>;
+  showDirectoryPicker?: (
+    options?: DirectoryPickerOptions,
+  ) => Promise<FileSystemDirectoryHandle>;
+}
+
+function resolveWindow(win?: FsAccessWindow): FsAccessWindow | null {
+  if (win) {
+    return win;
+  }
+
+  return typeof window === 'undefined'
+    ? null
+    : (window as unknown as FsAccessWindow);
+}
+
+/** True when the user simply dismissed a picker (Esc / cancel), not a real error. */
+export function isFsAccessAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+/** True when showOpenFilePicker exists — i.e. lossless file open with handles. */
+export function supportsFileSystemAccess(win?: FsAccessWindow): boolean {
+  const target = resolveWindow(win);
+
+  return Boolean(target && typeof target.showOpenFilePicker === 'function');
+}
+
+/** True when showDirectoryPicker exists — i.e. real folder import. */
+export function supportsDirectoryPicker(win?: FsAccessWindow): boolean {
+  const target = resolveWindow(win);
+
+  return Boolean(target && typeof target.showDirectoryPicker === 'function');
+}
+
+/**
+ * Open the native single-file picker and resolve to the file plus its
+ * re-openable handle, or `null` when the API is unavailable OR the user
+ * cancels (both mean "no selection" to callers). Non-cancel errors propagate.
+ */
+export async function pickOpenFile(
+  acceptTypes?: FilePickerAcceptType[],
+  win?: FsAccessWindow,
+): Promise<PickedFile | null> {
+  const target = resolveWindow(win);
+
+  if (!target || typeof target.showOpenFilePicker !== 'function') {
+    return null;
+  }
+
+  try {
+    const [handle] = await target.showOpenFilePicker({
+      multiple: false,
+      excludeAcceptAllOption: false,
+      types: acceptTypes && acceptTypes.length > 0 ? acceptTypes : undefined,
+    });
+
+    if (!handle) {
+      return null;
+    }
+
+    const file = await handle.getFile();
+
+    return { file, handle };
+  } catch (error) {
+    if (isFsAccessAbort(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * Open the native directory picker and resolve to the directory handle, or
+ * `null` when unavailable OR cancelled. Non-cancel errors propagate.
+ */
+export async function pickDirectory(
+  win?: FsAccessWindow,
+): Promise<FileSystemDirectoryHandle | null> {
+  const target = resolveWindow(win);
+
+  if (!target || typeof target.showDirectoryPicker !== 'function') {
+    return null;
+  }
+
+  try {
+    return await target.showDirectoryPicker({ mode: 'read' });
+  } catch (error) {
+    if (isFsAccessAbort(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * Recursively enumerate a picked directory, returning every file whose name
+ * passes `isOpenable`, bounded by `maxDepth` (1 = direct children) and
+ * `maxFiles`. Sub-directories are descended while depth < maxDepth. Returns an
+ * empty array when the handle cannot be iterated (e.g. unsupported).
+ */
+export async function listOpenableFilesInDirectory(
+  directory: FileSystemDirectoryHandle,
+  isOpenable: (fileName: string) => boolean,
+  options: DirectoryScanOptions = {},
+): Promise<OpenableFile[]> {
+  const maxDepth = Math.max(1, options.maxDepth ?? DEFAULT_MAX_DEPTH);
+  const maxFiles = Math.max(0, options.maxFiles ?? DEFAULT_MAX_FILES);
+  const collected: OpenableFile[] = [];
+
+  if (maxFiles === 0 || typeof directory.values !== 'function') {
+    return collected;
+  }
+
+  const visit = async (
+    dir: FileSystemDirectoryHandle,
+    depth: number,
+    prefix: string,
+  ): Promise<void> => {
+    for await (const entry of dir.values()) {
+      if (collected.length >= maxFiles) {
+        return;
+      }
+
+      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+
+      if (entry.kind === 'file') {
+        if (isOpenable(entry.name)) {
+          const file = await entry.getFile();
+          collected.push({ file, handle: entry, path });
+        }
+      } else if (entry.kind === 'directory' && depth < maxDepth) {
+        await visit(entry, depth + 1, path);
+
+        if (collected.length >= maxFiles) {
+          return;
+        }
+      }
+    }
+  };
+
+  await visit(directory, 1, '');
+
+  return collected;
+}
+
+/**
+ * Ensure read permission for a (possibly persisted) handle: query first, and
+ * only prompt via requestPermission when not already granted. Resolves `true`
+ * when read access is available. When the permission API is absent it resolves
+ * `true` so callers can still attempt getFile() and surface any real error.
+ */
+export async function ensureReadPermission(
+  handle: FileSystemHandle,
+): Promise<boolean> {
+  const query = handle.queryPermission;
+
+  if (typeof query !== 'function') {
+    return true;
+  }
+
+  const descriptor: FileSystemHandlePermissionDescriptor = { mode: 'read' };
+  const current = await query.call(handle, descriptor);
+
+  if (current === 'granted') {
+    return true;
+  }
+
+  const request = handle.requestPermission;
+
+  if (typeof request !== 'function') {
+    return false;
+  }
+
+  const requested = await request.call(handle, descriptor);
+
+  return requested === 'granted';
+}
+
+/**
+ * Extract a File System Access handle from a drag-drop DataTransferItem, or
+ * `null` when the API is unavailable or the item is not an entry. Never throws.
+ */
+export async function getHandleFromDataTransferItem(
+  item: DataTransferItem,
+): Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null> {
+  const getHandle = item.getAsFileSystemHandle;
+
+  if (typeof getHandle !== 'function') {
+    return null;
+  }
+
+  try {
+    const handle = await getHandle.call(item);
+
+    return handle ?? null;
+  } catch {
+    return null;
+  }
+}

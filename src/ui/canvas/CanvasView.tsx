@@ -74,6 +74,7 @@ import {
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { listOpenableFilesInDirectory, pickDirectory, supportsDirectoryPicker } from '@/lib/fsAccess';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
@@ -430,13 +431,33 @@ function firstImageFile(fileList: FileList | File[]): File | null {
   return Array.from(fileList).find((file) => !isPhotoshopFileCandidate(file) && isSupportedImageFile(file)) ?? null;
 }
 
-function firstOpenableFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find((file) => (
+/** True for any file this editor can open into a document tab (image or project). */
+function isOpenableFile(file: File): boolean {
+  return (
     isGimpshopProjectFile(file)
     || isOpenRasterFile(file)
     || isPhotoshopFileCandidate(file)
     || isSupportedImageFile(file)
-  )) ?? null;
+  );
+}
+
+/** Name-only variant for directory enumeration, where only the entry name is known. */
+function isOpenableFileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower.endsWith('.gimpshop')
+    || lower.endsWith('.ora')
+    || lower.endsWith('.psd')
+    || lower.endsWith('.psb')
+    || lower.endsWith('.png')
+    || lower.endsWith('.jpg')
+    || lower.endsWith('.jpeg')
+    || lower.endsWith('.webp')
+  );
+}
+
+function firstOpenableFile(fileList: FileList | File[]): File | null {
+  return Array.from(fileList).find(isOpenableFile) ?? null;
 }
 
 const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
@@ -5327,6 +5348,92 @@ export function CanvasView() {
     [openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
   );
 
+  // Open a batch of picked/imported files, each into its own document tab. Stops
+  // opening once the residency cap is reached and reports the skipped count as a
+  // single toast rather than one error per file. Shared by the folder picker and
+  // (in wave 2) the Home dashboard and Project panel.
+  const openFileList = useCallback(async (files: File[]): Promise<void> => {
+    const openable = files.filter(isOpenableFile);
+
+    if (openable.length === 0) {
+      return;
+    }
+
+    let skipped = 0;
+
+    for (const file of openable) {
+      const tabs = documentTabsRef.current;
+      const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
+      const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
+
+      if (!canReuseEmptyTab && !hasDocumentTabCapacity(tabs)) {
+        skipped += 1;
+        continue;
+      }
+
+      await openFileByMode(file, 'open');
+    }
+
+    if (skipped > 0) {
+      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+    }
+  }, [openFileByMode, showToast]);
+
+  // Import every supported image in a chosen folder. Uses the File System Access
+  // directory picker where available; otherwise falls back to the multi-file
+  // picker so Safari/Firefox still get a bulk-open flow.
+  const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (!supportsDirectoryPicker()) {
+      filePickerModeRef.current = 'open';
+      fileInputRef.current?.click();
+      return;
+    }
+
+    try {
+      const directory = await pickDirectory();
+
+      if (!directory) {
+        return;
+      }
+
+      const entries = await listOpenableFilesInDirectory(directory, isOpenableFileName);
+
+      if (entries.length === 0) {
+        showToast('No supported images found in that folder.', 'info');
+        return;
+      }
+
+      await openFileList(entries.map((entry) => entry.file));
+    } catch (error) {
+      showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
+    }
+  }, [openFileList, showToast]);
+
+  // Hydrate an already-constructed document (resources uploaded by the caller)
+  // into a fresh tab. Wave-2 ProjectPanel uses this to reopen project documents.
+  const openDocumentInTab = useCallback(async (document: EditorDocument, title: string): Promise<void> => {
+    await runAsNewDocumentTab(title || document.name || 'Document', async () => {
+      useEditorStore.getState().setDocument(document, { dirty: false });
+    });
+  }, [runAsNewDocumentTab]);
+
+  // Handle the hidden multi-file input: the first openable file honors the
+  // picker mode (open vs place-as-layer); any remaining images open as new tabs.
+  const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode): Promise<void> => {
+    const openable = files.filter(isOpenableFile);
+
+    if (openable.length === 0) {
+      return;
+    }
+
+    const [first, ...rest] = openable;
+    await openFileByMode(first, mode);
+
+    if (rest.length > 0) {
+      await openFileList(rest);
+    }
+  }, [openFileByMode, openFileList]);
+
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
   const activeDocumentTab = documentTabs.find((tab) => tab.id === activeDocumentTabId) ?? null;
   const canCreateDocumentTab = activeDocumentTab?.kind === 'empty' || hasDocumentTabCapacity(documentTabs);
@@ -5345,6 +5452,9 @@ export function CanvasView() {
       placeFilePicker,
       openImageFile: openImageInDocumentTab,
       openFileByMode,
+      openFileList,
+      openFolderPicker,
+      openDocumentInTab,
       openProjectFile: openProjectInDocumentTab,
       openOpenRasterFile: openOpenRasterInDocumentTab,
       openPhotoshopFile: openPhotoshopInDocumentTab,
@@ -5449,8 +5559,11 @@ export function CanvasView() {
     flattenImage,
     stampVisible,
     mergeDown,
+    openDocumentInTab,
     openFileByMode,
+    openFileList,
     openFilePicker,
+    openFolderPicker,
     openImageInDocumentTab,
     openOpenRasterInDocumentTab,
     openPhotoshopInDocumentTab,
@@ -8242,14 +8355,13 @@ export function CanvasView() {
       <input
         accept=".gimpshop,.ora,.psd,.psb,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/*"
         className="hidden"
+        multiple
         onChange={(event) => {
           const mode = filePickerModeRef.current;
-          const file = firstOpenableFile(event.currentTarget.files ?? []);
+          const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
 
-          if (file) {
-            void openFileByMode(file, mode);
-          }
+          void openPickedFiles(files, mode);
         }}
         ref={fileInputRef}
         type="file"
