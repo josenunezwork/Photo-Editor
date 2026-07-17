@@ -48,6 +48,27 @@ describe('getBlendModeDefinition', () => {
   });
 });
 
+describe('Erase structural blend mode', () => {
+  it('is registered once as a family-independent default mode (no legacy twin)', () => {
+    const erasers = BLEND_MODES.filter((m) => m.id === 'erase');
+    expect(erasers).toHaveLength(1);
+    expect(erasers[0]!.family).toBe('default');
+    expect(BLEND_MODES.some((m) => (m.id as string) === 'legacy-erase')).toBe(false);
+  });
+
+  it('carries the ERASE f-index and sits in the Normal (structural) group', () => {
+    const erase = getBlendModeDefinition('erase');
+    expect(erase.id).toBe('erase');
+    expect(erase.fIndex).toBe(BLEND_F.ERASE);
+    expect(erase.group).toBe('normal');
+  });
+
+  it('surfaces in the default Normal dropdown group', () => {
+    const normalGroup = BLEND_MODE_GROUPS.find((g) => g.group === 'normal');
+    expect(normalGroup?.modes.some((m) => m.id === 'erase')).toBe(true);
+  });
+});
+
 describe('blend-mode UI groups are complete (no mode hidden from the dropdown)', () => {
   it('default + legacy groups reference every BLEND_MODES id exactly once', () => {
     const grouped = [

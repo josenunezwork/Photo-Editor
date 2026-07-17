@@ -386,6 +386,15 @@ vec4 blend_rgba(
     return composite_union(base.rgb, dissolvedLayer.rgb, dissolvedLayer.rgb, base.a, dissolvedLayer.a, 1.0);
   }
 
+  // Erase (structural): the upper layer's coverage subtracts backdrop alpha instead of painting
+  // color. comp_a = layer.a * opacity (opacity already folds in layer opacity * mask * clip base);
+  // result.a = base.a * (1 - comp_a); color passes straight through from the backdrop. Structural
+  // modes are family-independent, so this returns before any blend-space / legacy composite mixing.
+  if (fIndex == 32) {
+    float eraseA = clamp(layer.a * opacity, 0.0, 1.0);
+    return vec4(base.rgb, base.a * (1.0 - eraseA));
+  }
+
   vec3 b = (blendSpace == 0) ? base.rgb : (blendSpace == 1) ? linear_to_srgb(base.rgb) : lin2lab(base.rgb);
   vec3 l = (blendSpace == 0) ? layer.rgb : (blendSpace == 1) ? linear_to_srgb(layer.rgb) : lin2lab(layer.rgb);
   vec3 cs = apply_f(fIndex, b, l);

@@ -1,6 +1,7 @@
 export type BlendMode =
   | 'normal'
   | 'dissolve'
+  | 'erase'
   | 'pass-through'
   | 'multiply'
   | 'screen'
