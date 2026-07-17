@@ -6,7 +6,10 @@ type PaintToolOptions = Pick<
 >;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
-type SelectionToolOptions = Pick<ToolOptionsState, 'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeShape' | 'selectionMode'>;
+type SelectionToolOptions = Pick<
+  ToolOptionsState,
+  'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
+>;
 type WandToolOptions = Pick<
   ToolOptionsState,
   'selectionMode' | 'wandAntialias' | 'wandContiguous' | 'wandCriterion' | 'wandDiagonal' | 'wandFeather' | 'wandSampleMerged' | 'wandThreshold'
@@ -38,6 +41,8 @@ export interface PaintToolFixedBehavior {
 
 export type CompactToolNumberField =
   | 'bucket-threshold'
+  | 'marquee-fixed-height'
+  | 'marquee-fixed-width'
   | 'paint-spacing'
   | 'selection-feather'
   | 'text-font-size'
@@ -206,6 +211,18 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     defaultValue: 15,
     label: 'Thr',
     tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill.',
+  },
+  'marquee-fixed-height': {
+    ariaLabel: 'Fixed size marquee height',
+    defaultValue: 200,
+    label: 'H',
+    tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
+  },
+  'marquee-fixed-width': {
+    ariaLabel: 'Fixed size marquee width',
+    defaultValue: 200,
+    label: 'W',
+    tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
   },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
@@ -390,6 +407,23 @@ export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
       label: 'Ellipse',
       tooltip: 'Draw elliptical selections.',
       value: 'ellipse',
+    },
+  ];
+}
+
+export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Normal marquee style',
+      label: 'Normal',
+      tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+      value: 'normal',
+    },
+    {
+      ariaLabel: 'Fixed size marquee style',
+      label: 'Fixed',
+      tooltip: 'Click to place a selection of the exact width and height set below.',
+      value: 'fixed-size',
     },
   ];
 }
@@ -1006,6 +1040,15 @@ export function pickerLayerSampleWarningMeta(
 
 export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
   if (activeTool === 'marquee') {
+    if (options.marqueeStyle === 'fixed-size') {
+      return [
+        selectionModeLabel(options.selectionMode),
+        MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
+        `Fixed ${Math.round(options.marqueeFixedWidth)}×${Math.round(options.marqueeFixedHeight)} px`,
+        featherLabel(options.featherRadius),
+      ].join(' · ');
+    }
+
     return [
       selectionModeLabel(options.selectionMode),
       MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],

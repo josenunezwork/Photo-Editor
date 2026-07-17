@@ -36,6 +36,7 @@ import {
   gradientToolGuideText,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
+  marqueeStyleToggleItems,
   paintToolFixedBehavior,
   paintToolGuideText,
   pickerIntentMeta,
@@ -57,7 +58,7 @@ import {
   wandScopeToggleItems,
   wandToolGuideText,
 } from '@/lib/toolStatus';
-import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
+import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MarqueeStyle, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
@@ -281,11 +282,37 @@ export function ToolOptionsBar() {
             />
           ) : null}
           {activeTool === 'marquee' ? (
+            <ToggleGroup
+              items={marqueeStyleToggleItems()}
+              label="Marquee style"
+              onValueChange={(value) => updateToolOptions({ marqueeStyle: value as MarqueeStyle })}
+              value={options.marqueeStyle}
+            />
+          ) : null}
+          {activeTool === 'marquee' && options.marqueeStyle === 'normal' ? (
             <AspectRatioSelect
               label="Marquee aspect ratio"
               onChange={(marqueeAspectRatio) => updateToolOptions({ marqueeAspectRatio })}
               value={options.marqueeAspectRatio}
             />
+          ) : null}
+          {activeTool === 'marquee' && options.marqueeStyle === 'fixed-size' ? (
+            <>
+              <CompactNumber
+                {...compactToolNumberMeta('marquee-fixed-width')}
+                max={16384}
+                min={1}
+                onValue={(marqueeFixedWidth) => updateToolOptions({ marqueeFixedWidth })}
+                value={options.marqueeFixedWidth}
+              />
+              <CompactNumber
+                {...compactToolNumberMeta('marquee-fixed-height')}
+                max={16384}
+                min={1}
+                onValue={(marqueeFixedHeight) => updateToolOptions({ marqueeFixedHeight })}
+                value={options.marqueeFixedHeight}
+              />
+            </>
           ) : null}
           {activeTool === 'lasso' ? (
             <ToggleGroup
