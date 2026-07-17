@@ -161,6 +161,89 @@ export function expectCanvasArtifactsEqual(
   ).toBeLessThanOrEqual(options.maxChangedPixelRatio ?? 0.001);
 }
 
+// --- Library / Projects-browser automation surface ------------------------
+//
+// A serializable mirror of the document-agnostic Library methods the automation
+// bridge exposes (see src/ui/automation/AutomationBridge.tsx). Declared here as
+// plain shapes so the e2e build never imports app source, matching the local
+// interface pattern in home-library.spec.ts.
+
+export interface LibraryProjectSummary {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  notes: string;
+  colorTag: string | null;
+  documents: unknown[];
+}
+
+export interface LibraryProjectAnalytics {
+  documentCount: number;
+  layerCount: number;
+  totalPixels: number;
+  metadataBytes: number;
+  snapshotBytes: number | null;
+  lastOpenedAt: number | null;
+  openCount: number;
+}
+
+interface LibraryAutomationApi {
+  createProject: (name: string) => Promise<LibraryProjectSummary>;
+  listProjects: () => Promise<LibraryProjectSummary[]>;
+  updateProjectMetadata: (
+    projectId: string,
+    patch: { notes?: string; colorTag?: string | null },
+  ) => Promise<LibraryProjectSummary>;
+  getProjectAnalytics: (projectId: string) => Promise<LibraryProjectAnalytics>;
+  runEditorCommand: (request: { id: string }) => Promise<{ outcome: string }>;
+}
+
+interface LibraryAutomationWindow extends Window {
+  gimpshopAutomation?: LibraryAutomationApi;
+}
+
+/**
+ * Page-scoped accessor for the Library automation methods. Every call re-derives
+ * the bridge from `window` INSIDE `page.evaluate` — the callback is serialized and
+ * runs in the browser, so it cannot close over any Node-scope value; the throw
+ * turns a missing bridge into a clear failure rather than a `undefined` access.
+ */
+export function libraryApi(page: Page) {
+  return {
+    createProject: (name: string) =>
+      page.evaluate((projectName) => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.createProject(projectName);
+      }, name),
+    listProjects: () =>
+      page.evaluate(() => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.listProjects();
+      }),
+    updateProjectMetadata: (projectId: string, patch: { notes?: string; colorTag?: string | null }) =>
+      page.evaluate((args) => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.updateProjectMetadata(args.projectId, args.patch);
+      }, { patch, projectId }),
+    getProjectAnalytics: (projectId: string) =>
+      page.evaluate((id) => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.getProjectAnalytics(id);
+      }, projectId),
+    runEditorCommand: (id: string) =>
+      page.evaluate((commandId) => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.runEditorCommand({ id: commandId });
+      }, id),
+  };
+}
+
 export async function assertNoViewportOverflow(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => ({
     body: document.body.scrollWidth - window.innerWidth,
