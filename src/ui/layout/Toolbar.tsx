@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import {
+  Bandage,
   Brush,
   Crop,
   Droplets,
@@ -57,6 +58,7 @@ const toolIcons: Record<ToolId, LucideIcon> = {
   bucket: PaintBucket,
   gradient: Droplets,
   clone: Stamp,
+  heal: Bandage,
   liquify: Waves,
   text: Type,
   picker: Pipette,
@@ -77,6 +79,7 @@ const toolOrder: ToolId[] = [
   'bucket',
   'gradient',
   'clone',
+  'heal',
   'liquify',
   'text',
   'picker',
@@ -104,7 +107,7 @@ const essentialsToolIds: ToolId[] = [
   'hand',
 ];
 
-const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'liquify'];
+const moreToolIds: ToolId[] = ['lasso', 'wand', 'pencil', 'clone', 'heal', 'liquify'];
 const essentialsTools = essentialsToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 const moreTools = moreToolIds.map((id) => ({ id, icon: toolIcons[id] }));
 
