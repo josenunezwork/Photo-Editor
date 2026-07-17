@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 
 import {
@@ -29,6 +30,7 @@ import {
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, type ToolId, useEditorStore } from '@/state/editorStore';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
 import { toolTooltipMeta } from '@/lib/toolHints';
+import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/toolbarNav';
 import {
   toolbarColorAriaLabel,
   toolbarColorTooltip,
@@ -150,6 +152,68 @@ export function Toolbar() {
     </span>
   );
 
+  // Roving-tabindex model for the vertical tool palette (APG toolbar pattern).
+  // Each direct tool is a stop; in Essentials the "More tools" menu trigger is
+  // the final, focus-only stop.
+  const stops: ToolbarStop[] = directTools.map((tool) => ({ key: tool.id, toolId: tool.id }));
+
+  if (experienceMode === 'essentials') {
+    stops.push({ key: TOOLBAR_MORE_STOP_KEY, toolId: null });
+  }
+
+  const directToolActive = document !== null && directTools.some((tool) => tool.id === activeTool);
+  const activeStopKey = directToolActive
+    ? activeTool
+    : activeMoreTool
+      ? TOOLBAR_MORE_STOP_KEY
+      : stops[0]?.key ?? '';
+
+  // Focus can rest on the menu trigger without selecting anything, so track the
+  // roving focus separately and fall back to the active tool's stop. Resetting
+  // on active-tool changes keeps Tab landing on the selected tool after an
+  // external switch (e.g. the V/B/E global shortcuts).
+  const [focusedStopKey, setFocusedStopKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFocusedStopKey(null);
+  }, [activeStopKey]);
+
+  const tabbableStopKey = focusedStopKey ?? activeStopKey;
+  const stopRefs = useRef(new Map<string, HTMLButtonElement>());
+
+  const registerStop = (key: string) => (node: HTMLButtonElement | null) => {
+    if (node) {
+      stopRefs.current.set(key, node);
+    } else {
+      stopRefs.current.delete(key);
+    }
+  };
+
+  const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (document === null) {
+      return;
+    }
+
+    const action = toolbarRovingKeyboardAction(event.key, tabbableStopKey, stops);
+
+    if (!action) {
+      return;
+    }
+
+    // Claim the key so the canvas nudge handler (window keydown) does not also
+    // act while the user is roving the palette.
+    event.preventDefault();
+    event.stopPropagation();
+
+    setFocusedStopKey(action.key);
+
+    if (action.type === 'select') {
+      setActiveTool(action.toolId);
+    }
+
+    stopRefs.current.get(action.key)?.focus();
+  };
+
   return (
     <aside
       aria-label="Editor tools"
@@ -159,7 +223,13 @@ export function Toolbar() {
       )}
       data-document-state={document ? 'ready' : 'empty'}
     >
-      <div className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1">
+      <div
+        aria-label="Editor tools"
+        aria-orientation="vertical"
+        className="flex flex-1 flex-col items-center gap-1 overflow-y-auto px-1"
+        onKeyDown={handleToolbarKeyDown}
+        role="toolbar"
+      >
         {directTools.map((tool) => {
           const Icon = tool.icon;
           const meta = toolTooltipMeta(tool.id, hintContext);
@@ -185,6 +255,9 @@ export function Toolbar() {
                 className={clsx(document === null && 'opacity-45 hover:bg-transparent hover:text-secondary active:scale-100')}
                 label={document ? meta.ariaLabel : meta.ariaLabel + '. Open or create a document to use this tool.'}
                 onClick={document ? () => setActiveTool(tool.id) : undefined}
+                onFocus={() => setFocusedStopKey(tool.id)}
+                ref={registerStop(tool.id)}
+                tabIndex={tabbableStopKey === tool.id ? 0 : -1}
               >
                 <Icon aria-hidden="true" className="h-4 w-4" />
               </IconButton>
@@ -209,7 +282,13 @@ export function Toolbar() {
               })}
               side="right"
               trigger={(
-                <IconButton active={document !== null && activeMoreTool !== null} label={moreToolsLabel}>
+                <IconButton
+                  active={document !== null && activeMoreTool !== null}
+                  label={moreToolsLabel}
+                  onFocus={() => setFocusedStopKey(TOOLBAR_MORE_STOP_KEY)}
+                  ref={registerStop(TOOLBAR_MORE_STOP_KEY)}
+                  tabIndex={tabbableStopKey === TOOLBAR_MORE_STOP_KEY ? 0 : -1}
+                >
                   <Ellipsis aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               )}
