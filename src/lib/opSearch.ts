@@ -149,6 +149,10 @@ const OP_SEARCH_METADATA = {
     description: 'Pull pixels inward or push them outward for pinch and bulge distortion.',
     keywords: ['bulge', 'spherize', 'warp', 'punch', 'lens'],
   },
+  'lens-distortion': {
+    description: 'Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls.',
+    keywords: ['lens', 'barrel', 'pincushion', 'distortion', 'fisheye', 'geometry', 'warp'],
+  },
   'polar-coords': {
     description: 'Convert rectangular coordinates to polar space or unwrap polar imagery back.',
     keywords: ['wrap', 'unwrap', 'panorama', 'circle', 'distort'],

@@ -497,6 +497,16 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'lens-distortion',
+    label: 'Lens Distortion',
+    category: 'Distort',
+    params: [
+      { name: 'main', label: 'Main', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'edge', label: 'Edge', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+      { name: 'zoom', label: 'Zoom', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: 0 },
+    ],
+  },
+  {
     type: 'polar-coords',
     label: 'Polar Coordinates',
     category: 'Distort',

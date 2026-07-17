@@ -221,6 +221,7 @@ const COMMAND_ALIASES: Record<string, string> = {
   twirl: 'swirl rotate distort spin',
   ripple: 'wave distort water',
   'pinch / bulge': 'distort warp spherize punch',
+  'lens distortion': 'distort lens barrel pincushion fisheye geometry warp',
   'polar coordinates': 'distort warp polar wrap',
   'chromatic aberration': 'rgb shift fringe lens dispersion',
   kaleidoscope: 'mirror symmetry repeat',

@@ -1137,6 +1137,32 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+const lensDistortionFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uMain;
+uniform float uEdge;
+uniform float uZoom;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  vec2 d = vUv - 0.5;
+  d.x *= aspect;
+  float r2 = dot(d, d);
+  float factor = 1.0 + uMain * r2 + uEdge * r2 * r2;
+  d *= factor;
+  d /= max(0.01, 1.0 + uZoom);
+  d.x /= aspect;
+  vec2 uv = 0.5 + d;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
 const polarFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1910,6 +1936,8 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'ripple', rippleFragmentShader);
       case 'pinch':
         return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
+      case 'lens-distortion':
+        return this.applyDistort(node, source, width, height, 'lens-distortion', lensDistortionFragmentShader);
       case 'polar-coords':
         return this.applyDistort(node, source, width, height, 'polar-coords', polarFragmentShader);
       case 'gradient-map':
@@ -2573,6 +2601,9 @@ export class OpExecutor {
     program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
     program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
     program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
+    program.setUniform('uMain', numberParam(node, 'main', 0));
+    program.setUniform('uEdge', numberParam(node, 'edge', 0));
+    program.setUniform('uZoom', numberParam(node, 'zoom', 0));
     program.setUniform('uMode', { kind: 'int', value: stringParam(node, 'mode', 'rect-to-polar') === 'polar-to-rect' ? 1 : 0 });
     this.quad.drawFullscreen(program);
     return target;

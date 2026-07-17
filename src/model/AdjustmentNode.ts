@@ -32,6 +32,7 @@ export type AdjustmentOpType =
   | 'twirl'
   | 'ripple'
   | 'pinch'
+  | 'lens-distortion'
   | 'polar-coords'
   | 'gradient-map'
   | 'tritone'
