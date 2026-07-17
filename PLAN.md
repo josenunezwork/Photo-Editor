@@ -43,7 +43,7 @@ Desaturate, Posterize, Hue-Sat, Color Balance, Gaussian Blur, Unsharp, Sharpen, 
 Pixelize. Verified in-browser: non-destructive 3-node stack, Invert correct, Gaussian Blur, interactive
 Curves widget (TRC linear/perceptual + per-channel + histogram backdrop), live histogram, history logs
 each add. Deferred: adjustment-layer group scoping (since done — `adjustmentScope === 'group'` in Compositor
-pass-through eligibility), large-σ blur (still open; FIR kernel capped at σ40 — see improvement-round backlog),
+pass-through eligibility), large-σ blur (since done — pyramid path in `gaussianPyramid.ts` removes the σ40 cap; see IMP1),
 exact GEGL noise RNG (won't-fix: the hash12/Box–Muller shader noise is visually indistinguishable; matching
 GeglRandom bit-for-bit has zero user value).)
 Non-destructive effect stack per layer + adjustment layers. Ops (match `GIMP_ALGORITHMS.md`):
@@ -4729,8 +4729,16 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
   (no legacy twin), UI dropdown + `.gimpshop` serialization pick it up from the table automatically, opacity/
   mask/clip scale the erase strength via the shared `opacity` uniform, and OpenRaster round-trips it as the
   exact Porter-Duff `svg:dst-out` operator (PSD has no equivalent → existing exported-as-Normal warning).
-- Remaining for this round: large-σ pyramid Gaussian blur; findings from the re-run audit
-  dimensions (implement → full verify → adversarial review).
+- **Large-σ pyramid Gaussian blur** ✅ — removed the σ40 FIR cap: `applyGaussianBlur` now plans an image
+  pyramid (`src/engine/ops/gaussianPyramid.ts`) that downsamples per-axis by powers of two until the residual
+  σ ≤ 40, runs the existing separable FIR at that reduced res, then bilinear-upsamples back — all on the GPU in
+  the ping-pong FBO framework, staying premultiplied across every level (premult on first downsample,
+  un-premult on final upsample) so alpha edges keep no dark fringe. σ ≤ 40 takes the unchanged direct path
+  (bit-stable); gaussian-blur Size X/Y UI max raised 40 → 300. Pure level/dimension math is unit-tested
+  (`gaussianPyramid.test.ts`, incl. anisotropic + extent caps); GLSL downsample/upsample passes need in-browser
+  exercise (see verify note).
+- Remaining for this round: findings from the re-run audit dimensions
+  (implement → full verify → adversarial review).
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
