@@ -146,7 +146,11 @@ supabase test db      # from a running local Supabase stack
   narrowly scoped Supabase control plane is allowed only for identity,
   admission leases, billing, audit, and runtime configuration.
 - Do NOT upload image pixels, documents, exports, undo history, or recovery data
-  to the hosted control plane.
+  to the hosted control plane. This includes the client-only Home & Library layer:
+  the `gimpshop-library` and `gimpshop-library-tiles` IndexedDB databases (project
+  metadata, thumbnails, and document snapshots), the recents side-table, and any
+  captured File System Access `FileSystemFileHandle`s stay on the user's device and
+  are never sent to the hosted control plane, which remains identity/admission-only.
 - Do NOT expose Supabase secret/service-role keys or Stripe secrets through
   `VITE_*`, browser code, logs, or committed files. Billing state is webhook
   authoritative; browser redirects never grant entitlement.

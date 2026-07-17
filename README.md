@@ -176,6 +176,13 @@ estimated working-set size, so regressions are visible while you edit.
   restart checkpoints preserve 8-bit visible data but intentionally do not promise float precision or undo history.
   A separate exact raw WebGL checkpoint restores live texture precision and GPU-backed history after context loss only
   when its state signature still matches.
+- **Home & Projects** — when no document is open the canvas shows **Home**: recent-file cards with thumbnails and
+  one-click reopen, multi-file open, and folder import. Chromium browsers capture re-openable file handles for lossless
+  one-click reopen and true folder import; Safari and Firefox fall back to the multi-file picker and Pick-again recents,
+  with nothing disabled. **Pro** adds a durable, dockable **Projects** panel — named collections of documents (as
+  re-grantable file handles or durable local snapshots), reopen-into-tab, one-PNG-per-document batch export, and a
+  **Project documents** batch source for automation. Everything is client-side: a dedicated `gimpshop-library` IndexedDB
+  store on this device, never uploaded.
 - **Export for Web** — preview the actual document, feathered selection, or active layer/group bounds; inspect encoded
   size against grid, white, or black; choose PNG/JPEG/WebP, quality, alpha/matte, and persisted presets; then queue up
   to eight exact, aspect-linked output dimensions without changing the canvas.

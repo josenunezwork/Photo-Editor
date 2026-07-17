@@ -82,6 +82,82 @@ the relevant panel: Editable type and Handoff open Inspector, while Live stack o
 are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
 from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
+## Home And Projects
+
+When no document is open — at boot, or after you close the last tab — the canvas area shows **Home**:
+the start choices described above alongside a **Recent** strip and a folder-import row. Home is not a
+separate screen or a step you have to dismiss; it is simply what the canvas shows while zero documents
+are open, and it disappears the instant a document exists. Opening, creating, or pasting anything, or
+switching to a tab that already holds a document, replaces Home with the editor.
+
+### Recents
+
+Each recent card shows a thumbnail (when one was captured), the file name, its kind (Image, Project, or
+Export), and how long ago you last touched it. The recent list keeps your twelve most-recent files.
+Click a card to reopen that file:
+
+- **Chromium browsers (Chrome, Edge, and other Chromium-based browsers)** capture a re-openable file
+  handle when you first open a file, so a card can reopen the exact file in one click. The browser may
+  ask you to confirm read access the first time you reopen it in a new session; approve it and the file
+  opens losslessly.
+- **Safari and Firefox** cannot persist file handles, so a recent card reopens the file picker pre-named
+  for that entry — the familiar **Pick again** behavior. Nothing is disabled; the browser security model
+  simply requires you to re-select the file.
+
+Thumbnails and captured handles live in your browser's local storage on this device only. They are never
+uploaded.
+
+### Opening files and folders
+
+- **Open File** accepts more than one file at once. Selecting several supported images opens each in its
+  own tab (bounded by the live-tab limit described under **Document Tabs**).
+- **Open Folder…** (also in the **File** menu, command id `editor.file.open-folder`) imports every
+  supported image in a folder. On Chromium browsers this uses the native folder picker and descends into
+  immediate sub-folders, bounded so a very large tree cannot flood the editor. On Safari and Firefox,
+  where the folder picker is unavailable, **Open Folder…** falls back to the multi-file picker so you can
+  select the images yourself.
+- **Drag and drop** any supported files onto the window to open them; each dropped file opens in a tab,
+  and on Chromium browsers the drop also captures a re-openable handle.
+
+**Close Document** (File menu, command id `editor.file.close-document`) closes the active document. When
+it is the last open document, Home returns.
+
+### Projects (Pro)
+
+**Pro** adds a dockable **Projects** panel for durable, named collections of documents. Projects are a
+Pro workspace surface — switch to Pro from the top-bar mode control, the View menu, or Preferences to see
+the panel. Like Scopes and Navigator, this is a presentation choice: Essentials and Pro remain a free,
+local device preference and no feature is paywalled.
+
+From the Projects panel you can:
+
+- **New Project** — create a named, empty project. A project is a persistent list of document references,
+  saved on this device.
+- **Add current document** — capture the document you are editing into the project. The capture stores a
+  durable snapshot of the flattened document (plus a small thumbnail) so the project can reopen it later
+  even if the original file is gone.
+- **Open** a project document in a new tab. Snapshot-backed documents reopen from their stored snapshot;
+  file-handle-backed documents (Chromium) reopen the original file after a read-permission re-grant.
+  Opening a document uses a live tab, so the eight-live-document limit applies — the panel tells you when
+  the limit is reached so you can close a tab first.
+- **Remove** a document from a project (deleting its stored snapshot; a linked original file stays on your
+  device), **Rename** a project, or **Delete** a project.
+- **Export all documents** — download every document in the project as its own PNG. Colliding names are
+  de-duplicated with ` (2)`, ` (3)` suffixes, and a summary reports how many exported and how many could
+  not be read.
+
+Projects are unbounded and durable; only the eight-live-document residency limit and conservative
+per-snapshot / aggregate storage budgets apply. All project data — metadata, thumbnails, snapshots, and
+any captured file handles — stays in this browser on this device and is never uploaded.
+
+### Project batch automation (Pro)
+
+The Automation panel can run a recipe across a whole project. Choose **Project documents** as the batch
+source, pick a project, and the recipe runs over that project's documents through the same batch path used
+for other sources. Documents that can no longer be read (a revoked handle or an evicted snapshot) are
+reported as skips rather than aborting the run. The same capability is available to agents through the
+`gimpshop.run_project_batch` tool.
+
 ## Document Tabs
 
 The tab strip above the canvas keeps every open document one click away. Each tab shows the document title and a small
