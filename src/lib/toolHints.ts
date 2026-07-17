@@ -64,6 +64,14 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext): stri
     return 'Alt-click to set the clone source, then drag to paint ' + targetName(context) + '.';
   }
 
+  if (activeTool === 'heal') {
+    if (!canEditRasterLayer(context)) {
+      return 'Select an unlocked raster layer to heal.';
+    }
+
+    return 'Alt-click to set the heal source, then drag to blend texture into ' + targetName(context) + '.';
+  }
+
   if (activeTool === 'liquify') {
     if (!canEditRasterLayer(context)) {
       return 'Select an unlocked raster layer to liquify.';

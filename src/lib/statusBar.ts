@@ -38,6 +38,7 @@ const TOOL_LABELS: Record<ToolId, string> = {
   bucket: 'Bucket',
   gradient: 'Gradient',
   clone: 'Clone',
+  heal: 'Healing Brush',
   liquify: 'Liquify',
   text: 'Text',
   picker: 'Color Picker',

@@ -127,12 +127,13 @@ export interface TextStyleToggleMeta {
 }
 
 const RAD_TO_DEG = 180 / Math.PI;
-const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone']);
+const PAINT_TOOLS = new Set<ToolId>(['brush', 'pencil', 'eraser', 'clone', 'heal']);
 const PAINT_TOOL_STATUS_LABELS: Partial<Record<ToolId, string>> = {
   brush: 'Brush',
   pencil: 'Pencil',
   eraser: 'Eraser',
   clone: 'Clone',
+  heal: 'Heal',
 };
 const CRITERION_STATUS_LABELS: Record<SelectCriterion, string> = {
   alpha: 'Alpha',
@@ -787,7 +788,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     'Spc ' + Math.round(options.brushSpacing).toString() + '%',
   ];
 
-  if (activeTool === 'clone') {
+  if (activeTool === 'clone' || activeTool === 'heal') {
     parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
     parts.push(options.cloneSampleMerged ? 'Merged' : 'Layer');
   }
@@ -822,6 +823,20 @@ export function cloneToolGuideText(options: PaintToolOptions): string {
     'Alt-click source',
     options.cloneAligned ? 'Aligned source' : 'Fixed source',
     options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
+    roundedInteger(options.brushSize) + ' px',
+    'Hard ' + roundedPercent(options.brushHardness),
+    'Opac ' + roundedPercent(options.brushOpacity),
+    'Flow ' + roundedPercent(options.brushFlow),
+    'Spc ' + roundedPercent(options.brushSpacing),
+  ].join(' · ');
+}
+
+export function healToolGuideText(options: PaintToolOptions): string {
+  return [
+    'Alt-click source',
+    options.cloneAligned ? 'Aligned source' : 'Fixed source',
+    options.cloneSampleMerged ? 'Merged sample' : 'Layer sample',
+    'Blends texture',
     roundedInteger(options.brushSize) + ' px',
     'Hard ' + roundedPercent(options.brushHardness),
     'Opac ' + roundedPercent(options.brushOpacity),

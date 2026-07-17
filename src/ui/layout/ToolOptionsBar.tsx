@@ -25,6 +25,7 @@ import {
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
   cloneToolGuideText,
+  healToolGuideText,
   compactToolNumberMeta,
   cropToolGuideText,
   geometryControlMeta,
@@ -110,7 +111,7 @@ export function ToolOptionsBar() {
     : 'missing';
   const canPositionLayer = activeLayer?.type === 'raster' && !activeLayer.locked;
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand';
-  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone';
+  const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal';
   const showsPaintBlendMode = activeTool === 'brush' || activeTool === 'pencil';
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const positionXMeta = geometryControlMeta('x', activeLayer);
@@ -370,18 +371,18 @@ export function ToolOptionsBar() {
 
       {isPaintTool ? (
         <>
-          {activeTool === 'clone' ? (
+          {activeTool === 'clone' || activeTool === 'heal' ? (
             <ToggleGroup
               items={cloneAlignmentToggleItems()}
-              label="Clone source alignment"
+              label={activeTool === 'heal' ? 'Heal source alignment' : 'Clone source alignment'}
               onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
               value={options.cloneAligned ? 'aligned' : 'fixed'}
             />
           ) : null}
-          {activeTool === 'clone' ? (
+          {activeTool === 'clone' || activeTool === 'heal' ? (
             <ToggleGroup
               items={cloneSampleSourceToggleItems()}
-              label="Clone sample source"
+              label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
@@ -425,6 +426,12 @@ export function ToolOptionsBar() {
             <ToolGuidePill
               content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
               text={cloneToolGuideText(options)}
+            />
+          ) : null}
+          {activeTool === 'heal' ? (
+            <ToolGuidePill
+              content="Heal recipe: Alt-click sets the source; the brush copies source texture but blends its tone into the surrounding pixels for a seamless repair."
+              text={healToolGuideText(options)}
             />
           ) : null}
           {paintGuideText ? (
