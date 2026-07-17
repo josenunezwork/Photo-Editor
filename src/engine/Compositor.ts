@@ -1629,16 +1629,20 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.thumbnailProgram.use();
-    texture.bind(0);
-    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
-    this.quad.drawFullscreen(this.thumbnailProgram);
-
     const pixels = new Uint8ClampedArray(width * height * 4);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.thumbnailProgram.use();
+      texture.bind(0);
+      this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+      this.quad.drawFullscreen(this.thumbnailProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    } finally {
+      target.destroy();
+    }
 
     const flipped = new Uint8ClampedArray(pixels.length);
     const rowBytes = width * 4;
@@ -1691,15 +1695,19 @@ export class Compositor {
       filter: this.gl.LINEAR,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.histogramProgram.use();
-    texture.bind(0);
-    this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.quad.drawFullscreen(this.histogramProgram);
-
     const pixels = new Uint8Array(width * height * 4);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.histogramProgram.use();
+      texture.bind(0);
+      this.histogramProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.quad.drawFullscreen(this.histogramProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+    } finally {
+      target.destroy();
+    }
 
     return histogramFromPixels(pixels, bins);
   }
@@ -1851,23 +1859,26 @@ export class Compositor {
 
     const groupRead = this.pool.acquire(document.width, document.height);
     const groupWrite = this.pool.acquire(document.width, document.height);
-    groupRead.bind();
-    this.gl.clearColor(0, 0, 0, 0);
-    this.gl.clear(this.gl.COLOR_BUFFER_BIT);
-    const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
-    const effectedTexture = variant === 'full'
-      ? this.ops.applyLayerEffects(
-          group.id,
-          result.texture,
-          group.effects,
-          document.revision,
-          this.selectionClip(document, group, true),
-        )
-      : result.texture;
-    const didDraw = this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
-    this.pool.release(groupRead);
-    this.pool.release(groupWrite);
-    return didDraw;
+
+    try {
+      groupRead.bind();
+      this.gl.clearColor(0, 0, 0, 0);
+      this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+      const result = this.renderLayerSequence(children, document, groupRead, groupWrite, variant);
+      const effectedTexture = variant === 'full'
+        ? this.ops.applyLayerEffects(
+            group.id,
+            result.texture,
+            group.effects,
+            document.revision,
+            this.selectionClip(document, group, true),
+          )
+        : result.texture;
+      return this.drawTextureLayer(base, target, effectedTexture, group, document, true, clipBase);
+    } finally {
+      this.pool.release(groupRead);
+      this.pool.release(groupWrite);
+    }
   }
 
   private passThroughGroupEligible(group: Layer, variant: CompositeVariant, children: readonly Layer[]): boolean {
@@ -2349,26 +2360,34 @@ export class Compositor {
     const newHeight = oldTexture.width;
 
     const tempTexture = this.pool.acquire(newWidth, newHeight);
-    this.renderRotate(oldTexture, tempTexture, clockwise);
-    const tempMask = oldMask ? this.pool.acquire(oldMask.height, oldMask.width) : null;
+    let tempMask: Framebuffer | null = null;
 
-    if (oldMask && tempMask) {
-      this.renderRotate(oldMask, tempMask, clockwise);
+    try {
+      this.renderRotate(oldTexture, tempTexture, clockwise);
+      tempMask = oldMask ? this.pool.acquire(oldMask.height, oldMask.width) : null;
+
+      if (oldMask && tempMask) {
+        this.renderRotate(oldMask, tempMask, clockwise);
+      }
+
+      // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
+      const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
+      this.copyTexture(tempTexture.texture, newTexture);
+
+      if (tempMask) {
+        const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
+        this.copyTexture(tempMask.texture, newMask);
+      }
+
+      this.bumpLayerSourceRevision(layerId);
+      this.invalidate();
+    } finally {
+      this.pool.release(tempTexture);
+
+      if (tempMask) {
+        this.pool.release(tempMask);
+      }
     }
-
-    // Recreate at swapped dimensions (this disposes the old texture AND mask — already captured in temps).
-    const newTexture = this.resources.createLayerTexture(layerId, newWidth, newHeight);
-    this.copyTexture(tempTexture.texture, newTexture);
-    this.pool.release(tempTexture);
-
-    if (tempMask) {
-      const newMask = this.resources.createMaskTexture(layerId, newWidth, newHeight);
-      this.copyTexture(tempMask.texture, newMask);
-      this.pool.release(tempMask);
-    }
-
-    this.bumpLayerSourceRevision(layerId);
-    this.invalidate();
   }
 
   private renderRotate(source: Texture, target: Framebuffer, clockwise: boolean): void {
@@ -2405,16 +2424,21 @@ export class Compositor {
       filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
-    target.bind();
-    this.thumbnailProgram.use();
-    texture.bind(0);
-    this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
-    this.quad.drawFullscreen(this.thumbnailProgram);
-
     const data = new Uint8Array(byteLength);
-    this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
-    target.destroy();
+
+    try {
+      target.bind();
+      this.thumbnailProgram.use();
+      texture.bind(0);
+      this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+      this.quad.drawFullscreen(this.thumbnailProgram);
+
+      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+    } finally {
+      target.destroy();
+    }
+
     return { width, height, data };
   }
 
