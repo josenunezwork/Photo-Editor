@@ -1,9 +1,20 @@
 export type RecentFileKind = 'image' | 'project' | 'export';
 
 export interface RecentFileEntry {
+  id: string;
   name: string;
   kind: RecentFileKind;
   timestamp: number;
+}
+
+/**
+ * Deterministic join key for a recent entry, stable across re-opens because the
+ * dedupe identity has always been (name, kind). The Home grid and the
+ * `recentAssets` IndexedDB store use this to associate thumbnails/handles with a
+ * localStorage MRU entry.
+ */
+export function recentEntryId(name: string, kind: RecentFileKind): string {
+  return kind + ':' + name;
 }
 
 export interface RecentFilesClearSummary {
@@ -40,7 +51,7 @@ export interface RecentFilesOverviewMeta {
 }
 
 const RECENT_FILES_KEY = 'gimpshop.recentFiles.v1';
-const MAX_RECENT_FILES = 8;
+const MAX_RECENT_FILES = 12;
 
 export function loadRecentFiles(): RecentFileEntry[] {
   try {
@@ -56,15 +67,27 @@ export function loadRecentFiles(): RecentFileEntry[] {
       return [];
     }
 
-    return parsed.filter(isRecentFileEntry).slice(0, MAX_RECENT_FILES);
+    // Migrate v1 entries in place: older entries were persisted without a stable
+    // `id`. Since the dedupe identity has always been (name, kind), we can derive
+    // the id deterministically without a new storage key or version bump.
+    return parsed
+      .filter(isPersistedRecentFileEntry)
+      .slice(0, MAX_RECENT_FILES)
+      .map((entry) => ({
+        id: recentEntryId(entry.name, entry.kind),
+        name: entry.name,
+        kind: entry.kind,
+        timestamp: entry.timestamp,
+      }));
   } catch {
     return [];
   }
 }
 
-export function rememberRecentFile(entry: Omit<RecentFileEntry, 'timestamp'>): RecentFileEntry[] {
+export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestamp'>): RecentFileEntry[] {
   const nextEntry: RecentFileEntry = {
     ...entry,
+    id: recentEntryId(entry.name, entry.kind),
     timestamp: Date.now(),
   };
   const deduped = loadRecentFiles().filter((candidate) => candidate.name !== entry.name || candidate.kind !== entry.kind);
@@ -226,7 +249,11 @@ export function recentFilesClearSummary(entries: RecentFileEntry[]): RecentFiles
   };
 }
 
-function isRecentFileEntry(value: unknown): value is RecentFileEntry {
+// The persisted shape validated on load. `id` is intentionally not required so
+// legacy v1 entries (name/kind/timestamp only) still parse and get migrated.
+type PersistedRecentFileEntry = Omit<RecentFileEntry, 'id'>;
+
+function isPersistedRecentFileEntry(value: unknown): value is PersistedRecentFileEntry {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false;
   }
