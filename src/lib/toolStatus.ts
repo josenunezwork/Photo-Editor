@@ -64,6 +64,7 @@ export type ToolSliderField =
   | 'brush-hardness'
   | 'brush-opacity'
   | 'brush-size'
+  | 'brush-smoothing'
   | 'fill-opacity';
 
 export interface ToolSliderMeta {
@@ -291,6 +292,12 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     defaultValue: 48,
     label: 'Size',
     tooltip: 'Brush size controls the paint diameter in pixels.',
+  },
+  'brush-smoothing': {
+    ariaLabel: 'Brush smoothing',
+    defaultValue: 0,
+    label: 'Smooth',
+    tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more.',
   },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',

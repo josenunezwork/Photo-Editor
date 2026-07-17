@@ -115,8 +115,15 @@ import {
   coverageToTextureBytesRegion,
   extendBrushStroke,
   strokeDirtyRect,
+  type BrushSample,
   type BrushStroke,
 } from '@/tools/paint/brush';
+import {
+  createSmoother,
+  flushSmoother,
+  smoothSample,
+  type StrokeSmoother,
+} from '@/tools/paint/strokeSmoothing';
 import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
 import { buildHoleMaskFromCoverage, healRegion } from '@/tools/paint/heal';
 import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
@@ -236,6 +243,10 @@ interface StrokeSession {
   height: number;
   backupId: string;
   stroke: BrushStroke;
+  /** Stabilizer cursor (layer/source space) trailing the raw pointer polyline. */
+  smoother: StrokeSmoother;
+  /** Most recent raw pointer sample, used to flush the trailing segment on release. */
+  lastRaw: BrushSample;
 }
 
 interface CloneSession {
@@ -254,6 +265,10 @@ interface CloneSession {
   sampleOffset: LocalPoint;
   sampleSpace: 'document' | 'layer';
   layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
+  /** Stabilizer cursor (layer/source space) trailing the raw pointer polyline. */
+  smoother: StrokeSmoother;
+  /** Most recent raw pointer sample, used to flush the trailing segment on release. */
+  lastRaw: BrushSample;
 }
 
 interface LiquifySession {
@@ -6252,6 +6267,7 @@ export function CanvasView() {
         document?.selection ?? null,
         target.layer,
       );
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       strokeRef.current = {
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -6260,6 +6276,8 @@ export function CanvasView() {
         height: target.height,
         backupId,
         stroke,
+        smoother: createSmoother(initialSample),
+        lastRaw: initialSample,
       };
       applyStrokeCoverage(
         target,
@@ -6284,9 +6302,12 @@ export function CanvasView() {
       }
 
       const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      session.lastRaw = rawSample;
+      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       extendBrushStroke(
         session.stroke,
-        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        smoothed,
         {
           size: toolOptions.brushSize,
           hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
@@ -6319,6 +6340,35 @@ export function CanvasView() {
         return;
       }
 
+      // Flush the trailing gap: the stabilizer cursor lags behind the release
+      // point, so stamp one last segment out to the final raw sample before the
+      // stroke commits (otherwise smoothed strokes end short).
+      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+
+      if (flushSample) {
+        extendBrushStroke(
+          session.stroke,
+          flushSample,
+          {
+            size: toolOptions.brushSize,
+            hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+            opacity: toolOptions.brushOpacity,
+            flow: toolOptions.brushFlow,
+            spacing: toolOptions.brushSpacing,
+            kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+          },
+          document?.selection ?? null,
+        );
+        applyStrokeCoverage(
+          target,
+          session.backupId,
+          session.stroke,
+          activeTool === 'eraser',
+          activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+          true,
+        );
+      }
+
       if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
         strokeRef.current = null;
@@ -6341,7 +6391,7 @@ export function CanvasView() {
       );
       strokeRef.current = null;
     },
-    [activeTool, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions.brushOpacity],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const beginClone = useCallback(
@@ -6435,6 +6485,7 @@ export function CanvasView() {
       const outputPixels = mode === 'heal' && destPixels
         ? healPixelsFromStroke(stroke, sourcePixels, destPixels, sampleOffset, sampleSpace, layerGeometry)
         : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
       cloneRef.current = {
         pointerId: event.pointerId,
         layerId: target.layer.id,
@@ -6449,6 +6500,8 @@ export function CanvasView() {
         sampleOffset,
         sampleSpace,
         layerGeometry,
+        smoother: createSmoother(initialSample),
+        lastRaw: initialSample,
       };
       applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
       return true;
@@ -6466,9 +6519,12 @@ export function CanvasView() {
       }
 
       const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      session.lastRaw = rawSample;
+      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
       extendBrushStroke(
         session.stroke,
-        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        smoothed,
         {
           size: toolOptions.brushSize,
           hardness: toolOptions.brushHardness,
@@ -6511,6 +6567,43 @@ export function CanvasView() {
         return;
       }
 
+      // Flush the trailing gap so a smoothed clone/heal reaches the release point.
+      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+
+      if (flushSample) {
+        extendBrushStroke(
+          session.stroke,
+          flushSample,
+          {
+            size: toolOptions.brushSize,
+            hardness: toolOptions.brushHardness,
+            opacity: toolOptions.brushOpacity,
+            flow: toolOptions.brushFlow,
+            spacing: toolOptions.brushSpacing,
+            kind: 'brush',
+          },
+          document?.selection ?? null,
+        );
+        restoreTarget(target, session.backupId);
+        session.outputPixels = session.mode === 'heal' && session.destPixels
+          ? healPixelsFromStroke(
+              session.stroke,
+              session.sourcePixels,
+              session.destPixels,
+              session.sampleOffset,
+              session.sampleSpace,
+              session.layerGeometry,
+            )
+          : clonePixelsFromStroke(
+              session.stroke,
+              session.sourcePixels,
+              session.sampleOffset,
+              session.sampleSpace,
+              session.layerGeometry,
+            );
+        applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
+      }
+
       if (toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) {
         useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
         cloneRef.current = null;
@@ -6530,7 +6623,7 @@ export function CanvasView() {
       );
       cloneRef.current = null;
     },
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions.brushOpacity],
+    [applyImage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
   );
 
   const applyLiquifyPath = useCallback(

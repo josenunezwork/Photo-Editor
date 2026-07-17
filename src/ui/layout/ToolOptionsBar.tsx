@@ -449,6 +449,11 @@ export function ToolOptionsBar() {
             onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
             value={options.brushSpacing}
           />
+          <SliderField
+            {...toolSliderMeta('brush-smoothing')}
+            value={options.brushSmoothing}
+            onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
+          />
           {activeTool === 'clone' ? (
             <ToolGuidePill
               content="Clone recipe: Alt-click sets the source; Fixed repeats from the original point, Aligned follows brush movement."
