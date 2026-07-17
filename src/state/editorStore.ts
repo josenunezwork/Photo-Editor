@@ -327,6 +327,24 @@ export interface LayerResourceBridge {
     erase?: boolean,
     blendMode?: BlendMode,
   ) => void;
+  /**
+   * Dirty-rect brush composite: recomposite only `rect` (source pixel space) from the
+   * pre-stroke `backupId` snapshot. `coverage` holds only the rect sub-region bytes. The
+   * drawable must NOT be restored first — the backup is read as the paint source.
+   */
+  applyCoverageRegion: (
+    layerId: string,
+    kind: DrawableKind,
+    backupId: string,
+    width: number,
+    height: number,
+    rect: { x: number; y: number; w: number; h: number },
+    coverage: Uint8Array,
+    color: readonly [number, number, number, number],
+    opacity: number,
+    erase?: boolean,
+    blendMode?: BlendMode,
+  ) => void;
   applyImage: (layerId: string, kind: DrawableKind, width: number, height: number, pixels: Uint8Array, opacity: number) => void;
   applyDisplacementWarp: (layerId: string, backupId: string, gridWidth: number, gridHeight: number, displacement: Float32Array) => void;
   resampleDrawable: (

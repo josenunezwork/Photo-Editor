@@ -85,6 +85,24 @@ export class Texture {
     this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.internalFormat, this.width, this.height, 0, format, type, data);
   }
 
+  /**
+   * Upload a tightly packed sub-rectangle into the existing texture allocation without
+   * reallocating. Rows are laid out top-to-bottom matching {@link uploadPixels}; no
+   * UNPACK_FLIP is applied so texel `(x + xOffset, y + yOffset)` receives `data` row `y`.
+   */
+  uploadSubPixels(
+    xOffset: number,
+    yOffset: number,
+    width: number,
+    height: number,
+    data: ArrayBufferView,
+    format = this.format,
+    type = this.type,
+  ): void {
+    this.bind(0);
+    this.gl.texSubImage2D(this.gl.TEXTURE_2D, 0, xOffset, yOffset, width, height, format, type, data);
+  }
+
   resize(width: number, height: number): void {
     assertValidTextureDimensions(width, height);
 

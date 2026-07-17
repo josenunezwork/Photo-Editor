@@ -5,7 +5,9 @@ import { createEmptySelection, createSelectionFromMask } from '@/model/Selection
 import {
   beginBrushStroke,
   coverageToTextureBytes,
+  coverageToTextureBytesRegion,
   extendBrushStroke,
+  strokeDirtyRect,
   type BrushOptions,
   type BrushStroke,
 } from './brush';
@@ -36,6 +38,116 @@ describe('coverageToTextureBytes', () => {
       expect(bytes[i * 4 + 1]).toBe(bytes[i * 4]);
       expect(bytes[i * 4 + 2]).toBe(bytes[i * 4]);
       expect(bytes[i * 4 + 3]).toBe(255);
+    }
+  });
+});
+
+describe('strokeDirtyRect', () => {
+  function strokeWithBounds(
+    width: number,
+    height: number,
+    bounds: BrushStroke['bounds'],
+  ): BrushStroke {
+    return {
+      width,
+      height,
+      documentOffset: { x: 0, y: 0 },
+      rotation: 0,
+      displaySize: { w: width, h: height },
+      coverage: new Float32Array(width * height),
+      last: { x: 0, y: 0, pressure: 1 },
+      distanceSinceLastDab: 0,
+      bounds,
+    };
+  }
+
+  it('returns null when the stroke has touched nothing', () => {
+    expect(strokeDirtyRect(strokeWithBounds(16, 16, null))).toBeNull();
+  });
+
+  it('converts inclusive bounds into an x/y/w/h rect', () => {
+    const rect = strokeDirtyRect(strokeWithBounds(32, 32, { x0: 4, y0: 6, x1: 9, y1: 10 }));
+    expect(rect).toEqual({ x: 4, y: 6, w: 6, h: 5 });
+  });
+
+  it('clamps bounds that exceed the coverage buffer', () => {
+    // Negative origin and over-wide extent both get clamped to [0, size-1].
+    const rect = strokeDirtyRect(strokeWithBounds(20, 20, { x0: -5, y0: -3, x1: 40, y1: 25 }));
+    expect(rect).toEqual({ x: 0, y: 0, w: 20, h: 20 });
+  });
+
+  it('normalizes inverted bounds (x1 < x0)', () => {
+    const rect = strokeDirtyRect(strokeWithBounds(32, 32, { x0: 12, y0: 15, x1: 3, y1: 5 }));
+    expect(rect).toEqual({ x: 3, y: 5, w: 10, h: 11 });
+  });
+
+  it('produces a single-pixel rect for a point stroke', () => {
+    const rect = strokeDirtyRect(strokeWithBounds(8, 8, { x0: 2, y0: 2, x1: 2, y1: 2 }));
+    expect(rect).toEqual({ x: 2, y: 2, w: 1, h: 1 });
+  });
+
+  it('grows the rect as new dabs extend the stroke bounds', () => {
+    // size 10, spacing 100 -> pitch 10; drag downward stamps interior dabs.
+    const stroke = beginBrushStroke(64, 64, { x: 0, y: 0 }, { x: 20, y: 10, pressure: 1 }, options({ spacing: 100 }), null);
+    const first = strokeDirtyRect(stroke);
+    expect(first).not.toBeNull();
+
+    extendBrushStroke(stroke, { x: 40, y: 40, pressure: 1 }, options({ spacing: 100 }), null);
+    const grown = strokeDirtyRect(stroke);
+    expect(grown).not.toBeNull();
+
+    // The grown rect fully contains the first rect and extends further right/down.
+    expect(grown!.x).toBeLessThanOrEqual(first!.x);
+    expect(grown!.y).toBeLessThanOrEqual(first!.y);
+    expect(grown!.x + grown!.w).toBeGreaterThanOrEqual(first!.x + first!.w);
+    expect(grown!.y + grown!.h).toBeGreaterThanOrEqual(first!.y + first!.h);
+    expect(grown!.w).toBeGreaterThan(first!.w);
+    expect(grown!.h).toBeGreaterThan(first!.h);
+  });
+});
+
+describe('coverageToTextureBytesRegion', () => {
+  it('encodes only the requested sub-rectangle, packed tightly row-major', () => {
+    // 4x3 coverage; encode the middle 2x2 block at (1,1).
+    const width = 4;
+    const height = 3;
+    const coverage = new Float32Array(width * height);
+    coverage[1 * width + 1] = 1; // -> 255
+    coverage[1 * width + 2] = 0.5; // -> 128
+    coverage[2 * width + 1] = 0.2; // -> 51
+    coverage[2 * width + 2] = 2; // clamp -> 255
+
+    const bytes = coverageToTextureBytesRegion(coverage, width, { x: 1, y: 1, w: 2, h: 2 });
+
+    expect(bytes).toHaveLength(2 * 2 * 4);
+    // Red channel of each packed texel, row-major.
+    expect([bytes[0], bytes[4], bytes[8], bytes[12]]).toEqual([255, 128, 51, 255]);
+    // Grayscale + opaque alpha invariant.
+    for (let i = 0; i < 4; i += 1) {
+      expect(bytes[i * 4 + 1]).toBe(bytes[i * 4]);
+      expect(bytes[i * 4 + 2]).toBe(bytes[i * 4]);
+      expect(bytes[i * 4 + 3]).toBe(255);
+    }
+  });
+
+  it('matches the full-canvas encoding within the dirty rect', () => {
+    const width = 6;
+    const height = 5;
+    const coverage = new Float32Array(width * height);
+    for (let i = 0; i < coverage.length; i += 1) {
+      coverage[i] = (i % 7) / 6;
+    }
+
+    const rect = { x: 2, y: 1, w: 3, h: 3 };
+    const region = coverageToTextureBytesRegion(coverage, width, rect);
+    const full = coverageToTextureBytes(coverage);
+
+    for (let row = 0; row < rect.h; row += 1) {
+      for (let col = 0; col < rect.w; col += 1) {
+        const fullOffset = ((rect.y + row) * width + (rect.x + col)) * 4;
+        const regionOffset = (row * rect.w + col) * 4;
+        expect(region[regionOffset]).toBe(full[fullOffset]);
+      }
     }
   });
 });
