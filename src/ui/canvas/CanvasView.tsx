@@ -109,6 +109,7 @@ import {
   notificationAutoDismissDelay,
   type EditorNotification,
 } from '@/lib/notifications';
+import { recordDiagnostic } from '@/lib/errorLog';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import {
@@ -2863,6 +2864,12 @@ export function CanvasView() {
     toastIdRef.current += 1;
     const id = toastIdRef.current;
     const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone };
+    // Mirror error-tone toasts into the local diagnostic ring buffer so an
+    // exported bug report carries the surfaced error text, not just uncaught
+    // throws. Never records the info/success tones — those are not failures.
+    if (tone === 'error') {
+      recordDiagnostic({ kind: 'notification', message });
+    }
     setToasts((current) => [...current, notification]);
     setNotificationHistory((current) => appendNotificationHistory(current, notification));
     const delay = notificationAutoDismissDelay(tone);
