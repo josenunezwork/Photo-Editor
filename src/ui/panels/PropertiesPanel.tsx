@@ -135,7 +135,8 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dialog, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { resolveTextDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
 
@@ -1596,32 +1597,32 @@ function LayerPositionSection({
   return (
     <div className="space-y-2 p-3">
       <div className="grid grid-cols-3 gap-2">
-        <NumberInput
+        <DraftNumberInput
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="X"
           max={99999}
           min={-99999}
-          onChange={(event) => updateOffset('x', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateOffset('x', value)}
           step={1}
           value={Math.round(layer.offset.x)}
         />
-        <NumberInput
+        <DraftNumberInput
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="Y"
           max={99999}
           min={-99999}
-          onChange={(event) => updateOffset('y', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateOffset('y', value)}
           step={1}
           value={Math.round(layer.offset.y)}
         />
-        <NumberInput
+        <DraftNumberInput
           aria-label="Layer rotation degrees"
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="Deg"
-          onChange={(event) => updateRotation(event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateRotation(value)}
           step={0.1}
           tooltip="Rotate layer in degrees"
           value={layerRotationDegrees(layer.rotation)}
@@ -1948,6 +1949,8 @@ function TextEditorSection({
   const saveCurrentTextStyleAsPreset = useEditorStore((state) => state.saveCurrentTextStyleAsPreset);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const [contentDraft, setContentDraft] = useState<string | null>(null);
+  const contentCancelledRef = useRef(false);
   const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
@@ -1961,6 +1964,12 @@ function TextEditorSection({
   const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
   const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
   const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
+  // Drop any pending content draft when the edited layer changes so a new
+  // selection never inherits the previous layer's unflushed textarea edit.
+  useEffect(() => {
+    setContentDraft(null);
+    contentCancelledRef.current = false;
+  }, [layer.id]);
   const text = layer.text;
 
   if (!text) {
@@ -1968,6 +1977,19 @@ function TextEditorSection({
   }
 
   const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
+  const commitContentDraft = () => {
+    if (contentCancelledRef.current) {
+      contentCancelledRef.current = false;
+      setContentDraft(null);
+      return;
+    }
+
+    const next = resolveTextDraft(contentDraft, text.content);
+    setContentDraft(null);
+    if (next !== null) {
+      update({ content: next });
+    }
+  };
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
@@ -2023,10 +2045,20 @@ function TextEditorSection({
           </div>
         </div>
       <textarea
+        aria-label="Text layer content"
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
-        onChange={(event) => update({ content: event.currentTarget.value })}
+        onBlur={commitContentDraft}
+        onChange={(event) => setContentDraft(event.currentTarget.value)}
+        onFocus={(event) => setContentDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            contentCancelledRef.current = true;
+            event.currentTarget.blur();
+          }
+        }}
         spellCheck={false}
-        value={text.content}
+        value={contentDraft ?? text.content}
       />
       <div className="grid grid-cols-5 gap-1">
         <TextActionButton
@@ -3322,11 +3354,12 @@ function NodeEditor({
             step={0.01}
             value={node.opacity ?? 1}
           />
-          <NumberInput
+          <DraftNumberInput
+            aria-label="Adjustment or filter opacity percent"
             label=""
             max={100}
             min={0}
-            onChange={(event) => setEffectOpacity(layerId, node.id, clamp(Number(event.currentTarget.value), 0, 100) / 100)}
+            onCommit={(value) => setEffectOpacity(layerId, node.id, clamp(value, 0, 100) / 100)}
             step={1}
             value={opacityPercent}
           />
