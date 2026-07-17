@@ -19,6 +19,11 @@ concurrency:
 
 jobs:
   deploy:
+    permissions:
+      # Elevated above the workflow-level read-only default solely so the final
+      # "Tag the verified release" step can push the post-smoke rollback anchor
+      # tag. Scoped to this job; every other consumer keeps the read default.
+      contents: write
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
@@ -74,6 +79,13 @@ jobs:
 
       - name: Build fail-closed hosted artifact
         run: npm run build
+
+      # Never publish sourcemaps to the public edge. This is a no-op today (the
+      # standalone build emits none) but fails closed the moment build-time
+      # version stamping or any future config turns `.map` emission on, before
+      # the artifact reaches Cloudflare. Safe regardless of lane merge order.
+      - name: Strip sourcemaps from the hosted artifact
+        run: rm -f dist/assets/*.map
 
       - name: Inspect hosted artifact boundary
         run: npm run hosted:inspect:dist
@@ -132,3 +144,28 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.event.workflow_run.head_sha }} --commit-dirty=true
+
+      # wrangler exiting 0 only proves the upload succeeded. Fetch the live
+      # deployment URL and the canonical app origin and assert each actually
+      # serves the gated hosted build (gimpshop-hosted-build marker) with a
+      # no-store document response — catching a routing, _headers, or stale-edge
+      # fault that a green upload would otherwise hide. HOSTED_APP_URL is
+      # inherited from the job env above.
+      - name: Smoke the live production deployment
+        env:
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+        run: npx vite-node scripts/smoke-hosted-deployment.ts
+
+      # Anchor a rollback point only after the live deployment passed its smoke.
+      # docs/HOSTED_DEPLOYMENT.md's rollback runbook instructs operators to
+      # "check out the known-good release tag"; without this step no such tag
+      # exists and the documented recovery is unexecutable. Requires the
+      # job-level contents: write declared above.
+      - name: Tag the verified release
+        run: |
+          set -euo pipefail
+          tag="release-$(date -u +%Y%m%d)-${HOSTED_DEPLOY_SOURCE_SHA:0:7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Verified hosted production deploy of $HOSTED_DEPLOY_SOURCE_SHA"
+          git push origin "refs/tags/$tag"
