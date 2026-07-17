@@ -15,12 +15,16 @@ function preflightHeaders(origin?: string): HeadersInit {
 }
 
 describe('hosted function smoke', () => {
-  it('verifies authenticated CORS boundaries and webhook availability', async () => {
+  it('verifies authenticated CORS boundaries, auth enforcement, and webhook availability', async () => {
     const fetchImplementation = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input.toString());
+      const method = init?.method ?? 'GET';
       const origin = new Headers(init?.headers).get('origin');
       if (url.pathname.endsWith('/stripe-webhook')) {
         return Response.json({ error: { code: 'missing_signature' } }, { status: 400 });
+      }
+      if (method === 'POST') {
+        return Response.json({ error: { code: 'authentication_required' } }, { status: 401 });
       }
       if (origin === 'https://cors-probe.invalid') {
         return Response.json({ error: { code: 'origin_not_allowed' } }, {
@@ -35,7 +39,31 @@ describe('hosted function smoke', () => {
     });
 
     await expect(smokeHostedFunctions(environment, fetchImplementation)).resolves.toBeUndefined();
-    expect(fetchImplementation).toHaveBeenCalledTimes(6);
+    // 4 preflights + 4 unauthenticated-POST probes + 1 denied preflight + 1 webhook probe.
+    expect(fetchImplementation).toHaveBeenCalledTimes(10);
+  });
+
+  it('fails when an authenticated endpoint accepts an unauthenticated POST', async () => {
+    for (const acceptedStatus of [200, 403, 500]) {
+      const fetchImplementation = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : input.toString());
+        const method = init?.method ?? 'GET';
+        if (url.pathname.endsWith('/stripe-webhook')) {
+          return Response.json({ error: { code: 'missing_signature' } }, { status: 400 });
+        }
+        if (method === 'POST') {
+          return new Response(null, { status: acceptedStatus });
+        }
+        return new Response(null, {
+          status: 204,
+          headers: preflightHeaders('https://editor.gimpshop.app'),
+        });
+      });
+
+      await expect(smokeHostedFunctions(environment, fetchImplementation)).rejects.toThrow(
+        'accepted an unauthenticated POST',
+      );
+    }
   });
 
   it('fails when an authenticated endpoint omits the configured origin', async () => {
