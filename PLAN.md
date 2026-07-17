@@ -4807,6 +4807,63 @@ passes, and in-browser QA covered both new shaders, Erase, pyramid Gaussian (inc
 buttons, tab-strip keyboard nav, AVIF capability gating, and the light-theme contrast token — zero console
 errors throughout.
 
+## IMP3 — Second parallel breadth round (2026-07-17)  ✅
+
+Implemented the pre-vetted IMP2-synthesis backlog with the same orchestration (10 worktree lanes, 18 opus
+implementers serial-within-lane, one commit per item, zero merge conflicts across all 10 serial merges).
+
+- **Luma Darken / Luma Lighten blend modes** ✅ — whole-pixel luma comparison (shared `lumY` weights) selecting
+  the darker/lighter full RGB triple per GIMP §1.4; Default-family only (no legacy twin), Darken/Lighten
+  dropdown groups; GIMP-only → existing exported-as-Normal interchange warning. In-browser verified.
+- **Merge / Split / Anti-erase structural modes** ✅ — the remaining structural family on the Erase pattern
+  (family-independent early branches, fIndex 35–37): Merge = clamped-union src-over
+  (`out.a = min(base.a, 1−layerA) + layerA`, color lerped by contribution), Split = alpha difference
+  (`out.a = max(base.a − layer.a·opacity, 0)`, backdrop color), Anti-erase = alpha restore
+  (`out.a = base.a + (1−base.a)·layer.a·opacity`, backdrop color). All three verified in-browser with offset
+  duplicate layers (subtractive strip, union composite, backdrop-colored alpha restore). 59-mode registry.
+- **Radial Blur (spin/zoom)** ✅ — 24-tap accumulation around an adjustable center, aspect-corrected spin arc,
+  premultiplied-per-tap alpha like motion-blur. In-browser verified (rotational streaks).
+- **Waves + Spread ops** ✅ — concentric radial sine displacement (GIMP Distorts>Waves) and seeded per-pixel
+  random displacement (GIMP Noise>Spread, `hash12` white noise + SEED_INJECTED_OPS). Both in-browser verified
+  (ripple rings; unmistakable white-noise scatter at amount 40).
+- **Tool Options scrub parity** ✅ — ScrubValue readouts (drag-to-scrub, double-click reset, Shift/Alt steps)
+  across SliderField + CompactNumber call sites, with per-field store defaults in toolStatus metadata.
+- **Fixed Size marquee** ✅ — marquee style toggle + exact W/H fields; single click drops a clamped exact-size
+  selection through the existing feather/mode logic (`fixedSizeRect` unit-tested).
+- **Brush stroke smoothing** ✅ — GIMP-style catch-up/lag filter on the pointer sample stream (0–100 slider),
+  pointer-up flush, identity at 0; feeds brush/pencil/eraser/clone/heal before coverage accumulation
+  (12 unit tests).
+- **Symmetry painting** ✅ — off/vertical/horizontal/both mirroring of smoothed samples about canvas center
+  with a dashed axis overlay; mirrored dabs share one stroke command and grow the dirty rect (11 unit tests).
+- **Layers panel file drop** ✅ — OS file drags onto the layer list place-as-layer (or open with no doc) via
+  the existing CanvasActions open path, with accent drop highlight and unsupported-type toast.
+- **Layer-style controls on-system + reset** ✅ — themed Slider/ScrubValue rows replace bare range inputs;
+  new `resetLayerStyleParams` store action + RotateCcw header button (one undoable command, no-op-aware).
+- **Effect-opacity undo label fix** ✅ — draft records opacity-vs-param kind; slider drags now commit
+  'Change effect opacity' like the number field.
+- **FontBrowser listbox keyboard contract** ✅ — roving tabindex + Arrow/Home/End across grouped options
+  (`fontBrowserListKeyboardAction`, 4 tests).
+- **TIFF export** ✅ — pure-TS little-endian baseline writer (10-tag IFD, RGBA8 + extrasamples, per-row
+  PackBits) wired through ExportFormat/dialog/summary; 7 tests incl. full encode→decode round-trip.
+- **encode.ts pure-fn tests** ✅ — 7 deferred cases (mask/pixel clamping incl. NaN, round-trip, detached-copy).
+- **Toolbar roving tabindex** ✅ — radiogroup semantics, single tab stop, Arrow/Home/End automatic activation
+  (`toolbarNav`, 8 tests), Essentials More-tools trigger as final focus-only stop.
+- **isRecord consolidation** ✅ — 15 duplicate guards → shared `src/lib/guards.ts`; strengthens the weak
+  hosted/api.ts copy (arrays no longer accepted as records). hosted:check green.
+- **ARCHITECTURE/README drift** ✅ — look/solo preview-family paragraphs, groupCompositing bullet,
+  automation-agent-kit/ + scripts/ structure fixes; docs:check green.
+- **Oversized-command eviction guard** ✅ — trimUndoStack never evicts the newest entry for memory; store
+  surfaces a one-time toast when a single edit exceeds the cap (3 history tests).
+
+Verification: typecheck + full suite after each of 10 serial merges; final **181 files / 2,312 tests**
+(2,226 → +86), production build + hosted readiness green, and in-browser QA of every new GLSL surface
+(radial blur, waves, spread, Merge/Split/Anti-erase, Luma pair) with zero new console errors.
+
+Remaining pre-vetted backlog for a future round: wand tolerance preview; tile-based paint undo snapshots;
+layers-panel multi-select (L); perspective/skew transform (L, AGENTS.md scope change); clamp-helper
+consolidation; PDF/BMP export; export copyright metadata; copy-clipboard scale; radial-N symmetry;
+Color-erase structural mode.
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
