@@ -17,9 +17,12 @@ import {
   clampProPanelDockSplitPercent,
   essentialPanelDockPanelLabel,
   inspectorDisclosurePrefsWith,
+  isAutomationPanelCommandEventDetail,
+  isAutomationPanelVisibilityEventDetail,
   isEssentialPanelDockPanelId,
   isNarrowPanelDockWorkspace,
   loadInspectorDisclosurePrefs,
+  loadAutomationPanelCollapsed,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
   loadProPanelDockSplitPercent,
@@ -27,6 +30,7 @@ import {
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
   persistInspectorDisclosurePrefs,
+  persistAutomationPanelCollapsed,
   persistPanelDockLayoutPrefs,
   persistPanelDockWidth,
   persistProPanelDockSplitPercent,
@@ -68,8 +72,8 @@ function withStorageMock(storage: Storage, run: () => void): void {
 describe('panel dock restore copy', () => {
   it('labels the hidden-panel restore action clearly', () => {
     expect(panelDockRestoreLabel()).toBe('Show panels');
-    expect(panelDockRestoreTooltip()).toBe('Show Layers, Properties, History, Color, Scopes, and Navigator panels');
-    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Adjust, History, and Color');
+    expect(panelDockRestoreTooltip()).toBe('Show Layers, Inspector, History, Color, Automation, Scopes, and Navigator panels');
+    expect(panelDockRestoreTooltip('essentials')).toBe('Show the Essentials Focus Dock: Layers, Inspector, History, and Color');
   });
 });
 
@@ -103,7 +107,7 @@ describe('Essentials panel context', () => {
   it('provides compact, stable labels for the focused dock selector', () => {
     expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
       'Layers',
-      'Adjust',
+      'Inspector',
       'History',
       'Color',
     ]);
@@ -195,7 +199,37 @@ describe('adaptive Inspector disclosure preferences', () => {
 
     withStorageMock(storage, () => resetPanelDockAuxiliaryPrefs());
 
-    expect(removed).toEqual(['gimpshop:proPanelDockSplit', 'gimpshop:inspectorDisclosure']);
+    expect(removed).toEqual([
+      'gimpshop:proPanelDockSplit',
+      'gimpshop:inspectorDisclosure',
+      'gimpshop:automationPanelCollapsed',
+    ]);
+  });
+});
+
+describe('Automation panel preferences', () => {
+  it('defaults collapsed and round-trips explicit visibility', () => {
+    withStorageMock(createStorageMock(() => null, () => undefined), () => {
+      expect(loadAutomationPanelCollapsed()).toBe(true);
+    });
+    withStorageMock(createStorageMock(() => 'false', () => undefined), () => {
+      expect(loadAutomationPanelCollapsed()).toBe(false);
+    });
+
+    const writes: Array<{ key: string; value: string }> = [];
+    withStorageMock(createStorageMock(
+      () => null,
+      (key, value) => writes.push({ key, value }),
+    ), () => persistAutomationPanelCollapsed(false));
+
+    expect(writes).toEqual([{ key: 'gimpshop:automationPanelCollapsed', value: 'false' }]);
+  });
+
+  it('validates cross-surface Automation panel events', () => {
+    expect(isAutomationPanelCommandEventDetail({ command: 'focus' })).toBe(true);
+    expect(isAutomationPanelCommandEventDetail({ command: 'remove' })).toBe(false);
+    expect(isAutomationPanelVisibilityEventDetail({ collapsed: false })).toBe(true);
+    expect(isAutomationPanelVisibilityEventDetail({ collapsed: 'no' })).toBe(false);
   });
 });
 
@@ -351,6 +385,7 @@ describe('panel dock layout storage', () => {
 
 describe('panelDockBadgeMeta', () => {
   const baseInput: PanelDockBadgeInput = {
+    activeLayerKind: 'raster',
     activeLayerName: 'Retouch',
     effectCount: 2,
     hasDocument: true,
@@ -383,20 +418,24 @@ describe('panelDockBadgeMeta', () => {
 
   it('summarizes the active layer effect stack', () => {
     expect(panelDockBadgeMeta('properties', baseInput)).toEqual({
-      ariaLabel: '2 live effects and 1 layer style on Retouch',
-      label: '3 fx',
+      ariaLabel: 'Raster layer Retouch, 2 live effects and 1 layer style',
+      label: 'Raster',
       tone: 'active',
-      tooltip: '2 live effects and 1 layer style on Retouch',
+      tooltip: 'Raster layer Retouch; 2 live effects and 1 layer style',
     });
-    expect(panelDockBadgeMeta('properties', { ...baseInput, styleCount: 0 })).toEqual({
-      ariaLabel: '2 live effects on Retouch',
-      label: '2 fx',
+    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: 'text', styleCount: 0 })).toEqual({
+      ariaLabel: 'Text layer Retouch, 2 live effects',
+      label: 'Text',
       tone: 'active',
-      tooltip: '2 live effects on Retouch',
+      tooltip: 'Text layer Retouch; 2 live effects',
     });
-    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerName: null, effectCount: 0, styleCount: 0 })).toEqual({
+    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: 'adjustment', styleCount: 0 })).toMatchObject({
+      label: 'Adjustment',
+      tone: 'active',
+    });
+    expect(panelDockBadgeMeta('properties', { ...baseInput, activeLayerKind: null, activeLayerName: null, effectCount: 0, styleCount: 0 })).toEqual({
       ariaLabel: 'No active layer',
-      label: '0 fx',
+      label: '—',
       tone: 'muted',
       tooltip: 'No active layer selected',
     });

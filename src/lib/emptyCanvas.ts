@@ -48,7 +48,7 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
     id: 'editable-type',
     label: 'Editable type',
     targetPanel: 'properties',
-    tooltip: 'Open the sample with the editable headline selected and Properties focused.',
+    tooltip: 'Open the sample with the editable headline selected and Inspector focused.',
   },
   {
     actionLabel: 'Open layered sample and focus the live layer stack',
@@ -68,19 +68,17 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
     id: 'handoff',
     label: 'Handoff ready',
     targetPanel: 'properties',
-    tooltip: 'Open the sample and focus Properties for CSS, HTML, and SVG text handoff.',
+    tooltip: 'Open the sample and focus Inspector for CSS, HTML, and SVG text handoff.',
   },
 ];
 
 export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasActionMeta {
   if (action === 'new') {
-    const summary = documentSetupSummary(DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_DPI, DEFAULT_FILL);
-
     return {
-      ariaLabel: 'Create a new canvas, ' + summary,
+      ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
       label: 'New Canvas',
-      subtitle: DEFAULT_WIDTH.toString() + ' x ' + DEFAULT_HEIGHT.toString() + ' transparent',
-      tooltip: 'Create a blank canvas - ' + summary,
+      subtitle: 'Choose size, DPI, and fill',
+      tooltip: 'Open New Document setup',
     };
   }
 

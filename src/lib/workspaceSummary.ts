@@ -33,7 +33,7 @@ export interface WorkspaceSummaryPayload {
 
 const PANEL_LABELS: Record<PanelDockPanelId, string> = {
   layers: 'Layers',
-  properties: 'Properties',
+  properties: 'Inspector',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',

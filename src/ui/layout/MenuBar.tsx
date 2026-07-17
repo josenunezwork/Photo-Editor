@@ -18,6 +18,7 @@ import {
   buildExportDownloadTargets,
   clampExportScale,
   createExportWorkspacePreset,
+  EXPORT_WORKSPACE_PRESETS_STORAGE_KEY,
   exportEstimateEligibility,
   exportScaleFromHeight,
   exportScaleFromWidth,
@@ -71,6 +72,7 @@ import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
+import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layerStackSummary';
 import { duplicateLayerNameDraft } from '@/lib/layerNames';
@@ -81,7 +83,15 @@ import type { GuideOrientation } from '@/model/Guide';
 import type { Layer, LayerColorLabel, TextContent } from '@/model/Layer';
 import { DOCUMENT_SIZE_PRESETS, documentSetupSummary, presetMatchesSize, presetSizeLabel } from '@/lib/documentPresets';
 import { preferencesSummary } from '@/lib/preferences';
-import { essentialPanelDockPanelLabel, isEssentialPanelDockPanelId, visiblePanelDockPanelIds } from '@/lib/panelDock';
+import {
+  AUTOMATION_PANEL_VISIBILITY_EVENT,
+  dispatchAutomationPanelCommand,
+  essentialPanelDockPanelLabel,
+  isAutomationPanelVisibilityEventDetail,
+  isEssentialPanelDockPanelId,
+  loadAutomationPanelCollapsed,
+  visiblePanelDockPanelIds,
+} from '@/lib/panelDock';
 import { ACCENT_PRESETS, appearanceSummary, resolveThemeMode, type AppearanceState, type ThemeMode } from '@/lib/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
@@ -117,6 +127,7 @@ import { workspaceSummaryPayload } from '@/lib/workspaceSummary';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { ContextualActionBar, CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CommandPalette } from '@/ui/layout/CommandPalette';
+import { HostedAccountButton } from '@/ui/hosted/HostedAccessGate';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { ConfirmDialog, Dialog, Dropdown, IconButton, NumberInput, Select, Slider, ToggleGroup, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS, DIALOG_HEADER_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_TITLE_CLASS } from '@/ui/primitives/dialogLayout';
@@ -124,7 +135,7 @@ import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlign
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
-  properties: 'Properties',
+  properties: 'Inspector',
   history: 'History',
   color: 'Color',
   scopes: 'Scopes',
@@ -221,6 +232,29 @@ function menuCommandTitle(item: DropdownItem): string {
   return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
 }
 
+function mapDropdownItems(
+  items: DropdownItem[],
+  transform: (item: DropdownItem) => DropdownItem,
+): DropdownItem[] {
+  return items.map((item) => {
+    const withChildren = item.children
+      ? { ...item, children: mapDropdownItems(item.children, transform) }
+      : item;
+    return transform(withChildren);
+  });
+}
+
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem) => void): void {
+  for (const item of items) {
+    if (item.children?.length) {
+      forEachDropdownLeaf(item.children, visit);
+      continue;
+    }
+
+    visit(item);
+  }
+}
+
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
   { value: 'none', label: 'None' },
   { value: 'red', label: 'Red' },
@@ -251,6 +285,105 @@ function exportFileNameDraft(documentName: string, format: ExportFormat): string
   const trimmed = documentName.trim() || 'Untitled';
   const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp)$/i, '');
   return withoutExtension + '.' + exportExtension(format);
+}
+
+type ScopedExportWorkspacePreset = ExportWorkspacePreset & { scope: ExportScope };
+
+function isExportScope(value: unknown): value is ExportScope {
+  return value === 'document' || value === 'selection' || value === 'active-layer';
+}
+
+function loadScopedExportWorkspacePresets(): ScopedExportWorkspacePreset[] {
+  const presets = loadExportWorkspacePresets();
+  const scopesByName = new Map<string, ExportScope>();
+
+  try {
+    const raw = typeof localStorage !== 'undefined'
+      ? localStorage.getItem(EXPORT_WORKSPACE_PRESETS_STORAGE_KEY)
+      : null;
+    const value: unknown = raw ? JSON.parse(raw) : null;
+
+    if (Array.isArray(value)) {
+      for (const candidate of value) {
+        if (!candidate || typeof candidate !== 'object') {
+          continue;
+        }
+
+        const record = candidate as { name?: unknown; scope?: unknown };
+        if (typeof record.name === 'string' && isExportScope(record.scope)) {
+          scopesByName.set(record.name.trim().toLocaleLowerCase(), record.scope);
+        }
+      }
+    }
+  } catch {
+    // The base preset loader already handles malformed or unavailable storage.
+  }
+
+  return presets.map((preset) => ({
+    ...preset,
+    scope: scopesByName.get(preset.name.toLocaleLowerCase()) ?? 'document',
+  }));
+}
+
+function availableExportScope(
+  requested: ExportScope,
+  hasSelection: boolean,
+  activeLayerExportable: boolean,
+): { notice: string | null; scope: ExportScope } {
+  if (requested === 'selection' && !hasSelection) {
+    return {
+      notice: 'Selection export was remembered, but this document has no active selection. Using Document instead.',
+      scope: 'document',
+    };
+  }
+
+  if (requested === 'active-layer' && !activeLayerExportable) {
+    return {
+      notice: 'Layer export was remembered, but no exportable layer is selected. Using Document instead.',
+      scope: 'document',
+    };
+  }
+
+  return { notice: null, scope: requested };
+}
+
+function includeAutomationInWorkspaceReset(
+  summary: WorkspaceResetSummary | null,
+  automationPanelCollapsed: boolean,
+): WorkspaceResetSummary | null {
+  if (automationPanelCollapsed) {
+    return summary;
+  }
+
+  if (summary) {
+    return {
+      ...summary,
+      body: summary.body.replace(
+        ' The current document, layers, and history stay unchanged.',
+        ' This will also collapse the Automation panel. The current document, layers, and history stay unchanged.',
+      ),
+    };
+  }
+
+  return {
+    body: 'Reset workspace layout? This will collapse the Automation panel. The current document, layers, and history stay unchanged.',
+    collapsedPanelCount: 0,
+    collapsedPanelLabels: [],
+    confirmLabel: 'Reset Workspace',
+    expandedPanelCount: 0,
+    expandedPanelLabels: [],
+    restoresPanelDock: false,
+    restoresPanelWidth: false,
+    restoresPerfHud: false,
+    restoresPixelGrid: false,
+    restoresRulers: false,
+    restoresGuides: false,
+    restoresGuideSnapping: false,
+    restoresEssentialPanel: false,
+    restoresEffectComparison: false,
+    restoresEffectComparisonSplit: false,
+    title: 'Reset Workspace',
+  };
 }
 
 function layerNameDraft(existingNames: string[], base: string): string {
@@ -344,6 +477,8 @@ export function MenuBar() {
   const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
   const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
+  const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
+  const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const selectAll = useEditorStore((state) => state.selectAll);
@@ -381,6 +516,7 @@ export function MenuBar() {
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
 
+  const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [contextualActionBarCollapsed, setContextualActionBarCollapsed] = useState(false);
   const [contextualActionBarPortal, setContextualActionBarPortal] = useState<HTMLElement | null>(null);
@@ -457,6 +593,18 @@ export function MenuBar() {
     setContextualActionBarPortal(globalThis.document.getElementById(CONTEXTUAL_ACTION_BAR_PORTAL_ID));
   }, []);
 
+  useEffect(() => {
+    const syncAutomationPanelVisibility = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (isAutomationPanelVisibilityEventDetail(detail)) {
+        setAutomationPanelCollapsed(detail.collapsed);
+      }
+    };
+
+    window.addEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, syncAutomationPanelVisibility);
+    return () => window.removeEventListener(AUTOMATION_PANEL_VISIBILITY_EVENT, syncAutomationPanelVisibility);
+  }, []);
+
   const focusCommandPaletteLauncher = useCallback(() => {
     const launchers = [wideCommandPaletteLauncherRef.current, compactCommandPaletteLauncherRef.current];
     const visibleLauncher = launchers.find((launcher) => launcher && launcher.getClientRects().length > 0);
@@ -474,6 +622,11 @@ export function MenuBar() {
   const activeLayer = document?.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
   const activeLayerIndex = activeLayer && document ? document.layers.findIndex((layer) => layer.id === activeLayer.id) : -1;
   const hasActiveLayer = activeLayer !== null;
+  const activeLayerCanClip = Boolean(activeLayer && document && canLayerClipToBelow(document.layers, activeLayer.id));
+  const activeLayerParentIsGroup = Boolean(
+    activeLayer?.parentId
+    && document?.layers.some((candidate) => candidate.id === activeLayer.parentId && candidate.type === 'group'),
+  );
   const activeGroup = activeLayer?.type === 'group' ? activeLayer : null;
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
@@ -517,8 +670,11 @@ export function MenuBar() {
   const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   const currentWorkspaceResetSummary = useMemo(
-    () => workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
-    [activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
+    () => includeAutomationInWorkspaceReset(
+      workspaceResetSummary({ activeEssentialPanel, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides }),
+      automationPanelCollapsed,
+    ),
+    [activeEssentialPanel, automationPanelCollapsed, collapsedPanels, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, experienceMode, panelWidth, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapToGuides],
   );
   const canResetWorkspace = currentWorkspaceResetSummary !== null;
   const pendingClearRecent = useMemo(
@@ -539,8 +695,16 @@ export function MenuBar() {
   );
   const visiblePanelIds = visiblePanelDockPanelIds(experienceMode);
   const essentialsFocusDock = experienceMode === 'essentials';
-  const allPanelsCollapsed = !essentialsFocusDock && visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const allPanelsExpanded = !essentialsFocusDock && visiblePanelIds.every((panel) => !collapsedPanels[panel]);
+  const allPanelsCollapsed = !essentialsFocusDock
+    && automationPanelCollapsed
+    && visiblePanelIds.every((panel) => collapsedPanels[panel]);
+  const allPanelsExpanded = !essentialsFocusDock
+    && !automationPanelCollapsed
+    && visiblePanelIds.every((panel) => !collapsedPanels[panel]);
+  const automationPanelFocused = experienceMode === 'pro'
+    && showPanels
+    && !automationPanelCollapsed
+    && visiblePanelIds.every((panel) => collapsedPanels[panel]);
   const canvasSizeHint = document
     ? canvasResizeSummary({
         anchor: canvasAnchor,
@@ -599,7 +763,6 @@ export function MenuBar() {
   const openExportDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
     if (currentDocument) {
-      setExportBackground('transparent');
       setExportFileName(exportFileNameDraft(currentDocument.name, exportFormat));
       setExportDialogOpen(true);
     }
@@ -711,21 +874,24 @@ export function MenuBar() {
 
   const openResetWorkspaceDialog = useCallback(() => {
     const state = useEditorStore.getState();
-    const summary = workspaceResetSummary({
-      activeEssentialPanel: state.activeEssentialPanel,
-      collapsedPanels: state.collapsedPanels,
-      compareEffectsEnabled: state.compareEffectsEnabled,
-      compareEffectsPeek: state.compareEffectsPeek,
-      compareEffectsSplit: state.compareEffectsSplit,
-      experienceMode: state.experienceMode,
-      panelWidth: state.panelWidth,
-      showPanels: state.showPanels,
-      showPerfHud: state.showPerfHud,
-      showPixelGrid: state.showPixelGrid,
-      showRulers: state.showRulers,
-      showGuides: state.showGuides,
-      snapToGuides: state.snapToGuides,
-    });
+    const summary = includeAutomationInWorkspaceReset(
+      workspaceResetSummary({
+        activeEssentialPanel: state.activeEssentialPanel,
+        collapsedPanels: state.collapsedPanels,
+        compareEffectsEnabled: state.compareEffectsEnabled,
+        compareEffectsPeek: state.compareEffectsPeek,
+        compareEffectsSplit: state.compareEffectsSplit,
+        experienceMode: state.experienceMode,
+        panelWidth: state.panelWidth,
+        showPanels: state.showPanels,
+        showPerfHud: state.showPerfHud,
+        showPixelGrid: state.showPixelGrid,
+        showRulers: state.showRulers,
+        showGuides: state.showGuides,
+        snapToGuides: state.snapToGuides,
+      }),
+      loadAutomationPanelCollapsed(),
+    );
 
     if (!summary) {
       return;
@@ -1545,6 +1711,7 @@ export function MenuBar() {
     }
 
     if (focus) {
+      dispatchAutomationPanelCommand('hide');
       state.focusPanel(panel);
     } else if (state.collapsedPanels[panel]) {
       state.togglePanel(panel);
@@ -1558,8 +1725,55 @@ export function MenuBar() {
       state.togglePanels();
     }
 
+    if (state.experienceMode === 'pro') {
+      dispatchAutomationPanelCommand('hide');
+    }
     state.focusPanel(panel);
   };
+
+  const openAutomationPanel = (focus: boolean): void => {
+    const state = useEditorStore.getState();
+
+    if (state.experienceMode === 'essentials') {
+      state.setExperienceMode('pro');
+      actions?.showToast('Pro workspace enabled for the Automation panel.', 'success');
+    }
+
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+
+    dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
+  };
+
+  const automationPanelItem = (): DropdownItem => {
+    if (experienceMode === 'essentials') {
+      return {
+        commandAliasTitle: 'Toggle Automation Panel',
+        commandId: 'editor.window.toggle-automation-panel',
+        label: 'Open Automation Panel in Pro Workspace',
+        onSelect: () => openAutomationPanel(false),
+      };
+    }
+
+    return {
+      commandAliasTitle: 'Toggle Automation Panel',
+      commandId: 'editor.window.toggle-automation-panel',
+      label: (automationPanelCollapsed ? 'Show ' : 'Hide ') + 'Automation Panel',
+      onSelect: () => dispatchAutomationPanelCommand(automationPanelCollapsed ? 'show' : 'hide'),
+    };
+  };
+
+  const focusAutomationPanelItem = (): DropdownItem => ({
+    commandAliasTitle: 'Focus Automation Panel',
+    commandId: 'editor.window.focus-automation-panel',
+    disabled: automationPanelFocused,
+    disabledReason: automationPanelFocused ? 'Automation is already focused' : undefined,
+    label: experienceMode === 'essentials'
+      ? 'Focus Automation Panel in Pro Workspace'
+      : 'Focus Automation Panel',
+    onSelect: () => openAutomationPanel(true),
+  });
 
   const panelItem = (panel: PanelId): DropdownItem => {
     if (experienceMode === 'essentials' && proOnlyPanelIds.has(panel)) {
@@ -1605,7 +1819,13 @@ export function MenuBar() {
 
     return showPanels
       && !collapsedPanels[panel]
+      && automationPanelCollapsed
       && visiblePanelIds.every((candidate) => candidate === panel || collapsedPanels[candidate]);
+  };
+
+  const setAllProPanelsCollapsed = (collapsed: boolean): void => {
+    setAllPanelsCollapsed(collapsed);
+    dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
   };
 
   const focusPanelItem = (panel: PanelId): DropdownItem => {
@@ -1913,11 +2133,23 @@ export function MenuBar() {
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
         { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
-        { label: 'Export OpenRaster (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportOpenRaster() },
-        { label: 'Export OpenRaster — Flattened (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportFlattenedOpenRaster() },
-        { label: 'Export Photoshop (.psd)', disabled: !hasDocument, onSelect: () => actions?.exportPhotoshop() },
+        {
+          label: 'Layered Interchange',
+          children: [
+            { label: 'Export OpenRaster (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportOpenRaster() },
+            { label: 'Export OpenRaster — Flattened (.ora)', disabled: !hasDocument, onSelect: () => actions?.exportFlattenedOpenRaster() },
+            { label: 'Export Photoshop (.psd)', disabled: !hasDocument, onSelect: () => actions?.exportPhotoshop() },
+          ],
+        },
         { label: 'Quick Export PNG', disabled: !hasDocument, onSelect: () => actions?.quickExportPng() },
-        { label: 'Export As...', shortcut: SHORTCUTS.export, disabled: !hasDocument, onSelect: openExportDialog },
+        {
+          commandAliasTitle: 'Export As',
+          commandId: 'editor.file.export-as',
+          label: 'Export for Web...',
+          shortcut: SHORTCUTS.export,
+          disabled: !hasDocument,
+          onSelect: openExportDialog,
+        },
         { label: 'Copy to Clipboard', disabled: !hasDocument, onSelect: () => actions?.copyCompositeToClipboard() },
       ],
     },
@@ -2055,8 +2287,14 @@ export function MenuBar() {
         { label: 'New Layer...', shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
         { label: 'New Group...', disabled: !hasDocument, onSelect: openNewGroupDialog },
         { label: 'Add Text Layer...', disabled: !hasDocument, onSelect: openTextLayerDialog },
-        addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
-        addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
+        {
+          label: 'New Adjustment Layer',
+          children: [
+            addAdjustmentLayerItem('New Curves Adjustment Layer', 'curves'),
+            addAdjustmentLayerItem('New Levels Adjustment Layer', 'levels'),
+          ],
+        },
+        { label: '-' },
         { label: 'Duplicate Layer...', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
         { label: 'Delete Layer', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
         { label: 'Rename Layer...', disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
@@ -2067,195 +2305,20 @@ export function MenuBar() {
         },
         { label: 'Show Only This Layer', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
         { label: 'Show All Layers', disabled: !hasDocument, onSelect: showAllLayers },
-        { label: 'Copy Layer Stack Summary', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
         {
           label: activeLayer?.locked ? 'Unlock Layer' : 'Lock Layer',
           disabled: !hasActiveLayer,
           onSelect: () => activeLayer && setLayerLocked(activeLayer.id, !activeLayer.locked),
         },
-        { label: '-' },
-        ...layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
-        { label: '-' },
-        { label: 'Move Layer to Top', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
         { label: 'Move Layer Up', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(1) },
         { label: 'Move Layer Down', disabled: !hasActiveLayer, onSelect: () => moveActiveLayer(-1) },
-        { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
-        { label: '-' },
         {
-          label: 'Center Layer in Canvas',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && centerLayer(activeLayer.id),
+          label: 'Move to Boundary',
+          children: [
+            { label: 'Move Layer to Top', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(1) },
+            { label: 'Move Layer to Bottom', disabled: !hasActiveLayer, onSelect: () => moveActiveLayerToBoundary(-1) },
+          ],
         },
-        {
-          label: 'Fit Layer to Canvas',
-          disabled: !canFitPixelLayer,
-          disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
-          onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id),
-        },
-        {
-          label: 'Fit Layer to Selection',
-          disabled: !canFitPixelLayerToSelection,
-          disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
-          onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id, 'selection'),
-        },
-        {
-          label: 'Fill Layer to Canvas',
-          disabled: !canFitPixelLayer,
-          disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
-          onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id),
-        },
-        {
-          label: 'Fill Layer to Selection',
-          disabled: !canFitPixelLayerToSelection,
-          disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Selection'),
-          onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id, 'selection'),
-        },
-        {
-          label: 'Crop Layer to Canvas',
-          disabled: !canFitPixelLayer,
-          disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
-          onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id),
-        },
-        {
-          label: 'Crop Layer to Selection',
-          disabled: !canFitPixelLayerToSelection,
-          disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
-          onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id, 'selection'),
-        },
-        {
-          label: 'Reset Layer Transform',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && resetLayerTransform(activeLayer.id),
-        },
-        {
-          label: 'Flip Layer Horizontal',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && flipLayer(activeLayer.id, 'horizontal'),
-        },
-        {
-          label: 'Flip Layer Vertical',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && flipLayer(activeLayer.id, 'vertical'),
-        },
-        {
-          label: 'Rotate Layer 90° CCW',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, -90),
-        },
-        {
-          label: 'Rotate Layer 90° CW',
-          disabled: !canAlignLayer,
-          disabledReason: layerAlignmentDisabledReason,
-          onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, 90),
-        },
-        ...layerCanvasAlignItems.map((item) => layerAlignItem(item, 'canvas')),
-        ...layerAnchorItems.map((item) => layerAnchorItem(item, 'canvas')),
-        { label: '-' },
-        {
-          label: 'Center Layer in Selection',
-          disabled: !canAlignLayerToSelection,
-          disabledReason: selectionLayerAlignmentDisabledReason,
-          onSelect: () => activeLayer && centerLayer(activeLayer.id, 'selection'),
-        },
-        ...layerSelectionAlignItems.map((item) => layerAlignItem(item, 'selection')),
-        ...layerAnchorItems.map((item) => layerAnchorItem(item, 'selection')),
-        { label: '-' },
-        { label: 'Group Layer', shortcut: SHORTCUTS.groupLayer, disabled: !hasActiveLayer, onSelect: groupActiveLayer },
-        { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
-        {
-          label: collapseAllGroupsMeta.label,
-          disabled: collapseAllGroupsMeta.disabled,
-          disabledReason: collapseAllGroupsMeta.disabledReason,
-          onSelect: () => setAllGroupsCollapsed(true),
-        },
-        {
-          label: expandAllGroupsMeta.label,
-          disabled: expandAllGroupsMeta.disabled,
-          disabledReason: expandAllGroupsMeta.disabledReason,
-          onSelect: () => setAllGroupsCollapsed(false),
-        },
-        {
-          label: 'Set Group Pass-through',
-          disabled: !canSetGroupPassThrough,
-          onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through'),
-        },
-        {
-          label: 'Set Group Normal',
-          disabled: !canSetGroupNormal,
-          onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal'),
-        },
-        {
-          label: 'Layer Bounds to Selection',
-          disabled: !canLayerBoundsToSelection,
-          disabledReason: !hasDocument ? 'Open or create a document before selecting layer bounds' : 'Select a non-group layer before selecting its bounds',
-          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id),
-        },
-        {
-          label: 'Add Layer Bounds to Selection',
-          disabled: !canLayerBoundsToSelection,
-          disabledReason: !hasDocument ? 'Open or create a document before adding layer bounds to a selection' : 'Select a non-group layer before adding its bounds to the selection',
-          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'add'),
-        },
-        {
-          label: 'Subtract Layer Bounds from Selection',
-          disabled: !canCombineLayerBoundsWithSelection,
-          disabledReason: !hasDocument
-            ? 'Open or create a document before subtracting layer bounds from a selection'
-            : !hasSelection
-              ? 'Make a selection before subtracting layer bounds from it'
-              : 'Select a non-group layer before subtracting its bounds from the selection',
-          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'subtract'),
-        },
-        {
-          label: 'Intersect Layer Bounds with Selection',
-          disabled: !canCombineLayerBoundsWithSelection,
-          disabledReason: !hasDocument
-            ? 'Open or create a document before intersecting layer bounds with a selection'
-            : !hasSelection
-              ? 'Make a selection before intersecting layer bounds with it'
-              : 'Select a non-group layer before intersecting its bounds with the selection',
-          onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'intersect'),
-        },
-        { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
-        { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
-        { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
-        { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
-        { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
-        { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
-        { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
-        { label: 'Fit Text to Canvas', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
-        { label: 'Fit Text to Selection', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
-        { label: 'Fit Text to Canvas Width', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
-        { label: 'Fit Text to Selection Width', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
-        { label: 'Copy Text Content', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
-        { label: 'Copy Text CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('css') },
-        { label: 'Copy Text HTML', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html') },
-        { label: 'Copy Text HTML and CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html-css') },
-        { label: 'Copy Text SVG', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('svg') },
-        {
-          label: 'Copy Layer Position CSS',
-          disabled: !hasActiveLayer,
-          disabledReason: 'Select a layer before copying layer CSS',
-          onSelect: () => copyActiveLayerHandoff('css'),
-        },
-        {
-          label: 'Copy Layer Position HTML',
-          disabled: !hasActiveLayer,
-          disabledReason: 'Select a layer before copying layer HTML',
-          onSelect: () => copyActiveLayerHandoff('html'),
-        },
-        {
-          label: 'Copy Layer Position HTML and CSS',
-          disabled: !hasActiveLayer,
-          disabledReason: 'Select a layer before copying layer HTML and CSS',
-          onSelect: () => copyActiveLayerHandoff('html-css'),
-        },
-        { label: 'Rasterize Text Layer', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
         {
           label: 'Merge Down',
           shortcut: SHORTCUTS.mergeDown,
@@ -2270,16 +2333,282 @@ export function MenuBar() {
           onSelect: () => actions?.stampVisible(),
         },
         { label: '-' },
-        maskItem('Add White Layer Mask', 'white'),
-        maskItem('Add Black Layer Mask', 'black'),
-        maskItem('Add Mask from Selection', 'selection'),
         {
-          label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
-          disabled: !activeLayer?.hasMask,
-          onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
+          label: 'Clipping & Scope',
+          children: activeLayer?.type === 'adjustment'
+            ? [
+                {
+                  checked: activeLayer.adjustmentScope === 'backdrop',
+                  disabled: activeLayer.adjustmentScope === 'backdrop',
+                  disabledReason: activeLayer.adjustmentScope === 'backdrop' ? 'Current scope' : undefined,
+                  label: 'Backdrop',
+                  onSelect: () => setAdjustmentScope(activeLayer.id, 'backdrop'),
+                },
+                {
+                  checked: activeLayer.adjustmentScope === 'group',
+                  disabled: !activeLayerParentIsGroup || activeLayer.adjustmentScope === 'group',
+                  disabledReason: !activeLayerParentIsGroup
+                    ? 'Move the adjustment into a group first'
+                    : activeLayer.adjustmentScope === 'group'
+                      ? 'Current scope'
+                      : undefined,
+                  label: 'Parent Group',
+                  onSelect: () => setAdjustmentScope(activeLayer.id, 'group'),
+                },
+                {
+                  checked: activeLayer.adjustmentScope === 'clipping-base',
+                  disabled: !activeLayerCanClip || activeLayer.adjustmentScope === 'clipping-base',
+                  disabledReason: !activeLayerCanClip
+                    ? 'Place the adjustment above a raster layer or group first'
+                    : activeLayer.adjustmentScope === 'clipping-base'
+                      ? 'Current scope'
+                      : undefined,
+                  label: 'Clipping Base',
+                  onSelect: () => setAdjustmentScope(activeLayer.id, 'clipping-base'),
+                },
+              ]
+            : [
+                {
+                  disabled: !activeLayer || (!activeLayer.clipToBelow && !activeLayerCanClip),
+                  disabledReason: !activeLayer
+                    ? 'Select a layer first'
+                    : !activeLayer.clipToBelow && !activeLayerCanClip
+                      ? 'Place the layer above a raster layer or group first'
+                      : undefined,
+                  label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
+                  onSelect: () => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow),
+                },
+              ],
         },
-        { label: 'Apply Layer Mask', disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
-        { label: 'Delete Layer Mask', disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
+        {
+          label: 'Transform',
+          children: [
+            {
+              label: 'Fit Layer to Canvas',
+              disabled: !canFitPixelLayer,
+              disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Canvas'),
+              onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id),
+            },
+            {
+              label: 'Fit Layer to Selection',
+              disabled: !canFitPixelLayerToSelection,
+              disabledReason: paletteDisabledReason('Layer', 'Fit Layer to Selection'),
+              onSelect: () => activeLayer && fitLayerToBounds(activeLayer.id, 'selection'),
+            },
+            {
+              label: 'Fill Layer to Canvas',
+              disabled: !canFitPixelLayer,
+              disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Canvas'),
+              onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id),
+            },
+            {
+              label: 'Fill Layer to Selection',
+              disabled: !canFitPixelLayerToSelection,
+              disabledReason: paletteDisabledReason('Layer', 'Fill Layer to Selection'),
+              onSelect: () => activeLayer && fillLayerToBounds(activeLayer.id, 'selection'),
+            },
+            {
+              label: 'Crop Layer to Canvas',
+              disabled: !canFitPixelLayer,
+              disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Canvas'),
+              onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id),
+            },
+            {
+              label: 'Crop Layer to Selection',
+              disabled: !canFitPixelLayerToSelection,
+              disabledReason: paletteDisabledReason('Layer', 'Crop Layer to Selection'),
+              onSelect: () => activeLayer && cropLayerToBounds(activeLayer.id, 'selection'),
+            },
+            { label: '-' },
+            {
+              label: 'Reset Layer Transform',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && resetLayerTransform(activeLayer.id),
+            },
+            {
+              label: 'Flip Layer Horizontal',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && flipLayer(activeLayer.id, 'horizontal'),
+            },
+            {
+              label: 'Flip Layer Vertical',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && flipLayer(activeLayer.id, 'vertical'),
+            },
+            {
+              label: 'Rotate Layer 90° CCW',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, -90),
+            },
+            {
+              label: 'Rotate Layer 90° CW',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && rotateLayerByDegrees(activeLayer.id, 90),
+            },
+          ],
+        },
+        {
+          label: 'Align & Snap',
+          children: [
+            {
+              label: 'Center Layer in Canvas',
+              disabled: !canAlignLayer,
+              disabledReason: layerAlignmentDisabledReason,
+              onSelect: () => activeLayer && centerLayer(activeLayer.id),
+            },
+            { label: 'Align to Canvas', children: layerCanvasAlignItems.map((item) => layerAlignItem(item, 'canvas')) },
+            { label: 'Snap to Canvas', children: layerAnchorItems.map((item) => layerAnchorItem(item, 'canvas')) },
+            { label: '-' },
+            {
+              label: 'Center Layer in Selection',
+              disabled: !canAlignLayerToSelection,
+              disabledReason: selectionLayerAlignmentDisabledReason,
+              onSelect: () => activeLayer && centerLayer(activeLayer.id, 'selection'),
+            },
+            { label: 'Align to Selection', children: layerSelectionAlignItems.map((item) => layerAlignItem(item, 'selection')) },
+            { label: 'Snap to Selection', children: layerAnchorItems.map((item) => layerAnchorItem(item, 'selection')) },
+          ],
+        },
+        {
+          label: 'Selection',
+          children: [
+            {
+              label: 'Layer Bounds to Selection',
+              disabled: !canLayerBoundsToSelection,
+              disabledReason: !hasDocument ? 'Open or create a document before selecting layer bounds' : 'Select a non-group layer before selecting its bounds',
+              onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id),
+            },
+            {
+              label: 'Add Layer Bounds to Selection',
+              disabled: !canLayerBoundsToSelection,
+              disabledReason: !hasDocument ? 'Open or create a document before adding layer bounds to a selection' : 'Select a non-group layer before adding its bounds to the selection',
+              onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'add'),
+            },
+            {
+              label: 'Subtract Layer Bounds from Selection',
+              disabled: !canCombineLayerBoundsWithSelection,
+              disabledReason: !hasDocument
+                ? 'Open or create a document before subtracting layer bounds from a selection'
+                : !hasSelection
+                  ? 'Make a selection before subtracting layer bounds from it'
+                  : 'Select a non-group layer before subtracting its bounds from the selection',
+              onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'subtract'),
+            },
+            {
+              label: 'Intersect Layer Bounds with Selection',
+              disabled: !canCombineLayerBoundsWithSelection,
+              disabledReason: !hasDocument
+                ? 'Open or create a document before intersecting layer bounds with a selection'
+                : !hasSelection
+                  ? 'Make a selection before intersecting layer bounds with it'
+                  : 'Select a non-group layer before intersecting its bounds with the selection',
+              onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'intersect'),
+            },
+          ],
+        },
+        {
+          label: 'Text',
+          children: [
+            { label: 'Center Text in Canvas', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id) },
+            { label: 'Center Text Horizontally', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'horizontal') },
+            { label: 'Center Text Vertically', disabled: !canCenterText, onSelect: () => activeLayer && centerTextLayer(activeLayer.id, 'vertical') },
+            { label: 'Fit Text to Canvas', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id) },
+            { label: 'Fit Text to Selection', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToBounds(activeLayer.id, 'selection') },
+            { label: 'Fit Text to Canvas Width', disabled: !canFitText, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id) },
+            { label: 'Fit Text to Selection Width', disabled: !canFitTextToSelection, onSelect: () => activeLayer && fitTextLayerToWidth(activeLayer.id, 'selection') },
+            { label: '-' },
+            { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id) },
+            { label: 'Add Text to Selection', disabled: !canTextToSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'add') },
+            { label: 'Subtract Text from Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'subtract') },
+            { label: 'Intersect Text with Selection', disabled: !canCombineTextWithSelection, onSelect: () => activeLayer && textLayerToSelection(activeLayer.id, 'intersect') },
+            { label: '-' },
+            { label: 'Rasterize Text Layer', disabled: !canRasterizeText, onSelect: () => activeLayer && rasterizeTextLayer(activeLayer.id) },
+          ],
+        },
+        {
+          label: 'Handoff',
+          children: [
+            { label: 'Copy Layer Stack Summary', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
+            {
+              label: 'Copy Layer Position CSS',
+              disabled: !hasActiveLayer,
+              disabledReason: 'Select a layer before copying layer CSS',
+              onSelect: () => copyActiveLayerHandoff('css'),
+            },
+            {
+              label: 'Copy Layer Position HTML',
+              disabled: !hasActiveLayer,
+              disabledReason: 'Select a layer before copying layer HTML',
+              onSelect: () => copyActiveLayerHandoff('html'),
+            },
+            {
+              label: 'Copy Layer Position HTML and CSS',
+              disabled: !hasActiveLayer,
+              disabledReason: 'Select a layer before copying layer HTML and CSS',
+              onSelect: () => copyActiveLayerHandoff('html-css'),
+            },
+            { label: '-' },
+            { label: 'Copy Text Content', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
+            { label: 'Copy Text CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('css') },
+            { label: 'Copy Text HTML', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html') },
+            { label: 'Copy Text HTML and CSS', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('html-css') },
+            { label: 'Copy Text SVG', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('svg') },
+          ],
+        },
+        {
+          label: 'Groups',
+          children: [
+            { label: 'Group Layer', shortcut: SHORTCUTS.groupLayer, disabled: !hasActiveLayer, onSelect: groupActiveLayer },
+            { label: 'Ungroup Layer', disabled: activeLayer?.type !== 'group', onSelect: () => activeLayer && ungroupLayer(activeLayer.id) },
+            {
+              label: collapseAllGroupsMeta.label,
+              disabled: collapseAllGroupsMeta.disabled,
+              disabledReason: collapseAllGroupsMeta.disabledReason,
+              onSelect: () => setAllGroupsCollapsed(true),
+            },
+            {
+              label: expandAllGroupsMeta.label,
+              disabled: expandAllGroupsMeta.disabled,
+              disabledReason: expandAllGroupsMeta.disabledReason,
+              onSelect: () => setAllGroupsCollapsed(false),
+            },
+            {
+              label: 'Set Group Pass-through',
+              disabled: !canSetGroupPassThrough,
+              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'pass-through'),
+            },
+            {
+              label: 'Set Group Normal',
+              disabled: !canSetGroupNormal,
+              onSelect: () => activeGroup && setLayerBlendMode(activeGroup.id, 'normal'),
+            },
+          ],
+        },
+        {
+          label: 'Labels',
+          children: layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
+        },
+        {
+          label: 'Masks',
+          children: [
+            maskItem('Add White Layer Mask', 'white'),
+            maskItem('Add Black Layer Mask', 'black'),
+            maskItem('Add Mask from Selection', 'selection'),
+            { label: '-' },
+            {
+              label: activeLayer?.maskEnabled === false ? 'Enable Layer Mask' : 'Disable Layer Mask',
+              disabled: !activeLayer?.hasMask,
+              onSelect: () => activeLayer && toggleLayerMaskEnabled(activeLayer.id),
+            },
+            { label: 'Apply Layer Mask', disabled: !canApplyMask, onSelect: openApplyLayerMaskDialog },
+            { label: 'Delete Layer Mask', disabled: !activeLayer?.hasMask, onSelect: openDeleteLayerMaskDialog },
+          ],
+        },
       ],
     },
     {
@@ -2368,26 +2697,37 @@ export function MenuBar() {
     {
       label: 'Window',
       items: [
-        panelItem('layers'),
-        panelItem('properties'),
-        panelItem('history'),
-        panelItem('color'),
-        panelItem('scopes'),
-        panelItem('navigator'),
-        { label: '-' },
-        ...panelIds.map(focusPanelItem),
+        {
+          label: 'Panels',
+          children: [
+            panelItem('layers'),
+            panelItem('properties'),
+            panelItem('history'),
+            panelItem('color'),
+            automationPanelItem(),
+            panelItem('scopes'),
+            panelItem('navigator'),
+          ],
+        },
+        {
+          label: 'Focus Panel',
+          children: [
+            ...panelIds.map(focusPanelItem),
+            focusAutomationPanelItem(),
+          ],
+        },
         { label: '-' },
         {
           label: 'Collapse All Panels',
           disabled: essentialsFocusDock || allPanelsCollapsed,
           disabledReason: essentialsFocusDock ? 'Essentials keeps one focused panel open' : undefined,
-          onSelect: () => setAllPanelsCollapsed(true),
+          onSelect: () => setAllProPanelsCollapsed(true),
         },
         {
           label: 'Expand All Panels',
           disabled: essentialsFocusDock || allPanelsExpanded,
           disabledReason: essentialsFocusDock ? 'Essentials shows one focused panel at a time' : undefined,
-          onSelect: () => setAllPanelsCollapsed(false),
+          onSelect: () => setAllProPanelsCollapsed(false),
         },
         { label: 'Copy Workspace Summary', onSelect: copyWorkspaceSummary },
         { label: '-' },
@@ -2405,7 +2745,7 @@ export function MenuBar() {
 
   const menusWithDisabledReasons = menus.map((menu) => ({
     label: menu.label,
-    items: menu.items.map((item) => {
+    items: mapDropdownItems(menu.items, (item) => {
       if (item.label === '-' || !item.disabled || !item.onSelect || item.disabledReason) {
         return item;
       }
@@ -2420,7 +2760,7 @@ export function MenuBar() {
   const paletteCommands: PaletteCommand[] = [];
 
   for (const menu of menusWithDisabledReasons) {
-    menu.items.forEach((item) => {
+    forEachDropdownLeaf(menu.items, (item) => {
       const onSelect = item.onSelect;
 
       if (item.label === '-' || !onSelect) {
@@ -2691,6 +3031,7 @@ export function MenuBar() {
           ))}
         </nav>
         <div className="ml-auto flex h-full shrink-0 items-center">
+          <HostedAccountButton />
           <Tooltip
             content={(
               <span className="block max-w-[230px]">
@@ -4089,13 +4430,14 @@ function ExportDialog({
   const [activeSizeIndex, setActiveSizeIndex] = useState(0);
   const [previewBackdrop, setPreviewBackdrop] = useState<ExportPreviewBackdrop>('transparent');
   const [preview, setPreview] = useState<ExportPreviewState>(INITIAL_EXPORT_PREVIEW_STATE);
-  const [presets, setPresets] = useState<ExportWorkspacePreset[]>(loadExportWorkspacePresets);
+  const [presets, setPresets] = useState<ScopedExportWorkspacePreset[]>(loadScopedExportWorkspacePresets);
   const [selectedPresetName, setSelectedPresetName] = useState(EXPORT_PRESET_NONE);
   const [presetName, setPresetName] = useState('');
   const [presetStatus, setPresetStatus] = useState('');
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportScope, setExportScope] = useState<ExportScope>('document');
+  const [scopeFallbackNotice, setScopeFallbackNotice] = useState<string | null>(null);
   const wasOpenRef = useRef(false);
   const previewRequestRef = useRef(0);
   const snapshotCacheRef = useRef<{ key: string; snapshot: CompositeSnapshot } | null>(null);
@@ -4156,14 +4498,13 @@ function ExportDialog({
     wasOpenRef.current = open;
 
     if (opening) {
-      setSizeTargets([{ scale: 1, suffix: '' }]);
-      setActiveSizeIndex(0);
-      setPreviewBackdrop('transparent');
-      setSelectedPresetName(EXPORT_PRESET_NONE);
-      setPresetName('');
+      const resolution = availableExportScope(exportScope, hasSelection, activeLayerExportable);
       setPresetStatus('');
       setExportError(null);
-      setExportScope('document');
+      setScopeFallbackNotice(resolution.notice);
+      if (resolution.scope !== exportScope) {
+        setExportScope(resolution.scope);
+      }
     }
 
     if (!open) {
@@ -4173,6 +4514,18 @@ function ExportDialog({
       setExporting(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+
+    const resolution = availableExportScope(exportScope, hasSelection, activeLayerExportable);
+    if (resolution.scope !== exportScope) {
+      setScopeFallbackNotice(resolution.notice);
+      setExportScope(resolution.scope);
+    }
+  }, [activeLayerExportable, exportScope, hasSelection, open]);
 
   useEffect(() => {
     if (!open) {
@@ -4309,13 +4662,14 @@ function ExportDialog({
   ]);
 
   const changeExportScope = (scope: ExportScope) => {
-    if (scope === exportScope) {
+    const resolution = availableExportScope(scope, hasSelection, activeLayerExportable);
+    setScopeFallbackNotice(resolution.notice);
+
+    if (resolution.scope === exportScope) {
       return;
     }
 
-    setExportScope(scope);
-    setSizeTargets([{ scale: 1, suffix: '' }]);
-    setActiveSizeIndex(0);
+    setExportScope(resolution.scope);
     setExportError(null);
     setPreview((current) => ({
       ...current,
@@ -4366,8 +4720,13 @@ function ExportDialog({
     setPreviewBackdrop(preset.previewBackdrop);
     setSizeTargets(preset.sizes.map((target) => ({ ...target })));
     setActiveSizeIndex(0);
+    const scopeResolution = availableExportScope(preset.scope, hasSelection, activeLayerExportable);
+    setExportScope(scopeResolution.scope);
+    setScopeFallbackNotice(scopeResolution.notice);
     setPresetName(preset.name);
-    setPresetStatus('Applied ' + preset.name + '.');
+    setPresetStatus(
+      'Applied ' + preset.name + '.' + (scopeResolution.notice ? ' Export scope fell back to Document.' : ''),
+    );
   };
   const savePreset = () => {
     if (queueError) {
@@ -4375,7 +4734,7 @@ function ExportDialog({
       return;
     }
 
-    const preset = createExportWorkspacePreset(presetName, {
+    const basePreset = createExportWorkspacePreset(presetName, {
       background: backgroundForFormat,
       format: exportFormat,
       previewBackdrop,
@@ -4383,12 +4742,13 @@ function ExportDialog({
       sizes: sizeTargets,
     });
 
-    if (!preset) {
+    if (!basePreset) {
       setPresetStatus('Enter a preset name before saving.');
       return;
     }
 
-    const next = upsertExportWorkspacePreset(presets, preset);
+    const preset: ScopedExportWorkspacePreset = { ...basePreset, scope: exportScope };
+    const next = upsertExportWorkspacePreset(presets, preset) as ScopedExportWorkspacePreset[];
     setPresets(next);
     const persisted = persistExportWorkspacePresets(next);
     setSelectedPresetName(preset.name);
@@ -4402,7 +4762,7 @@ function ExportDialog({
       return;
     }
 
-    const next = removeExportWorkspacePreset(presets, selectedPresetName);
+    const next = removeExportWorkspacePreset(presets, selectedPresetName) as ScopedExportWorkspacePreset[];
     setPresets(next);
     const persisted = persistExportWorkspacePresets(next);
     setPresetStatus(persisted
@@ -4562,7 +4922,7 @@ function ExportDialog({
                   <div className="grid grid-cols-[minmax(0,1fr)_28px] gap-1">
                     <Select
                       disabled={presets.length === 0}
-                      disabledTooltip="Save a named export preset to reuse format, quality, backdrop, and size queue settings."
+                      disabledTooltip="Save a named export preset to reuse scope, format, quality, backdrop, and size queue settings."
                       label="Saved export preset"
                       onChange={applyPreset}
                       options={presetOptions}
@@ -4774,6 +5134,15 @@ function ExportDialog({
 
                 <section className="space-y-2 rounded border border-border bg-input p-3">
                   <div className="text-[10px] font-semibold uppercase tracking-normal text-muted">Export scope</div>
+                  {scopeFallbackNotice ? (
+                    <div
+                      className="flex items-start gap-1.5 rounded border border-accent-muted bg-accent-muted/30 px-2 py-1.5 text-[10px] leading-4 text-secondary"
+                      role="status"
+                    >
+                      <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent-hover" />
+                      <span>{scopeFallbackNotice}</span>
+                    </div>
+                  ) : null}
                   <ToggleGroup
                     items={[
                       { value: 'document', label: 'Document', tooltip: 'Export the current visible document composite' },

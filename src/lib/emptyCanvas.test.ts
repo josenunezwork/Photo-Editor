@@ -6,12 +6,12 @@ import type { DocumentSizePreset } from './documentPresets';
 const hdPreset: DocumentSizePreset = { label: 'HD', width: 1920, height: 1080 };
 
 describe('emptyCanvasActionMeta', () => {
-  it('describes the default new-canvas card with setup details', () => {
+  it('routes the primary new-canvas card through full document setup', () => {
     expect(emptyCanvasActionMeta('new')).toEqual({
-      ariaLabel: 'Create a new canvas, 1600 x 1000 px · 72 DPI · Transparent background',
+      ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
       label: 'New Canvas',
-      subtitle: '1600 x 1000 transparent',
-      tooltip: 'Create a blank canvas - 1600 x 1000 px · 72 DPI · Transparent background',
+      subtitle: 'Choose size, DPI, and fill',
+      tooltip: 'Open New Document setup',
     });
   });
 
@@ -59,8 +59,10 @@ describe('emptyCanvasSampleTourItems', () => {
     ]);
     expect(items.map((item) => item.targetPanel)).toEqual(['properties', 'layers', 'properties']);
     expect(items[0]?.body).toBe('Text layer selected, styled, and ready to edit.');
+    expect(items[0]?.tooltip).toContain('Inspector focused');
     expect(items[1]?.tooltip).toContain('focus Layers');
     expect(items[2]?.ariaLabel).toBe('Sample tour: export and text handoff workflow ready');
+    expect(items[2]?.tooltip).toContain('focus Inspector');
   });
 
   it('returns copies so callers cannot mutate shared tour metadata', () => {

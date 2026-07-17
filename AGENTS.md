@@ -2,7 +2,9 @@
 
 A browser-based, Photoshop-class photo editor whose **image-processing core faithfully
 ports GIMP / GEGL algorithms** (blend modes, tone/color ops, spatial filters, selections,
-color management). 100% client-side. No backend. Works offline.
+color management). The image engine is 100% client-side and works offline. An
+optional hosted control plane may provide authentication, global admission, and
+billing, but it must never receive editor pixels or project files.
 
 > This file is the **contract** for all implementation work. Read it fully before editing.
 > A companion file `GIMP_ALGORITHMS.md` (when present) is the authoritative math reference —
@@ -24,6 +26,9 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 - **No WASM build step** for now (no toolchain). CPU ops that aren't GPU-friendly (flood fill,
   histogram) are TypeScript, written to be hot-path efficient (typed arrays, no per-pixel allocs).
 - Package manager: **npm**. Requires Node 20+ (see `engines`); the dev environment runs Node 26.
+- **Optional hosted control plane:** Supabase Auth + PostgreSQL + Edge Functions,
+  Stripe Checkout/Billing/Portal, and Cloudflare Pages. Hosted mode is build-time
+  opt-in; local/default builds retain the offline PWA.
 
 ## Color & pipeline philosophy (match GEGL/GIMP)
 - Composite and filter in **linear-light RGB**; convert sRGB→linear on input, linear→sRGB for
@@ -123,8 +128,22 @@ npm run dev          # app boots at the printed localhost URL
 ```
 Lint/typecheck must be clean. Manual smoke test per milestone acceptance criteria in PLAN.md.
 
+Hosted-control-plane changes additionally require:
+```
+npm run hosted:check
+npm run hosted:functions:verify
+supabase test db      # from a running local Supabase stack
+```
+
 ## Guardrails (do NOT)
-- Do NOT introduce a backend/server, Electron, or native deps.
+- Do NOT introduce a general application backend, Electron, or native deps. The
+  narrowly scoped Supabase control plane is allowed only for identity,
+  admission leases, billing, audit, and runtime configuration.
+- Do NOT upload image pixels, documents, exports, undo history, or recovery data
+  to the hosted control plane.
+- Do NOT expose Supabase secret/service-role keys or Stripe secrets through
+  `VITE_*`, browser code, logs, or committed files. Billing state is webhook
+  authoritative; browser redirects never grant entitlement.
 - Do NOT swap the stack (React/Vite/TS/Tailwind/Radix/Zustand/WebGL2) without updating this file.
 - Do NOT use canvas2d for layer compositing or filters.
 - Do NOT bake adjustments destructively into pixels (keep them as nodes) unless an op is

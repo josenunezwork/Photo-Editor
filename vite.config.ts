@@ -1,9 +1,57 @@
 import react from '@vitejs/plugin-react';
+import { rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
 declare const process: { env: Record<string, string | undefined> };
+
+const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
+const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
+ * This production artifact replaces any historical offline worker. It owns no
+ * fetches: activation clears GIMPshop caches, unregisters, and reloads clients
+ * onto the network-only hosted admission boundary.
+ */
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith('gimpshop-')).map((key) => caches.delete(key)));
+    await self.registration.unregister();
+    await self.clients.claim();
+    const clients = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
+    await Promise.all(clients.map((client) => client.navigate(client.url)));
+  })());
+});
+`;
+
+function hostedArtifactBoundary() {
+  return {
+    name: 'gimpshop-hosted-artifact-boundary',
+    transformIndexHtml(html: string) {
+      if (!hostedBuild) return html;
+      return html
+        .replace(/\s*<link\s+rel=["']manifest["'][^>]*>/gi, '')
+        .replace(/\s*<meta\s+name=["']apple-mobile-web-app-(?:capable|title|status-bar-style)["'][^>]*>/gi, '')
+        .replace(
+          '</head>',
+          '    <meta http-equiv="Cache-Control" content="no-store">\n'
+            + '    <meta name="gimpshop-hosted-build" content="true">\n'
+            + '  </head>',
+        );
+    },
+    closeBundle() {
+      if (!hostedBuild) return;
+      const dist = resolve(import.meta.dirname, 'dist');
+      rmSync(resolve(dist, 'manifest.webmanifest'), { force: true });
+      writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
+    },
+  };
+}
 
 // Relative base so the same build runs from any static host: a GitHub Pages
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
@@ -41,7 +89,7 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react()],
+  plugins: [react(), hostedArtifactBoundary()],
   resolve: {
     alias: {
       '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),

@@ -11,6 +11,24 @@ GIMPshop Web is a single-page, offline-capable image editor. The app is designed
 - Color operations must respect the linear/perceptual distinctions documented in [../GIMP_ALGORITHMS.md](../GIMP_ALGORITHMS.md).
 - UI behavior should feel like a professional desktop editor while staying accessible through React, Tailwind, and Radix primitives.
 
+## Runtime Surfaces
+
+[![Pro workspace showing the WebGL canvas, layer stack, and selected-layer inspector](./screenshots/pro-workspace.jpg)](./screenshots/pro-workspace.jpg)
+
+<sub>One runtime frame: WebGL canvas, model-backed stack, history, and Inspector · click for full resolution</sub>
+
+The Pro workspace makes the major runtime boundaries visible in one frame: the WebGL canvas owns presentation in
+the center, the model-backed layer stack and history occupy the upper dock, and selected-layer controls feed
+non-destructive state into the Inspector. Essentials uses the same model, commands, and renderer with a focused
+single-panel dock, as shown in the [User Guide](./USER_GUIDE.md#workspace-tour).
+
+[![Export for Web dialog showing a compositor-backed active-layer preview](./screenshots/export-for-web.jpg)](./screenshots/export-for-web.jpg)
+
+<sub>Readback boundary: active-layer compositor preview, measured encoding, and size queue · click for full resolution</sub>
+
+Export is intentionally a separate readback path. The dialog previews compositor output for the requested scope,
+measures the encoded result, and derives queued dimensions without mutating document geometry or history.
+
 ## Main Data Types
 
 The document model lives under src/model/.
@@ -25,6 +43,21 @@ The document model lives under src/model/.
 - HistogramData: histogram readback data used by panels and auto-enhance actions.
 
 The model intentionally stores metadata and command state, not raw WebGL handles. GPU resources are owned by the engine/canvas layer and addressed by layer ids.
+
+## Optional Hosted Control Plane
+
+The normal build remains an offline-capable single-page editor. A production
+build can opt into `HostedAccessGate`, which blocks the editor until Supabase
+Auth and the atomic lease service grant access. The hosted database contains
+only account, subscription, short-lived lease, rate-limit, configuration, and
+audit metadata; document pixels and project files never cross that boundary.
+
+The authoritative schema, RLS policy, 10-seat algorithm, Stripe webhook flow,
+and failure model live in [DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
+Deployment and vendor configuration live in
+[HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). Do not add hosted document
+storage through this seam without a separate encryption, retention, privacy,
+and threat-model design.
 
 ### Raster source pixels and display geometry
 
@@ -240,7 +273,7 @@ Adding an operation usually means:
 2. Add an OP_DEFINITIONS entry with typed params and safe defaults.
 3. Wire the shader/pass implementation in the op executor.
 4. Make sure alpha, color space, selection clipping, and FBO release behavior match existing patterns.
-5. Verify that Properties, Filter/Image menus, presets, serialization, and project load paths continue to work.
+5. Verify that Inspector, Filter/Image menus, presets, serialization, and project load paths continue to work.
 
 ## File IO
 
@@ -336,9 +369,9 @@ Startup resolution is conservative:
 - Malformed, unreadable, unenumerable, or unwritable storage falls back to Pro.
 
 Disclosure is implemented at the UI edges. Toolbar keeps a focused direct-tool set plus a More-tools menu
-in Essentials. PanelDock renders a Radix tab-based Focus Dock for Layers, Adjust/Properties, History, and
+in Essentials. PanelDock renders a Radix tab-based Focus Dock for Layers, Inspector, History, and
 Color, force-mounting the four panel bodies so local search/draft state survives tab changes while CSS hides
-inactive content. Expensive visibility-dependent work remains gated: the hidden Adjust panel retains its local
+inactive content. Expensive visibility-dependent work remains gated: the hidden Inspector panel retains its local
 drafts but does not schedule GPU histogram readback until selected. Each active body owns the remaining height
 through an independent ScrollArea. Pro uses a persisted, resizable split dock: Layers remains the structural anchor
 while an adaptive Inspector disclosure groups position, provenance, histogram, looks, typography/handoff, effects,
@@ -385,10 +418,10 @@ disabled candidates, deduplicates ids, and returns at most three suggestions wit
 
 The policy branches by useful editing state: an editable raster receives non-destructive enhancement/look/type ideas;
 an editable raster selection receives removal, masking, and crop actions; a locked layer receives unlock/copy/new-layer
-escape routes; text receives layout and handoff actions; and an adjustment layer points to its live Adjust controls.
+escape routes; text begins with the direct editing path before layout and handoff actions; and an adjustment layer points to its live Inspector controls.
 Without a document, a separate starter branch returns Open, New, and Try Sample so Essentials never falls through to
 the dense zero-query command list. Dirty documents reserve the third preferred slot for Save Project. Enabled document-level actions such as Add Text,
-Export As, Quick Export PNG, and Fit on Screen fill gaps when stronger contextual candidates are unavailable.
+Export for Web, Quick Export PNG, and Fit on Screen fill gaps when stronger contextual candidates are unavailable.
 
 `MenuBar.tsx` already owns the authoritative command array and the required store context, so it normalizes editable
 text to the resolver's `text` kind and computes suggestions only for Essentials. `CommandPalette.tsx` renders those
@@ -505,9 +538,11 @@ npm run automation:check
 npm run test:e2e
 ~~~
 
-The PT70 baseline is **2,067 passing Vitest tests across 160 files** plus **five Chromium Playwright
-canaries**. CI runs that suite with coverage, strict typecheck, automation-contract validation, feature stats,
-the production build, and browser diagnostics on every push and pull request.
+The historical PT70 handoff baseline was **2,067 passing Vitest tests across 160 files** plus **five Chromium
+Playwright canaries**. The current head has **2,113 Vitest tests across 170 files**, **15 Playwright checks**
+across desktop, narrow, and hosted profiles, **21 Edge Function tests**, and **98 pgTAP assertions**. CI runs
+the current suites with coverage, strict typecheck, automation-contract validation, the 20-client capacity race,
+feature stats, the default offline production build, and browser diagnostics on every push and pull request.
 
 For rendering, filter, import/export, or UI work, also run npm run dev and smoke-test in the browser:
 

@@ -11,6 +11,7 @@ import type { TextContent } from '@/model/Layer';
 import type { SelectCriterion } from '@/tools/select/fuzzy';
 import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops, type GradientBlendSpace, type GradientColorMode, type GradientShape, type GradientStop } from '@/tools/paint/gradient';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
+import { ariaKeyShortcut } from '@/lib/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
 import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/textStylePresets';
 import { toolTooltipMeta } from '@/lib/toolHints';
@@ -124,6 +125,38 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
   });
+
+  if (!hasDocument) {
+    return (
+      <section
+        aria-disabled="true"
+        aria-label="Tool options unavailable without a document"
+        className="flex h-optionsbar min-w-0 items-center gap-3 overflow-hidden border-b border-strong bg-panel-raised px-3"
+        data-document-state="empty"
+      >
+        <div
+          aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
+          aria-label={activeToolMeta.ariaLabel}
+          className="flex min-w-0 shrink items-center gap-2 opacity-60"
+        >
+          <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-muted" />
+          <span className="truncate text-[12px] font-medium text-secondary">{activeToolMeta.label}</span>
+          <span className="hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted min-[440px]:inline">
+            Options
+          </span>
+          <kbd className="numeric hidden rounded border border-border bg-input px-1.5 py-0.5 text-[10px] font-normal text-muted min-[520px]:inline">
+            {activeToolMeta.shortcut}
+          </kbd>
+        </div>
+        <Separator orientation="vertical" />
+        <div className="flex min-w-0 items-center gap-2 text-[11px] text-muted" role="status">
+          <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-muted" />
+          <span className="truncate">Open, paste, or create a document to use tool options.</span>
+        </div>
+      </section>
+    );
+  }
+
   const updateActiveLayerOffset = (axis: 'x' | 'y', value: number) => {
     if (!activeLayer || !Number.isFinite(value)) {
       return;
@@ -197,7 +230,10 @@ export function ToolOptionsBar() {
   const activeTextToolStyleId = textToolStylePresets.find((preset) => textStylePatchMatchesToolOptions(preset.patch, options, foregroundColor))?.id ?? 'manual';
 
   return (
-    <section className="flex h-optionsbar min-w-0 items-center gap-3 overflow-x-auto border-b border-strong bg-panel-raised px-3">
+    <section
+      className="flex h-optionsbar min-w-0 items-center gap-3 overflow-x-auto border-b border-strong bg-panel-raised px-3"
+      data-document-state="ready"
+    >
       <Tooltip
         content={(
           <span className="block max-w-[240px]">
@@ -210,7 +246,11 @@ export function ToolOptionsBar() {
         )}
         side="bottom"
       >
-        <div aria-label={activeToolMeta.ariaLabel} className="flex min-w-[178px] items-center gap-2">
+        <div
+          aria-keyshortcuts={ariaKeyShortcut(activeToolMeta.shortcut)}
+          aria-label={activeToolMeta.ariaLabel}
+          className="flex min-w-[178px] items-center gap-2"
+        >
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-accent" />
           <span className="text-[12px] font-medium text-primary">{activeToolMeta.label}</span>
           <span className="rounded border border-border bg-input px-1.5 py-0.5 text-[10px] uppercase tracking-normal text-muted">

@@ -103,89 +103,122 @@ export function StatusBar() {
     hasSelection,
   });
 
+  if (!document) {
+    return (
+      <footer
+        aria-label="Editor status"
+        className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        data-document-state="empty"
+        data-experience-mode={experienceMode}
+      >
+        <span className="shrink-0 font-medium text-secondary">No document</span>
+        <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border" />
+        <span className="min-w-0 flex-1 truncate text-muted">
+          Open, paste, or create a document to start editing.
+        </span>
+        <span className="hidden shrink-0 items-center gap-1 min-[560px]:flex">
+          Tool: <StatusValue className="text-secondary" meta={toolMeta} />
+        </span>
+      </footer>
+    );
+  }
+
   if (experienceMode === 'essentials') {
     return (
       <footer
-        className="numeric flex h-statusbar items-center gap-3 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        aria-label="Editor status"
+        className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+        data-document-state="ready"
         data-experience-mode="essentials"
       >
-        <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
+        <div className="flex shrink-0 items-center gap-2 border-r border-border pr-2">
           <StatusValue className="text-secondary" meta={zoomMeta} />
-          {effectComparisonMeta ? <StatusValue className="shrink-0 text-accent-hover" meta={effectComparisonMeta} /> : null}
+          {effectComparisonMeta ? (
+            <StatusValue className="hidden shrink-0 text-accent-hover min-[820px]:inline" meta={effectComparisonMeta} />
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-secondary">
+            {document.name + (dirty ? '*' : '')}
+          </span>
+          <span className="shrink-0">
+            <StatusValue className="text-muted" meta={saveStatusMeta} />
+          </span>
+        </div>
+        <span className="hidden shrink-0 min-[540px]:inline">
+          Tool: <StatusValue className="text-secondary" meta={toolMeta} />
+        </span>
+        <div className="hidden min-w-0 max-w-[360px] flex-1 items-center gap-2 border-l border-border pl-2 min-[760px]:flex">
           <span className="shrink-0 text-[10px] font-medium uppercase tracking-normal text-accent-hover">Hint</span>
           <StatusValue className="truncate text-secondary" meta={hintMeta} />
         </div>
-        <div className="ml-auto flex min-w-0 shrink items-center gap-3 border-l border-border pl-3">
-          <span className="max-w-[180px] truncate text-secondary">
-            {document ? document.name + (dirty ? '*' : '') : 'No document'}
+        {hasSelection ? (
+          <span className="hidden max-w-[180px] min-w-0 items-center gap-1 min-[1120px]:flex">
+            <span>Selection:</span>
+            <StatusValue meta={selectionMeta} />
           </span>
-          {document ? <StatusValue className="text-muted" meta={saveStatusMeta} /> : null}
-          <span className="shrink-0">Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
-          {hasSelection ? (
-            <span className="flex max-w-[180px] min-w-0 items-center gap-1">
-              <span>Selection:</span>
-              <StatusValue meta={selectionMeta} />
-            </span>
-          ) : null}
-        </div>
+        ) : null}
       </footer>
     );
   }
 
   return (
-    <footer className="numeric flex h-statusbar items-center gap-4 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted" data-experience-mode="pro">
-      <div className="flex shrink-0 items-center gap-2 border-r border-border pr-3">
+    <footer
+      aria-label="Editor status"
+      className="numeric flex h-statusbar min-w-0 items-center gap-2 overflow-hidden border-t border-strong bg-app px-3 text-[11px] text-muted"
+      data-document-state="ready"
+      data-experience-mode="pro"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-r border-border pr-2">
         <StatusValue className="text-secondary" meta={zoomMeta} />
-        <StatusValue className="text-muted" meta={colorPipelineMeta} />
-        {effectComparisonMeta ? <StatusValue className="shrink-0 text-accent-hover" meta={effectComparisonMeta} /> : null}
+        <span className="hidden lg:inline"><StatusValue className="text-muted" meta={colorPipelineMeta} /></span>
+        {effectComparisonMeta ? (
+          <StatusValue className="hidden shrink-0 text-accent-hover min-[700px]:inline" meta={effectComparisonMeta} />
+        ) : null}
       </div>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="truncate text-secondary">{document ? document.name + (dirty ? '*' : '') : 'No document'}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate text-secondary">{document.name + (dirty ? '*' : '')}</span>
         <span className="shrink-0">State: <StatusValue className="text-secondary" meta={saveStatusMeta} /></span>
-        <span className="shrink-0">{document ? document.width.toString() + ' x ' + document.height.toString() + ' px' : '-'}</span>
-        <span className="shrink-0">{document ? document.dpi.toString() + ' dpi' : '-'}</span>
-        <span className="max-w-[280px] shrink truncate"><StatusValue meta={documentStructureMeta} /></span>
-        <span className="shrink-0">Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
+        <span className="hidden shrink-0 xl:inline">{document.width.toString() + ' x ' + document.height.toString() + ' px'}</span>
+        <span className="hidden shrink-0 xl:inline">{document.dpi.toString() + ' dpi'}</span>
+        <span className="hidden max-w-[280px] shrink truncate 2xl:inline"><StatusValue meta={documentStructureMeta} /></span>
+        <span className="hidden shrink-0 2xl:inline">Mem <StatusValue className="text-secondary" meta={memoryMeta} /></span>
       </div>
-      <div className="ml-auto flex min-w-0 items-center gap-4 overflow-hidden">
-        <span className="flex max-w-[220px] min-w-0 shrink items-center gap-1">
-          <span>Layer:</span>
-          <StatusValue meta={layerMeta} />
-        </span>
-        {activeLayer ? (
-          <span className="shrink-0">Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
-        ) : null}
-        {layerGeometryMeta ? (
-          <span className="flex max-w-[250px] min-w-0 shrink items-center gap-1">
-            <span>Geom:</span>
-            <StatusValue meta={layerGeometryMeta} />
-          </span>
-        ) : null}
-        {activeTool === 'picker' ? (
-          <span className="flex max-w-[320px] min-w-0 shrink items-center gap-1">
-            <span>{lastPickedColor ? 'Last pick:' : 'Pick:'}</span>
-            <PickerStatusValue meta={pickerMeta} />
-          </span>
-        ) : null}
-        {paintStatusText ? (
-          <span className="flex max-w-[360px] min-w-0 shrink items-center gap-1">
-            <span>{paintStatusLabel ?? 'Brush'}:</span>
-            <span className="truncate text-secondary">{paintStatusText}</span>
-          </span>
-        ) : null}
-        <span className="shrink-0">Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
-        <span className="flex max-w-[420px] min-w-[160px] shrink items-center gap-1">
-          <span>Hint:</span>
-          <StatusValue meta={hintMeta} />
-        </span>
-        <span className="shrink-0">{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>
-        <span className="flex max-w-[220px] min-w-0 shrink items-center gap-1">
-          <span>Selection:</span>
-          <StatusValue meta={selectionMeta} />
-        </span>
+      <div className="hidden min-w-0 max-w-[220px] shrink items-center gap-1 md:flex">
+        <span>Layer:</span>
+        <StatusValue meta={layerMeta} />
       </div>
+      {activeLayer ? (
+        <span className="hidden shrink-0 xl:inline">Target: <StatusValue className="text-secondary" meta={targetMeta} /></span>
+      ) : null}
+      {layerGeometryMeta ? (
+        <span className="hidden max-w-[250px] min-w-0 shrink items-center gap-1 2xl:flex">
+          <span>Geom:</span>
+          <StatusValue meta={layerGeometryMeta} />
+        </span>
+      ) : null}
+      {activeTool === 'picker' ? (
+        <span className="hidden max-w-[320px] min-w-0 shrink items-center gap-1 2xl:flex">
+          <span>{lastPickedColor ? 'Last pick:' : 'Pick:'}</span>
+          <PickerStatusValue meta={pickerMeta} />
+        </span>
+      ) : null}
+      {paintStatusText ? (
+        <span className="hidden max-w-[360px] min-w-0 shrink items-center gap-1 2xl:flex">
+          <span>{paintStatusLabel ?? 'Brush'}:</span>
+          <span className="truncate text-secondary">{paintStatusText}</span>
+        </span>
+      ) : null}
+      <span className="hidden shrink-0 min-[540px]:inline">Tool: <StatusValue className="text-secondary" meta={toolMeta} /></span>
+      <span className="hidden max-w-[360px] min-w-[140px] flex-1 items-center gap-1 lg:flex">
+        <span>Hint:</span>
+        <StatusValue meta={hintMeta} />
+      </span>
+      <span className="hidden shrink-0 2xl:inline">{cursor ? 'x ' + cursor.x.toString() + ', y ' + cursor.y.toString() : 'x -, y -'}</span>
+      <span className="hidden max-w-[220px] min-w-0 shrink items-center gap-1 xl:flex">
+        <span>Selection:</span>
+        <StatusValue meta={selectionMeta} />
+      </span>
     </footer>
   );
 }

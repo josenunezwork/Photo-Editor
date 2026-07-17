@@ -21,8 +21,21 @@ const PANEL_DOCK_WIDTH_KEY = 'gimpshop:panelDockWidth';
 const PANEL_DOCK_LAYOUT_KEY = 'gimpshop:panelDockLayout';
 const PRO_PANEL_DOCK_SPLIT_KEY = 'gimpshop:proPanelDockSplit';
 const INSPECTOR_DISCLOSURE_KEY = 'gimpshop:inspectorDisclosure';
+const AUTOMATION_PANEL_COLLAPSED_KEY = 'gimpshop:automationPanelCollapsed';
 
 export const PANEL_DOCK_AUXILIARY_RESET_EVENT = 'gimpshop:panel-dock-auxiliary-reset';
+export const AUTOMATION_PANEL_COMMAND_EVENT = 'gimpshop:automation-panel-command';
+export const AUTOMATION_PANEL_VISIBILITY_EVENT = 'gimpshop:automation-panel-visibility';
+
+export type AutomationPanelCommand = 'focus' | 'hide' | 'show' | 'toggle';
+
+export interface AutomationPanelCommandEventDetail {
+  command: AutomationPanelCommand;
+}
+
+export interface AutomationPanelVisibilityEventDetail {
+  collapsed: boolean;
+}
 
 export const INSPECTOR_DISCLOSURE_IDS = [
   'looks',
@@ -73,7 +86,7 @@ const ESSENTIAL_PANEL_DOCK_PANEL_LABELS: Record<EssentialPanelDockPanelId, strin
   color: 'Color',
   history: 'History',
   layers: 'Layers',
-  properties: 'Adjust',
+  properties: 'Inspector',
 };
 
 export function essentialPanelDockPanelLabel(panel: EssentialPanelDockPanelId): string {
@@ -103,6 +116,56 @@ export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
   },
   showPanels: true,
 };
+
+export function loadAutomationPanelCollapsed(): boolean {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(AUTOMATION_PANEL_COLLAPSED_KEY) : null;
+    return raw === null ? true : raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function persistAutomationPanelCollapsed(collapsed: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AUTOMATION_PANEL_COLLAPSED_KEY, collapsed.toString());
+    }
+  } catch {
+    // ignore storage quota / availability errors
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<AutomationPanelVisibilityEventDetail>(
+      AUTOMATION_PANEL_VISIBILITY_EVENT,
+      { detail: { collapsed } },
+    ));
+  }
+}
+
+export function dispatchAutomationPanelCommand(command: AutomationPanelCommand): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<AutomationPanelCommandEventDetail>(
+      AUTOMATION_PANEL_COMMAND_EVENT,
+      { detail: { command } },
+    ));
+  }
+}
+
+export function isAutomationPanelCommandEventDetail(value: unknown): value is AutomationPanelCommandEventDetail {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const command = (value as { command?: unknown }).command;
+  return command === 'focus' || command === 'hide' || command === 'show' || command === 'toggle';
+}
+
+export function isAutomationPanelVisibilityEventDetail(value: unknown): value is AutomationPanelVisibilityEventDetail {
+  return Boolean(value)
+    && typeof value === 'object'
+    && typeof (value as { collapsed?: unknown }).collapsed === 'boolean';
+}
 
 export function clampPanelDockWidth(width: number): number {
   if (!Number.isFinite(width)) {
@@ -201,6 +264,7 @@ export function resetPanelDockAuxiliaryPrefs(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(PRO_PANEL_DOCK_SPLIT_KEY);
       localStorage.removeItem(INSPECTOR_DISCLOSURE_KEY);
+      localStorage.removeItem(AUTOMATION_PANEL_COLLAPSED_KEY);
     }
   } catch {
     // ignore storage quota / availability errors
@@ -300,11 +364,12 @@ export function persistPanelDockLayoutPrefs(prefs: PanelDockLayoutPrefs): void {
 
 export function panelDockRestoreTooltip(mode: ExperienceMode = 'pro'): string {
   return mode === 'essentials'
-    ? 'Show the Essentials Focus Dock: Layers, Adjust, History, and Color'
-    : 'Show Layers, Properties, History, Color, Scopes, and Navigator panels';
+    ? 'Show the Essentials Focus Dock: Layers, Inspector, History, and Color'
+    : 'Show Layers, Inspector, History, Color, Automation, Scopes, and Navigator panels';
 }
 
 export interface PanelDockBadgeInput {
+  activeLayerKind: 'adjustment' | 'group' | 'raster' | 'text' | null;
   activeLayerName: string | null;
   effectCount: number;
   hasDocument: boolean;
@@ -356,25 +421,32 @@ export function panelDockBadgeMeta(panel: PanelDockPanelId, input: PanelDockBadg
   }
 
   if (panel === 'properties') {
-    if (!input.activeLayerName) {
+    if (!input.activeLayerName || !input.activeLayerKind) {
       return {
         ariaLabel: 'No active layer',
-        label: '0 fx',
+        label: '—',
         tone: 'muted',
         tooltip: 'No active layer selected',
       };
     }
 
+    const targetLabel = input.activeLayerKind === 'text'
+      ? 'Text'
+      : input.activeLayerKind === 'adjustment'
+        ? 'Adjustment'
+        : input.activeLayerKind === 'group'
+          ? 'Group'
+          : 'Raster';
+    const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
     const label = countLabel(input.effectCount, 'live effect');
     const styleLabel = countLabel(input.styleCount, 'layer style');
-    const total = input.effectCount + input.styleCount;
     const detail = input.styleCount > 0 ? label + ' and ' + styleLabel : label;
 
     return {
-      ariaLabel: detail + ' on ' + input.activeLayerName,
-      label: total.toString() + ' fx',
-      tone: total > 0 ? 'active' : 'muted',
-      tooltip: detail + ' on ' + input.activeLayerName,
+      ariaLabel: targetDescription + ', ' + detail,
+      label: targetLabel,
+      tone: 'active',
+      tooltip: targetDescription + '; ' + detail,
     };
   }
 

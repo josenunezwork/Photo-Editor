@@ -6,33 +6,55 @@ import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
 
+export type ShortcutPlatform = 'mac' | 'other';
+
+function currentPlatformLabel(): string {
+  if (typeof navigator === 'undefined') {
+    // Keep non-browser consumers (tests, scripts, generated artifacts) deterministic.
+    return 'MacIntel';
+  }
+
+  return navigator.platform || navigator.userAgent;
+}
+
+export function shortcutPlatform(platform = currentPlatformLabel()): ShortcutPlatform {
+  return /mac|iphone|ipad|ipod/i.test(platform) ? 'mac' : 'other';
+}
+
+export function shortcutDisplayLabel(shortcut: string, platform = currentPlatformLabel()): string {
+  const primaryModifier = shortcutPlatform(platform) === 'mac' ? 'Cmd' : 'Ctrl';
+  return shortcut.replace(/\bCmd\b/g, primaryModifier);
+}
+
+const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
+
 export const SHORTCUTS = {
-  commandPalette: 'Cmd+K',
+  commandPalette: displayShortcut('Cmd+K'),
   keyboardShortcuts: '?',
-  newDocument: 'Cmd+N',
-  open: 'Cmd+O',
-  save: 'Cmd+S',
-  export: 'Shift+Cmd+E',
-  copyEditorHandoffPack: 'Shift+Cmd+H',
-  cut: 'Cmd+X',
-  copy: 'Cmd+C',
-  undo: 'Cmd+Z',
-  redo: 'Shift+Cmd+Z',
+  newDocument: displayShortcut('Cmd+N'),
+  open: displayShortcut('Cmd+O'),
+  save: displayShortcut('Cmd+S'),
+  export: displayShortcut('Shift+Cmd+E'),
+  copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
+  cut: displayShortcut('Cmd+X'),
+  copy: displayShortcut('Cmd+C'),
+  undo: displayShortcut('Cmd+Z'),
+  redo: displayShortcut('Shift+Cmd+Z'),
   redoAlt: 'Ctrl+Y',
-  selectAll: 'Cmd+A',
-  selectNone: 'Cmd+D',
-  selectInvert: 'Shift+Cmd+I',
-  newLayer: 'Shift+Cmd+N',
-  duplicateLayer: 'Cmd+J',
-  groupLayer: 'Cmd+G',
-  mergeDown: 'Cmd+E',
-  fit: 'Cmd+0',
-  actualSize: 'Cmd+1',
-  zoomIn: 'Cmd++',
-  zoomOut: 'Cmd+-',
-  showRulers: 'Cmd+R',
-  showGuides: 'Cmd+;',
-  showPixelGrid: "Cmd+'",
+  selectAll: displayShortcut('Cmd+A'),
+  selectNone: displayShortcut('Cmd+D'),
+  selectInvert: displayShortcut('Shift+Cmd+I'),
+  newLayer: displayShortcut('Shift+Cmd+N'),
+  duplicateLayer: displayShortcut('Cmd+J'),
+  groupLayer: displayShortcut('Cmd+G'),
+  mergeDown: displayShortcut('Cmd+E'),
+  fit: displayShortcut('Cmd+0'),
+  actualSize: displayShortcut('Cmd+1'),
+  zoomIn: displayShortcut('Cmd++'),
+  zoomOut: displayShortcut('Cmd+-'),
+  showRulers: displayShortcut('Cmd+R'),
+  showGuides: displayShortcut('Cmd+;'),
+  showPixelGrid: displayShortcut("Cmd+'"),
   compareEffects: 'Y',
   peekBeforeEffects: '\\',
   brushSizeDown: '[',
@@ -46,7 +68,7 @@ export const SHORTCUTS = {
 
 export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   move: 'V',
-  transform: 'Cmd+T',
+  transform: displayShortcut('Cmd+T'),
   marquee: 'M',
   lasso: 'L',
   wand: 'W',
@@ -63,6 +85,39 @@ export const TOOL_SHORTCUTS: Record<ToolId, string> = {
   zoom: 'Z',
   hand: 'H',
 };
+
+const PRIMARY_SHORTCUT_KEYS = [
+  'commandPalette',
+  'newDocument',
+  'open',
+  'save',
+  'export',
+  'copyEditorHandoffPack',
+  'cut',
+  'copy',
+  'undo',
+  'redo',
+  'selectAll',
+  'selectNone',
+  'selectInvert',
+  'newLayer',
+  'duplicateLayer',
+  'groupLayer',
+  'mergeDown',
+  'fit',
+  'actualSize',
+  'zoomIn',
+  'zoomOut',
+  'showRulers',
+  'showGuides',
+  'showPixelGrid',
+] as const satisfies ReadonlyArray<keyof typeof SHORTCUTS>;
+
+const PRIMARY_SHORTCUT_VALUES = new Set<string>([
+  ...PRIMARY_SHORTCUT_KEYS.map((key) => SHORTCUTS[key]),
+  TOOL_SHORTCUTS.transform,
+  displayShortcut('Cmd+V'),
+]);
 
 /** Canonical, user-facing tool names shared by the toolbar and command palette. */
 export const TOOL_LABELS: Record<ToolId, string> = {
@@ -122,7 +177,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'New document', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save project', shortcut: SHORTCUTS.save },
-      { action: 'Export as', shortcut: SHORTCUTS.export },
+      { action: 'Export for Web', shortcut: SHORTCUTS.export },
     ],
   },
   {
@@ -131,7 +186,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
       { action: 'Copy composite', shortcut: SHORTCUTS.copy },
       { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
-      { action: 'Paste or place image', shortcut: 'Cmd+V' },
+      { action: 'Paste or place image', shortcut: displayShortcut('Cmd+V') },
       { action: 'Undo', shortcut: SHORTCUTS.undo },
       { action: 'Redo', shortcut: SHORTCUTS.redo },
       { action: 'Redo alternate', shortcut: SHORTCUTS.redoAlt },
@@ -243,9 +298,27 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
 }
 
 export function ariaKeyShortcut(shortcut: string): string {
+  const primaryShortcut = shortcut.includes('Cmd') || PRIMARY_SHORTCUT_VALUES.has(shortcut);
+
+  if (primaryShortcut) {
+    const metaChord = normalizeAriaKeyShortcut(shortcut, 'Meta');
+    const controlChord = normalizeAriaKeyShortcut(shortcut, 'Control');
+    return metaChord + ' ' + controlChord;
+  }
+
+  return normalizeAriaKeyShortcut(shortcut);
+}
+
+function normalizeAriaKeyShortcut(shortcut: string, primaryModifier?: 'Control' | 'Meta'): string {
   return shortcut
     .split('+')
-    .map((part) => ARIA_KEY_MODIFIERS[part] ?? part)
+    .map((part) => {
+      if (primaryModifier && (part === 'Cmd' || part === 'Ctrl')) {
+        return primaryModifier;
+      }
+
+      return ARIA_KEY_MODIFIERS[part] ?? part;
+    })
     .join('+');
 }
 
@@ -298,11 +371,25 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+interface CommandPaletteKeyboardEvent {
+  ctrlKey: boolean;
+  key: string;
+  metaKey: boolean;
+  target: EventTarget | null;
+}
+
+export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): boolean {
+  return !isEditableTarget(event.target)
+    && (event.metaKey || event.ctrlKey)
+    && event.key.toLowerCase() === 'k';
+}
+
 export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDialogs): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      // The command palette is reachable from anywhere, including text fields.
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      // Editable controls own their text-editing chords. The palette stays global
+      // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
+      if (isCommandPaletteShortcut(event)) {
         dialogs.toggleCommandPalette();
         event.preventDefault();
         return;

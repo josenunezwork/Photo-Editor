@@ -1,4 +1,5 @@
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { CanvasView } from '@/ui/canvas/CanvasView';
@@ -82,7 +83,6 @@ export function AppShell() {
   }, [collapsedPanels, narrowWorkspace, showPanels]);
   const closeNarrowPanelSheet = () => {
     setNarrowPanelSheetOpen(false);
-    window.requestAnimationFrame(() => narrowPanelTriggerRef.current?.focus());
   };
 
   return (
@@ -134,14 +134,19 @@ export function AppShell() {
                 <ZenModeChrome onExit={() => setZenMode(false)} />
               ) : narrowWorkspace ? (
                 showPanels ? (
-                  narrowPanelSheetOpen ? (
-                    <NarrowPanelDockSheet onClose={closeNarrowPanelSheet} />
-                  ) : (
+                  <>
                     <NarrowPanelDockOpenButton
                       buttonRef={narrowPanelTriggerRef}
                       onClick={() => setNarrowPanelSheetOpen(true)}
+                      open={narrowPanelSheetOpen}
                     />
-                  )
+                    {narrowPanelSheetOpen ? (
+                      <NarrowPanelDockSheet
+                        onClose={closeNarrowPanelSheet}
+                        triggerRef={narrowPanelTriggerRef}
+                      />
+                    ) : null}
+                  </>
                 ) : (
                   <PanelDockRestoreButton onClick={togglePanels} />
                 )
@@ -177,55 +182,75 @@ function useNarrowPanelDockWorkspace(): boolean {
   return narrow;
 }
 
-function NarrowPanelDockSheet({ onClose }: { onClose: () => void }) {
+function NarrowPanelDockSheet({
+  onClose,
+  triggerRef,
+}: {
+  onClose: () => void;
+  triggerRef: RefObject<HTMLButtonElement>;
+}) {
   return (
-    <div
-      className="pointer-events-none absolute inset-y-0 right-0 z-40"
-      data-narrow-panel-sheet="open"
-      style={{ left: 'var(--toolbar-w)' }}
+    <DialogPrimitive.Root
+      modal
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+      open
     >
-      <button
-        aria-label="Close Inspector drawer"
-        className="pointer-events-auto absolute inset-0 cursor-default bg-black/45 backdrop-blur-[1px]"
-        onClick={onClose}
-        tabIndex={-1}
-        type="button"
-      />
-      <aside
-        aria-label="Inspector drawer"
-        aria-modal="false"
-        className="pointer-events-auto absolute inset-y-0 right-0 flex w-[min(340px,92%)] animate-slide-up-fade flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45"
-        role="dialog"
-      >
-        <header className="flex h-10 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
-          <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[12px] font-semibold text-primary">Inspector</div>
-            <div className="truncate text-[9px] text-muted">Canvas-first drawer · changes stay live</div>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
+          data-narrow-panel-sheet-overlay="true"
+        />
+        <DialogPrimitive.Content
+          aria-modal="true"
+          className="fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none data-[state=open]:animate-slide-up-fade data-[state=closed]:animate-fade-out"
+          data-narrow-panel-sheet="open"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            window.requestAnimationFrame(() => triggerRef.current?.focus());
+          }}
+        >
+          <header className="flex h-10 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
+            <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
+            <div className="min-w-0 flex-1">
+              <DialogPrimitive.Title className="truncate text-[12px] font-semibold text-primary">
+                Inspector
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="truncate text-[9px] text-muted">
+                Canvas-first drawer · changes stay live
+              </DialogPrimitive.Description>
+            </div>
+            <Tooltip content="Close Inspector drawer" side="left">
+              <DialogPrimitive.Close asChild>
+                <IconButton label="Close Inspector drawer" size="sm">
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                </IconButton>
+              </DialogPrimitive.Close>
+            </Tooltip>
+          </header>
+          <div className="min-h-0 flex-1">
+            <PanelDock />
           </div>
-          <Tooltip content="Close Inspector drawer" side="left">
-            <IconButton autoFocus label="Close Inspector drawer" onClick={onClose} size="sm">
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </IconButton>
-          </Tooltip>
-        </header>
-        <div className="min-h-0 flex-1">
-          <PanelDock />
-        </div>
-      </aside>
-    </div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
 function NarrowPanelDockOpenButton({
   buttonRef,
   onClick,
+  open,
 }: {
   buttonRef: RefObject<HTMLButtonElement>;
   onClick: () => void;
+  open: boolean;
 }) {
   return (
-    <div className="absolute right-2 top-3 z-30">
+    <div className={open ? 'pointer-events-none invisible absolute right-2 top-3 z-30' : 'absolute right-2 top-3 z-30'}>
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
         <button
           aria-label="Open Inspector drawer"

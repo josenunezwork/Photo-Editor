@@ -6,3 +6,6 @@ test-results
 *.local
 *.tsbuildinfo
 .DS_Store
+
+# Supabase CLI local artifacts
+supabase/.temp/

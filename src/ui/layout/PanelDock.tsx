@@ -16,6 +16,12 @@ import { useEditorStore } from '@/state/editorStore';
 import { historyMemoryUsageMeta } from '@/lib/historySummary';
 import { navigatorViewSummary } from '@/lib/navigator';
 import {
+  BUILT_IN_AUTOMATION_RECIPES,
+  CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
+  loadCustomAutomationRecipes,
+} from '@/lib/automation/recipes';
+import {
+  AUTOMATION_PANEL_COMMAND_EVENT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   PANEL_DOCK_AUXILIARY_RESET_EVENT,
   PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
@@ -25,9 +31,12 @@ import {
   PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
   clampProPanelDockSplitPercent,
   essentialPanelDockPanelLabel,
+  isAutomationPanelCommandEventDetail,
   isEssentialPanelDockPanelId,
+  loadAutomationPanelCollapsed,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
+  persistAutomationPanelCollapsed,
   persistProPanelDockSplitPercent,
   type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
@@ -62,7 +71,10 @@ export function PanelDock() {
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const focusPanel = useEditorStore((state) => state.focusPanel);
   const togglePanel = useEditorStore((state) => state.togglePanel);
-  const [automationCollapsed, setAutomationCollapsed] = useState(true);
+  const [automationCollapsed, setAutomationCollapsed] = useState(loadAutomationPanelCollapsed);
+  const [automationRecipeCount, setAutomationRecipeCount] = useState(
+    () => BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length,
+  );
   const [proSplitPercent, setProSplitPercent] = useState(loadProPanelDockSplitPercent);
   const proDockRef = useRef<HTMLElement | null>(null);
   const proSplitDragRef = useRef<{
@@ -79,6 +91,7 @@ export function PanelDock() {
     ? navigatorViewSummary(document.width, document.height, canvasSize.width, canvasSize.height, viewport).coverageLabel
     : null;
   const badgeInput: PanelDockBadgeInput = {
+    activeLayerKind: activeLayer?.text ? 'text' : activeLayer?.type ?? null,
     activeLayerName: activeLayer?.name ?? null,
     effectCount: activeLayer?.effects.length ?? 0,
     hasDocument: document !== null,
@@ -93,15 +106,24 @@ export function PanelDock() {
     styleCount: activeLayer?.styles.length ?? 0,
     visibleLayerCount,
   };
+  const setAutomationPanelCollapsed = (collapsed: boolean) => {
+    setAutomationCollapsed(collapsed);
+    persistAutomationPanelCollapsed(collapsed);
+  };
   const togglePanelHeader = (panel: keyof typeof collapsedPanels) => (event: MouseEvent<HTMLButtonElement>) => {
     if (event.altKey) {
+      setAutomationPanelCollapsed(true);
       focusPanel(panel);
       return;
     }
 
     togglePanel(panel);
   };
-  const toggleAutomationPanel = () => setAutomationCollapsed((collapsed) => !collapsed);
+  const toggleAutomationPanel = () => setAutomationCollapsed((collapsed) => {
+    const next = !collapsed;
+    persistAutomationPanelCollapsed(next);
+    return next;
+  });
   const updateProSplitPercent = (percent: number) => {
     const next = clampProPanelDockSplitPercent(percent);
     setProSplitPercent(next);
@@ -160,9 +182,50 @@ export function PanelDock() {
   };
 
   useEffect(() => {
-    const resetAuxiliaryLayout = () => setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+    const resetAuxiliaryLayout = () => {
+      setAutomationCollapsed(true);
+      setProSplitPercent(PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT);
+    };
     window.addEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
     return () => window.removeEventListener(PANEL_DOCK_AUXILIARY_RESET_EVENT, resetAuxiliaryLayout);
+  }, []);
+
+  useEffect(() => {
+    const refreshAutomationRecipeCount = () => {
+      setAutomationRecipeCount(BUILT_IN_AUTOMATION_RECIPES.length + loadCustomAutomationRecipes().length);
+    };
+    window.addEventListener(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, refreshAutomationRecipeCount);
+    return () => window.removeEventListener(CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, refreshAutomationRecipeCount);
+  }, []);
+
+  useEffect(() => {
+    const handleAutomationPanelCommand = (event: Event) => {
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (!isAutomationPanelCommandEventDetail(detail)) {
+        return;
+      }
+
+      if (detail.command === 'focus') {
+        useEditorStore.getState().setAllPanelsCollapsed(true);
+        setAutomationPanelCollapsed(false);
+        return;
+      }
+
+      if (detail.command === 'show') {
+        setAutomationPanelCollapsed(false);
+        return;
+      }
+
+      if (detail.command === 'hide') {
+        setAutomationPanelCollapsed(true);
+        return;
+      }
+
+      toggleAutomationPanel();
+    };
+
+    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, handleAutomationPanelCommand);
+    return () => window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, handleAutomationPanelCommand);
   }, []);
 
   if (experienceMode === 'essentials') {
@@ -223,10 +286,10 @@ export function PanelDock() {
         </Panel>
         <Panel
           badge={{
-            ariaLabel: 'Five built-in automation recipes',
-            label: '5',
+            ariaLabel: automationRecipeCount.toString() + ' available automation ' + (automationRecipeCount === 1 ? 'recipe' : 'recipes'),
+            label: automationRecipeCount.toString(),
             tone: 'active',
-            tooltip: 'Five built-in automation recipes for repeat design loops',
+            tooltip: automationRecipeCount.toString() + ' automation ' + (automationRecipeCount === 1 ? 'recipe' : 'recipes') + ' for repeat design loops',
           }}
           collapsed={automationCollapsed}
           onToggle={toggleAutomationPanel}

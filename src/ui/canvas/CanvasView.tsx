@@ -86,6 +86,7 @@ import {
 } from '@/lib/emptyCanvas';
 import type { RecentFileEntry } from '@/lib/recent';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
+import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
@@ -101,6 +102,11 @@ import {
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
 import { isEditableTarget, SHORTCUTS } from '@/lib/keymap';
+import {
+  appendNotificationHistory,
+  notificationAutoDismissDelay,
+  type EditorNotification,
+} from '@/lib/notifications';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import { beginBrushStroke, coverageToTextureBytes, extendBrushStroke, type BrushStroke } from '@/tools/paint/brush';
@@ -181,8 +187,17 @@ import {
   openRasterWarningSummary,
   parseOpenRasterFile,
 } from '@/lib/project/openRaster';
-import { useCanvasActionsRegistry, type CanvasActionOutcome, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastTone } from './CanvasActionsContext';
+import { useCanvasActionsRegistry, type CanvasActionOutcome, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type NewDocumentRequest, type OpenImageFileOptions, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { NotificationCenter } from './NotificationCenter';
 import { PerfHud } from './PerfHud';
+
+const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
+const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
+  width: 1600,
+  height: 1000,
+  dpi: 72,
+  fill: 'transparent',
+};
 
 interface LocalPoint {
   x: number;
@@ -329,12 +344,6 @@ interface OpenProjectRuntimeOptions {
   startContext?: 'blank-canvas' | null;
   rememberRecent?: boolean;
   announce?: boolean;
-}
-
-interface ToastMessage {
-  id: number;
-  message: string;
-  tone: ToastTone;
 }
 
 interface DrawableTarget {
@@ -1634,6 +1643,7 @@ export function CanvasView() {
     compareEffectsSplit: useEditorStore.getState().compareEffectsSplit,
   });
   const setCanvasActions = useCanvasActionsRegistry().setActions;
+  const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const history = useEditorStore((state) => state.history);
@@ -1704,7 +1714,8 @@ export function CanvasView() {
   const [engineError, setEngineError] = useState<string | null>(null);
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toasts, setToasts] = useState<EditorNotification[]>([]);
+  const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
@@ -3094,14 +3105,55 @@ export function CanvasView() {
     showZoomReadout(nextZoom);
   }, [currentZoomPercent, document, showZoomReadout, zoomDraft, zoomTo]);
 
-  const showToast = useCallback((message: string, tone: ToastTone = 'info') => {
+  const showToast = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction) => {
     toastIdRef.current += 1;
     const id = toastIdRef.current;
-    setToasts((current) => [...current.slice(-3), { id, message, tone }]);
-    window.setTimeout(() => {
-      setToasts((current) => current.filter((toast) => toast.id !== id));
-    }, tone === 'error' ? 5200 : 3600);
+    const notification: EditorNotification = { action, createdAt: Date.now(), id, message, tone };
+    setToasts((current) => [...current, notification]);
+    setNotificationHistory((current) => appendNotificationHistory(current, notification));
+    const delay = notificationAutoDismissDelay(tone);
+
+    if (delay !== null) {
+      window.setTimeout(() => {
+        setToasts((current) => current.filter((toast) => toast.id !== id));
+      }, delay);
+    }
   }, []);
+
+  const dismissNotification = useCallback((id: number) => {
+    setToasts((current) => current.filter((notification) => notification.id !== id));
+  }, []);
+
+  const clearNotificationHistory = useCallback(() => {
+    setNotificationHistory([]);
+  }, []);
+
+  const openNewDocumentSetup = useCallback(() => {
+    const command = commandRegistry.getCommands().find((candidate) => candidate.id === NEW_DOCUMENT_COMMAND_ID);
+
+    if (!command?.enabled) {
+      showToast('New Document setup is still starting. Use File > New to continue.', 'info');
+      return;
+    }
+
+    const run = () => {
+      try {
+        void Promise.resolve(command.run()).catch((error: unknown) => {
+          showToast(error instanceof Error ? error.message : 'Could not open New Document setup.', 'error', {
+            label: 'Try again',
+            run,
+          });
+        });
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : 'Could not open New Document setup.', 'error', {
+          label: 'Try again',
+          run,
+        });
+      }
+    };
+
+    run();
+  }, [commandRegistry, showToast]);
 
   const beginInlineTextEdit = useCallback((layer: Layer) => {
     if (!layer.text || layer.locked) {
@@ -8261,7 +8313,7 @@ export function CanvasView() {
                 <button
                   aria-label={emptyNewMeta.ariaLabel}
                   className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-                  onClick={() => void createNewDocumentInTab({ width: 1600, height: 1000, dpi: 72, fill: 'transparent' })}
+                  onClick={openNewDocumentSetup}
                   type="button"
                 >
                   <FilePlus2 aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
@@ -8311,7 +8363,7 @@ export function CanvasView() {
               ) : null}
             </div>
             {experienceMode === 'essentials' ? (
-              <div className="grid grid-cols-2 gap-2 border-t border-border px-4 py-2.5">
+              <div className="grid grid-cols-1 gap-2 border-t border-border px-4 py-2.5 min-[420px]:grid-cols-3">
                 <button
                   aria-label={emptyPasteMeta.ariaLabel}
                   className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -8330,8 +8382,35 @@ export function CanvasView() {
                   <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
                   <span className="truncate">Explore the guided sample</span>
                 </button>
+                <button
+                  aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
+                  className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  onClick={() => void createNewDocumentInTab(QUICK_CANVAS_REQUEST)}
+                  type="button"
+                >
+                  <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+                  <span className="min-w-0">
+                    <span className="block truncate">Quick canvas</span>
+                    <span className="numeric block truncate text-[9px] text-muted">1600 x 1000 transparent</span>
+                  </span>
+                </button>
               </div>
-            ) : null}
+            ) : (
+              <div className="border-t border-border px-4 py-2.5">
+                <button
+                  aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
+                  className="focus-ring flex w-full min-w-0 items-center justify-between gap-3 rounded border border-border bg-input px-3 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                  onClick={() => void createNewDocumentInTab(QUICK_CANVAS_REQUEST)}
+                  type="button"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <FilePlus2 aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+                    <span className="font-medium text-primary">Quick canvas</span>
+                  </span>
+                  <span className="numeric truncate text-[10px] text-muted">1600 x 1000 · 72 DPI · transparent</span>
+                </button>
+              </div>
+            )}
             {experienceMode === 'essentials' ? (
               <button
                 aria-controls="empty-start-more-options"
@@ -8374,7 +8453,7 @@ export function CanvasView() {
                             );
                           })()}
                           <span className="truncate text-[10px] text-muted">
-                            {item.targetPanel === 'layers' ? 'Layers' : 'Properties'}
+                            {item.targetPanel === 'layers' ? 'Layers' : 'Inspector'}
                           </span>
                         </span>
                         <span aria-hidden="true" className="block truncate text-[11px] font-medium text-primary">{item.label}</span>
@@ -8504,33 +8583,12 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
-      {toasts.length > 0 ? (
-        <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-[min(520px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2">
-          {/* Errors are announced assertively so failures aren't missed mid-task. */}
-          <div aria-live="assertive" className="flex flex-col gap-2 empty:hidden" role="alert">
-            {toasts.filter((toast) => toast.tone === 'error').map((toast) => (
-              <div
-                className="rounded border border-danger bg-danger/20 px-3 py-2 text-center text-[12px] font-medium text-primary shadow-xl shadow-black/30 backdrop-blur-sm"
-                key={toast.id}
-              >
-                {toast.message}
-              </div>
-            ))}
-          </div>
-          <div aria-live="polite" className="flex flex-col gap-2 empty:hidden" role="status">
-            {toasts.filter((toast) => toast.tone !== 'error').map((toast) => (
-              <div
-                className={toast.tone === 'success'
-                  ? 'rounded border border-accent-muted bg-accent-muted/60 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'
-                  : 'rounded border border-border bg-panel/95 px-3 py-2 text-center text-[12px] text-primary shadow-xl shadow-black/30 backdrop-blur-sm'}
-                key={toast.id}
-              >
-                {toast.message}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      <NotificationCenter
+        active={toasts}
+        history={notificationHistory}
+        onClearHistory={clearNotificationHistory}
+        onDismiss={dismissNotification}
+      />
       {engineError ? (
         <div
           role="alert"

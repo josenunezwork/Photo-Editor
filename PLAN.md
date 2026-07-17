@@ -3409,8 +3409,9 @@ post-I116 surface.
   `BASE_URL`). Verified end-to-end on the production preview: manifest + all four icons resolve, the SW
   activates and controls the page, and a reload caches the full app shell (HTML + every JS/CSS chunk) for
   offline use.
-- **Deploy.** `base: './'` (one build runs from a Pages subpath, a root domain, or local preview);
-  `.github/workflows/deploy.yml` builds, type-checks, tests, and publishes `dist/` to GitHub Pages on `main`.
+- **Deploy (historical R6 state).** `base: './'` originally let one build run from a Pages subpath, a root domain, or
+  local preview; the R6 workflow published `dist/` to GitHub Pages. PT71 later replaced that public path with the
+  fail-closed hosted Cloudflare workflow described below.
 - **Build chunking.** Rollup `manualChunks` peels Radix + the icon set into long-lived cache chunks; the main
   app chunk drops 940 kB → 605 kB and the bundle-size warning is gone (no circular-chunk warning either).
 - **Feature-stat generator.** `scripts/stats.ts` (`npm run stats`) computes ops/blend-modes/presets/styles
@@ -4668,11 +4669,34 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
 - Finished precision workflow polish with editable multi-stop gradients (color/opacity/position, presets, reverse,
   dither, and blend space), explicit permission-gated local-font discovery plus numeric weight/width axes, retained-
   timeline history bookmarks, and pinned picker samples that remain revision-labeled static references.
-- Verification: the full **160-file / 2,067-test Vitest suite** with **91.6% statement / 86.79% branch coverage**,
-  strict typecheck, production build, feature stats,
-  automation-contract validation, and **five Chromium Playwright canaries** pass. Browser canaries cover desktop and
-  narrow responsive modes, layered project pixels, multi-document state/history/close confirmation, exact WebGL
-  checkpoint restoration, and lazy PSD import/export; CI runs the same gates and retains browser diagnostics on failure.
+- Historical PT70 verification captured the full **160-file / 2,067-test Vitest suite** with **91.6% statement /
+  86.79% branch coverage**, strict typecheck, production build, feature stats, automation-contract validation, and
+  **five Chromium Playwright canaries** passing. Those historical browser canaries covered desktop and narrow
+  responsive modes, layered project pixels, multi-document state/history/close confirmation, exact WebGL checkpoint
+  restoration, and lazy PSD import/export; CI at that milestone ran those gates and retained browser diagnostics on
+  failure.
+
+## PT71 — Hosted identity, atomic 10-seat admission, and subscription bypass  ✅
+
+- Added an optional Supabase control plane without moving image processing or document storage off-device. Passwordless
+  Auth, PKCE, Turnstile, fail-closed public configuration, and an accessible hosted gate protect the official commercial
+  deployment while the default/local build remains the original offline PWA.
+- Added nine RLS-protected PostgreSQL control-plane tables and atomic lease RPCs. One user holds at most one renewable
+  lease; the global advisory lock admits at most 10 live free users, paid exact-Price Stripe entitlements bypass the pool,
+  abandoned seats expire after 90 seconds, and database-backed per-account rate limits bound claim/heartbeat/release abuse.
+- Added authenticated admission, Checkout, Customer Portal, and account-deletion Edge Functions plus a raw-body signed
+  Stripe webhook with live/test protection, idempotent event ledger, stale-event rejection, identity-conflict safety,
+  and an atomic subscription projection. Browser redirects never grant entitlement.
+- Replaced the ungated GitHub Pages publisher with a fail-closed Cloudflare Pages production workflow, checked in security
+  headers and webhook JWT configuration, and added static/deploy readiness checks. Hosted builds remove legacy offline
+  workers/caches so admission cannot silently outlive its lease.
+- Documented the exact database model, end-to-end deployment, eleven-user acceptance test, SMTP/CAPTCHA/domain/Stripe setup,
+  monitoring, backups, rollback, incident response, and a dated cost model. The small-production estimate is approximately
+  $25.83–$26.67/month plus Stripe fees, or $45.83–$46.67 with paid transactional email.
+- Current verification includes strict TypeScript, **2,113 tests across 170 Vitest files**, **15 Playwright checks**
+  across desktop, narrow, and hosted profiles, production/offline and fail-closed hosted builds, **21 Edge Function
+  tests**, SQL parser/semantic smoke, **98 pgTAP assertions**, the real 20-client capacity race,
+  documentation/readiness validation, and browser checks of the offline editor plus hosted sign-in/configuration states.
 
 ---
 ### Algorithm portfolio (PT7–PT39 summary)

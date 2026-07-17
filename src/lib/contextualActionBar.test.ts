@@ -128,6 +128,18 @@ describe('contextualActionBarItemMetas', () => {
     expect(meta?.ariaLabel).toBe('Run Auto Contrast. Suggested for the current editor state.');
     expect(source.rationale).toBe('   ');
   });
+
+  it('uses outcome-first display copy without changing the canonical command', () => {
+    const source = {
+      ...suggestion('editor.window.focus-properties-panel', 'Focus Inspector Panel', 'Edit content and type'),
+      label: 'Edit Text',
+    };
+    const [meta] = contextualActionBarItemMetas([source]);
+
+    expect(meta?.label).toBe('Edit Text');
+    expect(meta?.ariaLabel).toBe('Run Edit Text. Edit content and type.');
+    expect(meta?.command.title).toBe('Focus Inspector Panel');
+  });
 });
 
 describe('contextualActionBarMoreActionsMeta', () => {

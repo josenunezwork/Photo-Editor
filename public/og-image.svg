@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="GIMPshop Web social preview">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16233a"/>
+      <stop offset="0.55" stop-color="#1b1d27"/>
+      <stop offset="1" stop-color="#121216"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#a855f7"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="46"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#background)"/>
+  <circle cx="170" cy="178" r="150" fill="#3b82f6" opacity="0.12" filter="url(#glow)"/>
+  <circle cx="1000" cy="520" r="190" fill="#7c3aed" opacity="0.08" filter="url(#glow)"/>
+  <rect x="1" y="1" width="1198" height="628" fill="none" stroke="#34343c" stroke-width="2"/>
+
+  <rect x="72" y="148" width="236" height="236" rx="54" fill="#24242a" stroke="#0e0e10" stroke-width="2"/>
+  <image href="icon.svg" x="78" y="154" width="224" height="224"/>
+
+  <text x="372" y="214" fill="#f5f5f7" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="70" font-weight="760">GIMPshop Web</text>
+  <rect x="376" y="246" width="120" height="7" rx="3.5" fill="url(#accent)"/>
+  <text x="376" y="315" fill="#c4c4ce" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="31" font-weight="600">Photoshop-class photo editor — in the browser</text>
+  <text x="376" y="362" fill="#858591" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="22">WebGL2 compositor · non-destructive GEGL pipeline · 100% client-side</text>
+
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="21" font-weight="650" fill="#f2f2f4">
+    <g transform="translate(72 468)">
+      <rect width="220" height="54" rx="27" fill="#2a2a32" stroke="#3a3a42"/>
+      <circle cx="26" cy="27" r="5" fill="#5a98ff"/>
+      <text x="43" y="35">54 operations</text>
+    </g>
+    <g transform="translate(310 468)">
+      <rect width="236" height="54" rx="27" fill="#2a2a32" stroke="#3a3a42"/>
+      <circle cx="26" cy="27" r="5" fill="#5a98ff"/>
+      <text x="43" y="35">54 blend modes</text>
+    </g>
+    <g transform="translate(564 468)">
+      <rect width="222" height="54" rx="27" fill="#2a2a32" stroke="#3a3a42"/>
+      <circle cx="26" cy="27" r="5" fill="#5a98ff"/>
+      <text x="43" y="35">Layers · Masks</text>
+    </g>
+    <g transform="translate(804 468)">
+      <rect width="246" height="54" rx="27" fill="#2a2a32" stroke="#3a3a42"/>
+      <circle cx="26" cy="27" r="5" fill="#5a98ff"/>
+      <text x="43" y="35">Essentials + Pro</text>
+    </g>
+  </g>
+
+  <text x="72" y="580" fill="#777783" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="21" font-weight="560">Open · edit · automate · export · save layered projects — works offline</text>
+</svg>
