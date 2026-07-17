@@ -136,9 +136,11 @@ import {
   type LayerAnchor,
 } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Dialog, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, DraftNumberInput, IconButton, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { resolveTextDraft } from '@/ui/primitives/draftInput';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { FontBrowser } from './FontBrowser';
+import { stackMoveTarget } from './stackReorder';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 const BALANCE_RANGES = ['Shadows', 'Midtones', 'Highlights'];
@@ -1105,15 +1107,29 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           </div>
         ) : (
           <div>
-            {activeLayer.effects.map((node) => (
+            {activeLayer.effects.map((node, index) => (
               <EffectRow
                 active={selectedNode?.id === node.id}
+                canMoveDown={index < activeLayer.effects.length - 1}
+                canMoveUp={index > 0}
                 dragging={draggingNodeId === node.id}
                 dropIndicator={effectDropIndicator?.nodeId === node.id ? effectDropIndicator.position : null}
                 key={node.id}
                 node={node}
                 onDelete={() => deleteEffect(activeLayer.id, node.id)}
                 onDuplicate={() => duplicateEffect(activeLayer.id, node.id)}
+                onMoveDown={() => {
+                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'down');
+                  if (move) {
+                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
+                  }
+                }}
+                onMoveUp={() => {
+                  const move = stackMoveTarget(activeLayer.effects.map((effect) => effect.id), index, 'up');
+                  if (move) {
+                    reorderEffect(activeLayer.id, node.id, move.targetId, move.position);
+                  }
+                }}
                 onDragEnd={() => {
                   setDraggingNodeId(null);
                   setEffectDropIndicator(null);
@@ -1597,32 +1613,32 @@ function LayerPositionSection({
   return (
     <div className="space-y-2 p-3">
       <div className="grid grid-cols-3 gap-2">
-        <NumberInput
+        <DraftNumberInput
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="X"
           max={99999}
           min={-99999}
-          onChange={(event) => updateOffset('x', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateOffset('x', value)}
           step={1}
           value={Math.round(layer.offset.x)}
         />
-        <NumberInput
+        <DraftNumberInput
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="Y"
           max={99999}
           min={-99999}
-          onChange={(event) => updateOffset('y', event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateOffset('y', value)}
           step={1}
           value={Math.round(layer.offset.y)}
         />
-        <NumberInput
+        <DraftNumberInput
           aria-label="Layer rotation degrees"
           disabled={canvasDisabled}
           disabledTooltip={canvasDisabledReason}
           label="Deg"
-          onChange={(event) => updateRotation(event.currentTarget.valueAsNumber)}
+          onCommit={(value) => updateRotation(value)}
           step={0.1}
           tooltip="Rotate layer in degrees"
           value={layerRotationDegrees(layer.rotation)}
@@ -1949,6 +1965,8 @@ function TextEditorSection({
   const saveCurrentTextStyleAsPreset = useEditorStore((state) => state.saveCurrentTextStyleAsPreset);
   const setTextContent = useEditorStore((state) => state.setTextContent);
   const textLayerToSelection = useEditorStore((state) => state.textLayerToSelection);
+  const [contentDraft, setContentDraft] = useState<string | null>(null);
+  const contentCancelledRef = useRef(false);
   const [deleteTextStylePresetId, setDeleteTextStylePresetId] = useState<string | null>(null);
   const [handoffFormat, setHandoffFormat] = useState<TextLayerClipboardFormat>('html-css');
   const [saveTextStyleDialogOpen, setSaveTextStyleDialogOpen] = useState(false);
@@ -1962,6 +1980,12 @@ function TextEditorSection({
   const visibleTextStylePresetCount = filteredBuiltInTextStylePresets.length + filteredCustomTextStylePresets.length;
   const totalTextStylePresetCount = countTextStylePresets(customTextStylePresets);
   const textStylePresetEmptyState = visibleTextStylePresetCount === 0 ? textStylePresetSearchEmptyState(textStyleSearch) : null;
+  // Drop any pending content draft when the edited layer changes so a new
+  // selection never inherits the previous layer's unflushed textarea edit.
+  useEffect(() => {
+    setContentDraft(null);
+    contentCancelledRef.current = false;
+  }, [layer.id]);
   const text = layer.text;
 
   if (!text) {
@@ -1969,6 +1993,19 @@ function TextEditorSection({
   }
 
   const update = (partial: Partial<NonNullable<Layer['text']>>) => setTextContent(layer.id, partial);
+  const commitContentDraft = () => {
+    if (contentCancelledRef.current) {
+      contentCancelledRef.current = false;
+      setContentDraft(null);
+      return;
+    }
+
+    const next = resolveTextDraft(contentDraft, text.content);
+    setContentDraft(null);
+    if (next !== null) {
+      update({ content: next });
+    }
+  };
   const textSourceSize = layerSourceSize(layer);
   const maxTextX = Math.max(0, textSourceSize.w - 1);
   const maxTextY = Math.max(0, textSourceSize.h - 1);
@@ -2024,10 +2061,20 @@ function TextEditorSection({
           </div>
         </div>
       <textarea
+        aria-label="Text layer content"
         className="focus-ring h-16 w-full resize-none rounded border border-border bg-input px-2 py-1.5 text-[12px] text-primary"
-        onChange={(event) => update({ content: event.currentTarget.value })}
+        onBlur={commitContentDraft}
+        onChange={(event) => setContentDraft(event.currentTarget.value)}
+        onFocus={(event) => setContentDraft(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            contentCancelledRef.current = true;
+            event.currentTarget.blur();
+          }
+        }}
         spellCheck={false}
-        value={text.content}
+        value={contentDraft ?? text.content}
       />
       <div className="grid grid-cols-5 gap-1">
         <TextActionButton
@@ -2985,11 +3032,16 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
           </div>
         </div>
       ) : (
-        styles.map((style) => {
+        styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];
           const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleLabel;
           const duplicateStyleLabel = 'Duplicate ' + styleLabel;
           const deleteStyleLabel = 'Delete ' + styleLabel;
+          const moveStyleUpLabel = 'Move ' + styleLabel + ' up';
+          const moveStyleDownLabel = 'Move ' + styleLabel + ' down';
+          const styleIds = styles.map((candidate) => candidate.id);
+          const moveStyleUp = stackMoveTarget(styleIds, index, 'up');
+          const moveStyleDown = stackMoveTarget(styleIds, index, 'down');
 
           return (
             <div
@@ -3049,6 +3101,36 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Tooltip content={moveStyleUpLabel} side="left">
+                    <button
+                      aria-label={moveStyleUpLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      disabled={!moveStyleUp}
+                      onClick={() => {
+                        if (moveStyleUp) {
+                          reorderLayerStyle(layer.id, style.id, moveStyleUp.targetId, moveStyleUp.position);
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip content={moveStyleDownLabel} side="left">
+                    <button
+                      aria-label={moveStyleDownLabel}
+                      className="focus-ring grid h-5 w-5 place-items-center rounded text-secondary hover:text-primary disabled:pointer-events-none disabled:opacity-40"
+                      disabled={!moveStyleDown}
+                      onClick={() => {
+                        if (moveStyleDown) {
+                          reorderLayerStyle(layer.id, style.id, moveStyleDown.targetId, moveStyleDown.position);
+                        }
+                      }}
+                      type="button"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
                   <Tooltip content={toggleStyleLabel} side="left">
                     <button
                       aria-label={toggleStyleLabel}
@@ -3165,6 +3247,8 @@ function effectRowDropPosition(event: React.DragEvent<HTMLElement>): EffectDropP
 
 interface EffectRowProps {
   active: boolean;
+  canMoveDown: boolean;
+  canMoveUp: boolean;
   dragging: boolean;
   dropIndicator: EffectDropPosition | null;
   node: AdjustmentNode;
@@ -3174,12 +3258,14 @@ interface EffectRowProps {
   onDragOver: (event: React.DragEvent<HTMLElement>) => void;
   onDragStart: (event: React.DragEvent<HTMLElement>) => void;
   onDrop: (event: React.DragEvent<HTMLElement>) => void;
+  onMoveDown: () => void;
+  onMoveUp: () => void;
   onSelect: () => void;
   onToggle: () => void;
   soloing: boolean;
 }
 
-function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onSelect, onToggle, soloing }: EffectRowProps) {
+function EffectRow({ active, canMoveDown, canMoveUp, dragging, dropIndicator, node, onDelete, onDuplicate, onDragEnd, onDragOver, onDragStart, onDrop, onMoveDown, onMoveUp, onSelect, onToggle, soloing }: EffectRowProps) {
   const definition = getOpDefinition(node.type);
   const rowMeta = effectRowMetaText(node);
   const rowMetaWithSolo = rowMeta + (soloing ? ' · Solo preview' : '');
@@ -3188,7 +3274,7 @@ function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicat
   return (
     <div
       className={clsx(
-        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
+        'relative grid min-h-[38px] grid-cols-[22px_1fr_28px_28px_28px_28px_28px] items-center gap-1 border-b border-border px-2 py-1.5 last:border-b-0',
         'transition-colors duration-150 ease-pro hover:bg-hover',
         active && 'bg-active shadow-[inset_2px_0_0_var(--accent)]',
         soloing && 'bg-accent-muted/35 ring-1 ring-inset ring-accent-muted',
@@ -3215,6 +3301,32 @@ function EffectRow({ active, dragging, dropIndicator, node, onDelete, onDuplicat
         <span className="block truncate text-[12px] font-medium text-primary">{definition.label}</span>
         <span className={clsx('block truncate text-[10px]', soloing ? 'text-accent-hover' : 'text-muted')}>{rowMetaWithSolo}</span>
       </button>
+      <Tooltip content={'Move ' + definition.label + ' up'} side="left">
+        <IconButton
+          disabled={!canMoveUp}
+          label={'Move ' + definition.label + ' up'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMoveUp();
+          }}
+          size="sm"
+        >
+          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      </Tooltip>
+      <Tooltip content={'Move ' + definition.label + ' down'} side="left">
+        <IconButton
+          disabled={!canMoveDown}
+          label={'Move ' + definition.label + ' down'}
+          onClick={(event) => {
+            event.stopPropagation();
+            onMoveDown();
+          }}
+          size="sm"
+        >
+          <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+        </IconButton>
+      </Tooltip>
       <Tooltip content={(node.enabled ? 'Disable ' : 'Enable ') + definition.label + ' effect'} side="left">
         <IconButton
           active={!node.enabled}
@@ -3323,11 +3435,12 @@ function NodeEditor({
             step={0.01}
             value={node.opacity ?? 1}
           />
-          <NumberInput
+          <DraftNumberInput
+            aria-label="Adjustment or filter opacity percent"
             label=""
             max={100}
             min={0}
-            onChange={(event) => setEffectOpacity(layerId, node.id, clamp(Number(event.currentTarget.value), 0, 100) / 100)}
+            onCommit={(value) => setEffectOpacity(layerId, node.id, clamp(value, 0, 100) / 100)}
             step={1}
             value={opacityPercent}
           />
