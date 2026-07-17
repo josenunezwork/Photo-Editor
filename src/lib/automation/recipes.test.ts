@@ -97,6 +97,7 @@ describe('automation recipes', () => {
       'gimpshop.apply_photo_action',
       'gimpshop.apply_recipe_with_variables',
       'gimpshop.apply_recipe_variant_queue',
+      'gimpshop.run_project_batch',
     ]);
     expect(automationLlmPrompt()).toContain('Return only JSON');
     expect(automationLlmPrompt()).toContain('GIMPshop Visible Agent Command schema');

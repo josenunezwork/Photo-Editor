@@ -86,6 +86,7 @@ import {
   automationRunReportMarkdown,
   automationVariantReportMarkdown,
   runAutomationBatch,
+  runAutomationProjectBatch,
   runAutomationRecipe,
   runAutomationVariantQueue,
   type AutomationRuntime,
@@ -94,6 +95,7 @@ import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText'
 import { saveTextFile } from '@/lib/export/encode';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { TooltipIconButton } from '@/ui/primitives';
@@ -270,7 +272,14 @@ export function AutomationPanel() {
   const [runningAiMockEdit, setRunningAiMockEdit] = useState(false);
   const [runningAiLiveSmoke, setRunningAiLiveSmoke] = useState(false);
   const [runningAiSmoke, setRunningAiSmoke] = useState(false);
+  const experienceMode = useEditorStore((state) => state.experienceMode);
+  const libraryProjects = useLibraryStore((state) => state.projects);
+  const libraryHydrated = useLibraryStore((state) => state.hydrated);
+  const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
+  const isPro = experienceMode === 'pro';
   const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchSource, setBatchSource] = useState<'picked' | 'project'>('picked');
+  const [batchProjectId, setBatchProjectId] = useState('');
   const [customRecipes, setCustomRecipes] = useState<AutomationRecipe[]>(() => loadCustomAutomationRecipes());
   const [importText, setImportText] = useState('');
   const [importErrors, setImportErrors] = useState<string[]>([]);
@@ -335,6 +344,37 @@ export function AutomationPanel() {
   const stats = selectedRecipe ? automationRecipeStats(selectedRecipe) : null;
   const parameterIds = selectedRecipe ? automationRecipeParameterIds(selectedRecipe) : [];
   const hasDocument = Boolean(document);
+  const selectedBatchProject = useMemo(
+    () => libraryProjects.find((project) => project.id === batchProjectId) ?? null,
+    [libraryProjects, batchProjectId],
+  );
+  const batchProjectDocumentCount = selectedBatchProject?.documents.length ?? 0;
+
+  // Hydrate the durable Library cache the first time a Pro operator can reach the
+  // "Project documents" batch source. Idempotent, so it is safe alongside any
+  // boot-time hydration the Home lane performs.
+  useEffect(() => {
+    if (isPro && !libraryHydrated) {
+      void hydrateLibrary();
+    }
+  }, [isPro, libraryHydrated, hydrateLibrary]);
+
+  // Essentials never runs a project batch: fall back to picked files whenever the
+  // Pro workspace preference is off.
+  useEffect(() => {
+    if (!isPro && batchSource === 'project') {
+      setBatchSource('picked');
+    }
+  }, [isPro, batchSource]);
+
+  // Keep the selected project valid as the Library changes (deletes, first load).
+  useEffect(() => {
+    if (batchProjectId && !libraryProjects.some((project) => project.id === batchProjectId)) {
+      setBatchProjectId('');
+    } else if (!batchProjectId && libraryProjects.length > 0) {
+      setBatchProjectId(libraryProjects[0].id);
+    }
+  }, [libraryProjects, batchProjectId]);
   const hasOpenAiApiKey = openAiApiKey.trim().length > 0;
   const liveRunFailed = aiHarnessErrors.length > 0 && (aiHarnessRunSource === 'live' || aiHarnessRunSource === 'live-smoke');
   const liveVerificationState: AiVerificationBadgeState = liveRunFailed
@@ -650,6 +690,66 @@ export function AutomationPanel() {
       actions.showToast('Ran ' + selectedRecipe.name + ' on ' + batchFiles.length.toString() + ' files', 'success');
     } catch (error) {
       actions.showToast(errorMessage(error, 'Batch automation failed.'), 'error');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const runProjectBatch = async () => {
+    if (!selectedRecipe || running) {
+      return;
+    }
+
+    if (!actions) {
+      return;
+    }
+
+    if (!selectedBatchProject) {
+      actions.showToast('Choose a project before running a project batch.', 'error');
+      return;
+    }
+
+    if (selectedBatchProject.documents.length === 0) {
+      actions.showToast('This project has no documents to batch.', 'error');
+      return;
+    }
+
+    setRunning(true);
+
+    try {
+      const variables = readVariables();
+
+      if (variables === null) {
+        return;
+      }
+
+      const { result, materialization } = await runAutomationProjectBatch(
+        selectedRecipe,
+        selectedBatchProject.documents,
+        runtime,
+        variables,
+      );
+
+      setLatestReport({
+        exportCount: result.exportFiles.length,
+        fileName: reportFileName(selectedRecipe.id, 'project-batch'),
+        noteCount: result.notes.length,
+        sourceCount: result.processedFileCount,
+        text: automationBatchReportMarkdown(result),
+        title: selectedRecipe.name + ' Project Batch',
+      });
+
+      const skipped = materialization.errors.length;
+      const ranMessage = 'Ran ' + selectedRecipe.name + ' on ' + result.processedFileCount.toString()
+        + ' of ' + selectedBatchProject.documents.length.toString() + ' documents in ' + selectedBatchProject.name;
+
+      if (skipped > 0) {
+        actions.showToast(ranMessage + ' (' + skipped.toString() + ' skipped)', 'info');
+      } else {
+        actions.showToast(ranMessage, 'success');
+      }
+    } catch (error) {
+      actions.showToast(errorMessage(error, 'Project batch automation failed.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -2123,16 +2223,47 @@ export function AutomationPanel() {
         </TooltipIconButton>
       </div>
 
-      <div className="rounded border border-border bg-input p-2">
+      <div
+        className="rounded border border-border bg-input p-2"
+        data-automation-batch="ready"
+        data-automation-batch-project={batchSource === 'project' && selectedBatchProject ? selectedBatchProject.id : ''}
+        data-automation-batch-project-count={batchProjectDocumentCount}
+        data-automation-batch-source={batchSource}
+      >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">Batch</div>
             <div className="numeric mt-0.5 text-[11px] text-muted">
-              {batchFiles.length === 0 ? 'No source files' : batchFiles.length.toString() + ' source files'}
+              {batchSource === 'project'
+                ? (selectedBatchProject
+                  ? batchProjectDocumentCount.toString() + ' project document' + (batchProjectDocumentCount === 1 ? '' : 's')
+                  : 'No project selected')
+                : (batchFiles.length === 0 ? 'No source files' : batchFiles.length.toString() + ' source files')}
             </div>
           </div>
           <Files aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
         </div>
+        {isPro ? (
+          <div className="mb-2 grid grid-cols-2 gap-1.5" role="group" aria-label="Batch source">
+            {(['picked', 'project'] as const).map((source) => (
+              <button
+                aria-pressed={batchSource === source}
+                className={
+                  'focus-ring inline-flex h-7 min-w-0 items-center justify-center rounded border px-2 text-[11px] transition-colors duration-150 ease-pro '
+                  + (batchSource === source
+                    ? 'border-accent bg-hover text-primary'
+                    : 'border-border bg-panel text-secondary hover:bg-hover hover:text-primary')
+                }
+                data-automation-batch-source-option={source}
+                key={source}
+                onClick={() => setBatchSource(source)}
+                type="button"
+              >
+                <span className="truncate">{source === 'picked' ? 'Picked files' : 'Project documents'}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <input
           accept="image/png,image/jpeg,image/webp"
           className="hidden"
@@ -2141,25 +2272,61 @@ export function AutomationPanel() {
           ref={batchInputRef}
           type="file"
         />
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            onClick={() => batchInputRef.current?.click()}
-            type="button"
-          >
-            <Upload aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="truncate">Choose</span>
-          </button>
-          <button
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-            disabled={batchFiles.length === 0 || running}
-            onClick={() => void runBatch()}
-            type="button"
-          >
-            <Play aria-hidden="true" className="h-3.5 w-3.5" />
-            <span className="truncate">Run Batch</span>
-          </button>
-        </div>
+        {batchSource === 'project' ? (
+          <>
+            <select
+              aria-label="Batch project"
+              className="focus-ring mb-1.5 h-8 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-secondary outline-none"
+              data-automation-batch-project-select="ready"
+              onChange={(event) => setBatchProjectId(event.currentTarget.value)}
+              value={batchProjectId}
+            >
+              {libraryProjects.length === 0 ? (
+                <option value="">No saved projects</option>
+              ) : (
+                libraryProjects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name + ' (' + project.documents.length.toString() + ')'}
+                  </option>
+                ))
+              )}
+            </select>
+            <div className="mb-1.5 text-[11px] leading-4 text-muted">
+              Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
+            </div>
+            <button
+              className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              data-automation-batch-run-project="ready"
+              disabled={batchProjectDocumentCount === 0 || running}
+              onClick={() => void runProjectBatch()}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="truncate">Run Project Batch</span>
+            </button>
+          </>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              onClick={() => batchInputRef.current?.click()}
+              type="button"
+            >
+              <Upload aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="truncate">Choose</span>
+            </button>
+            <button
+              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
+              data-automation-batch-run-picked="ready"
+              disabled={batchFiles.length === 0 || running}
+              onClick={() => void runBatch()}
+              type="button"
+            >
+              <Play aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="truncate">Run Batch</span>
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="rounded border border-border bg-input p-2">

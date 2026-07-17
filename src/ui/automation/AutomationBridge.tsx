@@ -73,20 +73,67 @@ import {
   AUTOMATION_RESULT_EVENT,
 } from '@/lib/automation/bridge';
 import { automationReportDetail, type AutomationReportSource } from '@/lib/automation/reports';
-import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
+import { materializeProjectDocuments, runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
+import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
+import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
+
+/**
+ * Document-agnostic, serializable view of a localStorage MRU recent entry
+ * enriched with the two library-store facts a Home recents card cares about.
+ * `hasHandle`/`hasThumbnail` are booleans only — the re-grantable
+ * `FileSystemFileHandle` and heavy data URL never cross the automation bridge.
+ */
+export interface AutomationRecentFileSummary {
+  id: string;
+  name: string;
+  kind: RecentFileKind;
+  timestamp: number;
+  hasThumbnail: boolean;
+  hasHandle: boolean;
+}
+
+/** Serializable summary of a project's document ref (no raw handle/pixels). */
+export interface AutomationLibraryDocumentSummary {
+  id: string;
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  hasThumbnail: boolean;
+  source: LibraryDocumentRef['source']['kind'];
+  addedAt: number;
+}
+
+/** Serializable summary of a durable Library project. */
+export interface AutomationLibraryProjectSummary {
+  id: string;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  documents: AutomationLibraryDocumentSummary[];
+}
 
 export interface GimpshopAutomationApi {
   version: string;
   createAndRunRecipeJson: (payload: AutomationCreateAndRunRecipeJsonPayload) => Promise<AutomationRunResult>;
   createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
   createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
+  /** Create + persist a new empty Library project; returns its serializable summary. */
+  createProject: (name: string) => Promise<AutomationLibraryProjectSummary>;
   deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
   getManifest: () => typeof AUTOMATION_LLM_TOOL_MANIFEST;
   listEditorCommands: (request?: AutomationEditorCommandListRequest) => AutomationEditorCommandCatalog;
+  /** Durable Library projects, newest-updated first, as serializable summaries. */
+  listProjects: () => Promise<AutomationLibraryProjectSummary[]>;
+  /** localStorage MRU recents enriched with library thumbnail/handle presence flags. */
+  listRecentFiles: () => Promise<AutomationRecentFileSummary[]>;
+  /** Open a project document into its own tab (handle re-grant or snapshot PNG). */
+  openProjectDocument: (projectId: string, documentId: string) => Promise<AutomationEditorStatus>;
   previewEditorCommand: (request: AutomationEditorCommandRequest) => { command: AutomationEditorCommand; status: AutomationEditorStatus };
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
@@ -218,6 +265,38 @@ function planCreativeBriefOrThrow(briefOrJson: unknown): AutomationCreativeBrief
   }
 
   return parsed.result;
+}
+
+/** Hydrate the Library cache from IndexedDB once (idempotent) before reading it. */
+async function ensureLibraryHydrated(): Promise<void> {
+  if (!useLibraryStore.getState().hydrated) {
+    await useLibraryStore.getState().hydrateLibrary();
+  }
+}
+
+/** Strip a project document ref to its serializable, handle-free summary. */
+function toLibraryDocumentSummary(ref: LibraryDocumentRef): AutomationLibraryDocumentSummary {
+  return {
+    id: ref.id,
+    title: ref.title,
+    width: ref.width,
+    height: ref.height,
+    layerCount: ref.layerCount,
+    hasThumbnail: ref.thumbnail !== null,
+    source: ref.source.kind,
+    addedAt: ref.addedAt,
+  };
+}
+
+/** Strip a project to its serializable summary (never leaks handles or pixels). */
+function toLibraryProjectSummary(project: LibraryProject): AutomationLibraryProjectSummary {
+  return {
+    id: project.id,
+    name: project.name,
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    documents: project.documents.map(toLibraryDocumentSummary),
+  };
 }
 
 function isAutomationCommandDetail(value: unknown): value is AutomationCommandDetail {
@@ -352,6 +431,13 @@ export function AutomationBridge() {
         return result;
       },
       createBlankDocument: createAutomationDocument,
+      createProject: async (name) => {
+        await ensureLibraryHydrated();
+
+        const project = await useLibraryStore.getState().createProject(name);
+
+        return toLibraryProjectSummary(project);
+      },
       deleteCustomRecipe: (id) => {
         const customRecipes = loadCustomAutomationRecipes();
         const nextCustomRecipes = customRecipes.filter((recipe) => recipe.id !== id);
@@ -366,6 +452,58 @@ export function AutomationBridge() {
       },
       getManifest: () => AUTOMATION_LLM_TOOL_MANIFEST,
       listEditorCommands: (request = {}) => listAutomationEditorCommands(editorCommandRegistry.getCommands(), request),
+      listProjects: async () => {
+        await ensureLibraryHydrated();
+
+        return useLibraryStore.getState().projects.map(toLibraryProjectSummary);
+      },
+      listRecentFiles: async () => {
+        await ensureLibraryHydrated();
+
+        const { recentAssets } = useLibraryStore.getState();
+
+        return loadRecentFiles().map((entry) => {
+          const asset = recentAssets[entry.id];
+
+          return {
+            id: entry.id,
+            name: entry.name,
+            kind: entry.kind,
+            timestamp: entry.timestamp,
+            hasThumbnail: Boolean(asset?.thumbnail),
+            hasHandle: Boolean(asset?.handle),
+          };
+        });
+      },
+      openProjectDocument: async (projectId, documentId) => {
+        if (!actions) {
+          throw new Error('Canvas actions are not ready to open a project document.');
+        }
+
+        await ensureLibraryHydrated();
+
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
+
+        if (!project) {
+          throw new Error('Library project "' + projectId + '" was not found.');
+        }
+
+        const ref = project.documents.find((candidate) => candidate.id === documentId);
+
+        if (!ref) {
+          throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
+        }
+
+        const materialization = await materializeProjectDocuments([ref]);
+
+        if (materialization.files.length === 0) {
+          throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
+        }
+
+        await actions.openFileList(materialization.files);
+
+        return currentAutomationStatus();
+      },
       previewEditorCommand: (request) => {
         const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
 
