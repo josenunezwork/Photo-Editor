@@ -7,6 +7,7 @@ import {
   buildFontCatalog,
   discoverLocalFonts,
   filterFontCatalog,
+  fontBrowserListKeyboardAction,
   groupFontCatalog,
   localFontAccessCapability,
   primaryFontFamily,
@@ -60,13 +61,25 @@ function fontRowDetail(
 export function FontBrowser({ disabled = false, onChange, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
   const requestIdRef = useRef(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [localFaces, setLocalFaces] = useState<LocalFontFaceMetadata[]>([]);
   const [discovery, setDiscovery] = useState<FontDiscoveryViewState>(initialDiscoveryState);
+  const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
   const catalog = useMemo(() => buildFontCatalog(localFaces, value), [localFaces, value]);
   const filteredCatalog = useMemo(() => filterFontCatalog(catalog, query), [catalog, query]);
   const groups = useMemo(() => groupFontCatalog(filteredCatalog), [filteredCatalog]);
+  const optionIds = useMemo(() => groups.flatMap((group) => group.entries.map((entry) => entry.id)), [groups]);
+  // Roving tabindex: exactly one option is a tab stop. Prefer the last focused
+  // option, then the selected family, then the first row — but always fall back
+  // to a live option so filtering can never leave the list with no tab stop.
+  const selectedOptionId = filteredCatalog.find((entry) => entry.value === value)?.id ?? null;
+  const rovingOptionId =
+    (activeOptionId !== null && optionIds.includes(activeOptionId) ? activeOptionId : null)
+    ?? selectedOptionId
+    ?? optionIds[0]
+    ?? null;
   const selectedEntry = catalog.find((entry) => entry.value === value);
   const selectedLabel = selectedEntry?.label ?? primaryFontFamily(value);
   const canRequestLocalFonts = discovery.status === 'idle' || discovery.status === 'denied' || discovery.status === 'error';
@@ -105,7 +118,22 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
 
     if (!nextOpen) {
       setQuery('');
+      setActiveOptionId(null);
     }
+  };
+
+  const handleListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const action = fontBrowserListKeyboardAction(event.key, rovingOptionId, optionIds);
+
+    if (!action) {
+      return;
+    }
+
+    event.preventDefault();
+    setActiveOptionId(action.optionId);
+    listRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-font-option-id="${action.optionId}"]`)
+      ?.focus();
   };
 
   return (
@@ -163,7 +191,13 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
             ) : null}
           </div>
 
-          <div aria-label="Font families" className="mt-2 max-h-[380px] overflow-y-auto pr-1" role="listbox">
+          <div
+            aria-label="Font families"
+            className="mt-2 max-h-[380px] overflow-y-auto pr-1"
+            onKeyDown={handleListKeyDown}
+            ref={listRef}
+            role="listbox"
+          >
             {groups.length === 0 ? (
               <div className="rounded border border-dashed border-border bg-input px-3 py-6 text-center">
                 <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
@@ -202,8 +236,11 @@ export function FontBrowser({ disabled = false, onChange, value }: FontBrowserPr
                               'focus-ring flex min-h-[42px] w-full items-center gap-2 rounded px-2 py-1 text-left transition-colors duration-150 ease-pro '
                               + (selected ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary')
                             }
+                            data-font-option-id={entry.id}
                             onClick={() => onChange(entry.value)}
+                            onFocus={() => setActiveOptionId(entry.id)}
                             role="option"
+                            tabIndex={entry.id === rovingOptionId ? 0 : -1}
                             type="button"
                           >
                             <span

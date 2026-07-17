@@ -483,6 +483,43 @@ export function groupFontCatalog(entries: readonly FontCatalogEntry[]): FontCata
   });
 }
 
+export type FontBrowserListKeyboardAction = { type: 'focus'; optionId: string };
+
+/**
+ * Maps a keydown on the font-browser listbox to a roving-focus intent,
+ * following the WAI-ARIA APG listbox pattern: ArrowUp/ArrowDown move focus
+ * across the flattened option list (wrapping at both ends, so navigation
+ * crosses group boundaries the same way the Command Palette listbox does), and
+ * Home/End jump to the ends. Returns `null` for keys the listbox does not
+ * handle so callers can leave the event's default behavior intact.
+ */
+export function fontBrowserListKeyboardAction(
+  key: string,
+  activeOptionId: string | null,
+  optionIds: readonly string[],
+): FontBrowserListKeyboardAction | null {
+  if (optionIds.length === 0) {
+    return null;
+  }
+
+  const currentIndex = activeOptionId === null ? -1 : optionIds.indexOf(activeOptionId);
+  const lastIndex = optionIds.length - 1;
+  const anchor = currentIndex < 0 ? 0 : currentIndex;
+
+  switch (key) {
+    case 'ArrowDown':
+      return { type: 'focus', optionId: optionIds[(anchor + 1) % optionIds.length] };
+    case 'ArrowUp':
+      return { type: 'focus', optionId: optionIds[(anchor - 1 + optionIds.length) % optionIds.length] };
+    case 'Home':
+      return { type: 'focus', optionId: optionIds[0] };
+    case 'End':
+      return { type: 'focus', optionId: optionIds[lastIndex] };
+    default:
+      return null;
+  }
+}
+
 export function browserLocalFontAccessHost(): LocalFontAccessHost | null {
   if (typeof window === 'undefined') {
     return null;
