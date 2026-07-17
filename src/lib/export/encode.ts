@@ -1,6 +1,6 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp';
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'avif';
 
 export interface PixelBuffer {
   width: number;
@@ -31,11 +31,69 @@ export function exportMimeType(format: ExportFormat): string {
     return 'image/webp';
   }
 
+  if (format === 'avif') {
+    return 'image/avif';
+  }
+
   return 'image/png';
 }
 
 export function exportExtension(format: ExportFormat): string {
   return format === 'jpeg' ? 'jpg' : format;
+}
+
+let avifExportSupportProbe: Promise<boolean> | null = null;
+
+/**
+ * Detect whether the browser can encode AVIF from a canvas. Canvases silently
+ * fall back to PNG for unsupported MIME types, so we encode a 1x1 canvas and
+ * inspect the returned blob's type rather than trusting the requested MIME.
+ * The probe result is cached for the lifetime of the page.
+ */
+export async function isAvifExportSupported(): Promise<boolean> {
+  if (avifExportSupportProbe) {
+    return avifExportSupportProbe;
+  }
+
+  avifExportSupportProbe = (async () => {
+    try {
+      if (typeof OffscreenCanvas !== 'undefined') {
+        const canvas = new OffscreenCanvas(1, 1);
+        const context = canvas.getContext('2d');
+
+        if (!context) {
+          return false;
+        }
+
+        const blob = await canvas.convertToBlob({ type: 'image/avif' });
+        return blob.type === 'image/avif';
+      }
+
+      if (typeof document === 'undefined') {
+        return false;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const context = canvas.getContext('2d');
+
+      if (!context) {
+        return false;
+      }
+
+      return await new Promise<boolean>((resolve) => {
+        canvas.toBlob(
+          (blob) => resolve(blob?.type === 'image/avif'),
+          'image/avif',
+        );
+      });
+    } catch {
+      return false;
+    }
+  })();
+
+  return avifExportSupportProbe;
 }
 
 export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOptions): Promise<Blob> {
