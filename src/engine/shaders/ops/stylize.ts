@@ -1,0 +1,302 @@
+import { colorManagementGLSL } from '../common';
+
+export const solarizeFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uThreshold;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = mix(p, 1.0 - p, step(vec3(uThreshold), p));
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const vignetteFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uAmount;
+uniform float uMidpoint;
+uniform float uRoundness;
+uniform float uFeather;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec2 uv = vUv - 0.5;
+  float aspect = uResolution.x / max(1.0, uResolution.y);
+  uv.x *= mix(aspect, 1.0, clamp(uRoundness, 0.0, 1.0));
+  float d = length(uv) * 1.41421356;
+  float inner = uMidpoint;
+  float outer = uMidpoint + max(0.001, uFeather);
+  float v = 1.0 - smoothstep(inner, outer, d);
+  float factor = 1.0 + uAmount * (1.0 - v);
+  outColor = vec4(src.rgb * max(0.0, factor), src.a);
+}`;
+
+export const embossFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uAzimuth;
+uniform float uElevation;
+uniform float uDepth;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 uv) {
+  return dot(linear_to_srgb(clamp(texture(uSource, uv).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float az = radians(uAzimuth);
+  vec2 dir = vec2(cos(az), sin(az)) * uTexel * uDepth;
+  float g = lumAt(vUv - dir) - lumAt(vUv + dir);
+  float e = 0.5 + g * (0.5 + uElevation / 180.0);
+  outColor = vec4(srgb_to_linear(vec3(clamp(e, 0.0, 1.0))), src.a);
+}`;
+
+export const edgeDetectFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+float l(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float gx = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(-1.0, 0.0)) + l(vec2(-1.0, 1.0)) - l(vec2(1.0, -1.0)) - 2.0 * l(vec2(1.0, 0.0)) - l(vec2(1.0, 1.0));
+  float gy = l(vec2(-1.0, -1.0)) + 2.0 * l(vec2(0.0, -1.0)) + l(vec2(1.0, -1.0)) - l(vec2(-1.0, 1.0)) - 2.0 * l(vec2(0.0, 1.0)) - l(vec2(1.0, 1.0));
+  float mag = clamp(length(vec2(gx, gy)) * uAmount, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(vec3(mag)), src.a);
+}`;
+
+export const halftoneFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uDotSize;
+uniform float uAngle;
+out vec4 outColor;
+${colorManagementGLSL}
+vec2 rot(vec2 p, float a) {
+  float s = sin(a);
+  float c = cos(a);
+  return vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+  vec2 px = vUv * uResolution;
+  vec2 rp = rot(px, radians(uAngle));
+  vec2 cell = mod(rp, uDotSize) - uDotSize * 0.5;
+  float d = length(cell) / (uDotSize * 0.5 + 1e-5);
+  float radius = sqrt(clamp(1.0 - luma, 0.0, 1.0));
+  float ink = 1.0 - smoothstep(radius - 0.12, radius + 0.12, d);
+  outColor = vec4(srgb_to_linear(vec3(1.0 - ink)), src.a);
+}`;
+
+export const brightPassFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uThreshold;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float luma = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.2126, 0.7152, 0.0722));
+  float k = smoothstep(uThreshold, min(1.0, uThreshold + 0.25), luma);
+  outColor = vec4(src.rgb * k, src.a);
+}`;
+
+export const comicFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uLevels;
+uniform float uEdge;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 q = floor(p * uLevels + 0.5) / uLevels;
+  float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
+  float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));
+  float e = clamp(length(vec2(gx, gy)) * uEdge, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(clamp(q * (1.0 - e), 0.0, 1.0)), src.a);
+}`;
+
+export const sketchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uTexel;
+uniform float uStrength;
+out vec4 outColor;
+${colorManagementGLSL}
+float lumAt(vec2 o) {
+  return dot(linear_to_srgb(clamp(texture(uSource, vUv + o * uTexel).rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
+}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
+  float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));
+  float ink = smoothstep(0.0, 0.35, length(vec2(gx, gy)) * uStrength);
+  outColor = vec4(srgb_to_linear(vec3(1.0 - ink)), src.a);
+}`;
+
+export const ditherFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uLevels;
+out vec4 outColor;
+${colorManagementGLSL}
+const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec2 cell = mod(floor(vUv * uResolution), 4.0);
+  int idx = int(cell.y) * 4 + int(cell.x);
+  float threshold = (bayer[idx] + 0.5) / 16.0 - 0.5;
+  float steps = max(1.0, uLevels - 1.0);
+  vec3 q = floor(p * steps + 0.5 + threshold) / steps;
+  outColor = vec4(srgb_to_linear(clamp(q, 0.0, 1.0)), src.a);
+}`;
+
+export const lensFlareFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uPos;
+uniform float uIntensity;
+uniform float uSize;
+uniform vec3 uColor;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float ar = uResolution.x / max(1.0, uResolution.y);
+  vec2 P = vec2(vUv.x * ar, vUv.y);
+  vec2 F = vec2(uPos.x * ar, uPos.y);
+  vec2 C = vec2(0.5 * ar, 0.5);
+  float s = max(0.05, uSize);
+  vec3 tint = srgb_to_linear(clamp(uColor, 0.0, 1.0));
+  float d = length(P - F);
+  float core = 0.5 / (1.0 + d * d * 120.0 / (s * s));
+  float ring = 0.18 * exp(-pow((d - 0.32 * s) / (0.06 * s), 2.0));
+  vec2 axis = C - F;
+  vec3 ghosts = vec3(0.0);
+  for (int i = 1; i <= 6; i++) {
+    float fi = float(i);
+    vec2 gp = F + axis * (fi * 0.32);
+    float gd = length(P - gp);
+    float gs = (0.035 + 0.02 * float(i - (i / 3) * 3)) * s;
+    float g = 0.10 / (1.0 + (gd * gd) / (gs * gs));
+    vec3 gc = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + fi * 1.3);
+    ghosts += g * gc;
+  }
+  float sy = P.y - F.y;
+  float sx = P.x - F.x;
+  float streak = 0.16 * exp(-(sy * sy) / (0.0008 * s)) * exp(-abs(sx) * 2.2);
+  vec3 light = (tint * (core + ring) + ghosts * tint * 0.8 + srgb_to_linear(vec3(0.7, 0.8, 1.0)) * streak) * max(0.0, uIntensity);
+  outColor = vec4(src.rgb + light, src.a);
+}`;
+
+export const lightLeakFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uAngle;
+uniform float uIntensity;
+uniform float uCoverage;
+uniform vec3 uColor;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float a = radians(uAngle);
+  vec2 dir = vec2(cos(a), sin(a));
+  float proj = dot(vUv - vec2(0.5), dir) + 0.5;
+  float cov = clamp(uCoverage, 0.05, 1.0);
+  float leak = smoothstep(1.0 - cov, 1.0, proj);
+  leak = pow(leak, 1.5) * max(0.0, uIntensity);
+  vec3 tint = clamp(srgb_to_linear(clamp(uColor, 0.0, 1.0)) * leak, 0.0, 1.0);
+  vec3 base = max(src.rgb, 0.0);
+  vec3 outc = base + tint - base * tint;
+  outColor = vec4(outc, src.a);
+}`;
+
+export const glitchFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform float uAmount;
+uniform float uBlock;
+uniform float uShift;
+uniform float uSeed;
+out vec4 outColor;
+float hash11(float n) {
+  return fract(sin(n * 78.233 + uSeed * 0.017) * 43758.5453);
+}
+void main() {
+  float band = floor(vUv.y * uResolution.y / max(2.0, uBlock));
+  float r = hash11(band);
+  float gate = step(1.0 - clamp(uAmount, 0.0, 1.0) * 0.6, r);
+  float offset = (hash11(band + 11.0) * 2.0 - 1.0) * clamp(uAmount, 0.0, 1.0) * 0.15 * gate;
+  vec2 suv = vec2(clamp(vUv.x + offset, 0.0, 1.0), vUv.y);
+  float sh = (uShift / uResolution.x) * (0.5 + gate);
+  float rC = texture(uSource, vec2(clamp(suv.x + sh, 0.0, 1.0), suv.y)).r;
+  vec4 g = texture(uSource, suv);
+  float bC = texture(uSource, vec2(clamp(suv.x - sh, 0.0, 1.0), suv.y)).b;
+  outColor = vec4(rC, g.g, bC, g.a);
+}`;
+
+export const scanlinesFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uIntensity;
+uniform float uLineSize;
+uniform float uRgbOffset;
+out vec4 outColor;
+void main() {
+  vec4 src = texture(uSource, vUv);
+  float r = texture(uSource, vUv + vec2(uRgbOffset, 0.0) * uTexel).r;
+  float b = texture(uSource, vUv - vec2(uRgbOffset, 0.0) * uTexel).b;
+  float line = mod(floor(vUv.y * uResolution.y / max(1.0, uLineSize)), 2.0);
+  float dark = mix(1.0, 1.0 - uIntensity, line);
+  outColor = vec4(vec3(r, src.g, b) * dark, src.a);
+}`;
