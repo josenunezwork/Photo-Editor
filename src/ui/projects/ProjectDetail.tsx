@@ -20,12 +20,14 @@ import {
 } from '@/lib/library/storageUsage';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ConfirmDialog, Tooltip } from '@/ui/primitives';
+import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
+import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 
 import { addCurrentDocument } from './addCurrentDocument';
 import { PROJECT_COLOR_HEX } from './ProjectCard';
+import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { buildMetadataRows, documentSourceBadge, shouldShowNotesCounter } from './detailModel';
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
@@ -69,11 +71,20 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  const hosted = useHostedAccess();
 
   const [titleDraft, setTitleDraft] = useState(project.name);
   const [notesDraft, setNotesDraft] = useState(project.notes ?? '');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
+  // Cloud-delete state for the delete-project dialog (item 4). Default ON so a
+  // backed-up project's cloud copy is removed alongside the local one unless the
+  // user opts to keep it. `deleteError` surfaces a failed remote delete inline.
+  const [alsoDeleteCloud, setAlsoDeleteCloud] = useState(true);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  // True while the Cloud-backup section's disable dialog is open (Esc-guard coord).
+  const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
   // Single in-flight flag: snapshotting, reopening, and export read the compositor
   // / IndexedDB and must not overlap. Disables every document action while any runs.
   const [working, setWorking] = useState(false);
@@ -127,10 +138,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
-  // Notify the parent when either confirm dialog is open (Esc-guard coordination).
+  // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null);
-  }, [deleteOpen, removeTarget, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen);
+  }, [deleteOpen, removeTarget, cloudDialogOpen, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -174,8 +185,41 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     void renameProject(project.id, next);
   };
 
-  const confirmDelete = () => {
-    void deleteProject(project.id);
+  // The delete dialog offers the cloud checkbox only for a backed-up project on a
+  // hosted, signed-in build (item 4). Standalone / local-only projects keep the
+  // plain ConfirmDialog with no cloud copy referenced anywhere.
+  const showCloudDeleteOption = Boolean(
+    hosted.enabled &&
+      hosted.grant &&
+      (project.sync?.enabled || typeof project.sync?.syncedAt === 'number'),
+  );
+
+  const openDeleteDialog = () => {
+    setAlsoDeleteCloud(true);
+    setDeleteError(null);
+    setDeleteBusy(false);
+    setDeleteOpen(true);
+  };
+
+  const confirmDelete = async () => {
+    // Best-effort cloud delete first — a remote failure aborts the local delete so
+    // the user is not left with an orphaned cloud copy they meant to remove.
+    if (showCloudDeleteOption && alsoDeleteCloud) {
+      const backend = getProjectSyncBackend();
+      if (backend) {
+        setDeleteBusy(true);
+        try {
+          await backend.deleteRemoteProject(project.id);
+        } catch (error) {
+          setDeleteError(error instanceof Error ? error.message : 'Could not delete the cloud backup.');
+          setDeleteBusy(false);
+          return;
+        }
+        setDeleteBusy(false);
+      }
+    }
+    await deleteProject(project.id);
+    setDeleteOpen(false);
     onBack();
   };
 
@@ -303,7 +347,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           aria-label="Delete project"
           className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger"
           data-project-detail-delete="true"
-          onClick={() => setDeleteOpen(true)}
+          onClick={openDeleteDialog}
           type="button"
         >
           <Trash2 aria-hidden="true" className="h-4 w-4" />
@@ -419,6 +463,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         ) : null}
       </section>
 
+      {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
+      <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
+
       {/* Documents grid */}
       <div className="mt-5 flex items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
@@ -518,6 +565,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         <ExternalLink aria-hidden="true" className="h-3 w-3" />
                       </button>
                     </Tooltip>
+                    {isPlaceholder ? (
+                      <PlaceholderDownloadButton documentId={ref.id} projectId={project.id} title={ref.title} />
+                    ) : null}
                     {!isPlaceholder ? (
                       <Tooltip content="Export this document" side="top">
                         <button
@@ -552,22 +602,82 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </div>
       )}
 
-      <ConfirmDialog
-        body={
-          'Delete the project “' +
-          project.name +
-          '”? Its ' +
-          (project.documents.length === 1
-            ? '1 document reference'
-            : project.documents.length.toString() + ' document references') +
-          ' will be removed. The original files stay on your device.'
-        }
-        confirmLabel="Delete Project"
-        onConfirm={confirmDelete}
-        onOpenChange={setDeleteOpen}
-        open={deleteOpen}
-        title="Delete Project"
-      />
+      {showCloudDeleteOption ? (
+        <Dialog
+          description={
+            'Delete the project “' +
+            project.name +
+            '”? Its ' +
+            (project.documents.length === 1
+              ? '1 document reference'
+              : project.documents.length.toString() + ' document references') +
+            ' will be removed. The original files stay on your device.'
+          }
+          descriptionClassName="rounded border border-border bg-input px-3 py-2 text-[12px] leading-5 text-secondary"
+          dismissable={!deleteBusy}
+          onOpenChange={(open) => {
+            if (!deleteBusy) {
+              setDeleteOpen(open);
+            }
+          }}
+          open={deleteOpen}
+          role="alertdialog"
+          showCloseButton={!deleteBusy}
+          title="Delete Project"
+        >
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-[11px] leading-4 text-secondary">
+            <input
+              checked={alsoDeleteCloud}
+              className="mt-0.5"
+              data-project-delete-cloud="true"
+              disabled={deleteBusy}
+              onChange={(event) => setAlsoDeleteCloud(event.currentTarget.checked)}
+              type="checkbox"
+            />
+            Also delete the cloud backup. Leave unchecked to keep an “In cloud” copy in your account.
+          </label>
+          {deleteError ? (
+            <p className="mt-3 text-[11px] text-danger" data-project-delete-error="true" role="alert">
+              {deleteError}
+            </p>
+          ) : null}
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:opacity-40"
+              disabled={deleteBusy}
+              onClick={() => setDeleteOpen(false)}
+              type="button"
+            >
+              Cancel
+            </button>
+            <button
+              className="focus-ring-danger h-8 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={deleteBusy}
+              onClick={() => void confirmDelete()}
+              type="button"
+            >
+              {deleteBusy ? 'Deleting…' : 'Delete Project'}
+            </button>
+          </div>
+        </Dialog>
+      ) : (
+        <ConfirmDialog
+          body={
+            'Delete the project “' +
+            project.name +
+            '”? Its ' +
+            (project.documents.length === 1
+              ? '1 document reference'
+              : project.documents.length.toString() + ' document references') +
+            ' will be removed. The original files stay on your device.'
+          }
+          confirmLabel="Delete Project"
+          onConfirm={confirmDelete}
+          onOpenChange={setDeleteOpen}
+          open={deleteOpen}
+          title="Delete Project"
+        />
+      )}
 
       <ConfirmDialog
         body={
