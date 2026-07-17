@@ -47,9 +47,14 @@ webhooks—not the browser—decide whether a user is paid.
 - `access-session` with `claim`, `heartbeat`, and `release` actions.
 - `create-checkout-session` for a hosted recurring Stripe Checkout.
 - `create-billing-portal` for subscription self-service.
-- `delete-account` for provider cleanup followed by Auth-user deletion.
+- `delete-account` for provider cleanup, per-user `project-files` Storage folder
+  removal, and Auth-user deletion.
 - `stripe-webhook` with raw-body signature verification, event idempotency, and
   stale-event protection.
+- Opt-in project backup: the `public.projects` metadata table and the private
+  `project-files` Storage bucket (migration
+  `20260718000100_project_sync.sql`), used only by hosted users who explicitly
+  back up individual projects.
 - A hosted client configuration and admission UI that stay disabled in ordinary
   offline builds.
 
@@ -259,9 +264,14 @@ where schemaname = 'public'
   and tablename in (
     'access_leases', 'account_deletion_requests', 'audit_log',
     'billing_checkout_attempts', 'billing_events', 'profiles',
-    'rate_limit_buckets', 'runtime_config', 'subscriptions'
+    'projects', 'rate_limit_buckets', 'runtime_config', 'subscriptions'
   )
 order by tablename;
+
+-- Opt-in project backup: confirm the private bucket exists and is not public.
+select id, public, file_size_limit
+from storage.buckets
+where id = 'project-files';
 ```
 
 Expected results:
@@ -269,7 +279,11 @@ Expected results:
 - `free_concurrent_user_limit` is 10.
 - Lease TTL and heartbeat values match [DATABASE_ARCHITECTURE.md](./DATABASE_ARCHITECTURE.md).
 - `stripe_paid_price_id` is the exact Stripe Price ID for this environment.
-- RLS is enabled on every application table exposed in `public`.
+- RLS is enabled on every application table exposed in `public`, including the
+  opt-in `projects` backup table.
+- The `project-files` bucket exists, `public` is `false`, and `file_size_limit`
+  is `52428800` (50 MiB per object). It is created by the migration, so no manual
+  bucket setup is needed.
 
 The database `stripe_paid_price_id` and Edge Function `STRIPE_PRICE_ID` must be
 identical. This is intentionally fail-closed: a mismatch prevents paid bypass
@@ -751,14 +765,21 @@ several tabs under one user are not a sufficient test.
    `account_provider_cleanup_failed`, leave Auth intact, and safely resume the
    same deletion request on retry.
 4. After success, confirm profile/subscription/lease rows cascade, while a
-   service-only `completed` tombstone remains without email or raw payload.
+   service-only `completed` tombstone remains without email or raw payload. If
+   the user had backed up any projects, also confirm the `public.projects` rows
+   cascaded and that `project-files/<userId>/` holds no remaining Storage objects
+   (the function removes the folder before deleting the Auth user).
 5. Replay the final `customer.subscription.deleted` event. It must return
    `ignored_deleted_user` and must not recreate an Auth or subscription row.
 
 ### Privacy and offline behavior
 
-- Network inspection shows no image, native project, export, undo, recovery, or
-  canvas pixel payload reaching Supabase, Stripe, or Cloudflare APIs.
+- Absent an explicit per-project **Cloud backup** opt-in, network inspection
+  shows no image, native project, export, undo, recovery, or canvas pixel payload
+  reaching Supabase, Stripe, or Cloudflare APIs. Enabling Cloud backup on a
+  project uploads only that project's metadata and its snapshot documents'
+  `.gimpshop` archives to the private `project-files` bucket; recents, analytics,
+  undo, recovery, and on-disk file handles still never leave the device.
 - A build without `VITE_HOSTED_ACCESS_ENABLED=true` starts normally and makes no
   hosted admission calls.
 - `npm run hosted:build` passes `hosted:inspect:dist`: no manifest exists, hosted
@@ -869,8 +890,13 @@ Official reference: [Edge Function logs](https://supabase.com/docs/guides/functi
 
 Supabase Pro takes daily database backups and retains seven days. Verify the
 Backups page after upgrading; a plan name alone is not evidence that a current
-backup exists. Database backups do not include Storage objects, which is not an
-issue here because this design uploads no editor files.
+backup exists. Database backups do **not** include Storage objects. The
+`public.projects` metadata rows are in the database backup, but the opt-in
+project-backup **archives** in the `project-files` bucket are not — Cloud backup
+is itself the user's durable copy of those documents, and a database-only restore
+would leave `public.projects` rows referencing archives that a Storage-level
+incident could have lost. If you need Storage durability guarantees, replicate
+the `project-files` bucket separately; the control plane does not do it for you.
 
 Production practice:
 
