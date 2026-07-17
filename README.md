@@ -179,10 +179,15 @@ estimated working-set size, so regressions are visible while you edit.
 - **Home & Projects** — when no document is open the canvas shows **Home**: recent-file cards with thumbnails and
   one-click reopen, multi-file open, and folder import. Chromium browsers capture re-openable file handles for lossless
   one-click reopen and true folder import; Safari and Firefox fall back to the multi-file picker and Pick-again recents,
-  with nothing disabled. **Pro** adds a durable, dockable **Projects** panel — named collections of documents (as
-  re-grantable file handles or durable local snapshots), reopen-into-tab, one-PNG-per-document batch export, and a
-  **Project documents** batch source for automation. Everything is client-side: a dedicated `gimpshop-library` IndexedDB
-  store on this device, never uploaded.
+  with nothing disabled. A free **Projects browser** (Window → Projects…, a Home tile, or a Project-panel button) shows
+  every project and every document, with inline rename, an eight-swatch color tag, notes, honest device-local analytics
+  (documents, on-device size, megapixels, layers, storage meter), and per-document Open/Remove/Export. **Pro** adds the
+  in-editing **Projects** dock panel — reopen-into-tab, one-PNG-per-document batch export, and a **Project documents**
+  batch source for automation. All of this is client-side by default: a dedicated `gimpshop-library` IndexedDB store on
+  this device. The single opt-in exception is **Cloud backup** (hosted builds only): a signed-in user can back an
+  individual project up to a private, owner-scoped Supabase Storage bucket (metadata + a lossless `.gimpshop` archive
+  per snapshot document, ≤50 MiB each, last-write-wins) and restore it on another device. Analytics, recents, undo,
+  recovery, and on-disk file handles are never uploaded in any build.
 - **Export for Web** — preview the actual document, feathered selection, or active layer/group bounds; inspect encoded
   size against grid, white, or black; choose PNG/JPEG/WebP, quality, alpha/matte, and persisted presets; then queue up
   to eight exact, aspect-linked output dimensions without changing the canvas.
@@ -386,7 +391,8 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full contributor map.
 
 The default editor needs no backend, WASM toolchain, or native dependencies: it ships as static,
 offline-capable assets. The optional hosted build adds only the narrow Supabase/Stripe identity,
-admission, and billing control plane described above; pixels and project files remain local.
+admission, and billing control plane described above; pixels and project files stay local except for the
+per-project **Cloud backup** a signed-in hosted user explicitly opts into.
 
 ## Run locally
 
@@ -514,6 +520,7 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
 - [docs/HOSTED_COSTS.md](./docs/HOSTED_COSTS.md) — dated vendor pricing, break-even assumptions, and scaling costs.
 - [docs/adr/0001-hosted-control-plane-database.md](./docs/adr/0001-hosted-control-plane-database.md) — decision record: why Supabase Postgres for the hosted control plane (vs Firebase/Turso/PlanetScale/self-hosted).
+- [docs/adr/0002-hosted-project-backup.md](./docs/adr/0002-hosted-project-backup.md) — decision record: opt-in per-project Cloud backup to Supabase (the amended upload guardrail, storage model, RLS, last-write-wins, and cascades).
 
 ## Browser support
 
