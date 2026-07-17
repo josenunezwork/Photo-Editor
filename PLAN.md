@@ -4908,6 +4908,60 @@ ruler/guide overlays, keymap hook split), MenuBar recent-files/preferences/help 
 editorStore layer-tree/effect-stack extraction + workspace-UI slice pilot, PropertiesPanel section moves,
 shared browser-storage accessor family, active-layer selector consolidation, HSL GLSL dedupe.
 
+## IMP5 — Deployment round (2026-07-17)  ✅
+
+Deployment plan + implementation via the fleet pipeline: 11-dimension sonnet discovery (48 candidates) →
+synthesis into a 20-item / 8-bucket slate (8 rejected with reasons) → two implementation waves (7 parallel
+worktree lanes, then the docs lane against post-merge main; 20 opus agents). Zero merge conflicts across all
+8 serial merges; typecheck + full vitest gated each; build + bundle budget + hosted:check + docs:check +
+15/15 Playwright canaries green after; built-artifact verified in-browser (SW precache/version, CSP meta with
+zero violations, lazy chunk, About version stamp). Suite grew 2,340 → **2,412 tests / 189 files**.
+
+- **PWA/service-worker overhaul (b1)** ✅ — build-derived `CACHE_VERSION` (`gimpshop-<git-sha>` stamped into
+  dist/sw.js by the vite plugin; the hand-typed `gimpshop-v2` literal was the stale-shell root cause),
+  install-time precache of the full emitted asset list (`dist/precache-manifest.json` + `scripts/sw-build.ts`),
+  fixed dead `./index.html` nav-fallback key (real navigations cache under `./`), and an
+  "Update available — Reload" banner (`src/lib/swUpdate.ts` + tiny store + AppShell banner; no silent reload).
+- **Build identity + CSP (b1)** ✅ — `__APP_VERSION__`/`__BUILD_SHA__` defines (About dialog + startup log),
+  `build.sourcemap: 'hidden'`; single-sourced CSP (`src/lib/security/cspPolicy.ts`) byte-locked to
+  `public/_headers` by test, meta-CSP injected into both build modes (build-only, dev excluded for
+  fast-refresh), COOP + non-hashed-asset Cache-Control added to `_headers`.
+- **Local error observability (b1)** ✅ — `src/lib/errorLog.ts` ring buffer (never pixels), window
+  error/unhandledrejection handlers, `AppErrorBoundary` with copy-diagnostics fallback, NotificationCenter
+  "Export diagnostics".
+- **Database (b2)** ✅ — two new migrations: advisory-lock scope narrowing (paid claims/heartbeats and pure
+  renewals no longer serialize through the free-capacity lock; advisory-before-row ordering preserved;
+  fail-closed 40001 retry on the pre-read race; cleanup holds the lock only for access_leases) and schema
+  hardening (revoke service_role DELETE on audit_log, heartbeat range CHECK via NOT VALID+VALIDATE, drop
+  unused subscriptions_event_order_idx). pgTAP suite extended (plan 102); executes in CI's hosted-database
+  job (no local Docker).
+- **Edge functions (b3)** ✅ — config-error CORS echo (APP_URL misconfig now debuggable from the client),
+  all five entry points' logic extracted to tested `logic.ts` modules (+39 tests; deno test scope widened
+  from _shared to all dirs — 61 tests), smoke test now asserts unauthenticated POSTs get 401.
+- **CI/CD (b4)** ✅ — `deploy-static.yml` (manual publish path for the free standalone build, fail-closed
+  kill-switch guard) + `netlify.toml`; `scripts/check-bundle-budget.ts` CI gate (entry ≤420 KB gzip, total
+  ≤720 KB; current 375.15/660.17); deploy.yml gains sourcemap strip, post-publish live smoke
+  (`scripts/smoke-hosted-deployment.ts`), and `release-YYYYMMDD-<sha>` tag push (job-level contents:write);
+  ci.yml gains concurrency cancellation, least-privilege permissions, Playwright browser cache.
+- **Bundle (b5)** ✅ — AutomationPanel lazy-loaded (entry chunk 1,463→1,401 kB raw, 383.5→373.0 kB gzip;
+  chunk loads on first open, Suspense fallback preserves layout).
+- **Database-choice ADR (b6)** ✅ — `docs/adr/0001-hosted-control-plane-database.md`: Supabase Postgres vs
+  Firebase/Turso/PlanetScale/self-hosted, grounded in advisory locks, RLS, SECURITY DEFINER + pinned
+  search_path, column grants, and the pgTAP/CI harness.
+- **Secrets hygiene (b7)** ✅ — `.env`/`.env.*` gitignored (examples excepted), secret scanner learns `sbp_`.
+- **Docs (b8)** ✅ — `docs/DEPLOYMENT.md` two-track entry point (static-only vs hosted; honest _headers
+  portability caveats), seven HOSTED_DEPLOYMENT.md gaps filled (environment bootstrap, required checks
+  build-and-test/hosted-database, local hosted dev loop, log access, dump/restore drill, rollback tags,
+  style-src follow-up), `CHANGELOG.md` seeded + release/canonical-host policy in AGENTS.md.
+
+Operator follow-ups (live accounts; documented in the runbooks): watch the first real CD run (smoke/tag/strip
+steps), create the `production` environment + branch protection after first push, create the
+STATIC_PAGES_PROJECT Cloudflare project (or connect Netlify), schedule cleanup via Supabase Cron, observe the
+advisory-lock change under real load, and the deferred manual pass to drop `style-src 'unsafe-inline'`.
+Rejected by the judge with reasons: opt-in remote error reporting (control-plane scope change — owner
+decision), runtime config.json (fail-closed build-time config is intentional), op-registry chunk splitting
+(load-bearing, runtime risk).
+
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
