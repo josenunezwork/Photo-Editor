@@ -7,7 +7,6 @@ import {
   type HostedAccessGrant,
   type HostedApiErrorDetails,
   type HostedApiErrorBody,
-  type HostedCapacityResponse,
   type HostedRedirectResponse,
   type HostedReleaseResponse,
 } from '@/lib/hosted/types';
@@ -86,12 +85,6 @@ export function isHostedAccessDenialResponse(value: unknown): value is HostedAcc
     && /^[a-z][a-z0-9_]{0,63}$/.test(value.reason)
     && typeof value.checkoutRequired === 'boolean'
     && validSeatSnapshot(value);
-}
-
-export function isHostedCapacityResponse(value: unknown): value is HostedCapacityResponse {
-  return isHostedAccessDenialResponse(value)
-    && value.reason === 'free_capacity_reached'
-    && value.checkoutRequired === true;
 }
 
 function isHostedReleaseResponse(value: unknown): value is HostedReleaseResponse {

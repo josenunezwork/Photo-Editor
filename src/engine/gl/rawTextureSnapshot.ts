@@ -94,15 +94,6 @@ export function checkedRawTextureSnapshotByteLength(
   return byteLength;
 }
 
-export function rawTextureSnapshotByteLength(snapshot: RawTextureSnapshot): number {
-  return checkedRawTextureSnapshotByteLength(
-    snapshot.width,
-    snapshot.height,
-    snapshot.storage,
-    MAX_RAW_TEXTURE_SNAPSHOT_BYTES,
-  );
-}
-
 export function rawTextureStorageForInternalFormat(
   gl: Pick<WebGL2RenderingContext, 'RGBA16F' | 'RGBA8'>,
   internalFormat: number,
