@@ -1,0 +1,459 @@
+import { colorManagementGLSL } from '../common';
+
+export const hueSaturationFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uHue[7];',
+  'uniform float uSaturation[7];',
+  'uniform float uLightness[7];',
+  'uniform float uOverlap;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  'float hue2cpn(float p, float q, float h) {',
+  '  if (h < 0.0) h += 1.0;',
+  '  if (h > 1.0) h -= 1.0;',
+  '  if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h;',
+  '  if (h < 1.0 / 2.0) return q;',
+  '  if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  float h = fract(hsl.x);',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  if (s < 1e-7) return vec3(L);',
+  '  float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s;',
+  '  float p = 2.0 * L - q;',
+  '  return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0));',
+  '}',
+  'vec3 hueSaturation(vec3 hsl) {',
+  '  float h6 = hsl.x * 6.0;',
+  '  int prim = 0;',
+  '  int sec = 0;',
+  '  float pI = 1.0;',
+  '  float sI = 0.0;',
+  '  bool useSec = false;',
+  '  for (int n = 0; n < 7; n++) {',
+  '    float thr = float(n) + 0.5;',
+  '    if (h6 < thr + uOverlap) {',
+  '      prim = n;',
+  '      if (uOverlap > 0.0 && h6 > thr - uOverlap) {',
+  '        useSec = true;',
+  '        sec = n + 1;',
+  '        sI = (h6 - thr + uOverlap) / (2.0 * uOverlap);',
+  '        pI = 1.0 - sI;',
+  '      }',
+  '      break;',
+  '    }',
+  '  }',
+  '  int pr = (prim % 6) + 1;',
+  '  int sr = (sec % 6) + 1;',
+  '  float hv = useSec ? (uHue[pr] * pI + uHue[sr] * sI) : uHue[pr];',
+  '  float H = fract(hsl.x + (uHue[0] + hv) * 0.5);',
+  '  float S = clamp(hsl.y * (1.0 + uSaturation[0] + uSaturation[pr]), 0.0, 1.0);',
+  '  float lv = uLightness[0] + uLightness[pr];',
+  '  float L = (lv < 0.0) ? hsl.z * (lv + 1.0) : hsl.z + lv * (1.0 - hsl.z);',
+  '  return vec3(H, S, L);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  rgb = hsl2rgb(hueSaturation(rgb2hsl(rgb)));',
+  '  outColor = vec4(srgb_to_linear(clamp(rgb, 0.0, 1.0)), source.a);',
+  '}',
+].join('\n');
+
+export const colorBalanceFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform vec3 uCyanRed;',
+  'uniform vec3 uMagentaGreen;',
+  'uniform vec3 uYellowBlue;',
+  'uniform int uPreserveLuminosity;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  'float hue2cpn(float p, float q, float h) {',
+  '  if (h < 0.0) h += 1.0;',
+  '  if (h > 1.0) h -= 1.0;',
+  '  if (h < 1.0 / 6.0) return p + (q - p) * 6.0 * h;',
+  '  if (h < 1.0 / 2.0) return q;',
+  '  if (h < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - h) * 6.0;',
+  '  return p;',
+  '}',
+  'vec3 hsl2rgb(vec3 hsl) {',
+  '  float h = fract(hsl.x);',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  if (s < 1e-7) return vec3(L);',
+  '  float q = (L < 0.5) ? L * (1.0 + s) : L + s - L * s;',
+  '  float p = 2.0 * L - q;',
+  '  return vec3(hue2cpn(p, q, h + 1.0 / 3.0), hue2cpn(p, q, h), hue2cpn(p, q, h - 1.0 / 3.0));',
+  '}',
+  'float cbMap(float v, float L, float sh, float mid, float hi) {',
+  '  const float a = 0.25;',
+  '  const float b = 0.333;',
+  '  const float scale = 0.7;',
+  '  sh *= clamp((L - b) / -a + 0.5, 0.0, 1.0) * scale;',
+  '  mid *= clamp((L - b) / a + 0.5, 0.0, 1.0) * clamp((L + b - 1.0) / -a + 0.5, 0.0, 1.0) * scale;',
+  '  hi *= clamp((L + b - 1.0) / a + 0.5, 0.0, 1.0) * scale;',
+  '  return clamp(v + sh + mid + hi, 0.0, 1.0);',
+  '}',
+  'vec3 colorBalance(vec3 rgb, vec3 cr, vec3 mg, vec3 yb) {',
+  '  float L = rgb2hsl(rgb).z;',
+  '  return vec3(cbMap(rgb.r, L, cr.x, cr.y, cr.z), cbMap(rgb.g, L, mg.x, mg.y, mg.z), cbMap(rgb.b, L, yb.x, yb.y, yb.z));',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  vec3 cb = colorBalance(rgb, uCyanRed, uMagentaGreen, uYellowBlue);',
+  '  if (uPreserveLuminosity == 1) {',
+  '    vec3 adjustedHsl = rgb2hsl(cb);',
+  '    adjustedHsl.z = rgb2hsl(rgb).z;',
+  '    cb = hsl2rgb(adjustedHsl);',
+  '  }',
+  '  outColor = vec4(srgb_to_linear(clamp(cb, 0.0, 1.0)), source.a);',
+  '}',
+].join('\n');
+
+// Photoshop-style Selective Color: per-hue-range CMYK ink adjustment. Nine ranges in a fixed
+// order — Reds, Yellows, Greens, Cyans, Blues, Magentas (chromatic), then Whites, Neutrals,
+// Blacks (tonal). Each pixel's membership in the six chromatic ranges is a saturation-weighted
+// triangular blend of the two nearest hue sextants (mirrors the hue-saturation bucket logic);
+// the three tonal ranges partition lightness and are weighted by desaturation, so the nine
+// weights form a partition of unity. Deltas are applied to CMY inks (c=1-r, etc.); the Black
+// slider shifts all three channels. Relative mode scales each delta by the ink already present
+// (ink*(1+delta)); absolute adds directly. Alpha is preserved.
+export const selectiveColorFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uCyan[9];',
+  'uniform float uMagenta[9];',
+  'uniform float uYellow[9];',
+  'uniform float uBlack[9];',
+  'uniform int uRelative;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  '// Circular distance between two positions on the 0..6 hue-sextant wheel.',
+  'float hexDist(float a, float b) {',
+  '  float d = abs(a - b);',
+  '  return min(d, 6.0 - d);',
+  '}',
+  'float applyInk(float ink, float delta, bool relative) {',
+  '  float next = relative ? ink + delta * ink : ink + delta;',
+  '  return clamp(next, 0.0, 1.0);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  vec3 hsl = rgb2hsl(rgb);',
+  '  float h6 = hsl.x * 6.0;',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  float w[9];',
+  '  for (int k = 0; k < 6; k++) {',
+  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * s;',
+  '  }',
+  '  float blackTri = max(0.0, 1.0 - 2.0 * L);',
+  '  float whiteTri = max(0.0, 2.0 * L - 1.0);',
+  '  float neutralTri = 1.0 - blackTri - whiteTri;',
+  '  float achroma = 1.0 - s;',
+  '  w[6] = whiteTri * achroma;',
+  '  w[7] = neutralTri * achroma;',
+  '  w[8] = blackTri * achroma;',
+  '  float dC = 0.0;',
+  '  float dM = 0.0;',
+  '  float dY = 0.0;',
+  '  float dK = 0.0;',
+  '  for (int r = 0; r < 9; r++) {',
+  '    dC += w[r] * uCyan[r];',
+  '    dM += w[r] * uMagenta[r];',
+  '    dY += w[r] * uYellow[r];',
+  '    dK += w[r] * uBlack[r];',
+  '  }',
+  '  bool relative = uRelative == 1;',
+  '  float c = applyInk(1.0 - rgb.r, dC + dK, relative);',
+  '  float m = applyInk(1.0 - rgb.g, dM + dK, relative);',
+  '  float y = applyInk(1.0 - rgb.b, dY + dK, relative);',
+  '  vec3 outRgb = clamp(vec3(1.0 - c, 1.0 - m, 1.0 - y), 0.0, 1.0);',
+  '  outColor = vec4(srgb_to_linear(outRgb), source.a);',
+  '}',
+].join('\n');
+
+export const vibranceFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uVibrance;
+uniform float uSaturation;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  float sat = max(p.r, max(p.g, p.b)) - min(p.r, min(p.g, p.b));
+  float amt = uSaturation + uVibrance * (1.0 - clamp(sat, 0.0, 1.0));
+  vec3 o = mix(vec3(luma), p, max(0.0, 1.0 + amt));
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const colorTemperatureFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uTemperature;
+uniform float uTint;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float t = uTemperature;
+  float ti = uTint;
+  vec3 gain = vec3(1.0 + 0.30 * t + 0.06 * ti, 1.0 - 0.12 * ti, 1.0 - 0.30 * t + 0.06 * ti);
+  vec3 o = p * gain;
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const blackWhiteFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uWeights[6];
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float mx = max(p.r, max(p.g, p.b));
+  float mn = min(p.r, min(p.g, p.b));
+  float c = mx - mn;
+  float hue = 0.0;
+  if (c > 1e-6) {
+    if (mx == p.r) hue = mod((p.g - p.b) / c, 6.0);
+    else if (mx == p.g) hue = (p.b - p.r) / c + 2.0;
+    else hue = (p.r - p.g) / c + 4.0;
+    if (hue < 0.0) hue += 6.0;
+  }
+  int i0 = int(floor(hue));
+  i0 = i0 - 6 * (i0 / 6);
+  int i1 = i0 + 1;
+  if (i1 > 5) i1 = 0;
+  float hw = mix(uWeights[i0], uWeights[i1], fract(hue));
+  float gray = clamp(mn + c * hw, 0.0, 1.0);
+  outColor = vec4(srgb_to_linear(vec3(gray)), src.a);
+}`;
+
+export const channelMixerFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uRowR;
+uniform vec3 uRowG;
+uniform vec3 uRowB;
+uniform int uMono;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = vec3(dot(uRowR, p), dot(uRowG, p), dot(uRowB, p));
+  if (uMono == 1) {
+    o = vec3(dot(uRowR, p));
+  }
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const gradientMapFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uHighlight;
+uniform float uMix;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  vec3 mapped = mix(uShadow, uHighlight, luma);
+  vec3 o = mix(p, mapped, uMix);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const tritoneFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uMidtone;
+uniform vec3 uHighlight;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float luma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  // Branchless piecewise map: shadows -> midtones over [0, 0.5], midtones -> highlights over [0.5, 1].
+  float hi = step(0.5, luma);
+  vec3 lowMap = mix(uShadow, uMidtone, clamp(luma * 2.0, 0.0, 1.0));
+  vec3 highMap = mix(uMidtone, uHighlight, clamp((luma - 0.5) * 2.0, 0.0, 1.0));
+  vec3 mapped = mix(lowMap, highMap, hi);
+  vec3 o = mix(p, mapped, uAmount);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const sepiaFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  // Classic sepia tone matrix (operates on perceptual sRGB values).
+  vec3 sepia = vec3(
+    dot(p, vec3(0.393, 0.769, 0.189)),
+    dot(p, vec3(0.349, 0.686, 0.168)),
+    dot(p, vec3(0.272, 0.534, 0.131))
+  );
+  vec3 o = mix(p, clamp(sepia, 0.0, 1.0), uAmount);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const photoFilterFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uColor;
+uniform float uDensity;
+uniform int uPreserve;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  float origLuma = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  vec3 tint = uColor / max(1e-4, dot(uColor, vec3(0.2126, 0.7152, 0.0722)));
+  vec3 tinted = mix(p, p * tint, uDensity);
+  if (uPreserve == 1) {
+    float newLuma = dot(tinted, vec3(0.2126, 0.7152, 0.0722));
+    tinted *= origLuma / max(1e-4, newLuma);
+  }
+  outColor = vec4(srgb_to_linear(clamp(tinted, 0.0, 1.0)), src.a);
+}`;
+
+export const colorFillFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uColor;
+uniform float uOpacity;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 o = mix(p, uColor, uOpacity);
+  outColor = vec4(srgb_to_linear(clamp(o, 0.0, 1.0)), src.a);
+}`;
+
+export const splitToningFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec3 uShadow;
+uniform vec3 uHighlight;
+uniform float uBalance;
+uniform float uAmount;
+out vec4 outColor;
+${colorManagementGLSL}
+void main() {
+  vec4 src = texture(uSource, vUv);
+  vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  vec3 w = vec3(0.2126, 0.7152, 0.0722);
+  float luma = dot(p, w);
+  float t = clamp(luma + uBalance * 0.5, 0.0, 1.0);
+  vec3 sCol = uShadow / max(1e-4, dot(uShadow, w));
+  vec3 hCol = uHighlight / max(1e-4, dot(uHighlight, w));
+  vec3 tintMul = mix(sCol, hCol, t);
+  vec3 tinted = mix(p, p * tintMul, uAmount);
+  outColor = vec4(srgb_to_linear(clamp(tinted, 0.0, 1.0)), src.a);
+}`;
