@@ -90,7 +90,7 @@ import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry'
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
-import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle, type RectResizeHandle } from '@/lib/rect';
+import { clampSizedRectWithinBounds, constrainedRectFromPoints, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle, type RectResizeHandle } from '@/lib/rect';
 import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
 import {
   cropGuides,
@@ -7345,6 +7345,32 @@ export function CanvasView() {
         offset: layer.offset,
         offsets: moveTargetOffsets(document, layer),
       };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'marquee' && toolOptions.marqueeStyle === 'fixed-size') {
+      // Fixed Size: skip drag-resize math and drop an exact-size rect anchored at
+      // the click point, clamped into the document. A 'move' drag lets the user
+      // reposition the same-size rect before releasing; pointer-up rasterizes it
+      // through the shared feather/selection-mode path below.
+      const rect = fixedSizeRect(docPoint, toolOptions.marqueeFixedWidth, toolOptions.marqueeFixedHeight, {
+        width: document.width,
+        height: document.height,
+      });
+      setInteraction({
+        type: 'marquee',
+        start: docPoint,
+        current: docPoint,
+        rect,
+        drag: {
+          pointerId: event.pointerId,
+          kind: 'move',
+          start: docPoint,
+          baseRect: rect,
+        },
+      });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;

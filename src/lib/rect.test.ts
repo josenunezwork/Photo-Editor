@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampSizedRectWithinBounds, constrainedRectFromPoints, moveRectWithinBounds, resizeRectFromHandle } from './rect';
+import { clampSizedRectWithinBounds, constrainedRectFromPoints, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from './rect';
 
 describe('constrainedRectFromPoints', () => {
   it('creates a freeform normalized rectangle from two points', () => {
@@ -85,6 +85,44 @@ describe('clampSizedRectWithinBounds', () => {
       y: 0,
       w: 80,
       h: 60,
+    });
+  });
+});
+
+describe('fixedSizeRect', () => {
+  it('anchors an exact-size rect with its top-left at the click point', () => {
+    expect(fixedSizeRect({ x: 12, y: 18 }, 30, 20, { width: 200, height: 150 })).toEqual({
+      x: 12,
+      y: 18,
+      w: 30,
+      h: 20,
+    });
+  });
+
+  it('nudges the anchor inward so the fixed size fits inside bounds', () => {
+    expect(fixedSizeRect({ x: 190, y: 140 }, 30, 20, { width: 200, height: 150 })).toEqual({
+      x: 170,
+      y: 130,
+      w: 30,
+      h: 20,
+    });
+  });
+
+  it('clamps a negative anchor to the top-left corner', () => {
+    expect(fixedSizeRect({ x: -50, y: -10 }, 40, 25, { width: 200, height: 150 })).toEqual({
+      x: 0,
+      y: 0,
+      w: 40,
+      h: 25,
+    });
+  });
+
+  it('shrinks a fixed size larger than the document to fit', () => {
+    expect(fixedSizeRect({ x: 20, y: 20 }, 400, 300, { width: 200, height: 150 })).toEqual({
+      x: 0,
+      y: 0,
+      w: 200,
+      h: 150,
     });
   });
 });

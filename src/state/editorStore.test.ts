@@ -1790,6 +1790,28 @@ describe('editorStore colors', () => {
 });
 
 describe('editorStore tool options', () => {
+  it('defaults the marquee to normal style with 200×200 fixed-size dimensions', () => {
+    const options = useEditorStore.getState().toolOptions;
+
+    expect(options.marqueeStyle).toBe('normal');
+    expect(options.marqueeFixedWidth).toBe(200);
+    expect(options.marqueeFixedHeight).toBe(200);
+  });
+
+  it('switches to fixed-size marquee and updates the exact dimensions independently', () => {
+    useEditorStore.getState().updateToolOptions({ marqueeStyle: 'fixed-size', marqueeFixedWidth: 640 });
+
+    expect(useEditorStore.getState().toolOptions.marqueeStyle).toBe('fixed-size');
+    expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(640);
+    expect(useEditorStore.getState().toolOptions.marqueeFixedHeight).toBe(200);
+
+    useEditorStore.getState().updateToolOptions({ marqueeFixedHeight: 360, marqueeStyle: 'normal' });
+
+    expect(useEditorStore.getState().toolOptions.marqueeStyle).toBe('normal');
+    expect(useEditorStore.getState().toolOptions.marqueeFixedWidth).toBe(640);
+    expect(useEditorStore.getState().toolOptions.marqueeFixedHeight).toBe(360);
+  });
+
   it('updates wand and bucket edge antialiasing independently', () => {
     useEditorStore.getState().updateToolOptions({ wandAntialias: false, bucketAntialias: true });
 

@@ -98,6 +98,24 @@ export function moveRectWithinBounds(rect: RectShape, dx: number, dy: number, bo
   };
 }
 
+/**
+ * Photoshop-style Fixed Size marquee placement: anchor a rect of the exact
+ * configured `width`×`height` with its top-left corner at `anchor`, clamped so
+ * the whole rect stays within `bounds`. The size is preserved (only shrunk if it
+ * cannot fit the document at all); the position is nudged inward to fit.
+ */
+export function fixedSizeRect(anchor: RectPoint, width: number, height: number, bounds: RectBounds): RectShape {
+  const w = clampNumber(width, 0, bounds.width);
+  const h = clampNumber(height, 0, bounds.height);
+
+  return {
+    x: clampNumber(anchor.x, 0, Math.max(0, bounds.width - w)),
+    y: clampNumber(anchor.y, 0, Math.max(0, bounds.height - h)),
+    w,
+    h,
+  };
+}
+
 export function clampSizedRectWithinBounds(rect: RectShape, bounds: RectBounds, minSize = 1): RectShape {
   const width = clampNumber(rect.w, Math.min(minSize, bounds.width), bounds.width);
   const height = clampNumber(rect.h, Math.min(minSize, bounds.height), bounds.height);

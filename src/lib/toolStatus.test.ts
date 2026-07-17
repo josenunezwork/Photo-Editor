@@ -20,6 +20,7 @@ import {
   gradientToolGuideText,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
+  marqueeStyleToggleItems,
   paintToolFixedBehavior,
   paintToolGuideText,
   paintToolStatusLabel,
@@ -86,6 +87,21 @@ describe('compactToolNumberMeta', () => {
       defaultValue: 0,
       label: 'Fea',
       tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
+    });
+  });
+
+  it('names the fixed-size marquee dimension fields', () => {
+    expect(compactToolNumberMeta('marquee-fixed-width')).toEqual({
+      ariaLabel: 'Fixed size marquee width',
+      defaultValue: 200,
+      label: 'W',
+      tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
+    });
+    expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
+      ariaLabel: 'Fixed size marquee height',
+      defaultValue: 200,
+      label: 'H',
+      tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
     });
   });
 
@@ -273,6 +289,23 @@ describe('selection toggle metadata', () => {
         label: 'Ellipse',
         tooltip: 'Draw elliptical selections.',
         value: 'ellipse',
+      },
+    ]);
+  });
+
+  it('describes normal and fixed-size marquee styles', () => {
+    expect(marqueeStyleToggleItems()).toEqual([
+      {
+        ariaLabel: 'Normal marquee style',
+        label: 'Normal',
+        tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+        value: 'normal',
+      },
+      {
+        ariaLabel: 'Fixed size marquee style',
+        label: 'Fixed',
+        tooltip: 'Click to place a selection of the exact width and height set below.',
+        value: 'fixed-size',
       },
     ]);
   });
@@ -832,9 +865,25 @@ describe('selectionToolGuideText', () => {
       featherRadius: 12,
       lassoMode: 'freehand',
       marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'ellipse',
+      marqueeStyle: 'normal',
       selectionMode: 'add',
     })).toBe('Add · Ellipse marquee · 16:9 · Feather 12 px');
+  });
+
+  it('summarizes the fixed-size marquee dimensions in place of the aspect ratio', () => {
+    expect(selectionToolGuideText('marquee', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 320,
+      marqueeFixedWidth: 480,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'fixed-size',
+      selectionMode: 'replace',
+    })).toBe('New · Rectangle marquee · Fixed 480×320 px · Hard edge');
   });
 
   it('summarizes lasso mode, combine mode, and hard-edge selection', () => {
@@ -842,7 +891,10 @@ describe('selectionToolGuideText', () => {
       featherRadius: 0,
       lassoMode: 'polygon',
       marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
       selectionMode: 'subtract',
     })).toBe('Subtract · Polygon lasso · Hard edge');
   });
@@ -852,7 +904,10 @@ describe('selectionToolGuideText', () => {
       featherRadius: 0,
       lassoMode: 'freehand',
       marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
       selectionMode: 'replace',
     })).toBeNull();
   });
