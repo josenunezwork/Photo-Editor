@@ -2368,6 +2368,20 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
         },
       },
     },
+    {
+      name: 'gimpshop.run_project_batch',
+      description: 'Run one recipe across every document in a saved Pro Library project. File-handle documents re-open losslessly; snapshot documents are materialized as flattened PNGs. Returns the combined batch report.',
+      inputSchema: {
+        type: 'object',
+        required: ['projectId', 'recipe'],
+        additionalProperties: false,
+        properties: {
+          projectId: { type: 'string', description: 'Id of the saved Library project whose documents will be batched, in the project document order.' },
+          recipe: AUTOMATION_RECIPE_SCHEMA,
+          variables: AUTOMATION_VARIABLES_SCHEMA,
+        },
+      },
+    },
   ],
   designerLoopTaskPacks: AUTOMATION_DESIGNER_LOOP_TASK_PACKS,
   builtInRecipeIds: BUILT_IN_AUTOMATION_RECIPES.map((recipe) => recipe.id),
