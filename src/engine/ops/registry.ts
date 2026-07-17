@@ -411,6 +411,26 @@ export const OP_DEFINITIONS: OpDefinition[] = [
     ],
   },
   {
+    type: 'radial-blur',
+    label: 'Radial Blur',
+    category: 'Blur',
+    params: [
+      {
+        name: 'mode',
+        label: 'Mode',
+        kind: 'choice',
+        defaultValue: 'spin',
+        options: [
+          { value: 'spin', label: 'Spin' },
+          { value: 'zoom', label: 'Zoom' },
+        ],
+      },
+      { name: 'amount', label: 'Amount', kind: 'slider', min: 0, max: 100, step: 1, defaultValue: 20 },
+      { name: 'centerX', label: 'Center X', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+      { name: 'centerY', label: 'Center Y', kind: 'slider', min: 0, max: 1, step: 0.01, defaultValue: 0.5 },
+    ],
+  },
+  {
     type: 'vignette',
     label: 'Vignette',
     category: 'Stylize',
