@@ -115,6 +115,25 @@ async function assertDeniedPreflight(
   }
 }
 
+async function assertRequiresAuthentication(
+  fetchImplementation: FetchImplementation,
+  url: URL,
+): Promise<void> {
+  const response = await fetchImplementation(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  if (response.status !== 401) {
+    throw new Error(
+      `${url.pathname} accepted an unauthenticated POST (HTTP ${response.status.toString()}, expected 401).`,
+    );
+  }
+}
+
 async function assertWebhookAvailable(
   fetchImplementation: FetchImplementation,
   url: URL,
@@ -152,7 +171,9 @@ export async function smokeHostedFunctions(
   const appOrigin = productionAppOrigin(environment.HOSTED_APP_URL);
 
   for (const functionName of AUTHENTICATED_FUNCTIONS) {
-    await assertAllowedPreflight(fetchImplementation, endpoint(supabaseUrl, functionName), appOrigin);
+    const url = endpoint(supabaseUrl, functionName);
+    await assertAllowedPreflight(fetchImplementation, url, appOrigin);
+    await assertRequiresAuthentication(fetchImplementation, url);
   }
   await assertDeniedPreflight(fetchImplementation, endpoint(supabaseUrl, 'access-session'));
   await assertWebhookAvailable(fetchImplementation, endpoint(supabaseUrl, 'stripe-webhook'));

@@ -16,27 +16,13 @@ import {
   readJsonObject,
 } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
-
-function normalizedEmail(value: string): string {
-  return value.trim().toLocaleLowerCase("en-US");
-}
+import { assertConfirmationEmail } from "./logic.ts";
 
 Deno.serve((request) =>
   handleJsonEndpoint(request, async (currentRequest) => {
     const body = await readJsonObject(currentRequest);
     const { user } = await requireUser(currentRequest);
-    const confirmationEmail = body.confirmationEmail;
-    if (
-      typeof confirmationEmail !== "string" ||
-      !user.email ||
-      normalizedEmail(confirmationEmail) !== normalizedEmail(user.email)
-    ) {
-      throw new HttpError(
-        400,
-        "account_deletion_confirmation_mismatch",
-        "Type the signed-in email address exactly to confirm account deletion.",
-      );
-    }
+    assertConfirmationEmail(body.confirmationEmail, user.email);
 
     const admin = createAdminClient();
     const deletion = await beginAccountDeletion(admin, user.id);
