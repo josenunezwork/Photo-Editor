@@ -6,6 +6,21 @@ on:
   pull_request:
     branches: [main]
 
+# The job token needs nothing but read access to the checkout: CI never writes
+# to the repo, releases, or packages (deploy.yml owns the only write path, and
+# only for its release tag). Pinning this here stops the token from inheriting a
+# broader repository/org default.
+permissions:
+  contents: read
+
+# Only the newest commit on a ref deserves a full CI run. A superseding push
+# cancels the in-flight run for the same ref — reclaiming the Docker-heavy
+# hosted-database job and the browser canaries instead of burning them on an
+# already-stale SHA. Keyed by ref so main and each PR branch stay independent.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
@@ -42,7 +57,24 @@ jobs:
       - name: Validate automation contract
         run: npm run automation:check
 
+      # Cache the downloaded Playwright browser binaries across runs, keyed by
+      # the lockfile (the resolved @playwright/test version lives there). The
+      # OS-level shared libraries `--with-deps` installs are NOT part of this
+      # cache, so on a hit we still run `install-deps` to (re)provision them and
+      # skip only the browser download; on a miss we do the full install.
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install browser canary (cached)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
       - name: Install browser canary
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Browser canaries
