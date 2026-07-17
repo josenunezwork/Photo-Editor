@@ -82,6 +82,9 @@ export default defineConfig({
             || id.includes('node_modules/pako')
             || id.includes('node_modules/base64-js')
           ) return 'photoshop-vendor';
+          // Isolate the Supabase SDK so the lazily-imported hosted access gate
+          // keeps it out of the offline/PWA startup vendor chunk.
+          if (id.includes('@supabase')) return 'hosted-vendor';
           if (id.includes('@radix-ui')) return 'radix';
           if (id.includes('lucide-react')) return 'icons';
           return 'vendor';
