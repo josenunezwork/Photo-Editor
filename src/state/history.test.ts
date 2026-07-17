@@ -407,3 +407,57 @@ describe('dispose fires only on permanent drop', () => {
     expect(h.undoStack).toHaveLength(1);
   });
 });
+
+describe('oversized-command eviction guard', () => {
+  it('keeps the newest command even when it alone exceeds the memory cap, and signals the store', () => {
+    const disposeNewest = vi.fn();
+    const onTrim = vi.fn();
+    // cap 100; the single new command is 500 bytes on its own
+    let h = createHistoryState(120, 100);
+    h = pushCommand(h, cmd('Liquify whole canvas', disposeNewest, { memoryBytes: 500 }), onTrim);
+
+    // the just-applied edit must remain undoable rather than being silently evicted + disposed
+    expect(h.undoStack.map((c) => c.label)).toEqual(['Liquify whole canvas']);
+    expect(disposeNewest).not.toHaveBeenCalled();
+    // budget is allowed to temporarily exceed for a single oversized entry
+    expect(h.estimatedMemoryBytes).toBe(500);
+    // the store is signalled exactly once so it can warn the user
+    expect(onTrim).toHaveBeenCalledTimes(1);
+    expect(onTrim).toHaveBeenCalledWith({ keptOversizedEntry: true });
+  });
+
+  it('evicts ALL older entries but retains the oversized newest one, disposing the evicted commands', () => {
+    const disposeOld1 = vi.fn();
+    const disposeOld2 = vi.fn();
+    const onTrim = vi.fn();
+    let h = createHistoryState(120, 100);
+    h = pushCommand(h, cmd('old1', disposeOld1, { memoryBytes: 40 }));
+    h = pushCommand(h, cmd('old2', disposeOld2, { memoryBytes: 40 }));
+    // still under cap after the first two (40 + 40 = 80 <= 100)
+    expect(h.undoStack.map((c) => c.label)).toEqual(['old1', 'old2']);
+    expect(onTrim).not.toHaveBeenCalled();
+
+    // a giant edit that alone busts the cap: both older entries are dropped, the newest is kept
+    h = pushCommand(h, cmd('Transform huge doc', undefined, { memoryBytes: 500 }), onTrim);
+    expect(h.undoStack.map((c) => c.label)).toEqual(['Transform huge doc']);
+    expect(disposeOld1).toHaveBeenCalledTimes(1);
+    expect(disposeOld2).toHaveBeenCalledTimes(1);
+    expect(onTrim).toHaveBeenCalledTimes(1);
+    expect(onTrim).toHaveBeenCalledWith({ keptOversizedEntry: true });
+  });
+
+  it('leaves normal memory trimming unaffected and never signals when the newest entry fits', () => {
+    const disposeOldest = vi.fn();
+    const onTrim = vi.fn();
+    // tiny cap so the 2nd push trims the 1st, but each entry individually fits under the cap
+    let h = createHistoryState(120, 100);
+    h = pushCommand(h, cmd('big1', disposeOldest, { memoryBytes: 80 }), onTrim);
+    h = pushCommand(h, cmd('big2', undefined, { memoryBytes: 80 }), onTrim);
+
+    expect(h.undoStack.map((c) => c.label)).toEqual(['big2']);
+    expect(disposeOldest).toHaveBeenCalledTimes(1);
+    expect(h.estimatedMemoryBytes).toBe(80);
+    // the newest entry is within budget after trimming, so no oversized warning is emitted
+    expect(onTrim).not.toHaveBeenCalled();
+  });
+});

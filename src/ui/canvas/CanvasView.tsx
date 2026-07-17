@@ -1820,6 +1820,8 @@ export function CanvasView() {
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
   const history = useEditorStore((state) => state.history);
+  const historyMemoryWarning = useEditorStore((state) => state.historyMemoryWarning);
+  const dismissHistoryMemoryWarning = useEditorStore((state) => state.dismissHistoryMemoryWarning);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const themeMode = useEditorStore((state) => state.appearance.theme);
   const experienceMode = useEditorStore((state) => state.experienceMode);
@@ -3355,6 +3357,18 @@ export function CanvasView() {
   const dismissNotification = useCallback((id: number) => {
     setToasts((current) => current.filter((notification) => notification.id !== id));
   }, []);
+
+  // Surface a one-time toast when the store reports an edit too large for the undo memory budget. The
+  // warning is keyed by a monotonic id, so each oversized push shows exactly one toast; we clear the
+  // store flag immediately so it never re-fires on unrelated re-renders.
+  useEffect(() => {
+    if (!historyMemoryWarning) {
+      return;
+    }
+
+    showToast(historyMemoryWarning.message, 'info');
+    dismissHistoryMemoryWarning();
+  }, [dismissHistoryMemoryWarning, historyMemoryWarning, showToast]);
 
   const clearNotificationHistory = useCallback(() => {
     setNotificationHistory([]);
