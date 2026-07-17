@@ -11,7 +11,7 @@ import type {
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { ScalarSliderControl } from '../PropertiesPanel';
+import { ScalarSliderControl } from './ParamControl';
 
 const TONE_CHANNELS: LevelsChannel[] = ['value', 'red', 'green', 'blue'];
 
