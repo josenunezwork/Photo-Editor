@@ -33,14 +33,6 @@ export interface EffectComparisonControlMeta {
   shortcut: string;
 }
 
-export type EffectComparisonSplitKey =
-  | 'ArrowDown'
-  | 'ArrowLeft'
-  | 'ArrowRight'
-  | 'ArrowUp'
-  | 'End'
-  | 'Home';
-
 export interface EffectComparisonRect {
   bottom: number;
   height: number;
