@@ -119,6 +119,12 @@ empty-state and drag-drop affordances. No layout shift; panels scroll independen
 - Performance: never allocate per-pixel in JS hot paths; reuse FBOs via a pool; throttle live
   re-renders to rAF; debounce expensive recompiles.
 - Accessibility: every interactive control reachable by keyboard; aria via Radix.
+- Changelog: any user-visible change (new op/tool, workflow/shortcut change, file-format change,
+  behavior-altering fix) gets an entry under `[Unreleased]` in `CHANGELOG.md` (Keep a Changelog
+  format). This is a documented policy, **not** a hard CI gate — the mixed historical commit style
+  (`feat:`/`M5:`/`R3:`/`PT41:`) makes automated generation and diff-enforcement too noisy to trust.
+- Releases: production deploys are cut by `.github/workflows/deploy.yml`, which stamps a
+  `release-YYYYMMDD-<sha>` git tag on each verified deploy (rollback = redeploy an earlier such tag).
 
 ## Verification (run after each milestone)
 ```
@@ -149,4 +155,7 @@ supabase test db      # from a running local Supabase stack
 - Do NOT bake adjustments destructively into pixels (keep them as nodes) unless an op is
   inherently destructive (paint strokes, crop, flatten) — those go through history snapshots.
 - Do NOT commit secrets; there are none needed.
+- Do NOT reintroduce a GitHub Pages publisher: **Cloudflare Pages is the canonical hosted static
+  target** for both the free/offline build (`deploy-static.yml`) and the hosted control plane
+  (`deploy.yml`); the legacy GitHub Pages publisher is retired.
 - Keep `AGENTS.md`, `GIMP_ALGORITHMS.md`, `PLAN.md` authoritative — if you must deviate, update them.
