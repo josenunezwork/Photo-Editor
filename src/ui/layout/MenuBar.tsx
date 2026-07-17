@@ -270,7 +270,7 @@ function projectFileNameDraft(documentName: string): string {
 
 function exportFileNameDraft(documentName: string, format: ExportFormat): string {
   const trimmed = documentName.trim() || 'Untitled';
-  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif)$/i, '');
+  const withoutExtension = trimmed.replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
   return withoutExtension + '.' + exportExtension(format);
 }
 
@@ -4993,13 +4993,16 @@ function ExportDialog({
                       <Select
                         label="Export format"
                         onChange={(value) => onFormatChange(
-                          value === 'jpeg' || value === 'webp' || (value === 'avif' && avifSupported) ? value : 'png',
+                          value === 'jpeg' || value === 'webp' || value === 'tiff' || (value === 'avif' && avifSupported)
+                            ? value
+                            : 'png',
                         )}
                         options={[
                           { value: 'png', label: 'PNG' },
                           { value: 'jpeg', label: 'JPEG' },
                           { value: 'webp', label: 'WebP' },
                           ...(avifSupported ? [{ value: 'avif', label: 'AVIF' }] : []),
+                          { value: 'tiff', label: 'TIFF' },
                         ]}
                         value={exportFormat}
                       />
@@ -5023,7 +5026,7 @@ function ExportDialog({
                       />
                     </div>
                   </div>
-                  {exportFormat !== 'png' ? (
+                  {exportFormat !== 'png' && exportFormat !== 'tiff' ? (
                     <div className="grid grid-cols-[54px_1fr_36px] items-center gap-2 pt-1">
                       <span className="text-[10px] text-muted">Quality</span>
                       <Slider

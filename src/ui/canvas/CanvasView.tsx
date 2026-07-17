@@ -456,7 +456,7 @@ function normalizeProjectFileName(name: string): string {
 }
 
 function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
-  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp)$/i, '');
+  const withoutExtension = name.trim().replace(/\.(?:png|jpe?g|webp|avif|tiff?)$/i, '');
   return sanitizeFileName(withoutExtension) + '.' + exportExtension(format);
 }
 
