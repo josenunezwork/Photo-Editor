@@ -354,6 +354,31 @@ describe('OpenRaster export', () => {
     expect(result).toMatchObject({ baselineCompatible: true, fidelity: 'lossy' });
   });
 
+  it('maps the Erase structural mode to svg:dst-out with no fidelity loss', async () => {
+    const layer = createRasterLayer({ name: 'Eraser', width: 2, height: 2, blendMode: 'erase' });
+    const document = createDocument({ name: 'Erase', width: 2, height: 2, layers: [layer] });
+    const result = await createOpenRasterArchive({
+      document,
+      encodePng: encoder,
+      readLayerPixels: () => pixels(2, 2),
+      readMergedPixels: () => pixels(2, 2),
+    });
+
+    expect(result.stackXml).toContain('composite-op="svg:dst-out"');
+    expect(warningCodes(result.warnings)).toEqual([]);
+    expect(result).toMatchObject({ baselineCompatible: true, fidelity: 'full' });
+  });
+
+  it('imports svg:dst-out back to the Erase structural mode', () => {
+    const xml = '<image version="0.0.6" w="4" h="4"><stack>'
+      + '<layer name="Eraser" src="data/e.png" composite-op="svg:dst-out" />'
+      + '</stack></image>';
+    const parsed = parseOpenRasterArchive(archiveFromXml(xml, { 'data/e.png': fakePng(2, 2) }));
+
+    expect(parsed.root.children[0]).toMatchObject({ name: 'Eraser', blendMode: 'erase' });
+    expect(warningCodes(parsed.warnings)).not.toContain('unsupported-composite-op');
+  });
+
   it('rejects injected encoders that violate mandatory merged or thumbnail PNG profiles', async () => {
     const layer = createRasterLayer({ name: 'Layer', width: 400, height: 200 });
     const document = createDocument({ name: 'Profile checks', width: 400, height: 200, layers: [layer] });

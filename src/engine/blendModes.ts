@@ -46,6 +46,7 @@ export const BLEND_F = {
   LCH_CHROMA: 29,
   LCH_COLOR: 30,
   LCH_LIGHTNESS: 31,
+  ERASE: 32,
 } as const;
 
 export interface BlendModeDefinition {
@@ -64,6 +65,10 @@ type ModeSeed = Omit<BlendModeDefinition, 'family'>;
 const defaultModes: ModeSeed[] = [
   { id: 'normal', label: 'Normal', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.NORMAL, clampBlend: false },
   { id: 'dissolve', label: 'Dissolve', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.DISSOLVE, clampBlend: false },
+  // Erase is a structural mode: the layer's coverage removes backdrop alpha (color passes through).
+  // It is family-independent in GIMP, so it has no legacy twin; the shader intercepts fIndex ERASE
+  // before any blend-space / composite mixing, making blendSpace/compositeAtop/clampBlend inert here.
+  { id: 'erase', label: 'Erase', group: 'normal', blendSpace: 0, compositeAtop: false, fIndex: BLEND_F.ERASE, clampBlend: false },
   { id: 'multiply', label: 'Multiply', group: 'darken', blendSpace: 0, compositeAtop: true, fIndex: BLEND_F.MULTIPLY, clampBlend: false },
   { id: 'color-burn', label: 'Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.BURN, clampBlend: false },
   { id: 'linear-burn', label: 'Linear Burn', group: 'darken', blendSpace: 1, compositeAtop: true, fIndex: BLEND_F.LINEAR_BURN, clampBlend: true },

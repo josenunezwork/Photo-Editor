@@ -206,6 +206,9 @@ const ORA_TO_BLEND_MODE = new Map<string, BlendMode>([
   ['svg:hue', 'hue'],
   ['svg:saturation', 'saturation'],
   ['svg:plus', 'addition'],
+  // Erase is the Porter-Duff destination-out operator: it keeps backdrop color and scales its alpha
+  // by (1 - src.a). svg:dst-out is the exact SVG-compositing equivalent, so Erase round-trips faithfully.
+  ['svg:dst-out', 'erase'],
 ]);
 
 const BLEND_MODE_TO_ORA = new Map<BlendMode, string>(

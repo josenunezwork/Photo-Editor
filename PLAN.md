@@ -4723,7 +4723,13 @@ each iteration verified in-browser with `npm run typecheck`, full suite green, a
 - **PLAN.md deferred markers refreshed** ✅ — M2/M3 "Deferred:" parentheticals and the UXP3 deferred backlog now
   annotate the nine since-implemented items with where they landed, and record two explicit won't-fixes
   (exact GEGL noise RNG, Retinex transparent-RGB surround).
-- Remaining for this round: large-σ pyramid Gaussian blur; Erase blend mode; findings from the re-run audit
+- **Erase structural blend mode** ✅ — added GIMP's family-independent Erase mode (`result.a = base_a *
+  (1 - layer_a*opacity)`, color passes through from the backdrop). One `BLEND_F.ERASE` shader branch in
+  `blend.ts` (intercepts before any blend-space/legacy mixing), a single registry entry in the Normal group
+  (no legacy twin), UI dropdown + `.gimpshop` serialization pick it up from the table automatically, opacity/
+  mask/clip scale the erase strength via the shared `opacity` uniform, and OpenRaster round-trips it as the
+  exact Porter-Duff `svg:dst-out` operator (PSD has no equivalent → existing exported-as-Normal warning).
+- Remaining for this round: large-σ pyramid Gaussian blur; findings from the re-run audit
   dimensions (implement → full verify → adversarial review).
 
 ---
