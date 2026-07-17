@@ -329,6 +329,17 @@ vec3 apply_f(int fIndex, vec3 base, vec3 layer) {
     return vec3(layer.x, base.y, base.z);
   }
 
+  // Luma darken / Luma lighten (GIMP gimpoperationlayermode-blend.c): compare the WHOLE-PIXEL luma
+  // of base vs layer (not per-channel) using the linear luminance weights, and emit the darker /
+  // lighter full RGB triple. Blend space is RGB linear, so lumY() runs on the linear inputs here.
+  if (fIndex == 33) {
+    return (lumY(base) <= lumY(layer)) ? base : layer;
+  }
+
+  if (fIndex == 34) {
+    return (lumY(base) >= lumY(layer)) ? base : layer;
+  }
+
   return layer;
 }
 
