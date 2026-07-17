@@ -1,0 +1,83 @@
+name: Deploy static offline build
+
+# Publishes the default, offline-first client-only PWA — the free primary product.
+# Unlike deploy.yml (the hosted control-plane release, gated on a successful CI
+# run and hosted secrets), this is a deliberate manual dispatch: an operator
+# chooses to push the current ref to the standalone static Cloudflare Pages
+# project. It never sets VITE_HOSTED_ACCESS_ENABLED and never touches Supabase,
+# Stripe, or any control-plane resource.
+#
+# Setup and rollback live in docs/HOSTED_DEPLOYMENT.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-offline-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      # Keep the offline PWA build. An empty value must NOT be read as hosted:
+      # vite.config.ts only treats a literal "true" as the hosted build, so the
+      # empty string here explicitly pins the default offline artifact and guards
+      # against a stray repository/environment variable leaking in.
+      VITE_HOSTED_ACCESS_ENABLED: ''
+    steps:
+      - name: Require the static Pages project to be configured
+        env:
+          STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
+        run: |
+          if [ -z "$STATIC_PAGES_PROJECT" ]; then
+            echo "::error::Repository variable STATIC_PAGES_PROJECT is unset."
+            echo "Set it to the standalone (non-hosted) Cloudflare Pages project name."
+            echo "See the static publish setup in docs/HOSTED_DEPLOYMENT.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build the offline-first client
+        run: npm run build
+
+      - name: Guard the artifact is the offline build, not the hosted kill switch
+        run: |
+          index="dist/index.html"
+          if [ ! -f "$index" ]; then
+            echo "::error::$index was not produced by the build."
+            exit 1
+          fi
+          if grep -q 'gimpshop-hosted-build' "$index"; then
+            echo "::error::$index carries the hosted build-boundary marker."
+            echo "VITE_HOSTED_ACCESS_ENABLED leaked into this build; it must stay unset for the static publish."
+            exit 1
+          fi
+          if ! grep -qi 'rel=["'"'"']manifest["'"'"']' "$index"; then
+            echo "::error::$index is missing the PWA manifest link; this is not the offline build."
+            exit 1
+          fi
+          if [ ! -f dist/manifest.webmanifest ]; then
+            echo "::error::dist/manifest.webmanifest is missing; the offline PWA metadata was stripped."
+            exit 1
+          fi
+          echo "Offline artifact verified: hosted marker absent, PWA manifest present."
+
+      - name: Deploy the offline build to the static Cloudflare Pages project
+        uses: cloudflare/wrangler-action@v3
+        with:
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: pages deploy dist --project-name=${{ vars.STATIC_PAGES_PROJECT }} --branch=main --commit-hash=${{ github.sha }} --commit-dirty=true
