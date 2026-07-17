@@ -4,6 +4,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
 import { pickCoverThumbnail } from './browserModel';
+import { ProjectCardSyncBadge } from './SyncControls';
 
 /**
  * The eight fixed color-tag swatch hexes (tailwind-500 family). Kept alongside the
@@ -67,7 +68,8 @@ export function ProjectCard({ project, onOpen }: ProjectCardProps) {
           <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
             {project.name}
           </span>
-          {/* Sync-badge slot — IMP7-10 renders the data-sync-state badge here. */}
+          {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
+          <ProjectCardSyncBadge project={project} />
         </div>
         <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
           <span>{documentLabel}</span>

@@ -7,6 +7,7 @@ import { Dialog, DialogButtons } from '@/ui/primitives';
 
 import { ProjectCard, PROJECT_COLOR_HEX } from './ProjectCard';
 import { ProjectDetail } from './ProjectDetail';
+import { BrowserRefreshButton, RemoteProjectActions } from './SyncControls';
 import { filterProjects, sortProjects } from './browserModel';
 
 /**
@@ -37,6 +38,9 @@ export default function ProjectsBrowser() {
   // True while a confirm dialog owned by the detail view is open — the detail view
   // reports it so this overlay's Esc handler stands down (the dialog owns its Esc).
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+  // Same coordination for a cloud dialog owned by a remote-card action (the
+  // "Delete from cloud" confirm) — its Esc must dismiss the dialog, not the overlay.
+  const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!hydrated) {
@@ -48,14 +52,14 @@ export default function ProjectsBrowser() {
   // Esc dismisses the Create dialog (Radix handles that) rather than the overlay.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !createOpen && !detailDialogOpen) {
+      if (event.key === 'Escape' && !createOpen && !detailDialogOpen && !cloudDialogOpen) {
         event.preventDefault();
         closeProjectsBrowser();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [createOpen, detailDialogOpen, closeProjectsBrowser]);
+  }, [createOpen, detailDialogOpen, cloudDialogOpen, closeProjectsBrowser]);
 
   const visibleProjects = filterProjects(sortProjects(projects), filter);
   const selectedProject = browserProjectId
@@ -114,6 +118,7 @@ export default function ProjectsBrowser() {
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
             New project
           </button>
+          <BrowserRefreshButton />
           <button
             aria-label="Close projects"
             className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
@@ -218,6 +223,11 @@ export default function ProjectsBrowser() {
                             </span>
                             <span data-remote-project-badge="true">In cloud</span>
                           </div>
+                          <RemoteProjectActions
+                            onDialogOpenChange={setCloudDialogOpen}
+                            remoteId={remote.id}
+                            remoteName={remote.name}
+                          />
                         </div>
                       </div>
                     ))}
