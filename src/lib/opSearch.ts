@@ -61,6 +61,10 @@ const OP_SEARCH_METADATA = {
     description: 'Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes.',
     keywords: ['cast', 'tint', 'shadows', 'midtones', 'highlights', 'grade'],
   },
+  'selective-color': {
+    description: 'Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style.',
+    keywords: ['selective color', 'cmyk', 'ink', 'range', 'grade', 'color correction'],
+  },
   'gaussian-blur': {
     description: 'Soften detail with a smooth Gaussian radius on X and Y axes.',
     keywords: ['soften', 'smooth', 'defocus', 'blur', 'bokeh', 'heavy', 'large'],

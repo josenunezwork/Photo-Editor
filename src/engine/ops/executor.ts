@@ -531,6 +531,91 @@ const colorBalanceFragmentShader = [
   '}',
 ].join('\n');
 
+// Photoshop-style Selective Color: per-hue-range CMYK ink adjustment. Nine ranges in a fixed
+// order — Reds, Yellows, Greens, Cyans, Blues, Magentas (chromatic), then Whites, Neutrals,
+// Blacks (tonal). Each pixel's membership in the six chromatic ranges is a saturation-weighted
+// triangular blend of the two nearest hue sextants (mirrors the hue-saturation bucket logic);
+// the three tonal ranges partition lightness and are weighted by desaturation, so the nine
+// weights form a partition of unity. Deltas are applied to CMY inks (c=1-r, etc.); the Black
+// slider shifts all three channels. Relative mode scales each delta by the ink already present
+// (ink*(1+delta)); absolute adds directly. Alpha is preserved.
+const selectiveColorFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'const float EPSILON = 1e-6;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform float uCyan[9];',
+  'uniform float uMagenta[9];',
+  'uniform float uYellow[9];',
+  'uniform float uBlack[9];',
+  'uniform int uRelative;',
+  'out vec4 outColor;',
+  colorManagementGLSL,
+  'vec3 rgb2hsl(vec3 c) {',
+  '  float mx = max(c.r, max(c.g, c.b));',
+  '  float mn = min(c.r, min(c.g, c.b));',
+  '  float L = (mx + mn) * 0.5;',
+  '  float h = 0.0;',
+  '  float s = 0.0;',
+  '  float d = mx - mn;',
+  '  if (d > EPSILON) {',
+  '    float sum = mx + mn;',
+  '    s = (L > 0.5) ? d / (2.0 - sum) : d / sum;',
+  '    if (mx == c.r) h = (c.g - c.b) / d + ((c.g < c.b) ? 6.0 : 0.0);',
+  '    else if (mx == c.g) h = (c.b - c.r) / d + 2.0;',
+  '    else h = (c.r - c.g) / d + 4.0;',
+  '    h /= 6.0;',
+  '  }',
+  '  return vec3(h, s, L);',
+  '}',
+  '// Circular distance between two positions on the 0..6 hue-sextant wheel.',
+  'float hexDist(float a, float b) {',
+  '  float d = abs(a - b);',
+  '  return min(d, 6.0 - d);',
+  '}',
+  'float applyInk(float ink, float delta, bool relative) {',
+  '  float next = relative ? ink + delta * ink : ink + delta;',
+  '  return clamp(next, 0.0, 1.0);',
+  '}',
+  'void main() {',
+  '  vec4 source = texture(uSource, vUv);',
+  '  vec3 rgb = linear_to_srgb(clamp(source.rgb, 0.0, 1.0));',
+  '  vec3 hsl = rgb2hsl(rgb);',
+  '  float h6 = hsl.x * 6.0;',
+  '  float s = hsl.y;',
+  '  float L = hsl.z;',
+  '  float w[9];',
+  '  for (int k = 0; k < 6; k++) {',
+  '    w[k] = max(0.0, 1.0 - hexDist(h6, float(k))) * s;',
+  '  }',
+  '  float blackTri = max(0.0, 1.0 - 2.0 * L);',
+  '  float whiteTri = max(0.0, 2.0 * L - 1.0);',
+  '  float neutralTri = 1.0 - blackTri - whiteTri;',
+  '  float achroma = 1.0 - s;',
+  '  w[6] = whiteTri * achroma;',
+  '  w[7] = neutralTri * achroma;',
+  '  w[8] = blackTri * achroma;',
+  '  float dC = 0.0;',
+  '  float dM = 0.0;',
+  '  float dY = 0.0;',
+  '  float dK = 0.0;',
+  '  for (int r = 0; r < 9; r++) {',
+  '    dC += w[r] * uCyan[r];',
+  '    dM += w[r] * uMagenta[r];',
+  '    dY += w[r] * uYellow[r];',
+  '    dK += w[r] * uBlack[r];',
+  '  }',
+  '  bool relative = uRelative == 1;',
+  '  float c = applyInk(1.0 - rgb.r, dC + dK, relative);',
+  '  float m = applyInk(1.0 - rgb.g, dM + dK, relative);',
+  '  float y = applyInk(1.0 - rgb.b, dY + dK, relative);',
+  '  vec3 outRgb = clamp(vec3(1.0 - c, 1.0 - m, 1.0 - y), 0.0, 1.0);',
+  '  outColor = vec4(srgb_to_linear(outRgb), source.a);',
+  '}',
+].join('\n');
+
 const unsharpFragmentShader = [
   '#version 300 es',
   'precision highp float;',
@@ -1785,6 +1870,8 @@ export class OpExecutor {
         return this.applyHueSaturation(node, source, width, height);
       case 'color-balance':
         return this.applyColorBalance(node, source, width, height);
+      case 'selective-color':
+        return this.applySelectiveColor(node, source, width, height);
       case 'gaussian-blur':
         return this.applyGaussianBlur(source, width, height, numberParam(node, 'stdDevX', 1.5), numberParam(node, 'stdDevY', 1.5));
       case 'unsharp-mask':
@@ -1991,6 +2078,22 @@ export class OpExecutor {
     program.setUniform('uMagentaGreen', tuple3Param(node, 'magentaGreen'));
     program.setUniform('uYellowBlue', tuple3Param(node, 'yellowBlue'));
     program.setUniform('uPreserveLuminosity', { kind: 'int', value: booleanParam(node, 'preserveLuminosity', true) ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applySelectiveColor(node: AdjustmentNode, source: Texture, width: number, height: number): Framebuffer {
+    const target = this.pool.acquire(width, height);
+    target.bind();
+    const program = this.program('selective-color', selectiveColorFragmentShader);
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uCyan', { kind: 'floatArray', value: floatArrayParam(node, 'cyan', 9) });
+    program.setUniform('uMagenta', { kind: 'floatArray', value: floatArrayParam(node, 'magenta', 9) });
+    program.setUniform('uYellow', { kind: 'floatArray', value: floatArrayParam(node, 'yellow', 9) });
+    program.setUniform('uBlack', { kind: 'floatArray', value: floatArrayParam(node, 'black', 9) });
+    program.setUniform('uRelative', { kind: 'int', value: stringParam(node, 'mode', 'relative') === 'absolute' ? 0 : 1 });
     this.quad.drawFullscreen(program);
     return target;
   }

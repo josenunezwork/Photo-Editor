@@ -10,6 +10,7 @@ export type AdjustmentOpType =
   | 'posterize'
   | 'hue-saturation'
   | 'color-balance'
+  | 'selective-color'
   | 'gaussian-blur'
   | 'unsharp-mask'
   | 'sharpen'
