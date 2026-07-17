@@ -17,6 +17,20 @@ describe('exportFileNamePreview', () => {
     });
   });
 
+  it('swaps an existing avif extension to the chosen format', () => {
+    expect(exportFileNamePreview('Hero.avif', 'png')).toEqual({
+      downloadName: 'Hero.png',
+      note: 'Downloads as Hero.png',
+    });
+  });
+
+  it('preserves the avif extension when exporting to AVIF', () => {
+    expect(exportFileNamePreview('Hero.png', 'avif')).toEqual({
+      downloadName: 'Hero.avif',
+      note: 'Downloads as Hero.avif',
+    });
+  });
+
   it('explains the blank-name fallback instead of leaving it implicit', () => {
     expect(exportFileNamePreview('   ', 'webp')).toEqual({
       downloadName: 'Untitled.webp',
@@ -70,6 +84,22 @@ describe('exportSummary', () => {
       encodingText: 'JPEG 72%',
       scaleText: '50% scale',
       sizeText: '800 x 500 px',
+    });
+  });
+
+  it('summarizes AVIF matte flattening and quality', () => {
+    expect(exportSummary({
+      background: 'transparent',
+      format: 'avif',
+      quality: 0.6,
+      scale: 2,
+      sourceHeight: 400,
+      sourceWidth: 600,
+    })).toEqual({
+      alphaText: 'Keeps transparency',
+      encodingText: 'AVIF 60%',
+      scaleText: '200% scale',
+      sizeText: '1200 x 800 px',
     });
   });
 
