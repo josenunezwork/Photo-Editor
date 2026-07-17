@@ -1,4 +1,4 @@
-import type { ToolId } from '@/state/editorStore';
+import type { ToolId } from '@/model/EditorValueTypes';
 
 /** Stable key for the Essentials "More tools" menu-button stop in the roving order. */
 export const TOOLBAR_MORE_STOP_KEY = 'more-tools';

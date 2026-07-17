@@ -2,7 +2,7 @@ import type { ContextualCommandSuggestion } from './contextualCommands';
 import { MAX_CONTEXTUAL_COMMANDS } from './contextualCommands';
 import type { ExperienceMode } from './experienceMode';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from './recentCommands';
-import type { ToolId } from '@/state/editorStore';
+import type { ToolId } from '@/model/EditorValueTypes';
 
 export const CONTEXTUAL_ACTION_BAR_MAX_ITEMS = MAX_CONTEXTUAL_COMMANDS;
 

@@ -1,5 +1,5 @@
 import { getLayerChildren, type Document } from '@/model/Document';
-import type { Viewport } from '@/state/editorStore';
+import type { Viewport } from '@/model/EditorValueTypes';
 import type { HistoryState } from '@/state/history';
 
 import { documentStatusCopyText } from './documentStats';

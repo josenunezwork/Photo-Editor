@@ -133,170 +133,69 @@ import {
   type HistoryState,
 } from './history';
 
-export type ToolId =
-  | 'move'
-  | 'transform'
-  | 'marquee'
-  | 'lasso'
-  | 'wand'
-  | 'crop'
-  | 'brush'
-  | 'pencil'
-  | 'eraser'
-  | 'bucket'
-  | 'gradient'
-  | 'clone'
-  | 'heal'
-  | 'liquify'
-  | 'text'
-  | 'picker'
-  | 'zoom'
-  | 'hand';
+import type {
+  ToolId,
+  Viewport,
+  CanvasSize,
+  CursorPosition,
+  NewDocumentFill,
+  LayerFill,
+  CanvasAnchor,
+  MaskFill,
+  LayerDropPosition,
+  EffectDropPosition,
+  MarqueeShape,
+  MarqueeStyle,
+  SymmetryMode,
+  LassoMode,
+  AspectRatioPreset,
+  PickerTarget,
+  MoveAutoSelect,
+  PickerSampleSource,
+  PickerSampleSize,
+  NewLayerOptions,
+  NewGroupOptions,
+  TextLayerOptions,
+  DuplicateLayerOptions,
+  PickedColorReadout,
+  ToolOptionsState,
+} from '@/model/EditorValueTypes';
+
+export type {
+  ToolId,
+  Viewport,
+  CanvasSize,
+  CursorPosition,
+  NewDocumentFill,
+  LayerFill,
+  CanvasAnchor,
+  MaskFill,
+  LayerDropPosition,
+  EffectDropPosition,
+  MarqueeShape,
+  MarqueeStyle,
+  SymmetryMode,
+  LassoMode,
+  AspectRatioPreset,
+  PickerTarget,
+  MoveAutoSelect,
+  PickerSampleSource,
+  PickerSampleSize,
+  NewLayerOptions,
+  NewGroupOptions,
+  TextLayerOptions,
+  DuplicateLayerOptions,
+  PickedColorReadout,
+  ToolOptionsState,
+};
 
 export type PanelId = PanelDockPanelId;
 
 const PANEL_IDS: PanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator'];
 
-export interface Viewport {
-  zoom: number;
-  panX: number;
-  panY: number;
-}
-
-export interface CanvasSize {
-  width: number;
-  height: number;
-  dpr: number;
-}
-
-export interface CursorPosition {
-  x: number;
-  y: number;
-}
-
-export type NewDocumentFill = 'transparent' | 'white' | 'foreground' | 'background';
-export type LayerFill = NewDocumentFill;
-export type CanvasAnchor =
-  | 'top-left'
-  | 'top'
-  | 'top-right'
-  | 'left'
-  | 'center'
-  | 'right'
-  | 'bottom-left'
-  | 'bottom'
-  | 'bottom-right';
-export type MaskFill = 'white' | 'black' | 'selection';
-export type LayerDropPosition = 'above' | 'below' | 'inside';
-export type EffectDropPosition = 'above' | 'below';
-export type MarqueeShape = 'rectangle' | 'ellipse';
-export type MarqueeStyle = 'normal' | 'fixed-size';
-export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both';
-export type LassoMode = 'freehand' | 'polygon';
-export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
-export type PickerTarget = 'foreground' | 'background';
-export type MoveAutoSelect = 'off' | 'layer' | 'group';
-export type PickerSampleSource = 'merged' | 'layer';
-export type PickerSampleSize = 1 | 3 | 5;
-
-export interface NewLayerOptions {
-  name?: string;
-  fill?: LayerFill;
-}
-
-export interface NewGroupOptions {
-  name?: string;
-}
-
-export interface TextLayerOptions {
-  align?: TextContent['align'];
-  bold?: boolean;
-  color?: string;
-  content?: string;
-  fontFamily?: string;
-  fontSize?: number;
-  fontWeight?: number;
-  fontStretch?: number;
-  italic?: boolean;
-  letterSpacing?: number;
-  lineHeight?: number;
-  name?: string;
-  position?: Point;
-}
-
-export interface DuplicateLayerOptions {
-  name?: string;
-}
-
 export interface ActiveEditTarget {
   kind: DrawableKind;
   layerId: string;
-}
-
-export interface PickedColorReadout {
-  hex: string;
-  target: PickerTarget;
-  source: PickerSampleSource;
-  sampleSize: PickerSampleSize;
-  x: number;
-  y: number;
-}
-
-export interface ToolOptionsState {
-  moveAutoSelect: MoveAutoSelect;
-  selectionMode: SelectionCombineMode;
-  marqueeShape: MarqueeShape;
-  marqueeAspectRatio: AspectRatioPreset;
-  marqueeStyle: MarqueeStyle;
-  marqueeFixedWidth: number;
-  marqueeFixedHeight: number;
-  lassoMode: LassoMode;
-  featherRadius: number;
-  wandThreshold: number;
-  wandCriterion: SelectCriterion;
-  wandContiguous: boolean;
-  wandDiagonal: boolean;
-  wandSampleMerged: boolean;
-  wandAntialias: boolean;
-  wandFeather: number;
-  brushSize: number;
-  brushHardness: number;
-  brushOpacity: number;
-  brushFlow: number;
-  brushSpacing: number;
-  brushSmoothing: number;
-  symmetryMode: SymmetryMode;
-  cloneAligned: boolean;
-  cloneSampleMerged: boolean;
-  liquifyMode: LiquifyMode;
-  liquifySize: number;
-  liquifyStrength: number;
-  paintBlendMode: BlendMode;
-  bucketThreshold: number;
-  bucketCriterion: SelectCriterion;
-  bucketContiguous: boolean;
-  bucketDiagonal: boolean;
-  bucketSampleMerged: boolean;
-  bucketAntialias: boolean;
-  fillOpacity: number;
-  gradientShape: GradientShape;
-  gradientColorMode: GradientColorMode;
-  gradientBlendSpace: GradientBlendSpace;
-  gradientDither: boolean;
-  gradientReverse: boolean;
-  gradientStops: GradientStop[];
-  pickerTarget: PickerTarget;
-  pickerSampleMerged: boolean;
-  pickerSampleSize: PickerSampleSize;
-  textAlign: TextContent['align'];
-  textBold: boolean;
-  textContent: string;
-  textFontFamily: string;
-  textFontSize: number;
-  textItalic: boolean;
-  textLetterSpacing: number;
-  textLineHeight: number;
-  cropAspectRatio: AspectRatioPreset;
 }
 
 export interface LayerThumbnail {
