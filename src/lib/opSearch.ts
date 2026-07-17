@@ -63,7 +63,7 @@ const OP_SEARCH_METADATA = {
   },
   'gaussian-blur': {
     description: 'Soften detail with a smooth Gaussian radius on X and Y axes.',
-    keywords: ['soften', 'smooth', 'defocus', 'blur', 'bokeh'],
+    keywords: ['soften', 'smooth', 'defocus', 'blur', 'bokeh', 'heavy', 'large'],
   },
   'unsharp-mask': {
     description: 'Sharpen edges with radius, amount, and threshold controls.',

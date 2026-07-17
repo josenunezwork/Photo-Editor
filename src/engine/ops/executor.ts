@@ -7,6 +7,7 @@ import { Program } from '../gl/program';
 import { FullscreenQuad } from '../gl/quad';
 import { Texture } from '../gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from '../shaders/common';
+import { gaussianPyramidPlan } from './gaussianPyramid';
 import { defaultCurveMap, defaultLevelsMap, effectsHash, isCurveMap, isLevelsMap, stableParamHash } from './registry';
 
 interface CachedLayerEffects {
@@ -582,6 +583,63 @@ function gaussianFragmentShader(half: number): string {
     '}',
   ].join('\n');
 }
+
+// Pyramid downsample: box-average the source region covered by each destination texel.
+// uHalfTexel is a half-texel offset (in source UV) on whichever axes are being halved, and 0 on
+// axes kept at full resolution, so the same shader serves uniform and single-axis reductions.
+// CLAMP_TO_EDGE (pooled-texture default) reproduces GEGL's default `clamp` abyss at borders.
+const downsampleFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform vec2 uHalfTexel;',
+  'uniform int uPremultiply;',
+  'out vec4 outColor;',
+  'vec4 grab(vec2 uv) {',
+  '  vec4 c = texture(uSource, uv);',
+  '  if (uPremultiply == 1) c.rgb *= c.a;',
+  '  return c;',
+  '}',
+  'void main() {',
+  '  vec2 h = uHalfTexel;',
+  '  vec4 acc = grab(vUv + vec2(-h.x, -h.y))',
+  '           + grab(vUv + vec2( h.x, -h.y))',
+  '           + grab(vUv + vec2(-h.x,  h.y))',
+  '           + grab(vUv + vec2( h.x,  h.y));',
+  '  outColor = acc * 0.25;',
+  '}',
+].join('\n');
+
+// Pyramid upsample: manual bilinear from the reduced-resolution texture. Done in the shader (not
+// via a LINEAR sampler) so it works with the pool's NEAREST textures and never mutates their
+// filter state. Data stays premultiplied through the chain; only the final full-res pass
+// un-premultiplies. CLAMP_TO_EDGE handles the +texel taps at the far border.
+const upsampleFragmentShader = [
+  '#version 300 es',
+  'precision highp float;',
+  'precision highp sampler2D;',
+  'in vec2 vUv;',
+  'uniform sampler2D uSource;',
+  'uniform vec2 uSrcSize;',
+  'uniform int uUnpremultiply;',
+  'out vec4 outColor;',
+  'void main() {',
+  '  vec2 texel = 1.0 / uSrcSize;',
+  '  vec2 st = vUv * uSrcSize - 0.5;',
+  '  vec2 base = floor(st);',
+  '  vec2 f = st - base;',
+  '  vec2 uv00 = (base + 0.5) * texel;',
+  '  vec4 s00 = texture(uSource, uv00);',
+  '  vec4 s10 = texture(uSource, uv00 + vec2(texel.x, 0.0));',
+  '  vec4 s01 = texture(uSource, uv00 + vec2(0.0, texel.y));',
+  '  vec4 s11 = texture(uSource, uv00 + vec2(texel.x, texel.y));',
+  '  vec4 result = mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);',
+  '  if (uUnpremultiply == 1 && result.a > 0.000001) result.rgb /= result.a;',
+  '  outColor = result;',
+  '}',
+].join('\n');
 
 function pixelizeFragmentShader(blockX: number, blockY: number): string {
   return [
@@ -1949,16 +2007,44 @@ export class OpExecutor {
       return this.copyToTemp(source, width, height);
     }
 
+    // For sigma above the FIR kernel cap, blur via an image pyramid; otherwise run the direct
+    // separable path unchanged (levels === 0 keeps sigma <= 40 bit-stable).
+    const plan = gaussianPyramidPlan(xSigma, ySigma, width, height);
+
+    if (plan.levels === 0) {
+      return this.applyGaussianBlurDirect(source, width, height, xSigma, ySigma, true, true);
+    }
+
+    return this.applyGaussianBlurPyramid(source, plan);
+  }
+
+  // Separable FIR Gaussian (two 1D passes). `premultiplyInput` / `unpremultiplyOutput` bracket the
+  // whole two-pass run so alpha is premultiplied once on entry and un-premultiplied once on exit;
+  // the pyramid path threads them through (false/false) to stay premultiplied across levels.
+  private applyGaussianBlurDirect(
+    source: Texture,
+    width: number,
+    height: number,
+    sigmaX: number,
+    sigmaY: number,
+    premultiplyInput: boolean,
+    unpremultiplyOutput: boolean,
+  ): Framebuffer {
+    const xSigma = Math.max(0, sigmaX);
+    const ySigma = Math.max(0, sigmaY);
+
     let current: Texture = source;
     let owned: Framebuffer | null = null;
 
     if (xSigma > 1e-6) {
-      owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], true, ySigma <= 1e-6);
+      const lastPass = ySigma <= 1e-6;
+      owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], premultiplyInput, lastPass && unpremultiplyOutput);
       current = owned.texture;
     }
 
     if (ySigma > 1e-6) {
-      const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], owned === null, true);
+      const firstPass = owned === null;
+      const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], firstPass && premultiplyInput, unpremultiplyOutput);
 
       if (owned) {
         this.pool.release(owned);
@@ -1968,6 +2054,84 @@ export class OpExecutor {
     }
 
     return owned ?? this.copyToTemp(source, width, height);
+  }
+
+  // Large-sigma path: downsample by powers of two (per axis) until the residual sigma fits the FIR
+  // cap, blur there, then bilinear-upsample back. Stays in premultiplied space across every level
+  // (premultiply on the first downsample, un-premultiply on the final upsample) so transparent
+  // pixels never bleed dark fringes — matching the direct path's alpha handling.
+  private applyGaussianBlurPyramid(source: Texture, plan: ReturnType<typeof gaussianPyramidPlan>): Framebuffer {
+    const { levels, dims, residualSigmaX, residualSigmaY } = plan;
+
+    let current: Texture = source;
+    const downs: Framebuffer[] = [];
+
+    for (let level = 0; level < levels; level += 1) {
+      const src = dims[level];
+      const dst = dims[level + 1];
+      const fb = this.applyDownsample(current, src.width, src.height, dst.width, dst.height, level === 0);
+      downs.push(fb);
+      current = fb.texture;
+    }
+
+    const small = dims[levels];
+    const blurred = this.applyGaussianBlurDirect(current, small.width, small.height, residualSigmaX, residualSigmaY, false, false);
+
+    for (const fb of downs) {
+      this.pool.release(fb);
+    }
+
+    let up = blurred;
+
+    for (let level = levels - 1; level >= 0; level -= 1) {
+      const src = dims[level + 1];
+      const dst = dims[level];
+      const fb = this.applyUpsample(up.texture, src.width, src.height, dst.width, dst.height, level === 0);
+      this.pool.release(up);
+      up = fb;
+    }
+
+    return up;
+  }
+
+  private applyDownsample(
+    source: Texture,
+    srcWidth: number,
+    srcHeight: number,
+    dstWidth: number,
+    dstHeight: number,
+    premultiply: boolean,
+  ): Framebuffer {
+    const target = this.pool.acquire(dstWidth, dstHeight);
+    const program = this.program('gaussian-downsample', downsampleFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uHalfTexel', [dstWidth < srcWidth ? 0.5 / srcWidth : 0, dstHeight < srcHeight ? 0.5 / srcHeight : 0]);
+    program.setUniform('uPremultiply', { kind: 'int', value: premultiply ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
+  }
+
+  private applyUpsample(
+    source: Texture,
+    srcWidth: number,
+    srcHeight: number,
+    dstWidth: number,
+    dstHeight: number,
+    unpremultiply: boolean,
+  ): Framebuffer {
+    const target = this.pool.acquire(dstWidth, dstHeight);
+    const program = this.program('gaussian-upsample', upsampleFragmentShader);
+    target.bind();
+    program.use();
+    source.bind(0);
+    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+    program.setUniform('uSrcSize', [srcWidth, srcHeight]);
+    program.setUniform('uUnpremultiply', { kind: 'int', value: unpremultiply ? 1 : 0 });
+    this.quad.drawFullscreen(program);
+    return target;
   }
 
   private applyGaussianPass(
