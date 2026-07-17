@@ -52,6 +52,7 @@ import {
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { HostedAccessContext, type HostedAccessContextValue } from './HostedAccessContext';
+import ProjectSyncController from './ProjectSyncController';
 
 type GateState =
   | { phase: 'booting' | 'checking' | 'signed-out' }
@@ -691,6 +692,9 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       >
         {workspaceActivated ? children : null}
       </div>
+      {currentGrant && userId && getSyncClient ? (
+        <ProjectSyncController getSyncClient={getSyncClient} userId={userId} />
+      ) : null}
       {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
       {!blocked && billingNoticeText ? (
         <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded-md border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
