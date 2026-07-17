@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -58,10 +59,19 @@ function hostedArtifactBoundary() {
         );
     },
     closeBundle() {
-      if (!hostedBuild) return;
       const dist = resolve(import.meta.dirname, 'dist');
-      rmSync(resolve(dist, 'manifest.webmanifest'), { force: true });
-      writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
+      if (hostedBuild) {
+        rmSync(resolve(dist, 'manifest.webmanifest'), { force: true });
+        writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
+        return;
+      }
+      // Non-hosted (standalone/PWA) build: stamp the offline worker's cache
+      // name with a build-derived version so every deploy ships byte-different
+      // worker source and the browser actually re-installs it. public/sw.js is
+      // copied verbatim into dist by Vite, so we rewrite the emitted copy.
+      const swPath = resolve(dist, 'sw.js');
+      const source = readFileSync(swPath, 'utf8');
+      writeFileSync(swPath, rewriteServiceWorkerVersion(source, deriveCacheVersion(buildSha)), 'utf8');
     },
   };
 }

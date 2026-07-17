@@ -1,0 +1,47 @@
+/*
+ * Service-worker build helpers.
+ *
+ * The checked-in public/sw.js carries a placeholder CACHE_VERSION literal
+ * (`gimpshop-dev`). At build time vite.config.ts rewrites that literal in the
+ * emitted dist/sw.js to a build-derived value so every deploy ships a
+ * byte-different worker — which is what the browser's SW update algorithm keys
+ * on. Without this, a deploy that reuses the same worker bytes leaves clients
+ * pinned to the old cache indefinitely (the classic stale-shell bug).
+ *
+ * Kept as pure string functions so they are trivially unit-testable and have no
+ * filesystem or git dependency of their own.
+ */
+
+// Matches the single CACHE_VERSION declaration. The value is any run of
+// characters that is not the closing quote, so an empty or arbitrary literal is
+// still replaced. Anchored to `const CACHE_VERSION =` to avoid touching any
+// other single-quoted string in the file.
+const CACHE_VERSION_DECL = /(const CACHE_VERSION = ')[^']*(';)/;
+
+/**
+ * Replace the CACHE_VERSION literal in a service-worker source string with
+ * `version`, leaving every other byte untouched. Throws if the declaration is
+ * absent so a refactor that renames the constant fails the build loudly rather
+ * than silently shipping an un-bumped worker.
+ */
+export function rewriteServiceWorkerVersion(source: string, version: string): string {
+  if (!CACHE_VERSION_DECL.test(source)) {
+    throw new Error(
+      'rewriteServiceWorkerVersion: no `const CACHE_VERSION = \'...\';` declaration found in service-worker source',
+    );
+  }
+  return source.replace(CACHE_VERSION_DECL, `$1${version}$2`);
+}
+
+/**
+ * Derive the cache version stamped into the deployed worker. Prefers the git
+ * sha so the value is stable and traceable to a commit. When the sha is
+ * unavailable ('dev' — tarball builds, git-less CI), falls back to a
+ * per-build token so repeated builds still differ and clients still update.
+ */
+export function deriveCacheVersion(buildSha: string, seed: number = Date.now()): string {
+  if (buildSha && buildSha !== 'dev') return `gimpshop-${buildSha}`;
+  // A short base-36 token from the build timestamp: non-secret, only needs to
+  // change per build so the worker bytes change.
+  return `gimpshop-dev-${seed.toString(36)}`;
+}
