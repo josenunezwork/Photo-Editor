@@ -1,6 +1,10 @@
 import type { CanvasActionOutcome, CanvasActions, ExportRequest, SizeRequest } from '@/ui/canvas/CanvasActionsContext';
 
+import { errorMessage } from '@/lib/errors';
 import { exportExtension } from '@/lib/export/encode';
+import { ensureReadPermission } from '@/lib/fsAccess';
+import { projectDocumentToFile } from '@/lib/library/projectDocuments';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 
 import {
   bindAutomationRecipeParameters,
@@ -286,6 +290,114 @@ export async function runAutomationBatch(
     recipeId: recipe.id,
     recipeName: recipe.name,
   };
+}
+
+/**
+ * One project document ref that could not be turned into a batch input, paired
+ * with a human-readable reason. Collected per-ref (never thrown mid-loop) so a
+ * project batch can still run over the documents that *did* materialize while
+ * surfacing exactly what was skipped.
+ */
+export interface ProjectDocumentMaterializationError {
+  documentId: string;
+  message: string;
+  title: string;
+}
+
+export interface ProjectDocumentMaterialization {
+  errors: ProjectDocumentMaterializationError[];
+  files: File[];
+}
+
+/**
+ * Injectable seams so the browser-only handle re-grant and snapshot PNG
+ * reconstruction can be exercised in the Node vitest env. Both default to the
+ * real File System Access ({@link ensureReadPermission}) and library
+ * ({@link projectDocumentToFile}) implementations.
+ */
+export interface ProjectDocumentMaterializationDeps {
+  ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean>;
+  loadSnapshotFile?: (ref: LibraryDocumentRef) => Promise<File | null>;
+}
+
+/**
+ * Materialize a project's document refs into batch-ready {@link File}s, in the
+ * project's own document order. Handle-backed refs re-open losslessly via
+ * `getFile()` (after a read-permission re-grant); snapshot-backed refs are
+ * reconstructed as flattened PNGs via {@link projectDocumentToFile}. Any ref
+ * that cannot be opened — revoked handle, evicted snapshot — is collected into
+ * `errors` rather than aborting the whole batch.
+ */
+export async function materializeProjectDocuments(
+  documents: readonly LibraryDocumentRef[],
+  deps: ProjectDocumentMaterializationDeps = {},
+): Promise<ProjectDocumentMaterialization> {
+  const ensurePermission = deps.ensureReadPermission ?? ensureReadPermission;
+  const loadSnapshot = deps.loadSnapshotFile ?? projectDocumentToFile;
+  const files: File[] = [];
+  const errors: ProjectDocumentMaterializationError[] = [];
+
+  for (const ref of documents) {
+    try {
+      if (ref.source.kind === 'handle') {
+        const granted = await ensurePermission(ref.source.handle);
+
+        if (!granted) {
+          errors.push({ documentId: ref.id, message: 'Read permission was denied for "' + ref.title + '".', title: ref.title });
+          continue;
+        }
+
+        files.push(await ref.source.handle.getFile());
+      } else {
+        const file = await loadSnapshot(ref);
+
+        if (!file) {
+          errors.push({ documentId: ref.id, message: 'Could not reconstruct the saved snapshot for "' + ref.title + '".', title: ref.title });
+          continue;
+        }
+
+        files.push(file);
+      }
+    } catch (error) {
+      errors.push({ documentId: ref.id, message: errorMessage(error, 'Could not open "' + ref.title + '".'), title: ref.title });
+    }
+  }
+
+  return { errors, files };
+}
+
+export interface AutomationProjectBatchRunResult {
+  materialization: ProjectDocumentMaterialization;
+  result: AutomationBatchRunResult;
+}
+
+/**
+ * Materialize a project's documents (see {@link materializeProjectDocuments})
+ * and run one recipe across them through the UNCHANGED {@link runAutomationBatch}
+ * path. Throws when nothing could be materialized so callers can surface the
+ * first skip reason; otherwise returns the batch report alongside the per-ref
+ * skip list. This is the shared handler behind both the AutomationPanel
+ * "Project documents" batch source and the `gimpshop.run_project_batch` agent
+ * tool.
+ */
+export async function runAutomationProjectBatch(
+  recipe: AutomationRecipe,
+  documents: readonly LibraryDocumentRef[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  deps: ProjectDocumentMaterializationDeps = {},
+): Promise<AutomationProjectBatchRunResult> {
+  const materialization = await materializeProjectDocuments(documents, deps);
+
+  if (materialization.files.length === 0) {
+    throw new Error(
+      materialization.errors[0]?.message ?? 'This project has no documents to run a batch over.',
+    );
+  }
+
+  const result = await runAutomationBatch(recipe, materialization.files, runtime, variables);
+
+  return { materialization, result };
 }
 
 export async function runAutomationVariantQueue(

@@ -91,7 +91,7 @@ describe('automation agent kit', () => {
       'agent-kit-summary.json',
     ]);
     expect(kit.summary).toEqual({
-      apiToolCount: 18,
+      apiToolCount: 19,
       capabilityCount: 26,
       fileCount: 33,
       generatedAt: '2026-01-01T00:00:00.000Z',
@@ -256,7 +256,7 @@ describe('automation agent kit', () => {
     expect(validateAutomationCommandText(socialCommandText).ok).toBe(true);
     expect(validateAutomationJobSheetText(jobSheetText).ok).toBe(true);
     expect(JSON.parse(capabilitiesText)).toHaveLength(26);
-    expect(JSON.parse(apiToolsText)).toHaveLength(18);
+    expect(JSON.parse(apiToolsText)).toHaveLength(19);
     expect(JSON.parse(creativeBriefCommandText)).toMatchObject({
       command: 'plan-creative-brief',
       payload: { title: 'Northstar launch creative queue' },
@@ -334,7 +334,7 @@ describe('automation agent kit', () => {
       ok: true,
       toolCallCount: 1,
     });
-    expect(summary.apiToolCount).toBe(18);
+    expect(summary.apiToolCount).toBe(19);
     expect(summary.capabilityCount).toBe(26);
     expect(summary.fileCount).toBe(33);
   });
