@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type { ExportFormat } from '@/lib/export/encode';
 
 import {
@@ -428,10 +429,6 @@ export function automationRecipeMarkdown(recipe: AutomationRecipe): string {
   });
 
   return lines.join('\n');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isNonEmptyString(value: unknown): value is string {

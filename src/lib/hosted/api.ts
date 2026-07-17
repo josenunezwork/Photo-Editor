@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type { HostedAccessConfig } from '@/lib/hosted/config';
 import {
   HostedApiError,
@@ -29,10 +30,6 @@ export interface HostedRequestOptions {
   keepalive?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function finiteNumber(value: unknown): value is number {

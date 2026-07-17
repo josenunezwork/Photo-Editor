@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { strFromU8, strToU8, zipSync } from 'fflate';
 
 import { BLEND_MODES } from '@/engine/blendModes';
@@ -689,10 +690,6 @@ function expectRecord(value: unknown, label: string): Record<string, unknown> {
   }
 
   return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function requiredString(value: unknown, label: string): string {

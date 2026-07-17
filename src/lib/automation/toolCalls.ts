@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { automationCreativeBriefExample } from './briefs';
 import {
   AUTOMATION_AGENT_CAPABILITIES,
@@ -27,10 +28,6 @@ export interface AutomationToolCallAdapterResult {
   } | null;
   toolCall: AutomationToolCall;
   validation: AutomationValidationReport;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function prettyJson(value: unknown): string {

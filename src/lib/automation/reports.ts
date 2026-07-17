@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import type { AutomationBatchRunResult, AutomationRunResult, AutomationVariantRunResult } from './runtime';
 
 export type AutomationReportKind = 'batch' | 'run' | 'variants';
@@ -20,10 +21,6 @@ export type AutomationReportEventDetail =
   | { kind: 'batch'; result: AutomationBatchRunResult; source: AutomationReportSource }
   | { kind: 'run'; result: AutomationRunResult; source: AutomationReportSource }
   | { kind: 'variants'; result: AutomationVariantRunResult; source: AutomationReportSource };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
 
 function hasStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
