@@ -16,7 +16,11 @@ import {
   readJsonObject,
 } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
-import { assertConfirmationEmail } from "./logic.ts";
+import {
+  assertConfirmationEmail,
+  deleteUserProjectFiles,
+  PROJECT_FILES_BUCKET,
+} from "./logic.ts";
 
 Deno.serve((request) =>
   handleJsonEndpoint(request, async (currentRequest) => {
@@ -48,6 +52,14 @@ Deno.serve((request) =>
       }
       await markProviderCleaned(admin, deletion.deletionRequestId);
     }
+
+    // Project rows cascade with auth.users via FK, but the user's opt-in backup
+    // archives live in Storage and must be removed before we finalize deletion.
+    // A failure here throws a retryable error and leaves the account intact.
+    await deleteUserProjectFiles(
+      admin.storage.from(PROJECT_FILES_BUCKET),
+      user.id,
+    );
 
     await markAuthDeleting(admin, deletion.deletionRequestId);
     const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
