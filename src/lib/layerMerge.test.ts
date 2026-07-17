@@ -2,16 +2,17 @@ import { describe, expect, it } from 'vitest';
 
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer } from '@/model/Layer';
+import { createLayerStyle } from '@/model/Layer';
+import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
 import { layerMergeDownActionMeta, layerMergeDownSummary } from './layerMerge';
 
 describe('layerMergeDownActionMeta', () => {
   it('explains when a layer can or cannot merge down from contextual UI', () => {
-    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
-    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
-    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
-    const upper = createRasterLayer({ id: 'upper', name: 'Upper', width: 10, height: 10 });
+    const base = makeRasterLayer({ id: 'base', name: 'Base' });
+    const group = makeGroupLayer({ id: 'group', name: 'Group' });
+    const child = makeRasterLayer({ id: 'child', name: 'Child', parentId: group.id });
+    const upper = makeRasterLayer({ id: 'upper', name: 'Upper' });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, group, child, upper] });
 
     expect(layerMergeDownActionMeta(null, upper)).toEqual({
@@ -19,7 +20,7 @@ describe('layerMergeDownActionMeta', () => {
       disabledReason: 'Open a document and select a layer first',
       label: 'Merge Down',
     });
-    expect(layerMergeDownActionMeta(doc, createRasterLayer({ id: 'missing', name: 'Missing', width: 10, height: 10 }))).toEqual({
+    expect(layerMergeDownActionMeta(doc, makeRasterLayer({ id: 'missing', name: 'Missing' }))).toEqual({
       disabled: true,
       disabledReason: 'Layer is not in the current document',
       label: 'Merge Down',
@@ -53,9 +54,9 @@ describe('layerMergeDownActionMeta', () => {
 
 describe('layerMergeDownSummary', () => {
   it('returns null without a valid mergeable active/lower layer pair', () => {
-    const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
-    const group = createGroupLayer({ id: 'group', name: 'Group', width: 10, height: 10 });
-    const child = createRasterLayer({ id: 'child', name: 'Child', width: 10, height: 10, parentId: group.id });
+    const base = makeRasterLayer({ id: 'base', name: 'Base' });
+    const group = makeGroupLayer({ id: 'group', name: 'Group' });
+    const child = makeRasterLayer({ id: 'child', name: 'Child', parentId: group.id });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, group, child] });
 
     expect(layerMergeDownSummary(null, base.id)).toBeNull();
@@ -67,8 +68,8 @@ describe('layerMergeDownSummary', () => {
   });
 
   it('describes the active and lower layer names for a basic merge', () => {
-    const base = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10 });
-    const dodge = createRasterLayer({ id: 'dodge', name: 'Dodge', width: 10, height: 10 });
+    const base = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
+    const dodge = makeRasterLayer({ id: 'dodge', name: 'Dodge' });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [base, dodge], activeLayerId: dodge.id });
 
     expect(layerMergeDownSummary(doc, dodge.id)).toEqual({
@@ -95,16 +96,14 @@ describe('layerMergeDownSummary', () => {
       params: {},
       enabled: true,
     } satisfies AdjustmentNode;
-    const hiddenLower = createRasterLayer({
+    const hiddenLower = makeRasterLayer({
       id: 'hidden',
       name: 'Hidden Notes',
-      width: 10,
-      height: 10,
       visible: false,
       hasMask: true,
     });
     const adjustment = {
-      ...createAdjustmentLayer({ id: 'adjustment', name: 'Color Grade', width: 10, height: 10, effects: [effect] }),
+      ...makeAdjustmentLayer({ id: 'adjustment', name: 'Color Grade', effects: [effect] }),
       styles: [createLayerStyle('outer-glow')],
     };
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [hiddenLower, adjustment], activeLayerId: adjustment.id });

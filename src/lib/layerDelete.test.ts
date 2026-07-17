@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { makeGroupLayer, makeRasterLayer } from '@/test/factories';
 
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from './layerDelete';
 
@@ -15,7 +15,7 @@ describe('layerDeleteSummary', () => {
   });
 
   it('describes deleting a single layer by name', () => {
-    const layer = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10 });
+    const layer = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerDeleteSummary(doc, layer.id)).toEqual({
@@ -29,9 +29,9 @@ describe('layerDeleteSummary', () => {
   });
 
   it('counts nested descendants when deleting a layer group', () => {
-    const group = createGroupLayer({ id: 'group', name: 'Retouch Group', width: 10, height: 10 });
-    const child = createGroupLayer({ id: 'child', name: 'Dodge', width: 10, height: 10, parentId: group.id });
-    const grandchild = createRasterLayer({ id: 'grandchild', name: 'Burn', width: 10, height: 10, parentId: child.id });
+    const group = makeGroupLayer({ id: 'group', name: 'Retouch Group' });
+    const child = makeGroupLayer({ id: 'child', name: 'Dodge', parentId: group.id });
+    const grandchild = makeRasterLayer({ id: 'grandchild', name: 'Burn', parentId: child.id });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [group, child, grandchild] });
 
     expect(layerDeleteSummary(doc, group.id)).toEqual({
@@ -47,7 +47,7 @@ describe('layerDeleteSummary', () => {
 
 describe('layerMaskDeleteSummary', () => {
   it('returns null without a valid masked layer target', () => {
-    const layer = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10 });
+    const layer = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerMaskDeleteSummary(null, layer.id)).toBeNull();
@@ -57,7 +57,7 @@ describe('layerMaskDeleteSummary', () => {
   });
 
   it('describes deleting a layer mask by layer name', () => {
-    const layer = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10, hasMask: true });
+    const layer = makeRasterLayer({ id: 'base', name: 'Retouch Base', hasMask: true });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerMaskDeleteSummary(doc, layer.id)).toEqual({
@@ -72,8 +72,8 @@ describe('layerMaskDeleteSummary', () => {
 
 describe('layerMaskApplySummary', () => {
   it('returns null without a valid raster mask target', () => {
-    const raster = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10 });
-    const group = createGroupLayer({ id: 'group', name: 'Group Mask', width: 10, height: 10, hasMask: true });
+    const raster = makeRasterLayer({ id: 'base', name: 'Retouch Base' });
+    const group = makeGroupLayer({ id: 'group', name: 'Group Mask', hasMask: true });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [raster, group] });
 
     expect(layerMaskApplySummary(null, raster.id)).toBeNull();
@@ -84,7 +84,7 @@ describe('layerMaskApplySummary', () => {
   });
 
   it('describes applying a raster layer mask by layer name', () => {
-    const layer = createRasterLayer({ id: 'base', name: 'Retouch Base', width: 10, height: 10, hasMask: true });
+    const layer = makeRasterLayer({ id: 'base', name: 'Retouch Base', hasMask: true });
     const doc = createDocument({ name: 'Test', width: 10, height: 10, layers: [layer] });
 
     expect(layerMaskApplySummary(doc, layer.id)).toEqual({

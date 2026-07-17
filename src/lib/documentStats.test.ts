@@ -11,7 +11,8 @@ import {
   formatBytes,
 } from './documentStats';
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
+import { createLayerStyle, type Layer } from '@/model/Layer';
+import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Selection } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
@@ -69,12 +70,12 @@ describe('estimateDocumentMemoryBytes', () => {
   });
 
   it('counts a single raster layer as w * h * 8 (RGBA16F)', () => {
-    const layer = createRasterLayer({ name: 'L', width: 10, height: 20 });
+    const layer = makeRasterLayer({ name: 'L', width: 10, height: 20 });
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(10 * 20 * RGBA16F_BYTES_PER_PIXEL);
   });
 
   it('estimates raster and mask memory from source pixels rather than display scale', () => {
-    const layer = createRasterLayer({
+    const layer = makeRasterLayer({
       name: 'Non-destructive scale',
       width: 20,
       height: 10,
@@ -87,37 +88,37 @@ describe('estimateDocumentMemoryBytes', () => {
   });
 
   it('sums multiple raster layers of differing sizes', () => {
-    const a = createRasterLayer({ name: 'A', width: 4, height: 4 });
-    const b = createRasterLayer({ name: 'B', width: 8, height: 2 });
+    const a = makeRasterLayer({ name: 'A', width: 4, height: 4 });
+    const b = makeRasterLayer({ name: 'B', width: 8, height: 2 });
     const expected = (4 * 4 + 8 * 2) * RGBA16F_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(makeDoc([a, b]))).toBe(expected);
   });
 
   it('does NOT count group layer pixels (only raster type contributes pixel bytes)', () => {
-    const group = createGroupLayer({ name: 'G', width: 50, height: 50 });
+    const group = makeGroupLayer({ name: 'G', width: 50, height: 50 });
     expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(0);
   });
 
   it('counts a group mask but not group pixels', () => {
-    const group = createGroupLayer({ name: 'G', width: 10, height: 10, hasMask: true });
+    const group = makeGroupLayer({ name: 'G', hasMask: true });
     expect(estimateDocumentMemoryBytes(makeDoc([group]))).toBe(10 * 10 * MASK_BYTES_PER_PIXEL);
   });
 
   it('adds a 1-byte-per-pixel mask on top of raster pixel bytes', () => {
-    const layer = createRasterLayer({ name: 'L', width: 10, height: 10, hasMask: true });
+    const layer = makeRasterLayer({ name: 'L', hasMask: true });
     const expected = 10 * 10 * RGBA16F_BYTES_PER_PIXEL + 10 * 10 * MASK_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(expected);
   });
 
   it('counts the mask regardless of whether the mask is enabled', () => {
     // The estimator keys off hasMask, not maskEnabled — disabled masks still occupy memory.
-    const layer = createRasterLayer({ name: 'L', width: 6, height: 6, hasMask: true, maskEnabled: false });
+    const layer = makeRasterLayer({ name: 'L', width: 6, height: 6, hasMask: true, maskEnabled: false });
     const expected = 6 * 6 * RGBA16F_BYTES_PER_PIXEL + 6 * 6 * MASK_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBe(expected);
   });
 
   it('adds selection mask bytes (width * height * 1)', () => {
-    const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
+    const layer = makeRasterLayer({ name: 'L' });
     const doc = { ...makeDoc([layer]), selection: fakeSelection(5, 4) };
     const expected = 10 * 10 * RGBA16F_BYTES_PER_PIXEL + 5 * 4 * MASK_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(doc)).toBe(expected);
@@ -129,21 +130,21 @@ describe('estimateDocumentMemoryBytes', () => {
   });
 
   it('adds history.estimatedMemoryBytes on top of document bytes', () => {
-    const layer = createRasterLayer({ name: 'L', width: 10, height: 10 });
+    const layer = makeRasterLayer({ name: 'L' });
     const docBytes = 10 * 10 * RGBA16F_BYTES_PER_PIXEL;
     expect(estimateDocumentMemoryBytes(makeDoc([layer]), fakeHistory(1234))).toBe(docBytes + 1234);
   });
 
   it('treats an omitted history as zero extra bytes', () => {
-    const layer = createRasterLayer({ name: 'L', width: 3, height: 3 });
+    const layer = makeRasterLayer({ name: 'L', width: 3, height: 3 });
     const withHistory = estimateDocumentMemoryBytes(makeDoc([layer]), fakeHistory(0));
     const withoutHistory = estimateDocumentMemoryBytes(makeDoc([layer]));
     expect(withoutHistory).toBe(withHistory);
   });
 
   it('combines layers, masks, selection, and history into one total', () => {
-    const raster = createRasterLayer({ name: 'R', width: 10, height: 10, hasMask: true });
-    const group = createGroupLayer({ name: 'G', width: 20, height: 20 }); // contributes nothing
+    const raster = makeRasterLayer({ name: 'R', hasMask: true });
+    const group = makeGroupLayer({ name: 'G', width: 20, height: 20 }); // contributes nothing
     const doc = { ...makeDoc([raster, group]), selection: fakeSelection(2, 2) };
     const expected =
       10 * 10 * RGBA16F_BYTES_PER_PIXEL + // raster pixels
@@ -154,14 +155,14 @@ describe('estimateDocumentMemoryBytes', () => {
   });
 
   it('handles a zero-area raster layer as 0 bytes (no NaN)', () => {
-    const layer = createRasterLayer({ name: 'L', width: 0, height: 0 });
+    const layer = makeRasterLayer({ name: 'L', width: 0, height: 0 });
     const result = estimateDocumentMemoryBytes(makeDoc([layer]));
     expect(result).toBe(0);
     expect(Number.isNaN(result)).toBe(false);
   });
 
   it('never returns NaN for a normal document', () => {
-    const layer = createRasterLayer({ name: 'L', width: 12, height: 8, hasMask: true });
+    const layer = makeRasterLayer({ name: 'L', width: 12, height: 8, hasMask: true });
     const doc = { ...makeDoc([layer]), selection: fakeSelection(3, 3) };
     const result = estimateDocumentMemoryBytes(doc, fakeHistory(50));
     expect(Number.isNaN(result)).toBe(false);
@@ -169,7 +170,7 @@ describe('estimateDocumentMemoryBytes', () => {
   });
 
   it('is always non-negative for valid (non-negative) sizes', () => {
-    const layer = createRasterLayer({ name: 'L', width: 1, height: 1 });
+    const layer = makeRasterLayer({ name: 'L', width: 1, height: 1 });
     expect(estimateDocumentMemoryBytes(makeDoc([layer]))).toBeGreaterThanOrEqual(0);
   });
 });
@@ -185,24 +186,22 @@ describe('documentStructureStatusText', () => {
 
   it('summarizes a simple all-visible layer stack', () => {
     expect(documentStructureStatusText(makeDoc([
-      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+      makeRasterLayer({ name: 'Base' }),
     ]))).toBe('1 layer · all visible');
   });
 
   it('includes hidden layer, mask, effect, and style counts', () => {
-    const retouch = createRasterLayer({ name: 'Retouch', width: 10, height: 10, hasMask: true, visible: false });
+    const retouch = makeRasterLayer({ name: 'Retouch', hasMask: true, visible: false });
     retouch.effects = [fakeEffect('fx-1')];
     retouch.styles = [createLayerStyle('stroke'), createLayerStyle('outer-glow')];
-    const look = createAdjustmentLayer({
+    const look = makeAdjustmentLayer({
       effects: [fakeEffect('fx-2')],
       name: 'Look',
       visible: true,
-      width: 10,
-      height: 10,
     });
 
     expect(documentStructureStatusText(makeDoc([
-      createGroupLayer({ name: 'Group', width: 10, height: 10 }),
+      makeGroupLayer({ name: 'Group' }),
       retouch,
       look,
     ]))).toBe('3 layers · 1 group · 2 visible · 1 hidden · 1 mask · 2 effects · 2 styles');
@@ -210,9 +209,9 @@ describe('documentStructureStatusText', () => {
 
   it('includes collapsed group counts when stacks are folded', () => {
     expect(documentStructureStatusText(makeDoc([
-      createGroupLayer({ collapsed: true, name: 'Closed', width: 10, height: 10 }),
-      createGroupLayer({ name: 'Open', width: 10, height: 10 }),
-      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+      makeGroupLayer({ collapsed: true, name: 'Closed' }),
+      makeGroupLayer({ name: 'Open' }),
+      makeRasterLayer({ name: 'Base' }),
     ]))).toBe('3 layers · 2 groups · 1 collapsed group · all visible');
   });
 });
@@ -276,9 +275,9 @@ describe('documentStatusCopyText', () => {
   });
 
   it('formats document status, structure, zoom, and memory for handoff', () => {
-    const retouch = createRasterLayer({ name: 'Retouch', width: 10, height: 10, hasMask: true });
+    const retouch = makeRasterLayer({ name: 'Retouch', hasMask: true });
     retouch.effects = [fakeEffect('fx-1')];
-    const doc = makeDoc([createGroupLayer({ name: 'Group', width: 10, height: 10 }), retouch]);
+    const doc = makeDoc([makeGroupLayer({ name: 'Group' }), retouch]);
 
     expect(documentStatusCopyText(doc, true, 'Test.gimpshop', 1.5, fakeHistory(123))).toBe(
       [
@@ -322,7 +321,7 @@ describe('documentSaveStatusMeta', () => {
 describe('documentStructureStatusMeta', () => {
   it('packages document structure text for tooltip recovery', () => {
     expect(documentStructureStatusMeta(makeDoc([
-      createRasterLayer({ name: 'Base', width: 10, height: 10 }),
+      makeRasterLayer({ name: 'Base' }),
     ]))).toEqual({
       ariaLabel: 'Document structure: 1 layer · all visible',
       label: '1 layer · all visible',
@@ -342,7 +341,7 @@ describe('documentStructureStatusMeta', () => {
 describe('documentMemoryStatusMeta', () => {
   it('packages approximate memory with history included', () => {
     const doc = makeDoc([
-      createRasterLayer({ name: 'Base', width: 10, height: 10, hasMask: true }),
+      makeRasterLayer({ name: 'Base', hasMask: true }),
     ]);
 
     expect(documentMemoryStatusMeta(doc, fakeHistory(124))).toEqual({
