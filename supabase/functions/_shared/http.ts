@@ -136,7 +136,13 @@ export async function handleJsonEndpoint(
   try {
     allowedOrigins = configuredOrigins();
   } catch (error) {
-    allowedOrigins = new Set<string>();
+    // The origin allow-list could not be resolved (e.g. APP_URL unset or
+    // malformed). Echo the caller's own Origin so corsHeaders() still emits
+    // Access-Control-Allow-Origin and the browser can surface the fixed,
+    // origin-agnostic "not configured correctly" body instead of masking it
+    // as a generic network failure. The body leaks nothing origin-specific.
+    const requestOrigin = request.headers.get("origin");
+    allowedOrigins = new Set<string>(requestOrigin ? [requestOrigin] : []);
     return errorResponse(request, allowedOrigins, id, error);
   }
 
