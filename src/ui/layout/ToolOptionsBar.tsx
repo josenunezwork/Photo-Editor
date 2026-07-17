@@ -59,7 +59,7 @@ import {
 } from '@/lib/toolStatus';
 import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type ToolId, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { NumberInput, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 
 const criteria = [
   { value: 'composite', label: 'Composite' },
@@ -458,6 +458,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify brush size"
+            defaultValue={120}
             label="Size"
             max={512}
             min={10}
@@ -467,6 +468,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify strength"
+            defaultValue={50}
             label="Force"
             max={100}
             min={1}
@@ -1428,6 +1430,8 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
   );
 }
 
+const noopTransaction = () => {};
+
 function SliderField({
   ariaLabel,
   label,
@@ -1435,6 +1439,8 @@ function SliderField({
   value,
   min = 0,
   max = 100,
+  step = 1,
+  defaultValue,
   onChange,
 }: {
   ariaLabel: string;
@@ -1443,16 +1449,33 @@ function SliderField({
   value: number;
   min?: number;
   max?: number;
+  step?: number;
+  defaultValue?: number;
   onChange: (value: number) => void;
 }) {
   return (
-    <Tooltip content={tooltip} side="bottom">
-      <div className="flex w-[168px] items-center gap-2">
-        <span className="w-8 text-[11px] text-muted">{label}</span>
-        <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} value={value} />
-        <span className="numeric w-8 text-right text-[11px] text-secondary">{Math.round(value)}</span>
-      </div>
-    </Tooltip>
+    <div className="flex w-[168px] items-center gap-2">
+      <Tooltip content={tooltip} side="bottom">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="w-8 text-[11px] text-muted">{label}</span>
+          <Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} />
+        </div>
+      </Tooltip>
+      {/* Scrubby readout: tool options aren't undo-tracked, so begin/commit are no-ops. */}
+      <ScrubValue
+        begin={noopTransaction}
+        className="w-8 shrink-0 text-right text-[11px]"
+        commit={noopTransaction}
+        defaultValue={defaultValue}
+        format={(next) => Math.round(next).toString()}
+        label={ariaLabel}
+        max={max}
+        min={min}
+        preview={onChange}
+        step={step}
+        value={value}
+      />
+    </div>
   );
 }
 
@@ -1465,6 +1488,7 @@ function CompactNumber({
   max,
   onValue,
   step = 1,
+  defaultValue,
 }: {
   ariaLabel: string;
   label: string;
@@ -1474,12 +1498,29 @@ function CompactNumber({
   max: number;
   onValue: (value: number) => void;
   step?: number;
+  defaultValue?: number;
 }) {
   const displayValue = step < 1 ? Math.round(value * 100) / 100 : Math.round(value);
+  const clampToRange = (next: number) => Math.min(max, Math.max(min, next));
+  const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
 
   return (
-    <Tooltip content={tooltip} side="bottom">
-      <div className="w-[86px]">
+    <div className="flex w-[118px] items-center gap-1.5">
+      {/* Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not undo-tracked). */}
+      <ScrubValue
+        begin={noopTransaction}
+        className="w-9 shrink-0 text-right text-[11px]"
+        commit={noopTransaction}
+        defaultValue={defaultValue}
+        format={format}
+        label={ariaLabel}
+        max={max}
+        min={min}
+        preview={(next) => onValue(clampToRange(next))}
+        step={step}
+        value={value}
+      />
+      <div className="min-w-0 flex-1">
         <NumberInput
           aria-label={ariaLabel}
           label={label}
@@ -1489,13 +1530,14 @@ function CompactNumber({
             const nextValue = event.currentTarget.valueAsNumber;
 
             if (Number.isFinite(nextValue)) {
-              onValue(Math.min(max, Math.max(min, nextValue)));
+              onValue(clampToRange(nextValue));
             }
           }}
           step={step}
+          tooltip={tooltip}
           value={displayValue}
         />
       </div>
-    </Tooltip>
+    </div>
   );
 }
