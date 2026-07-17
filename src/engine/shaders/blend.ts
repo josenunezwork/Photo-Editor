@@ -406,6 +406,34 @@ vec4 blend_rgba(
     return vec4(base.rgb, base.a * (1.0 - eraseA));
   }
 
+  // Merge (structural, gimp:merge, UNION composite): src-over that flattens the layer onto the
+  // backdrop, capping the backdrop's remaining coverage. layerAlpha = layer.a * opacity (opacity folds
+  // layer opacity * mask * clip base); inAlpha = min(base.a, 1 - layerAlpha); out.a = inAlpha + layerAlpha;
+  // out.rgb = base.rgb + (layer.rgb - base.rgb) * (layerAlpha / out.a). Family-independent -> return early.
+  if (fIndex == 35) {
+    float layerAlpha = clamp(layer.a * opacity, 0.0, 1.0);
+    float inAlpha = min(base.a, 1.0 - layerAlpha);
+    float mergeA = inAlpha + layerAlpha;
+    vec3 mergeRgb = (mergeA > 0.0)
+      ? base.rgb + (layer.rgb - base.rgb) * (layerAlpha / mergeA)
+      : base.rgb;
+    return vec4(mergeRgb, mergeA);
+  }
+
+  // Split (structural, gimp:split, CLIP_TO_BACKDROP composite): the alpha-difference inverse of Merge.
+  // out.a = max(base.a - layer.a * opacity, 0); color passes straight through from the backdrop.
+  if (fIndex == 36) {
+    float layerAlpha = clamp(layer.a * opacity, 0.0, 1.0);
+    return vec4(base.rgb, max(base.a - layerAlpha, 0.0));
+  }
+
+  // Anti-erase (structural, gimp:anti-erase, UNION composite): restores alpha into the backdrop's
+  // transparent region. out.a = base.a + (1 - base.a) * layer.a * opacity; color = backdrop.
+  if (fIndex == 37) {
+    float value = clamp(layer.a * opacity, 0.0, 1.0);
+    return vec4(base.rgb, base.a + (1.0 - base.a) * value);
+  }
+
   vec3 b = (blendSpace == 0) ? base.rgb : (blendSpace == 1) ? linear_to_srgb(base.rgb) : lin2lab(base.rgb);
   vec3 l = (blendSpace == 0) ? layer.rgb : (blendSpace == 1) ? linear_to_srgb(layer.rgb) : lin2lab(layer.rgb);
   vec3 cs = apply_f(fIndex, b, l);

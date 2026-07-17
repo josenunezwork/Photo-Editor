@@ -379,6 +379,24 @@ describe('OpenRaster export', () => {
     expect(warningCodes(parsed.warnings)).not.toContain('unsupported-composite-op');
   });
 
+  it.each(['merge', 'split', 'anti-erase'] as const)(
+    'exports the %s structural mode via the normal-with-warning fallback (no faithful ORA op)',
+    async (blendMode) => {
+      const layer = createRasterLayer({ name: 'Structural', width: 2, height: 2, blendMode });
+      const document = createDocument({ name: 'Structural', width: 2, height: 2, layers: [layer] });
+      const result = await createOpenRasterArchive({
+        document,
+        encodePng: encoder,
+        readLayerPixels: () => pixels(2, 2),
+        readMergedPixels: () => pixels(2, 2),
+      });
+
+      expect(result.stackXml).toContain('composite-op="svg:src-over"');
+      expect(warningCodes(result.warnings)).toEqual(['blend-mode-fallback']);
+      expect(result).toMatchObject({ baselineCompatible: true, fidelity: 'lossy' });
+    },
+  );
+
   it('rejects injected encoders that violate mandatory merged or thumbnail PNG profiles', async () => {
     const layer = createRasterLayer({ name: 'Layer', width: 400, height: 200 });
     const document = createDocument({ name: 'Profile checks', width: 400, height: 200, layers: [layer] });
