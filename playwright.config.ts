@@ -23,7 +23,7 @@ export default defineConfig({
     },
     {
       name: 'chromium-hosted',
-      testMatch: /hosted-access\.spec\.ts/,
+      testMatch: /(?:hosted-access|hosted-projects-sync)\.spec\.ts/,
       use: {
         baseURL: `http://127.0.0.1:${hostedPort.toString()}`,
         viewport: { width: 1280, height: 900 },
