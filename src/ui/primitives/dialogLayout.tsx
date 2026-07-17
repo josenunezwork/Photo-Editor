@@ -12,3 +12,24 @@ export const DIALOG_FOOTER_CLASS =
 
 export const DIALOG_SPLIT_FOOTER_CLASS =
   'sticky bottom-0 z-10 -mx-4 -mb-4 flex shrink-0 justify-between gap-2 border-t border-border bg-panel px-4 py-3';
+
+export function DialogButtons({ actionLabel, disabled = false, onCancel }: { actionLabel: string; disabled?: boolean; onCancel: () => void }) {
+  return (
+    <div className={DIALOG_FOOTER_CLASS}>
+      <button
+        className="focus-ring h-8 rounded border border-border bg-input px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+        onClick={onCancel}
+        type="button"
+      >
+        Cancel
+      </button>
+      <button
+        className="focus-ring h-8 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+        disabled={disabled}
+        type="submit"
+      >
+        {actionLabel}
+      </button>
+    </div>
+  );
+}
