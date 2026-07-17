@@ -11,6 +11,7 @@ const markdownFiles = [
   'docs/DATABASE_ARCHITECTURE.md',
   'docs/HOSTED_COSTS.md',
   'docs/HOSTED_DEPLOYMENT.md',
+  'docs/adr/0001-hosted-control-plane-database.md',
 ] as const;
 const userFacingMarkdownFiles = markdownFiles.slice(0, 3);
 const expectedScreenshots = [
