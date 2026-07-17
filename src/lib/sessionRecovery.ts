@@ -112,9 +112,21 @@ function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+const RECOVERY_DB_OPEN_TIMEOUT_MS = 8000;
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+
+    const finish = (): void => {
+      settled = true;
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+        timeout = undefined;
+      }
+    };
 
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -124,8 +136,37 @@ function openDb(): Promise<IDBDatabase> {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Failed to open recovery database.'));
+    request.onsuccess = () => {
+      if (settled) {
+        // Arrived after we already timed out/rejected; close it so the stray
+        // connection cannot block a later version upgrade.
+        request.result.close();
+        return;
+      }
+      finish();
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(request.error ?? new Error('Failed to open recovery database.'));
+    };
+    request.onblocked = () => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(new Error('Recovery database upgrade blocked by another open connection.'));
+    };
+    timeout = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      finish();
+      reject(new Error('Timed out opening recovery database.'));
+    }, RECOVERY_DB_OPEN_TIMEOUT_MS);
   });
 }
 
