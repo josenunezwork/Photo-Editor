@@ -229,6 +229,17 @@ import {
   type LocalPoint,
   type RectDragKind,
 } from './geometry/rectTransform';
+import {
+  coverageFromSelection,
+  fillSelectionRegion,
+  hasVisibleAlpha,
+  intersectRects,
+  samplePixels,
+  selectionValue,
+  type DrawableTarget,
+  type RegionFillConfig,
+  type RegionFillFn,
+} from './pixelOps/coverage';
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -396,14 +407,6 @@ interface OpenProjectRuntimeOptions {
   startContext?: 'blank-canvas' | null;
   rememberRecent?: boolean;
   announce?: boolean;
-}
-
-interface DrawableTarget {
-  layer: Layer;
-  kind: 'layer' | 'mask';
-  width: number;
-  height: number;
-  offset: LocalPoint;
 }
 
 interface LoadedProjectMask {
@@ -754,194 +757,6 @@ function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
 
 function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
   return sampleSize === 1 ? 'Point' : sampleSize.toString() + 'x' + sampleSize.toString();
-}
-
-function selectionValue(selection: Selection | null, x: number, y: number): number {
-  if (!selection) {
-    return 1;
-  }
-
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-
-  if (ix < 0 || iy < 0 || ix >= selection.width || iy >= selection.height) {
-    return 0;
-  }
-
-  return selection.data[iy * selection.width + ix] ?? 0;
-}
-
-function coverageFromSelection(
-  target: DrawableTarget,
-  region: Selection,
-  documentSelection: Selection | null,
-  regionIsDocumentSized: boolean,
-): Uint8Array {
-  const data = new Float32Array(target.width * target.height);
-
-  for (let y = 0; y < target.height; y += 1) {
-    for (let x = 0; x < target.width; x += 1) {
-      const documentPoint = sourceToDocumentPoint(target.layer, { x: x + 0.5, y: y + 0.5 });
-      const docX = documentPoint.x;
-      const docY = documentPoint.y;
-      const regionValue = regionIsDocumentSized
-        ? selectionValue(region, docX, docY)
-        : selectionValue(region, x, y);
-      data[y * target.width + x] = regionValue * selectionValue(documentSelection, docX, docY);
-    }
-  }
-
-  return coverageToTextureBytes(data);
-}
-
-/** Fills a region's hole pixels in place at a (possibly downscaled) resolution. */
-type RegionFillFn = (region: CarveImage, holeMask: Uint8Array) => CarveImage;
-
-interface RegionFillConfig {
-  /** Source margin (px) added around the selection's bounding box, from the hole size. */
-  margin: (holeW: number, holeH: number) => number;
-  /** Working-resolution cap (long edge) the fill runs at; results upscale to exact. */
-  cap: number;
-}
-
-type RegionFillResult = { output: Uint8Array } | { skip: { message: string; tone: ToastTone } };
-
-/**
- * Shared selection-fill core for Content-Aware Fill (PatchMatch) and Smooth Fill
- * (Poisson). Pure (no GPU): crops the layer to the selection's bounding box plus
- * a source margin, builds the hole mask (mapping the document selection into
- * layer-local coords exactly like the cut path), runs `fill` at a bounded working
- * resolution (OR-downsampling the mask so no original hole content survives an
- * upscale), and returns a new full-layer pixel buffer with only the hole pixels
- * replaced (alpha preserved).
- */
-function fillSelectionRegion(
-  layer: Layer,
-  sourcePixels: ReadbackPixels,
-  selection: Selection,
-  config: RegionFillConfig,
-  fill: RegionFillFn,
-): RegionFillResult {
-  if (!selection.bounds) {
-    return { skip: { message: 'Make a selection first.', tone: 'info' } };
-  }
-  const sourceSize = layerSourceSize(layer);
-  const layerW = sourceSize.w;
-  const layerH = sourceSize.h;
-
-  const displayedBounds = layerDocumentBounds(layer);
-  const hit = intersectRects(displayedBounds, selection.bounds);
-  if (!hit || hit.w < 1 || hit.h < 1) {
-    return { skip: { message: 'The selection does not overlap the active layer.', tone: 'info' } };
-  }
-
-  let selectedX0 = layerW;
-  let selectedY0 = layerH;
-  let selectedX1 = -1;
-  let selectedY1 = -1;
-
-  for (let y = 0; y < layerH; y += 1) {
-    for (let x = 0; x < layerW; x += 1) {
-      const documentPoint = sourceToDocumentPoint(layer, { x: x + 0.5, y: y + 0.5 });
-
-      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
-        selectedX0 = Math.min(selectedX0, x);
-        selectedY0 = Math.min(selectedY0, y);
-        selectedX1 = Math.max(selectedX1, x);
-        selectedY1 = Math.max(selectedY1, y);
-      }
-    }
-  }
-
-  if (selectedX1 < selectedX0 || selectedY1 < selectedY0) {
-    return { skip: { message: 'No selected pixels on the active layer.', tone: 'info' } };
-  }
-
-  const selectedWidth = selectedX1 - selectedX0 + 1;
-  const selectedHeight = selectedY1 - selectedY0 + 1;
-  const margin = config.margin(selectedWidth, selectedHeight);
-  const rx0 = Math.max(0, selectedX0 - margin);
-  const ry0 = Math.max(0, selectedY0 - margin);
-  const rx1 = Math.min(layerW, selectedX1 + 1 + margin);
-  const ry1 = Math.min(layerH, selectedY1 + 1 + margin);
-  const regionW = rx1 - rx0;
-  const regionH = ry1 - ry0;
-  if (regionW < 3 || regionH < 3) {
-    return { skip: { message: 'Selection is too small for this fill.', tone: 'info' } };
-  }
-
-  const region: CarveImage = { width: regionW, height: regionH, data: new Uint8ClampedArray(regionW * regionH * 4) };
-  const holeMask = new Uint8Array(regionW * regionH);
-  let holeCount = 0;
-  for (let y = 0; y < regionH; y += 1) {
-    for (let x = 0; x < regionW; x += 1) {
-      const lx = rx0 + x;
-      const ly = ry0 + y;
-      const si = (ly * layerW + lx) * 4;
-      const di = (y * regionW + x) * 4;
-      region.data[di] = sourcePixels.data[si];
-      region.data[di + 1] = sourcePixels.data[si + 1];
-      region.data[di + 2] = sourcePixels.data[si + 2];
-      region.data[di + 3] = sourcePixels.data[si + 3];
-      const documentPoint = sourceToDocumentPoint(layer, { x: lx + 0.5, y: ly + 0.5 });
-      if (selectionValue(selection, documentPoint.x, documentPoint.y) > 0.5) {
-        holeMask[y * regionW + x] = 1;
-        holeCount += 1;
-      }
-    }
-  }
-
-  if (holeCount === 0) {
-    return { skip: { message: 'No selected pixels on the active layer.', tone: 'info' } };
-  }
-  if (holeCount >= regionW * regionH) {
-    return { skip: { message: 'This fill needs surrounding pixels to sample from.', tone: 'info' } };
-  }
-
-  const regionLongEdge = Math.max(regionW, regionH);
-  const fillScale = regionLongEdge > config.cap ? config.cap / regionLongEdge : 1;
-
-  let filledRegion: CarveImage;
-  if (fillScale < 1) {
-    const workW = Math.max(3, Math.round(regionW * fillScale));
-    const workH = Math.max(3, Math.round(regionH * fillScale));
-    const workImg = resampleBilinear(region, workW, workH);
-    const workMask = new Uint8Array(workW * workH);
-    let workHole = 0;
-    for (let y = 0; y < regionH; y += 1) {
-      const wy = Math.min(workH - 1, Math.floor(y * fillScale));
-      for (let x = 0; x < regionW; x += 1) {
-        if (holeMask[y * regionW + x]) {
-          const wi = wy * workW + Math.min(workW - 1, Math.floor(x * fillScale));
-          if (!workMask[wi]) workHole += 1;
-          workMask[wi] = 1;
-        }
-      }
-    }
-    if (workHole >= workW * workH) {
-      // OR-downsampling grew the hole until no boundary survived (only reachable
-      // for a near-full selection on a very large canvas). Fall back to a full-res
-      // fill, which the full-res hole<region guard guarantees has a boundary.
-      filledRegion = fill(region, holeMask);
-    } else {
-      filledRegion = resampleBilinear(fill(workImg, workMask), regionW, regionH);
-    }
-  } else {
-    filledRegion = fill(region, holeMask);
-  }
-
-  const output = new Uint8Array(sourcePixels.data);
-  for (let y = 0; y < regionH; y += 1) {
-    for (let x = 0; x < regionW; x += 1) {
-      if (!holeMask[y * regionW + x]) continue;
-      const di = ((ry0 + y) * layerW + (rx0 + x)) * 4;
-      const si = (y * regionW + x) * 4;
-      output[di] = filledRegion.data[si];
-      output[di + 1] = filledRegion.data[si + 1];
-      output[di + 2] = filledRegion.data[si + 2];
-    }
-  }
-  return { output };
 }
 
 function selectedLayerPixelsToClipboardBuffer(layer: Layer, source: ExportPixelBuffer, documentSelection: Selection | null): ExportPixelBuffer | null {
@@ -1309,80 +1124,6 @@ function healPixelsFromStroke(
   }
 
   return output;
-}
-
-function samplePixels(pixels: ReadbackPixels, x: number, y: number, sampleSize: number): RgbaColor | null {
-  const centerX = Math.floor(x);
-  const centerY = Math.floor(y);
-
-  if (centerX < 0 || centerY < 0 || centerX >= pixels.width || centerY >= pixels.height) {
-    return null;
-  }
-
-  const radius = Math.floor(Math.max(1, sampleSize) / 2);
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  let a = 0;
-  let count = 0;
-
-  for (let sampleY = centerY - radius; sampleY <= centerY + radius; sampleY += 1) {
-    if (sampleY < 0 || sampleY >= pixels.height) {
-      continue;
-    }
-
-    for (let sampleX = centerX - radius; sampleX <= centerX + radius; sampleX += 1) {
-      if (sampleX < 0 || sampleX >= pixels.width) {
-        continue;
-      }
-
-      const offset = (sampleY * pixels.width + sampleX) * 4;
-      r += pixels.data[offset] ?? 0;
-      g += pixels.data[offset + 1] ?? 0;
-      b += pixels.data[offset + 2] ?? 0;
-      a += pixels.data[offset + 3] ?? 255;
-      count += 1;
-    }
-  }
-
-  if (count === 0) {
-    return null;
-  }
-
-  return {
-    r: r / count / 255,
-    g: g / count / 255,
-    b: b / count / 255,
-    a: a / count / 255,
-  };
-}
-
-function hasVisibleAlpha(pixels: Uint8Array): boolean {
-  for (let index = 3; index < pixels.length; index += 4) {
-    if ((pixels[index] ?? 0) > 0) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-function intersectRects(a: RectShape, b: RectShape): RectShape | null {
-  const x0 = Math.max(a.x, b.x);
-  const y0 = Math.max(a.y, b.y);
-  const x1 = Math.min(a.x + a.w, b.x + b.w);
-  const y1 = Math.min(a.y + a.h, b.y + b.h);
-
-  if (x1 <= x0 || y1 <= y0) {
-    return null;
-  }
-
-  return {
-    x: x0,
-    y: y0,
-    w: x1 - x0,
-    h: y1 - y0,
-  };
 }
 
 function updateLayerOffset(document: EditorDocument, layerId: string, offset: LocalPoint): EditorDocument {
