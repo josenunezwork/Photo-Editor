@@ -5856,7 +5856,11 @@ export function CanvasView() {
 
       if (fileFromItems) {
         event.preventDefault();
-        void openImageInDocumentTab(fileFromItems, useEditorStore.getState().document ? 'place' : 'open');
+        openImageInDocumentTab(fileFromItems, useEditorStore.getState().document ? 'place' : 'open').catch(
+          (error) => {
+            showToast(error instanceof Error ? error.message : 'Paste from clipboard failed.', 'error');
+          },
+        );
       }
     };
 
@@ -5869,7 +5873,7 @@ export function CanvasView() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('paste', onPaste);
     };
-  }, [openImageInDocumentTab]);
+  }, [openImageInDocumentTab, showToast]);
 
   const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -7914,6 +7918,11 @@ export function CanvasView() {
               && !isPhotoshopFileCandidate(file)
               ? 'place'
               : 'open',
+          );
+        } else if (event.dataTransfer.files.length > 0) {
+          showToast(
+            'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+            'error',
           );
         }
       }}
