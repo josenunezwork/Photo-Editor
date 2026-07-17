@@ -1,9 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { Bell, CheckCircle2, CircleAlert, Info, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
 
+import { serializeDiagnostics } from '@/lib/errorLog';
 import { notificationAgeLabel, type EditorNotification } from '@/lib/notifications';
 import { IconButton, Tooltip } from '@/ui/primitives';
+
+async function exportDiagnostics(): Promise<void> {
+  const text = serializeDiagnostics();
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      /* fall through to the download fallback below */
+    }
+  }
+
+  if (typeof document !== 'undefined' && typeof URL !== 'undefined' && URL.createObjectURL) {
+    const blob = new Blob([text], { type: 'application/json' });
+    const href = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.download = 'gimpshop-diagnostics.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(href);
+  }
+}
 
 interface NotificationCenterProps {
   active: readonly EditorNotification[];
@@ -94,6 +120,11 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
               <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border bg-app px-2.5">
                 <Bell aria-hidden="true" className="h-3.5 w-3.5 text-accent-hover" />
                 <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-primary">Recent notifications</span>
+                <Tooltip content="Export diagnostic details for a bug report" side="top">
+                  <IconButton label="Export diagnostics" onClick={() => void exportDiagnostics()} size="sm">
+                    <Download aria-hidden="true" className="h-3 w-3" />
+                  </IconButton>
+                </Tooltip>
                 <Tooltip content="Clear notification history" side="top">
                   <IconButton label="Clear notification history" onClick={onClearHistory} size="sm">
                     <Trash2 aria-hidden="true" className="h-3 w-3" />

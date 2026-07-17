@@ -3,10 +3,18 @@ import ReactDOM from 'react-dom/client';
 
 import App from './App';
 import { applyAppearance, loadAppearance, watchSystemAppearance } from './lib/appearance';
+import { installGlobalErrorHandlers } from './lib/errorLog';
 import { applyExperienceMode, loadExperienceMode } from './lib/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
 import { markServiceWorkerUpdateReady, watchForServiceWorkerUpdate } from './lib/swUpdate';
+import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
+
+// Capture otherwise-invisible failures (uncaught errors, unhandled promise
+// rejections) into a local, exportable diagnostic log before anything mounts,
+// so even a throw during the very first render is recorded. Never sends data
+// anywhere — the buffer only feeds the user-triggered "Export diagnostics" UI.
+installGlobalErrorHandlers();
 
 // Announce the running build once so a bug report screenshot of the console
 // pins the exact bundle — the PWA can serve a stale shell long after a deploy.
@@ -40,7 +48,9 @@ if (import.meta.env.PROD && hostedAccessEnabled) {
 
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
-    <App />
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
   </React.StrictMode>,
 );
 
