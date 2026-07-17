@@ -1,0 +1,52 @@
+import { DialogButtons, Dialog } from '@/ui/primitives';
+import { newGroupSetupSummary } from '@/lib/layerMeta';
+
+export function NewGroupDialog({
+  documentHeight,
+  documentWidth,
+  name,
+  onNameChange,
+  onOpenChange,
+  onSubmit,
+  open,
+}: {
+  documentHeight: number | null;
+  documentWidth: number | null;
+  name: string;
+  onNameChange: (name: string) => void;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: () => void;
+  open: boolean;
+}) {
+  const canCreate = name.trim().length > 0;
+  const setupSummary = newGroupSetupSummary(name, documentWidth, documentHeight);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title="New Group">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+
+          if (canCreate) {
+            onSubmit();
+          }
+        }}
+      >
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <span className="text-[11px] text-muted">Name</span>
+          <input
+            className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
+        </div>
+        <div className="rounded border border-border bg-input px-3 py-2 text-[11px] leading-5 text-secondary">
+          <div className="text-muted">New group</div>
+          <div className="numeric text-primary">{setupSummary}</div>
+        </div>
+        <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => onOpenChange(false)} />
+      </form>
+    </Dialog>
+  );
+}
