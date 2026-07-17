@@ -63,6 +63,53 @@ Deno.test("string validation provides a public HTTP error", () => {
   assertEquals((captured as HttpError).status, 400);
 });
 
+Deno.test("configuration-error responses echo the request Origin for CORS", async () => {
+  const previousOrigins = Deno.env.get("ALLOWED_ORIGINS");
+  const previousAppUrl = Deno.env.get("APP_URL");
+  // Force configuredOrigins() to throw by leaving APP_URL unset.
+  Deno.env.delete("ALLOWED_ORIGINS");
+  Deno.env.delete("APP_URL");
+  try {
+    const withOrigin = await handleJsonEndpoint(
+      new Request("https://functions.example.com", {
+        method: "POST",
+        headers: {
+          Origin: "https://editor.example.com",
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      }),
+      () => Promise.resolve({ body: {} }),
+    );
+    assertEquals(withOrigin.status, 503);
+    assertEquals(
+      withOrigin.headers.get("Access-Control-Allow-Origin"),
+      "https://editor.example.com",
+    );
+    assertEquals(withOrigin.headers.get("Vary"), "Origin");
+
+    const withoutOrigin = await handleJsonEndpoint(
+      new Request("https://functions.example.com", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      () => Promise.resolve({ body: {} }),
+    );
+    assertEquals(withoutOrigin.status, 503);
+    assertEquals(
+      withoutOrigin.headers.get("Access-Control-Allow-Origin"),
+      null,
+    );
+    assertEquals(withoutOrigin.headers.get("Vary"), "Origin");
+  } finally {
+    if (previousOrigins === undefined) Deno.env.delete("ALLOWED_ORIGINS");
+    else Deno.env.set("ALLOWED_ORIGINS", previousOrigins);
+    if (previousAppUrl === undefined) Deno.env.delete("APP_URL");
+    else Deno.env.set("APP_URL", previousAppUrl);
+  }
+});
+
 Deno.test("rate-limit responses include a stable Retry-After header", async () => {
   const previousOrigins = Deno.env.get("ALLOWED_ORIGINS");
   const previousAppUrl = Deno.env.get("APP_URL");

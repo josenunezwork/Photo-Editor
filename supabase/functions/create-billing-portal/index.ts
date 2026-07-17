@@ -12,6 +12,7 @@ import {
   readOptionalJsonObject,
 } from "../_shared/http.ts";
 import { stripeClient } from "../_shared/stripe.ts";
+import { portalSessionParams } from "./logic.ts";
 
 Deno.serve((request) =>
   handleJsonEndpoint(request, async (currentRequest) => {
@@ -29,13 +30,14 @@ Deno.serve((request) =>
       );
     }
 
-    const configuration = portalConfigurationId();
     const session = await callBillingProvider(() =>
-      stripeClient().billingPortal.sessions.create({
-        customer: customerId,
-        return_url: billingRedirectUrl("return"),
-        ...(configuration ? { configuration } : {}),
-      })
+      stripeClient().billingPortal.sessions.create(
+        portalSessionParams(
+          customerId,
+          billingRedirectUrl("return"),
+          portalConfigurationId(),
+        ),
+      )
     );
     return { body: { url: session.url } };
   })
