@@ -193,13 +193,26 @@ async function aggregateSnapshotBytes(excludeId: string): Promise<number> {
 }
 
 /**
- * Persists a document snapshot into the durable library tile database and
- * returns its generated tile document id (store it on a
- * {@link LibraryDocumentRef} snapshot source). Throws when IndexedDB is
- * unavailable, a supplied pixel buffer is mis-sized, or a byte budget is
- * exceeded.
+ * Result of a detailed snapshot save: the generated tile document id plus the
+ * `estimatedBytes` the tile store recorded for it. IMP7 callers persist the
+ * bytes onto {@link LibraryDocumentRef.storageBytes} so the analytics strip can
+ * report "Total size on this device" without re-querying the tile database.
  */
-export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput): Promise<string> {
+export interface SavedProjectDocumentSnapshot {
+  tileDocumentId: string;
+  estimatedBytes: number;
+}
+
+/**
+ * Persists a document snapshot into the durable library tile database and
+ * returns its generated tile document id together with the recorded
+ * `estimatedBytes`. Throws when IndexedDB is unavailable, a supplied pixel
+ * buffer is mis-sized, or a byte budget is exceeded. The legacy
+ * {@link saveProjectDocumentSnapshot} delegates here and drops the byte count.
+ */
+export async function saveProjectDocumentSnapshotDetailed(
+  input: ProjectDocumentSnapshotInput,
+): Promise<SavedProjectDocumentSnapshot> {
   if (!idbAvailable()) {
     throw new Error('IndexedDB is unavailable; cannot persist a project document snapshot.');
   }
@@ -259,8 +272,67 @@ export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshot
     };
 
     await snapshotStore.saveDocument(record, resources);
-    return tileDocumentId;
+    return { tileDocumentId, estimatedBytes };
   });
+}
+
+/**
+ * Persists a document snapshot into the durable library tile database and
+ * returns its generated tile document id (store it on a
+ * {@link LibraryDocumentRef} snapshot source). Throws when IndexedDB is
+ * unavailable, a supplied pixel buffer is mis-sized, or a byte budget is
+ * exceeded. Thin wrapper over {@link saveProjectDocumentSnapshotDetailed} kept
+ * for callers that do not need the byte count.
+ */
+export async function saveProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput): Promise<string> {
+  const { tileDocumentId } = await saveProjectDocumentSnapshotDetailed(input);
+  return tileDocumentId;
+}
+
+/**
+ * Sums the tile store's `estimatedBytes` across the snapshot-backed documents in
+ * `refs`, loading every stored tile-document record once and indexing it by id.
+ * Handle and placeholder sources contribute nothing (their bytes are not stored
+ * on this device). Returns `null` when the tile database is unavailable — the
+ * IMP7 analytics strip renders "Total size on this device" as unknown rather
+ * than zero in that case. Feature-detects IndexedDB and never throws.
+ */
+export async function snapshotBytesForRefs(refs: readonly LibraryDocumentRef[]): Promise<number | null> {
+  if (!idbAvailable()) {
+    return null;
+  }
+
+  const snapshotIds = new Set<string>();
+  for (const ref of refs) {
+    if (ref.source.kind === 'snapshot') {
+      snapshotIds.add(ref.source.tileDocumentId);
+    }
+  }
+
+  if (snapshotIds.size === 0) {
+    return 0;
+  }
+
+  let records: Array<TileDocumentRecord>;
+  try {
+    await snapshotMutationQueue;
+    records = await snapshotStore.loadDocuments();
+  } catch {
+    return null;
+  }
+
+  const bytesById = new Map<string, number>();
+  for (const record of records) {
+    const bytes = record.estimatedBytes;
+    bytesById.set(record.documentId, Number.isFinite(bytes) && bytes >= 0 ? bytes : 0);
+  }
+
+  let total = 0;
+  for (const id of snapshotIds) {
+    total += bytesById.get(id) ?? 0;
+  }
+
+  return total;
 }
 
 async function loadResourceBuffer(tileDocumentId: string, resourceId: string): Promise<PixelBuffer | null> {
