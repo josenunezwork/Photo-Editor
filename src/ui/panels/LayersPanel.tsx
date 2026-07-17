@@ -30,6 +30,9 @@ import {
 
 import { blendModeOptionGroupsForLayerType } from '@/lib/blendModeOptions';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
+import { isSupportedImageFile } from '@/lib/image/open';
+import { isGimpshopProjectFile } from '@/lib/project/gimpshop';
+import { isOpenRasterFile } from '@/lib/project/openRaster';
 import { groupCollapseActionMeta } from '@/lib/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layerCss';
 import { layerDeleteSummary, layerMaskApplySummary, layerMaskDeleteSummary } from '@/lib/layerDelete';
@@ -73,6 +76,27 @@ import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
 interface DropIndicator {
   layerId: string;
   position: LayerDropPosition;
+}
+
+const PHOTOSHOP_MIME_TYPE = 'image/vnd.adobe.photoshop';
+
+function isPhotoshopDropCandidate(file: Pick<File, 'name' | 'type'>): boolean {
+  const name = file.name.toLowerCase();
+  return name.endsWith('.psd') || name.endsWith('.psb') || file.type.toLowerCase() === PHOTOSHOP_MIME_TYPE;
+}
+
+/** First file the editor knows how to open (image, .gimpshop, .ora, or .psd/.psb), mirroring CanvasView's drop path. */
+function firstOpenableFile(fileList: FileList | File[]): File | null {
+  return Array.from(fileList).find((file) => (
+    isGimpshopProjectFile(file)
+    || isOpenRasterFile(file)
+    || isPhotoshopDropCandidate(file)
+    || isSupportedImageFile(file)
+  )) ?? null;
+}
+
+function dataTransferHasFiles(dataTransfer: DataTransfer | null): boolean {
+  return Boolean(dataTransfer) && Array.from(dataTransfer?.types ?? []).includes('Files');
 }
 
 interface LayerContextMenuItem {
@@ -783,6 +807,7 @@ export function LayersPanel() {
   const [mergeDownLayerId, setMergeDownLayerId] = useState<string | null>(null);
   const [draggingLayerId, setDraggingLayerId] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
+  const [fileDragActive, setFileDragActive] = useState(false);
   const [layerSearch, setLayerSearch] = useState('');
   const [layerColorFilter, setLayerColorFilter] = useState<LayerColorFilter>('all');
   const activeLayer = document?.layers.find((layer) => layer.id === activeLayerId) ?? null;
@@ -899,6 +924,42 @@ export function LayersPanel() {
   const clearLayerFilters = () => {
     setLayerSearch('');
     setLayerColorFilter('all');
+  };
+
+  const handleFileListDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) {
+      // Internal layer-row reorder drag — leave it to the row handlers.
+      return;
+    }
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setFileDragActive(true);
+  };
+  const handleFileListDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget === event.target) {
+      setFileDragActive(false);
+    }
+  };
+  const handleFileListDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) {
+      // Internal layer-row reorder drop bubbles up here — the row already handled it.
+      return;
+    }
+
+    event.preventDefault();
+    setFileDragActive(false);
+
+    const file = firstOpenableFile(event.dataTransfer.files);
+
+    if (file) {
+      void actions?.openFileByMode(file, document ? 'place' : 'open');
+    } else if (event.dataTransfer.files.length > 0) {
+      actions?.showToast(
+        'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+        'error',
+      );
+    }
   };
 
   const copyLayerStackSummary = () => {
@@ -1368,7 +1429,23 @@ export function LayersPanel() {
         </TooltipIconButton>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden rounded border border-border bg-input">
+      <div
+        className={clsx(
+          'relative min-h-0 flex-1 overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro',
+          fileDragActive ? 'border-accent bg-accent-muted/20' : 'border-border',
+        )}
+        onDragLeave={handleFileListDragLeave}
+        onDragOver={handleFileListDragOver}
+        onDrop={handleFileListDrop}
+      >
+        {fileDragActive ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-1 z-10 grid place-items-center rounded border border-dashed border-accent bg-accent-muted/20 text-center text-[11px] font-medium text-primary"
+          >
+            {document ? 'Drop to place as a new layer' : 'Drop to open image'}
+          </div>
+        ) : null}
         {layers.length === 0 || !document ? (
           <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
             {emptyState.kind === 'clear-filters' ? (
@@ -1428,7 +1505,8 @@ export function LayersPanel() {
                   setDropIndicator(null);
                 }}
                 onDragOver={(event) => {
-                  if (layerFilterActive) {
+                  if (layerFilterActive || dataTransferHasFiles(event.dataTransfer)) {
+                    // OS file drags bubble to the list container's file-drop handler.
                     return;
                   }
 
@@ -1446,7 +1524,8 @@ export function LayersPanel() {
                   event.dataTransfer.setData('text/plain', layer.id);
                 }}
                 onDrop={(event) => {
-                  if (layerFilterActive) {
+                  if (layerFilterActive || dataTransferHasFiles(event.dataTransfer)) {
+                    // OS file drops bubble to the list container's file-drop handler.
                     return;
                   }
 

@@ -79,6 +79,8 @@ export interface CanvasActions {
   openFilePicker: () => Promise<void>;
   placeFilePicker: () => void;
   openImageFile: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
+  /** Route any dropped/picked file (image, .gimpshop, .ora, .psd/.psb) to the correct opener, placing images as layers in 'place' mode. */
+  openFileByMode: (file: File, mode: 'open' | 'place') => Promise<void>;
   openProjectFile: (file: File) => Promise<void>;
   openOpenRasterFile: (file: File) => Promise<void>;
   openPhotoshopFile: (file: File) => Promise<void>;
