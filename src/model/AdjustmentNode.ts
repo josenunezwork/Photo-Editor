@@ -32,6 +32,7 @@ export type AdjustmentOpType =
   | 'halftone'
   | 'twirl'
   | 'ripple'
+  | 'waves'
   | 'pinch'
   | 'lens-distortion'
   | 'polar-coords'

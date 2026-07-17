@@ -1153,6 +1153,36 @@ void main() {
   outColor = sampleBilinear(uSource, uv, uTexel);
 }`;
 
+// Waves: concentric rings emanating from a center point (GIMP Distorts > Waves). Distance
+// from the center is measured in pixels, so rings stay circular regardless of aspect. Each
+// pixel is displaced radially (along the center->pixel direction) by a sine of that distance,
+// mirroring ripple's displace-then-sample structure and out-of-bounds/abyss handling.
+const wavesFragmentShader = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+const float TAU = 6.283185307179586;
+in vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uResolution;
+uniform vec2 uTexel;
+uniform float uAmplitude;
+uniform float uWavelength;
+uniform float uPhase;
+uniform vec2 uCenter;
+out vec4 outColor;
+${bilinearGLSL}
+void main() {
+  vec2 px = vUv * uResolution;
+  vec2 centerPx = uCenter * uResolution;
+  vec2 d = px - centerPx;
+  float dist = length(d);
+  vec2 dir = dist > 1e-4 ? d / dist : vec2(0.0);
+  float disp = sin(dist / uWavelength * TAU + uPhase * TAU) * uAmplitude;
+  vec2 uv = vUv + (dir * disp) / uResolution;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { outColor = vec4(0.0); return; }
+  outColor = sampleBilinear(uSource, uv, uTexel);
+}`;
+
 const pinchFragmentShader = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -1979,6 +2009,8 @@ export class OpExecutor {
         return this.applyDistort(node, source, width, height, 'twirl', twirlFragmentShader);
       case 'ripple':
         return this.applyDistort(node, source, width, height, 'ripple', rippleFragmentShader);
+      case 'waves':
+        return this.applyDistort(node, source, width, height, 'waves', wavesFragmentShader);
       case 'pinch':
         return this.applyDistort(node, source, width, height, 'pinch', pinchFragmentShader);
       case 'lens-distortion':
@@ -2668,6 +2700,8 @@ export class OpExecutor {
     program.setUniform('uAmplitude', numberParam(node, 'amplitude', 10));
     program.setUniform('uWavelength', Math.max(1, numberParam(node, 'wavelength', 40)));
     program.setUniform('uOrient', { kind: 'int', value: orientationCode(stringParam(node, 'orientation', 'horizontal')) });
+    program.setUniform('uPhase', numberParam(node, 'phase', 0));
+    program.setUniform('uCenter', [numberParam(node, 'centerX', 0.5), numberParam(node, 'centerY', 0.5)]);
     program.setUniform('uAmount', numberParam(node, 'amount', 0.5));
     program.setUniform('uMain', numberParam(node, 'main', 0));
     program.setUniform('uEdge', numberParam(node, 'edge', 0));

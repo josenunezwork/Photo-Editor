@@ -149,6 +149,10 @@ const OP_SEARCH_METADATA = {
     description: 'Wave pixels horizontally, vertically, or both with amplitude and wavelength.',
     keywords: ['wave', 'water', 'distort', 'wobble', 'sine'],
   },
+  waves: {
+    description: 'Ripple pixels outward in concentric rings from a center point.',
+    keywords: ['waves', 'concentric', 'ripple rings', 'water', 'pond', 'radial', 'distort'],
+  },
   pinch: {
     description: 'Pull pixels inward or push them outward for pinch and bulge distortion.',
     keywords: ['bulge', 'spherize', 'warp', 'punch', 'lens'],
