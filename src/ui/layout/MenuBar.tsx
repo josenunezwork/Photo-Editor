@@ -7,6 +7,7 @@ import { clsx } from 'clsx';
 
 import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
 import { editorCommandAutomationMeta } from '@/lib/automation/editorCommands';
+import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
 import { MAX_IMAGE_DATA_DIMENSION, canvasResizeSummary, imageScaleSummary } from '@/lib/dimensions';
@@ -1570,7 +1571,7 @@ export function MenuBar() {
         state.focusPanel(item.targetPanel);
       })
       .catch((error: unknown) => {
-        actions?.showToast(error instanceof Error ? error.message : 'Could not open the sample project.', 'error');
+        actions?.showToast(errorMessage(error, 'Could not open the sample project.'), 'error');
       });
   }, [actions]);
 
@@ -4639,7 +4640,7 @@ function ExportDialog({
           if (!canceled && requestId === previewRequestRef.current) {
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
-              error: error instanceof Error ? error.message : 'Export preview failed.',
+              error: errorMessage(error, 'Export preview failed.'),
               measurementNote: 'Encoded size is unavailable because preview capture failed.',
               scope: exportScope,
               status: 'error',
@@ -4790,7 +4791,7 @@ function ExportDialog({
       await onSubmit(downloadTargets, exportScope);
       onOpenChange(false);
     } catch (error) {
-      setExportError(error instanceof Error ? error.message : 'Export could not start.');
+      setExportError(errorMessage(error, 'Export could not start.'));
     } finally {
       setExporting(false);
     }

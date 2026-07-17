@@ -64,6 +64,7 @@ import {
   automationSourceImageFileName,
   automationSourceImageMimeType,
 } from '@/lib/automation/sourceImage';
+import { errorMessage } from '@/lib/errors';
 import {
   AUTOMATION_COMMAND_EVENT,
   AUTOMATION_MANIFEST_ELEMENT_ID,
@@ -225,10 +226,6 @@ function isAutomationCommandDetail(value: unknown): value is AutomationCommandDe
     && !Array.isArray(value)
     && typeof (value as { command?: unknown }).command === 'string'
     && typeof (value as { id?: unknown }).id === 'string';
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : 'Automation command failed.';
 }
 
 function browserStorageValue(storage: () => Storage, key: string): string {
@@ -787,7 +784,7 @@ export function AutomationBridge() {
           }));
         } catch (error) {
           window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {
-            detail: { error: errorMessage(error), id: detail.id, ok: false },
+            detail: { error: errorMessage(error, 'Automation command failed.'), id: detail.id, ok: false },
           }));
         }
       })();

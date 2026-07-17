@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
@@ -406,7 +407,7 @@ function creativeBriefFromUnknown(value: unknown, errors: string[]): AutomationC
     try {
       source = JSON.parse(source) as unknown;
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'plan-creative-brief payload JSON could not be parsed.');
+      errors.push(errorMessage(error, 'plan-creative-brief payload JSON could not be parsed.'));
       return null;
     }
   }
@@ -690,7 +691,7 @@ export function parseAutomationCommandJson(text: string): { command: AutomationP
   } catch (error) {
     return {
       command: null,
-      errors: [error instanceof Error ? error.message : 'Agent command JSON could not be parsed.'],
+      errors: [errorMessage(error, 'Agent command JSON could not be parsed.')],
     };
   }
 

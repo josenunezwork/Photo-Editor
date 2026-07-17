@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import {
   automationTaskPackAgentHandoff,
@@ -404,7 +405,7 @@ export function automationJobSheetRun(sheet: AutomationJobSheet): AutomationJobS
         job: cloneJson(job),
       });
     } catch (error) {
-      errors.push(job.id + ': ' + (error instanceof Error ? error.message : 'Automation job could not be built.'));
+      errors.push(job.id + ': ' + (errorMessage(error, 'Automation job could not be built.')));
     }
   });
 

@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import {
   automationCreativeBriefFromUnknown,
@@ -34,7 +35,7 @@ export function automationCreativeBriefInputFromUnknown(value: unknown): { brief
     } catch (error) {
       return {
         brief: null,
-        errors: [error instanceof Error ? error.message : 'Creative brief JSON could not be parsed.'],
+        errors: [errorMessage(error, 'Creative brief JSON could not be parsed.')],
       };
     }
   }

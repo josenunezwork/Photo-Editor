@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_COMMAND_EVENT, AUTOMATION_RESULT_EVENT } from './bridge';
 import {
@@ -388,7 +389,7 @@ function redactOpenAiTransportMessage(value: string): string {
 }
 
 function transportErrorMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const message = errorMessage(error, typeof error === 'string' ? error : '');
   const cleanMessage = redactOpenAiTransportMessage(message.trim());
 
   return 'OpenAI request could not reach the Responses API. Check browser/network access, CORS policy, endpoint availability, and the selected model before retrying.'
@@ -416,7 +417,7 @@ function parseArguments(value: unknown): { arguments: Record<string, unknown>; e
     } catch (error) {
       return {
         arguments: {},
-        errors: [error instanceof Error ? error.message : 'OpenAI function_call arguments could not be parsed.'],
+        errors: [errorMessage(error, 'OpenAI function_call arguments could not be parsed.')],
       };
     }
   }
