@@ -38,6 +38,7 @@ const PANEL_LABELS: Record<PanelDockPanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  project: 'Project',
 };
 
 const PANEL_ORDER = Object.keys(PANEL_LABELS) as PanelDockPanelId[];

@@ -54,6 +54,7 @@ const PANEL_LABELS: Record<WorkspacePanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  project: 'Project',
 };
 
 const PANEL_ORDER = Object.keys(PANEL_LABELS) as WorkspacePanelId[];

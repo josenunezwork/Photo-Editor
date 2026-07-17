@@ -124,9 +124,10 @@ const panelLabels: Record<PanelId, string> = {
   color: 'Color',
   scopes: 'Scopes',
   navigator: 'Navigator',
+  project: 'Project',
 };
 const panelIds = Object.keys(panelLabels) as PanelId[];
-const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator']);
+const proOnlyPanelIds = new Set<PanelId>(['scopes', 'navigator', 'project']);
 
 const layerCanvasAlignItems: Array<{ kind: LayerAlignKind; label: string }> = [
   { kind: 'left', label: 'Align Layer Left' },
@@ -2599,6 +2600,7 @@ export function MenuBar() {
             automationPanelItem(),
             panelItem('scopes'),
             panelItem('navigator'),
+            panelItem('project'),
           ],
         },
         {

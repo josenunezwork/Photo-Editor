@@ -61,7 +61,7 @@ export const DEFAULT_INSPECTOR_DISCLOSURE_PREFS: InspectorDisclosurePrefs = {
   'layer-effects': false,
 };
 
-export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator';
+export type PanelDockPanelId = 'layers' | 'properties' | 'history' | 'color' | 'scopes' | 'navigator' | 'project';
 
 export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
   'layers',
@@ -70,7 +70,7 @@ export const ESSENTIAL_PANEL_DOCK_PANEL_IDS = [
   'color',
 ] as const satisfies readonly PanelDockPanelId[];
 export type EssentialPanelDockPanelId = (typeof ESSENTIAL_PANEL_DOCK_PANEL_IDS)[number];
-export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator'];
+export const PRO_ONLY_PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = ['scopes', 'navigator', 'project'];
 export const PANEL_DOCK_PANEL_IDS: readonly PanelDockPanelId[] = [
   ...ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   ...PRO_ONLY_PANEL_DOCK_PANEL_IDS,
@@ -113,6 +113,7 @@ export const DEFAULT_PANEL_DOCK_LAYOUT: PanelDockLayoutPrefs = {
     color: false,
     scopes: true,
     navigator: true,
+    project: true,
   },
   showPanels: true,
 };

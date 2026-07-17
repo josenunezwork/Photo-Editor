@@ -1986,6 +1986,7 @@ describe('editorStore.resetWorkspace', () => {
       color: false,
       scopes: true,
       navigator: true,
+      project: true,
     });
     expect(useEditorStore.getState().showRulers).toBe(true);
     expect(useEditorStore.getState().showGuides).toBe(true);
@@ -2163,6 +2164,7 @@ describe('editorStore.setAllPanelsCollapsed', () => {
       color: true,
       scopes: true,
       navigator: true,
+      project: true,
     });
 
     useEditorStore.getState().setAllPanelsCollapsed(false);
@@ -2174,6 +2176,7 @@ describe('editorStore.setAllPanelsCollapsed', () => {
       color: false,
       scopes: false,
       navigator: false,
+      project: false,
     });
   });
 
@@ -2187,6 +2190,7 @@ describe('editorStore.setAllPanelsCollapsed', () => {
         color: true,
         scopes: false,
         navigator: true,
+        project: true,
       },
     });
     useEditorStore.getState().setExperienceMode('essentials');
@@ -2217,6 +2221,7 @@ describe('editorStore.focusPanel', () => {
       color: true,
       scopes: true,
       navigator: false,
+      project: true,
     });
   });
 
@@ -2230,6 +2235,7 @@ describe('editorStore.focusPanel', () => {
         color: true,
         scopes: false,
         navigator: true,
+        project: true,
       },
     });
     useEditorStore.getState().setExperienceMode('essentials');
