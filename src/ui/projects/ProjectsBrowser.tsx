@@ -6,6 +6,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog, DialogButtons } from '@/ui/primitives';
 
 import { ProjectCard, PROJECT_COLOR_HEX } from './ProjectCard';
+import { ProjectDetail } from './ProjectDetail';
 import { filterProjects, sortProjects } from './browserModel';
 
 /**
@@ -33,6 +34,9 @@ export default function ProjectsBrowser() {
   const [filter, setFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
+  // True while a confirm dialog owned by the detail view is open — the detail view
+  // reports it so this overlay's Esc handler stands down (the dialog owns its Esc).
+  const [detailDialogOpen, setDetailDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!hydrated) {
@@ -44,14 +48,14 @@ export default function ProjectsBrowser() {
   // Esc dismisses the Create dialog (Radix handles that) rather than the overlay.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !createOpen) {
+      if (event.key === 'Escape' && !createOpen && !detailDialogOpen) {
         event.preventDefault();
         closeProjectsBrowser();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [createOpen, closeProjectsBrowser]);
+  }, [createOpen, detailDialogOpen, closeProjectsBrowser]);
 
   const visibleProjects = filterProjects(sortProjects(projects), filter);
   const selectedProject = browserProjectId
@@ -123,18 +127,11 @@ export default function ProjectsBrowser() {
       </header>
 
       {selectedProject ? (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail={selectedProject.id}>
-          <button
-            className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-panel-raised px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
-            data-project-detail-back="true"
-            onClick={() => selectBrowserProject(null)}
-            type="button"
-          >
-            Back to all projects
-          </button>
-          <h3 className="mt-3 text-[15px] font-semibold text-primary">{selectedProject.name}</h3>
-          {/* IMP7-09 replaces this interior with the full project detail view. */}
-        </div>
+        <ProjectDetail
+          onBack={() => selectBrowserProject(null)}
+          onDialogOpenChange={setDetailDialogOpen}
+          project={selectedProject}
+        />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {hasNothing ? (
