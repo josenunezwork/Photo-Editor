@@ -391,9 +391,12 @@ interface OpacityDraft {
   before: Document;
 }
 
+type EffectDraftKind = 'param' | 'opacity';
+
 interface EffectDraft {
   layerId: string;
   nodeId: string;
+  kind: EffectDraftKind;
   before: Document;
 }
 
@@ -1771,7 +1774,7 @@ interface EditorState {
   resetEffectParams: (layerId: string, nodeId: string) => void;
   setEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
   previewEffectOpacity: (layerId: string, nodeId: string, value: number) => void;
-  beginEffectParamChange: (layerId: string, nodeId: string) => void;
+  beginEffectParamChange: (layerId: string, nodeId: string, kind?: EffectDraftKind) => void;
   previewEffectParam: (layerId: string, nodeId: string, paramName: string, value: AdjustmentParamValue) => void;
   commitEffectParamChange: (layerId: string, nodeId: string) => void;
   toggleGroupCollapsed: (layerId: string) => void;
@@ -4396,14 +4399,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const staged = get().effectDraft ? withTransientRevision(next) : next;
       set((state) => setDocumentForLayerMutation(staged, state));
     },
-    beginEffectParamChange: (layerId, nodeId) => {
+    beginEffectParamChange: (layerId, nodeId, kind = 'param') => {
       const document = get().document;
 
       if (!document || !findLayerEffect(document, layerId, nodeId)) {
         return;
       }
 
-      set({ effectDraft: { layerId, nodeId, before: document } });
+      set({ effectDraft: { layerId, nodeId, kind, before: document } });
     },
     previewEffectParam: (layerId, nodeId, paramName, value) => {
       const document = get().document;
@@ -4440,7 +4443,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       executeCommand({
-        label: 'Change effect parameter',
+        label: draft.kind === 'opacity' ? 'Change effect opacity' : 'Change effect parameter',
         do: () => setDocumentFromCommand(committed),
         undo: () => setDocumentFromCommand(draft.before),
       });
