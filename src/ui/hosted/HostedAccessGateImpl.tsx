@@ -604,6 +604,15 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
   const grantBinding = gateState.phase === 'granted' ? gateState : null;
   const currentGrant = grantIsCurrent(grantBinding, sessionIdentity) ? grantBinding.grant : null;
 
+  // Expose the live Supabase client as an opaque accessor so the cloud-backup
+  // layer can obtain it without pulling supabase-js types into the eager bundle.
+  // Consumers narrow the returned value via `asSyncClient`.
+  const getSyncClient = useMemo<(() => unknown) | null>(
+    () => (client ? () => client : null),
+    [client],
+  );
+  const userId = sessionEnvelope.session?.user.id ?? null;
+
   const contextValue = useMemo<HostedAccessContextValue>(() => ({
     billingBusy,
     config,
@@ -612,13 +621,15 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
     enabled: config.enabled,
     error: billingError,
     grant: currentGrant,
+    userId,
+    getSyncClient,
     openBillingPortal: () => startBilling('portal'),
     retryAccess,
     signOutBusy,
     signOut,
     startCheckout: () => startBilling('checkout'),
     userEmail: sessionEnvelope.session?.user.email ?? null,
-  }), [billingBusy, billingError, config, currentGrant, deleteAccount, deleteBusy, retryAccess, sessionEnvelope.session?.user.email, signOut, signOutBusy, startBilling]);
+  }), [billingBusy, billingError, config, currentGrant, deleteAccount, deleteBusy, getSyncClient, retryAccess, sessionEnvelope.session?.user.email, signOut, signOutBusy, startBilling, userId]);
 
   if (!config.enabled) {
     return <HostedAccessContext.Provider value={contextValue}>{children}</HostedAccessContext.Provider>;

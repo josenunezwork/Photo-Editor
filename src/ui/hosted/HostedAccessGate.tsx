@@ -36,6 +36,8 @@ export function HostedAccessGate({ children }: { children: ReactNode }) {
     enabled: false,
     error: null,
     grant: null,
+    userId: null,
+    getSyncClient: null,
     openBillingPortal: () => Promise.resolve(),
     retryAccess: () => Promise.resolve(),
     signOutBusy: false,
