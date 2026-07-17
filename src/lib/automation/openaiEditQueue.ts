@@ -1,3 +1,4 @@
+import { isRecord } from '@/lib/guards';
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './openaiHarness';
 
 export interface OpenAiAutomationEditQueueJob {
@@ -20,10 +21,6 @@ export interface OpenAiAutomationEditQueue {
 export interface OpenAiAutomationEditQueueParseResult {
   errors: string[];
   queue: OpenAiAutomationEditQueue | null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function optionalString(value: unknown, errors: string[], path: string): string | undefined {
