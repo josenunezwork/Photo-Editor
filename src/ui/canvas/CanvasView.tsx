@@ -95,6 +95,7 @@ import {
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
 import { HomeDashboard } from '@/ui/home/HomeDashboard';
+import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
@@ -1422,6 +1423,7 @@ export function CanvasView() {
   const [effectSoloPreviewState, setEffectSoloPreviewState] = useState<EffectSoloPreviewSummary | null>(null);
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
+  const [closeDocumentRequest, setCloseDocumentRequest] = useState<CloseDocumentRequest | null>(null);
   const [documentTabs, setDocumentTabs] = useState<DocumentTabSession[]>(documentTabsRef.current);
   const [activeDocumentTabId, setActiveDocumentTabId] = useState(activeDocumentTabIdRef.current);
   const [documentTabsBusy, setDocumentTabsBusy] = useState(false);
@@ -3795,7 +3797,15 @@ export function CanvasView() {
       return true;
     }
 
-    return window.confirm(`“${tab.title}” has unsaved changes. Close this tab and discard those changes?`);
+    return new Promise<boolean>((resolve) => {
+      setCloseDocumentRequest({
+        resolve: (confirmed) => {
+          setCloseDocumentRequest(null);
+          resolve(confirmed);
+        },
+        title: tab.title,
+      });
+    });
   }, []);
 
   const closeDocumentTab = useCallback(async (tabId: string) => {
@@ -8702,6 +8712,7 @@ export function CanvasView() {
           <Grid3X3 aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
       </div>
+      <CloseDocumentDialog request={closeDocumentRequest} />
       <Dialog
         open={confirmDiscard !== null}
         onOpenChange={(open) => {
