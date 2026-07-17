@@ -483,7 +483,9 @@ src/
   ui/          app shell, canvas, panels, layout, themed Radix primitives
     hosted/     sign-in, admission, capacity paywall, account and billing UX
 public/        PWA manifest, service worker, icons
-scripts/       stats generator
+scripts/       stats, automation validation, hosted-readiness checks,
+               agent-kit/manifest generation, docs-link checker
+automation-agent-kit/  agent playbook, prompts, schemas, examples, manifest
 docs/          architecture + user guide
 supabase/      migrations, pgTAP tests, Edge Functions, local function config
 ```
