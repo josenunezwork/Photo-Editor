@@ -1,4 +1,4 @@
-import type { ToolId, ToolOptionsState } from '@/state/editorStore';
+import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
 type BrushCursorOptions = Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'>;
 

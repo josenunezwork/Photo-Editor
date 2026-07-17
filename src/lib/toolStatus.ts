@@ -1,4 +1,4 @@
-import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/state/editorStore';
+import type { PickedColorReadout, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
 type PaintToolOptions = Pick<
   ToolOptionsState,
