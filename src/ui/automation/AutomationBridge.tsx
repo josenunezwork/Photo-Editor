@@ -75,8 +75,16 @@ import {
 import { automationReportDetail, type AutomationReportSource } from '@/lib/automation/reports';
 import { materializeProjectDocuments, runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
 import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
+import { projectRollup } from '@/lib/library/projectStats';
+import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { useLibraryStore } from '@/state/libraryStore';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import {
+  AUTOMATION_PROJECT_COLOR_TAGS,
+  isProjectColorTag,
+  toLibraryProjectSummary,
+  type AutomationLibraryDocumentSummary,
+  type AutomationLibraryProjectSummary,
+} from '@/ui/automation/librarySummaries';
 import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -97,26 +105,10 @@ export interface AutomationRecentFileSummary {
   hasHandle: boolean;
 }
 
-/** Serializable summary of a project's document ref (no raw handle/pixels). */
-export interface AutomationLibraryDocumentSummary {
-  id: string;
-  title: string;
-  width: number;
-  height: number;
-  layerCount: number;
-  hasThumbnail: boolean;
-  source: LibraryDocumentRef['source']['kind'];
-  addedAt: number;
-}
-
-/** Serializable summary of a durable Library project. */
-export interface AutomationLibraryProjectSummary {
-  id: string;
-  name: string;
-  createdAt: number;
-  updatedAt: number;
-  documents: AutomationLibraryDocumentSummary[];
-}
+// The serializable Library summary types and their pure mappers now live in
+// `./librarySummaries` (node-env unit-testable). Re-exported here so existing
+// importers of these type names from the bridge keep resolving.
+export type { AutomationLibraryDocumentSummary, AutomationLibraryProjectSummary };
 
 export interface GimpshopAutomationApi {
   version: string;
@@ -134,6 +126,24 @@ export interface GimpshopAutomationApi {
   listRecentFiles: () => Promise<AutomationRecentFileSummary[]>;
   /** Open a project document into its own tab (handle re-grant or snapshot PNG). */
   openProjectDocument: (projectId: string, documentId: string) => Promise<AutomationEditorStatus>;
+  /**
+   * Sets a project's notes and/or color tag (validated against the 8-value set;
+   * `null` clears the color). Returns the fresh serializable project summary.
+   */
+  updateProjectMetadata: (
+    projectId: string,
+    patch: { notes?: string; colorTag?: string | null },
+  ) => Promise<AutomationLibraryProjectSummary>;
+  /** Honest, device-local rollup analytics for a project (never uploaded). */
+  getProjectAnalytics: (projectId: string) => Promise<{
+    documentCount: number;
+    layerCount: number;
+    totalPixels: number;
+    metadataBytes: number;
+    snapshotBytes: number | null;
+    lastOpenedAt: number | null;
+    openCount: number;
+  }>;
   previewEditorCommand: (request: AutomationEditorCommandRequest) => { command: AutomationEditorCommand; status: AutomationEditorStatus };
   runEditorCommand: (request: AutomationEditorCommandRunRequest) => Promise<{
     command: AutomationEditorCommand;
@@ -274,29 +284,14 @@ async function ensureLibraryHydrated(): Promise<void> {
   }
 }
 
-/** Strip a project document ref to its serializable, handle-free summary. */
-function toLibraryDocumentSummary(ref: LibraryDocumentRef): AutomationLibraryDocumentSummary {
-  return {
-    id: ref.id,
-    title: ref.title,
-    width: ref.width,
-    height: ref.height,
-    layerCount: ref.layerCount,
-    hasThumbnail: ref.thumbnail !== null,
-    source: ref.source.kind,
-    addedAt: ref.addedAt,
-  };
+/** Reads the ephemeral sync busy label for a project (drives the summary syncState). */
+function projectBusyLabel(projectId: string): string | undefined {
+  return useLibraryStore.getState().syncBusy[projectId];
 }
 
-/** Strip a project to its serializable summary (never leaks handles or pixels). */
-function toLibraryProjectSummary(project: LibraryProject): AutomationLibraryProjectSummary {
-  return {
-    id: project.id,
-    name: project.name,
-    createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
-    documents: project.documents.map(toLibraryDocumentSummary),
-  };
+/** Maps a project to its serializable summary, threading its current busy label. */
+function projectSummary(project: Parameters<typeof toLibraryProjectSummary>[0]): AutomationLibraryProjectSummary {
+  return toLibraryProjectSummary(project, projectBusyLabel(project.id));
 }
 
 function isAutomationCommandDetail(value: unknown): value is AutomationCommandDetail {
@@ -436,7 +431,7 @@ export function AutomationBridge() {
 
         const project = await useLibraryStore.getState().createProject(name);
 
-        return toLibraryProjectSummary(project);
+        return projectSummary(project);
       },
       deleteCustomRecipe: (id) => {
         const customRecipes = loadCustomAutomationRecipes();
@@ -455,7 +450,7 @@ export function AutomationBridge() {
       listProjects: async () => {
         await ensureLibraryHydrated();
 
-        return useLibraryStore.getState().projects.map(toLibraryProjectSummary);
+        return useLibraryStore.getState().projects.map(projectSummary);
       },
       listRecentFiles: async () => {
         await ensureLibraryHydrated();
@@ -494,6 +489,10 @@ export function AutomationBridge() {
           throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
         }
 
+        if (ref.source.kind === 'placeholder') {
+          throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
+        }
+
         const materialization = await materializeProjectDocuments([ref]);
 
         if (materialization.files.length === 0) {
@@ -503,6 +502,65 @@ export function AutomationBridge() {
         await actions.openFileList(materialization.files);
 
         return currentAutomationStatus();
+      },
+      // updateProjectMetadata / getProjectAnalytics follow the NARROW library-method
+      // pattern deliberately: like listProjects/createProject they are wired only here
+      // (no bridge.ts AUTOMATION_* command nor recipes.ts prose registration). TODO
+      // consolidate the library surface into a documented command group later.
+      updateProjectMetadata: async (projectId, patch) => {
+        await ensureLibraryHydrated();
+
+        const store = useLibraryStore.getState();
+        const project = store.projects.find((candidate) => candidate.id === projectId);
+
+        if (!project) {
+          throw new Error('Library project "' + projectId + '" was not found.');
+        }
+
+        if (patch.colorTag !== undefined) {
+          if (patch.colorTag !== null && !isProjectColorTag(patch.colorTag)) {
+            throw new Error(
+              'Invalid project color tag "' + patch.colorTag + '". Expected null or one of: '
+                + AUTOMATION_PROJECT_COLOR_TAGS.join(', ') + '.',
+            );
+          }
+
+          await store.setProjectColor(projectId, patch.colorTag);
+        }
+
+        if (patch.notes !== undefined) {
+          await store.setProjectNotes(projectId, patch.notes);
+        }
+
+        const updated = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
+
+        if (!updated) {
+          throw new Error('Library project "' + projectId + '" was not found after the metadata update.');
+        }
+
+        return projectSummary(updated);
+      },
+      getProjectAnalytics: async (projectId) => {
+        await ensureLibraryHydrated();
+
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
+
+        if (!project) {
+          throw new Error('Library project "' + projectId + '" was not found.');
+        }
+
+        const rollup = projectRollup(project);
+        const snapshotBytes = await snapshotBytesForRefs(project.documents);
+
+        return {
+          documentCount: rollup.documentCount,
+          layerCount: rollup.layerCount,
+          totalPixels: rollup.totalPixels,
+          metadataBytes: rollup.metadataBytes,
+          snapshotBytes,
+          lastOpenedAt: rollup.lastOpenedAt,
+          openCount: rollup.openCount,
+        };
       },
       previewEditorCommand: (request) => {
         const found = findAutomationEditorCommand(editorCommandRegistry.getCommands(), request.id);
