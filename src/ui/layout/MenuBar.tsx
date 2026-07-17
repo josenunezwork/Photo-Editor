@@ -3985,6 +3985,9 @@ function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
         <div>
           <div className="text-[15px] font-semibold text-primary">GIMPshop Web</div>
           <div className="text-[11px] text-muted">Client-side, WebGL2 photo editor</div>
+          <div className="numeric mt-1 text-[10px] text-muted">
+            v{__APP_VERSION__} · build {__BUILD_SHA__}
+          </div>
         </div>
         <p>
           Built with Vite, React 18, TypeScript, Zustand, Tailwind CSS, Radix UI, lucide-react, and a WebGL2 compositor.

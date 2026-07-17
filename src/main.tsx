@@ -7,6 +7,10 @@ import { applyExperienceMode, loadExperienceMode } from './lib/experienceMode';
 import { hostedAccessConfig } from './lib/hosted/config';
 import './index.css';
 
+// Announce the running build once so a bug report screenshot of the console
+// pins the exact bundle — the PWA can serve a stale shell long after a deploy.
+console.info('GIMPshop Web', __APP_VERSION__, __BUILD_SHA__);
+
 // Apply the persisted theme/accent before the first paint so there is no flash
 // of the default dark palette when the user has chosen light or a custom accent.
 applyAppearance(loadAppearance());

@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
@@ -6,6 +7,18 @@ import { defineConfig } from 'vite';
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
 declare const process: { env: Record<string, string | undefined> };
+
+// Build identity stamped into the bundle so a bug reporter can name the exact
+// build they are running — critical for a client-cached PWA where old shells
+// persist. The version tracks package.json; the sha comes from git and falls
+// back to 'dev' when git is unavailable (tarball builds, shallow CI checkouts).
+const appVersion = process.env.npm_package_version ?? '0.0.0';
+let buildSha = 'dev';
+try {
+  buildSha = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim() || 'dev';
+} catch {
+  buildSha = 'dev';
+}
 
 const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
 const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
@@ -59,6 +72,10 @@ function hostedArtifactBoundary() {
 // asset URLs resolve correctly regardless of the deploy path.
 export default defineConfig({
   base: './',
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __BUILD_SHA__: JSON.stringify(buildSha),
+  },
   server: {
     // Honor a PORT override (used by container/preview tooling); default to 5173.
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
@@ -68,6 +85,10 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 900,
+    // Emit sourcemaps but keep them out of the shipped JS (no sourceMappingURL
+    // comment): production stacks stay symbolicatable from the .map files
+    // without exposing sources to every visitor.
+    sourcemap: 'hidden',
     rollupOptions: {
       output: {
         // Peel the heavy, downstream-only libraries (Radix primitives, the
