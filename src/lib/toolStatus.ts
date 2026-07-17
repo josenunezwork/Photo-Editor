@@ -6,7 +6,10 @@ type PaintToolOptions = Pick<
 >;
 
 type PickerToolOptions = Pick<ToolOptionsState, 'pickerSampleMerged' | 'pickerSampleSize' | 'pickerTarget'>;
-type SelectionToolOptions = Pick<ToolOptionsState, 'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeShape' | 'selectionMode'>;
+type SelectionToolOptions = Pick<
+  ToolOptionsState,
+  'featherRadius' | 'lassoMode' | 'marqueeAspectRatio' | 'marqueeFixedHeight' | 'marqueeFixedWidth' | 'marqueeShape' | 'marqueeStyle' | 'selectionMode'
+>;
 type WandToolOptions = Pick<
   ToolOptionsState,
   'selectionMode' | 'wandAntialias' | 'wandContiguous' | 'wandCriterion' | 'wandDiagonal' | 'wandFeather' | 'wandSampleMerged' | 'wandThreshold'
@@ -38,6 +41,8 @@ export interface PaintToolFixedBehavior {
 
 export type CompactToolNumberField =
   | 'bucket-threshold'
+  | 'marquee-fixed-height'
+  | 'marquee-fixed-width'
   | 'paint-spacing'
   | 'selection-feather'
   | 'text-font-size'
@@ -48,6 +53,8 @@ export type CompactToolNumberField =
 
 export interface CompactToolNumberMeta {
   ariaLabel: string;
+  /** Store default, used to power double-click-to-reset on the scrubby readout. */
+  defaultValue: number;
   label: string;
   tooltip: string;
 }
@@ -57,10 +64,13 @@ export type ToolSliderField =
   | 'brush-hardness'
   | 'brush-opacity'
   | 'brush-size'
+  | 'brush-smoothing'
   | 'fill-opacity';
 
 export interface ToolSliderMeta {
   ariaLabel: string;
+  /** Store default, used to power double-click-to-reset on the scrubby readout. */
+  defaultValue: number;
   label: string;
   tooltip: string;
 }
@@ -199,41 +209,61 @@ const GEOMETRY_CONTROL_LABELS: Record<GeometryControlField, string> = {
 const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumberMeta> = {
   'bucket-threshold': {
     ariaLabel: 'Bucket fill threshold',
+    defaultValue: 15,
     label: 'Thr',
     tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill.',
   },
+  'marquee-fixed-height': {
+    ariaLabel: 'Fixed size marquee height',
+    defaultValue: 200,
+    label: 'H',
+    tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
+  },
+  'marquee-fixed-width': {
+    ariaLabel: 'Fixed size marquee width',
+    defaultValue: 200,
+    label: 'W',
+    tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
+  },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
+    defaultValue: 10,
     label: 'Spc',
     tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
   },
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
+    defaultValue: 0,
     label: 'Fea',
     tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
   },
   'text-font-size': {
     ariaLabel: 'Text font size',
+    defaultValue: 48,
     label: 'Size',
     tooltip: 'Text font size sets the inserted text size in pixels.',
   },
   'text-letter-spacing': {
     ariaLabel: 'Text tracking',
+    defaultValue: 0,
     label: 'Track',
     tooltip: 'Text tracking controls extra space between letters in pixels.',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
+    defaultValue: 1.25,
     label: 'Line',
     tooltip: 'Text line height controls vertical spacing between text lines.',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
+    defaultValue: 0,
     label: 'Fea',
     tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
   },
   'wand-threshold': {
     ariaLabel: 'Magic wand threshold',
+    defaultValue: 15,
     label: 'Thr',
     tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
   },
@@ -241,26 +271,37 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
 const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
   'brush-flow': {
     ariaLabel: 'Brush flow',
+    defaultValue: 35,
     label: 'Flow',
     tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
   },
   'brush-hardness': {
     ariaLabel: 'Brush hardness',
+    defaultValue: 80,
     label: 'Hard',
     tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
+    defaultValue: 100,
     label: 'Opac',
     tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
   },
   'brush-size': {
     ariaLabel: 'Brush size',
+    defaultValue: 48,
     label: 'Size',
     tooltip: 'Brush size controls the paint diameter in pixels.',
   },
+  'brush-smoothing': {
+    ariaLabel: 'Brush smoothing',
+    defaultValue: 0,
+    label: 'Smooth',
+    tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more.',
+  },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',
+    defaultValue: 100,
     label: 'Opac',
     tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
   },
@@ -373,6 +414,23 @@ export function marqueeShapeToggleItems(): ToolToggleOptionMeta[] {
       label: 'Ellipse',
       tooltip: 'Draw elliptical selections.',
       value: 'ellipse',
+    },
+  ];
+}
+
+export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Normal marquee style',
+      label: 'Normal',
+      tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+      value: 'normal',
+    },
+    {
+      ariaLabel: 'Fixed size marquee style',
+      label: 'Fixed',
+      tooltip: 'Click to place a selection of the exact width and height set below.',
+      value: 'fixed-size',
     },
   ];
 }
@@ -989,6 +1047,15 @@ export function pickerLayerSampleWarningMeta(
 
 export function selectionToolGuideText(activeTool: ToolId, options: SelectionToolOptions): string | null {
   if (activeTool === 'marquee') {
+    if (options.marqueeStyle === 'fixed-size') {
+      return [
+        selectionModeLabel(options.selectionMode),
+        MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],
+        `Fixed ${Math.round(options.marqueeFixedWidth)}×${Math.round(options.marqueeFixedHeight)} px`,
+        featherLabel(options.featherRadius),
+      ].join(' · ');
+    }
+
     return [
       selectionModeLabel(options.selectionMode),
       MARQUEE_SHAPE_STATUS_LABELS[options.marqueeShape],

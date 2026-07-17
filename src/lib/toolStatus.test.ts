@@ -20,6 +20,7 @@ import {
   gradientToolGuideText,
   lassoModeToggleItems,
   marqueeShapeToggleItems,
+  marqueeStyleToggleItems,
   paintToolFixedBehavior,
   paintToolGuideText,
   paintToolStatusLabel,
@@ -62,11 +63,13 @@ describe('compactToolNumberMeta', () => {
   it('keeps visible numeric labels compact while exposing full accessible names', () => {
     expect(compactToolNumberMeta('wand-threshold')).toEqual({
       ariaLabel: 'Magic wand threshold',
+      defaultValue: 15,
       label: 'Thr',
       tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color.',
     });
     expect(compactToolNumberMeta('paint-spacing')).toEqual({
       ariaLabel: 'Brush spacing',
+      defaultValue: 10,
       label: 'Spc',
       tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size.',
     });
@@ -75,32 +78,63 @@ describe('compactToolNumberMeta', () => {
   it('distinguishes shared compact labels by tool context', () => {
     expect(compactToolNumberMeta('selection-feather')).toEqual({
       ariaLabel: 'Selection feather radius',
+      defaultValue: 0,
       label: 'Fea',
       tooltip: 'Selection feather radius softens marquee and lasso edges in pixels.',
     });
     expect(compactToolNumberMeta('wand-feather')).toEqual({
       ariaLabel: 'Magic wand feather radius',
+      defaultValue: 0,
       label: 'Fea',
       tooltip: 'Magic wand feather radius softens the selected edge after matching pixels.',
+    });
+  });
+
+  it('names the fixed-size marquee dimension fields', () => {
+    expect(compactToolNumberMeta('marquee-fixed-width')).toEqual({
+      ariaLabel: 'Fixed size marquee width',
+      defaultValue: 200,
+      label: 'W',
+      tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click.',
+    });
+    expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
+      ariaLabel: 'Fixed size marquee height',
+      defaultValue: 200,
+      label: 'H',
+      tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click.',
     });
   });
 
   it('names text numeric fields by typography role', () => {
     expect(compactToolNumberMeta('text-font-size')).toEqual({
       ariaLabel: 'Text font size',
+      defaultValue: 48,
       label: 'Size',
       tooltip: 'Text font size sets the inserted text size in pixels.',
     });
     expect(compactToolNumberMeta('text-line-height')).toEqual({
       ariaLabel: 'Text line height',
+      defaultValue: 1.25,
       label: 'Line',
       tooltip: 'Text line height controls vertical spacing between text lines.',
     });
     expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
       ariaLabel: 'Text tracking',
+      defaultValue: 0,
       label: 'Track',
       tooltip: 'Text tracking controls extra space between letters in pixels.',
     });
+  });
+
+  it('resets each compact field to its store default', () => {
+    expect(compactToolNumberMeta('bucket-threshold').defaultValue).toBe(15);
+    expect(compactToolNumberMeta('paint-spacing').defaultValue).toBe(10);
+    expect(compactToolNumberMeta('wand-threshold').defaultValue).toBe(15);
+    expect(compactToolNumberMeta('wand-feather').defaultValue).toBe(0);
+    expect(compactToolNumberMeta('selection-feather').defaultValue).toBe(0);
+    expect(compactToolNumberMeta('text-font-size').defaultValue).toBe(48);
+    expect(compactToolNumberMeta('text-line-height').defaultValue).toBe(1.25);
+    expect(compactToolNumberMeta('text-letter-spacing').defaultValue).toBe(0);
   });
 });
 
@@ -108,11 +142,13 @@ describe('toolSliderMeta', () => {
   it('keeps paint slider labels compact while exposing full accessible names', () => {
     expect(toolSliderMeta('brush-size')).toEqual({
       ariaLabel: 'Brush size',
+      defaultValue: 48,
       label: 'Size',
       tooltip: 'Brush size controls the paint diameter in pixels.',
     });
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',
+      defaultValue: 80,
       label: 'Hard',
       tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge.',
     });
@@ -121,11 +157,13 @@ describe('toolSliderMeta', () => {
   it('distinguishes brush opacity from shared fill opacity', () => {
     expect(toolSliderMeta('brush-opacity')).toEqual({
       ariaLabel: 'Brush opacity',
+      defaultValue: 100,
       label: 'Opac',
       tooltip: 'Brush opacity controls the maximum transparency of each stroke.',
     });
     expect(toolSliderMeta('fill-opacity')).toEqual({
       ariaLabel: 'Fill opacity',
+      defaultValue: 100,
       label: 'Opac',
       tooltip: 'Fill opacity controls transparency for bucket fills and gradients.',
     });
@@ -134,9 +172,18 @@ describe('toolSliderMeta', () => {
   it('explains brush flow as paint buildup rather than opacity', () => {
     expect(toolSliderMeta('brush-flow')).toEqual({
       ariaLabel: 'Brush flow',
+      defaultValue: 35,
       label: 'Flow',
       tooltip: 'Brush flow controls how quickly paint builds up while dragging.',
     });
+  });
+
+  it('resets each paint/fill slider to its store default', () => {
+    expect(toolSliderMeta('brush-size').defaultValue).toBe(48);
+    expect(toolSliderMeta('brush-hardness').defaultValue).toBe(80);
+    expect(toolSliderMeta('brush-opacity').defaultValue).toBe(100);
+    expect(toolSliderMeta('brush-flow').defaultValue).toBe(35);
+    expect(toolSliderMeta('fill-opacity').defaultValue).toBe(100);
   });
 });
 
@@ -242,6 +289,23 @@ describe('selection toggle metadata', () => {
         label: 'Ellipse',
         tooltip: 'Draw elliptical selections.',
         value: 'ellipse',
+      },
+    ]);
+  });
+
+  it('describes normal and fixed-size marquee styles', () => {
+    expect(marqueeStyleToggleItems()).toEqual([
+      {
+        ariaLabel: 'Normal marquee style',
+        label: 'Normal',
+        tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag.',
+        value: 'normal',
+      },
+      {
+        ariaLabel: 'Fixed size marquee style',
+        label: 'Fixed',
+        tooltip: 'Click to place a selection of the exact width and height set below.',
+        value: 'fixed-size',
       },
     ]);
   });
@@ -801,9 +865,25 @@ describe('selectionToolGuideText', () => {
       featherRadius: 12,
       lassoMode: 'freehand',
       marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'ellipse',
+      marqueeStyle: 'normal',
       selectionMode: 'add',
     })).toBe('Add · Ellipse marquee · 16:9 · Feather 12 px');
+  });
+
+  it('summarizes the fixed-size marquee dimensions in place of the aspect ratio', () => {
+    expect(selectionToolGuideText('marquee', {
+      featherRadius: 0,
+      lassoMode: 'freehand',
+      marqueeAspectRatio: '16:9',
+      marqueeFixedHeight: 320,
+      marqueeFixedWidth: 480,
+      marqueeShape: 'rectangle',
+      marqueeStyle: 'fixed-size',
+      selectionMode: 'replace',
+    })).toBe('New · Rectangle marquee · Fixed 480×320 px · Hard edge');
   });
 
   it('summarizes lasso mode, combine mode, and hard-edge selection', () => {
@@ -811,7 +891,10 @@ describe('selectionToolGuideText', () => {
       featherRadius: 0,
       lassoMode: 'polygon',
       marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
       selectionMode: 'subtract',
     })).toBe('Subtract · Polygon lasso · Hard edge');
   });
@@ -821,7 +904,10 @@ describe('selectionToolGuideText', () => {
       featherRadius: 0,
       lassoMode: 'freehand',
       marqueeAspectRatio: 'free',
+      marqueeFixedHeight: 200,
+      marqueeFixedWidth: 200,
       marqueeShape: 'rectangle',
+      marqueeStyle: 'normal',
       selectionMode: 'replace',
     })).toBeNull();
   });
