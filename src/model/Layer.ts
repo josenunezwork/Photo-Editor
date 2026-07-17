@@ -171,19 +171,24 @@ export interface AdjustmentLayerOptions {
   sourceSize?: Size;
 }
 
-export function createLayerStyle(type: LayerStyleType): LayerStyle {
-  const defaults: Record<LayerStyleType, Record<string, number | string | boolean>> = {
-    'drop-shadow': { color: '#000000', opacity: 0.55, distance: 8, angle: 135, size: 8 },
-    'inner-shadow': { color: '#000000', opacity: 0.5, distance: 8, angle: 135, size: 6 },
-    'outer-glow': { color: '#ffd24d', opacity: 0.6, size: 16 },
-    'inner-glow': { color: '#ffe7a0', opacity: 0.6, size: 14 },
-    'bevel-emboss': { highlightColor: '#ffffff', shadowColor: '#000000', angle: 135, size: 8, depth: 1, opacity: 0.75 },
-    stroke: { color: '#ffffff', opacity: 1, width: 3, placement: 'outside' },
-    'color-overlay': { color: '#3b82f6', opacity: 0.5 },
-    'gradient-overlay': { color1: '#ff5e7a', color2: '#5b8cff', angle: 90, opacity: 0.85 },
-  };
+const LAYER_STYLE_DEFAULT_PARAMS: Record<LayerStyleType, Record<string, number | string | boolean>> = {
+  'drop-shadow': { color: '#000000', opacity: 0.55, distance: 8, angle: 135, size: 8 },
+  'inner-shadow': { color: '#000000', opacity: 0.5, distance: 8, angle: 135, size: 6 },
+  'outer-glow': { color: '#ffd24d', opacity: 0.6, size: 16 },
+  'inner-glow': { color: '#ffe7a0', opacity: 0.6, size: 14 },
+  'bevel-emboss': { highlightColor: '#ffffff', shadowColor: '#000000', angle: 135, size: 8, depth: 1, opacity: 0.75 },
+  stroke: { color: '#ffffff', opacity: 1, width: 3, placement: 'outside' },
+  'color-overlay': { color: '#3b82f6', opacity: 0.5 },
+  'gradient-overlay': { color1: '#ff5e7a', color2: '#5b8cff', angle: 90, opacity: 0.85 },
+};
 
-  return { id: createId('style'), type, enabled: true, params: { ...defaults[type] } };
+/** Preset default parameters for a layer-style type (a fresh copy). Used by the style factory and reset-to-defaults. */
+export function layerStyleDefaultParams(type: LayerStyleType): Record<string, number | string | boolean> {
+  return { ...LAYER_STYLE_DEFAULT_PARAMS[type] };
+}
+
+export function createLayerStyle(type: LayerStyleType): LayerStyle {
+  return { id: createId('style'), type, enabled: true, params: layerStyleDefaultParams(type) };
 }
 
 export function createId(prefix: string): string {

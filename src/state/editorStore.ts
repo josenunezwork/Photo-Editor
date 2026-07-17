@@ -59,7 +59,7 @@ import {
   updateLayer,
   type Document,
 } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createId, createLayerStyle, createRasterLayer, createTextContent, layerSourceSize, layerStyleDefaultParams, type AdjustmentScope, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { renderTextToPixels } from '@/lib/text';
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/textSelection';
@@ -1338,6 +1338,30 @@ function resetEffectParamsValue(document: Document, layerId: string, nodeId: str
   return updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params }));
 }
 
+function resetLayerStyleParamsValue(document: Document, layerId: string, styleId: string): Document {
+  const layer = document.layers.find((candidate) => candidate.id === layerId);
+  const style = layer?.styles.find((candidate) => candidate.id === styleId);
+
+  if (!layer || !style) {
+    return document;
+  }
+
+  const defaults = layerStyleDefaultParams(style.type);
+  const defaultKeys = Object.keys(defaults);
+  const paramsAtDefault =
+    Object.keys(style.params).length === defaultKeys.length &&
+    defaultKeys.every((key) => style.params[key] === defaults[key]);
+
+  if (paramsAtDefault) {
+    return document;
+  }
+
+  return updateLayer(document, layerId, (current) => ({
+    ...current,
+    styles: current.styles.map((candidate) => (candidate.id === styleId ? { ...candidate, params: defaults } : candidate)),
+  }));
+}
+
 function cloneEffectNode(node: AdjustmentNode): AdjustmentNode {
   return {
     ...node,
@@ -1719,6 +1743,7 @@ interface EditorState {
   setLayerStylesEnabled: (layerId: string, enabled: boolean) => void;
   reorderLayerStyle: (layerId: string, styleId: string, targetStyleId: string, position?: EffectDropPosition) => void;
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
+  resetLayerStyleParams: (layerId: string, styleId: string) => void;
   deleteLayerStyle: (styleId: string) => void;
   applyLayerStylePreset: (presetId: string) => void;
   customLayerStylePresets: LayerStylePreset[];
@@ -3828,6 +3853,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
           styles: current.styles.map((style) => (style.id === styleId ? { ...style, params: { ...style.params, [param]: value } } : style)),
         }));
       });
+    },
+    resetLayerStyleParams: (layerId, styleId) => {
+      const document = get().document;
+      const style = document
+        ? document.layers.find((layer) => layer.id === layerId)?.styles.find((candidate) => candidate.id === styleId) ?? null
+        : null;
+      const label = style ? 'Reset ' + LAYER_STYLE_LABELS[style.type] : 'Reset layer style';
+      runDocumentCommand(label, (doc) => resetLayerStyleParamsValue(doc, layerId, styleId));
     },
     deleteLayerStyle: (styleId) => {
       runDocumentCommand('Delete layer style', (document) => {

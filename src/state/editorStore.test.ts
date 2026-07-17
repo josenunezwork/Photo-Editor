@@ -864,6 +864,60 @@ describe('editorStore.resetEffectParams', () => {
   });
 });
 
+describe('editorStore.resetLayerStyleParams', () => {
+  it('restores every parameter to preset defaults as one undoable command', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().addLayerStyle('drop-shadow');
+    const style = activeLayer().styles[0];
+
+    if (!style) {
+      throw new Error('Expected a layer style');
+    }
+
+    const defaults = { ...style.params };
+
+    useEditorStore.getState().setLayerStyleParam(style.id, 'distance', 42);
+    useEditorStore.getState().setLayerStyleParam(style.id, 'size', 30);
+
+    const tuned = activeLayer().styles[0];
+    expect(tuned?.params.distance).toBe(42);
+    expect(tuned?.params.size).toBe(30);
+
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().resetLayerStyleParams(layerId, style.id);
+
+    const reset = activeLayer().styles[0];
+    expect(reset?.params).toEqual(defaults);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore + 1);
+
+    const undoStack = useEditorStore.getState().history.undoStack;
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reset Drop Shadow');
+
+    useEditorStore.getState().undo();
+    const afterUndo = activeLayer().styles[0];
+    expect(afterUndo?.params.distance).toBe(42);
+    expect(afterUndo?.params.size).toBe(30);
+  });
+
+  it('is a no-op with no history entry when the style is already at defaults', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const layerId = activeLayer().id;
+
+    useEditorStore.getState().addLayerStyle('stroke');
+    const style = activeLayer().styles[0];
+
+    if (!style) {
+      throw new Error('Expected a layer style');
+    }
+
+    const undoBefore = useEditorStore.getState().history.undoStack.length;
+    useEditorStore.getState().resetLayerStyleParams(layerId, style.id);
+    expect(useEditorStore.getState().history.undoStack.length).toBe(undoBefore);
+  });
+});
+
 describe('editorStore effect-param preview revisions', () => {
   function setupEffectDraft() {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
