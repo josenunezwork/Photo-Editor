@@ -11,12 +11,9 @@ import {
   paidPriceId,
   recordBillingCheckoutOpen,
 } from "../_shared/billing.ts";
-import {
-  handleJsonEndpoint,
-  HttpError,
-  readOptionalJsonObject,
-} from "../_shared/http.ts";
-import { stripeClient, stripeObjectId } from "../_shared/stripe.ts";
+import { handleJsonEndpoint, readOptionalJsonObject } from "../_shared/http.ts";
+import { stripeClient } from "../_shared/stripe.ts";
+import { checkoutExpiresAtUnix, reusableCheckoutOutcome } from "./logic.ts";
 
 Deno.serve((request) =>
   handleJsonEndpoint(request, async (currentRequest) => {
@@ -37,36 +34,17 @@ Deno.serve((request) =>
       const existing = await callBillingProvider(() =>
         stripe.checkout.sessions.retrieve(attempt.providerCheckoutSessionId!)
       );
-      if (existing.status === "open") {
-        const url = existing.url ?? attempt.checkoutUrl;
-        if (!url) {
-          throw new Error("Open Stripe Checkout is missing its hosted URL.");
-        }
-        const existingCustomerId = stripeObjectId(existing.customer);
-        if (!existingCustomerId) {
-          throw new Error("Open Stripe Checkout is missing its customer.");
-        }
+      const outcome = reusableCheckoutOutcome(existing, attempt.checkoutUrl);
+      if (outcome.kind === "reuse") {
         await recordBillingCheckoutOpen(admin, {
           userId: user.id,
           attemptId: attempt.attemptId,
-          customerId: existingCustomerId,
+          customerId: outcome.customerId,
           checkoutSessionId: existing.id,
-          checkoutUrl: url,
+          checkoutUrl: outcome.url,
           expiresAt: new Date(existing.expires_at * 1000).toISOString(),
         });
-        return { body: { url, reused: true } };
-      }
-      if (existing.status === "complete") {
-        throw new HttpError(
-          409,
-          "checkout_processing",
-          "Checkout is complete and the verified billing update is processing.",
-          { retryable: true },
-        );
-      }
-
-      if (existing.status !== "expired") {
-        throw new Error("Stripe Checkout returned an unknown session state.");
+        return { body: { url: outcome.url, reused: true } };
       }
 
       await expireBillingCheckoutAttempt(admin, {
@@ -81,14 +59,7 @@ Deno.serve((request) =>
     const customerId = await ensureStripeCustomer(stripe, admin, user, record);
     await assertNoLiveStripeSubscription(stripe, customerId);
     const options = checkoutOptions();
-    const expiresAt = Math.floor(new Date(attempt.expiresAt).getTime() / 1000);
-    if (!Number.isSafeInteger(expiresAt)) {
-      throw new HttpError(
-        503,
-        "billing_service_unavailable",
-        "Billing returned an invalid Checkout expiry.",
-      );
-    }
+    const expiresAt = checkoutExpiresAtUnix(attempt.expiresAt);
     const session = await callBillingProvider(() =>
       stripe.checkout.sessions.create(
         {

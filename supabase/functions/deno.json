@@ -11,7 +11,7 @@
   },
   "tasks": {
     "check": "deno check access-session/index.ts create-checkout-session/index.ts create-billing-portal/index.ts delete-account/index.ts stripe-webhook/index.ts",
-    "test": "deno test --allow-env=APP_URL,ALLOWED_ORIGINS _shared",
+    "test": "deno test --allow-env=APP_URL,ALLOWED_ORIGINS,STRIPE_PRICE_ID access-session create-billing-portal create-checkout-session delete-account stripe-webhook _shared",
     "verify": "deno fmt --check . && deno lint . && deno task check && deno task test"
   }
 }
