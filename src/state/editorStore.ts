@@ -213,7 +213,7 @@ export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } fr
 
 export type PanelId = PanelDockPanelId;
 
-const PANEL_IDS: PanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator'];
+const PANEL_IDS: PanelId[] = ['layers', 'properties', 'history', 'color', 'scopes', 'navigator', 'project'];
 
 export interface ActiveEditTarget {
   kind: DrawableKind;

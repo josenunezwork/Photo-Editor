@@ -1,0 +1,212 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  batchExportBaseName,
+  planProjectExport,
+  projectExportTone,
+  runProjectExport,
+  summarizeProjectExport,
+  type BatchExportSummary,
+  type ProjectExportDeps,
+} from './batchExport';
+import type { LibraryDocumentRef } from './types';
+
+function docRef(overrides: Partial<LibraryDocumentRef> & { id: string; title: string }): LibraryDocumentRef {
+  return {
+    width: 10,
+    height: 10,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'snapshot', tileDocumentId: `tile-${overrides.id}` },
+    addedAt: 0,
+    ...overrides,
+  };
+}
+
+describe('batchExportBaseName', () => {
+  it('strips a trailing extension and appends nothing else', () => {
+    expect(batchExportBaseName('sunset.png')).toBe('sunset');
+    expect(batchExportBaseName('archive.tar.gz')).toBe('archive.tar');
+  });
+
+  it('replaces path and reserved characters with underscores', () => {
+    expect(batchExportBaseName('a/b:c*?"<>|d')).toBe('a_b_c_d');
+  });
+
+  it('collapses whitespace runs into single underscores', () => {
+    expect(batchExportBaseName('my   cool photo')).toBe('my_cool_photo');
+  });
+
+  it('falls back to "document" for empty or symbol-only titles', () => {
+    expect(batchExportBaseName('')).toBe('document');
+    expect(batchExportBaseName('   ')).toBe('document');
+    expect(batchExportBaseName('///')).toBe('document');
+  });
+});
+
+describe('planProjectExport', () => {
+  it('preserves input order and assigns .png filenames', () => {
+    const plan = planProjectExport([
+      docRef({ id: 'a', title: 'first' }),
+      docRef({ id: 'b', title: 'second' }),
+    ]);
+
+    expect(plan.map((entry) => entry.id)).toEqual(['a', 'b']);
+    expect(plan.map((entry) => entry.fileName)).toEqual(['first.png', 'second.png']);
+  });
+
+  it('de-collides identical titles with numeric suffixes', () => {
+    const plan = planProjectExport([
+      docRef({ id: 'a', title: 'photo' }),
+      docRef({ id: 'b', title: 'photo' }),
+      docRef({ id: 'c', title: 'photo' }),
+    ]);
+
+    expect(plan.map((entry) => entry.fileName)).toEqual(['photo.png', 'photo (2).png', 'photo (3).png']);
+  });
+
+  it('treats collisions case-insensitively', () => {
+    const plan = planProjectExport([
+      docRef({ id: 'a', title: 'Photo' }),
+      docRef({ id: 'b', title: 'photo' }),
+    ]);
+
+    expect(plan.map((entry) => entry.fileName)).toEqual(['Photo.png', 'photo (2).png']);
+  });
+
+  it('de-collides titles that only differ by extension', () => {
+    const plan = planProjectExport([
+      docRef({ id: 'a', title: 'shot.jpg' }),
+      docRef({ id: 'b', title: 'shot.tif' }),
+    ]);
+
+    expect(plan.map((entry) => entry.fileName)).toEqual(['shot.png', 'shot (2).png']);
+  });
+
+  it('returns an empty plan for no documents', () => {
+    expect(planProjectExport([])).toEqual([]);
+  });
+});
+
+describe('summarizeProjectExport', () => {
+  const summary = (over: Partial<BatchExportSummary>): BatchExportSummary => ({
+    total: 0,
+    succeeded: 0,
+    failed: [],
+    ...over,
+  });
+
+  it('reports an empty project', () => {
+    expect(summarizeProjectExport(summary({}))).toBe('This project has no documents to export.');
+  });
+
+  it('reports a full success (singular and plural)', () => {
+    expect(summarizeProjectExport(summary({ total: 1, succeeded: 1 }))).toBe('Exported 1 document.');
+    expect(summarizeProjectExport(summary({ total: 3, succeeded: 3 }))).toBe('Exported all 3 documents.');
+  });
+
+  it('reports a total failure (singular and plural)', () => {
+    expect(
+      summarizeProjectExport(summary({ total: 1, failed: [{ id: 'a', title: 'x', reason: 'boom' }] })),
+    ).toBe('Could not export the document.');
+    expect(
+      summarizeProjectExport(
+        summary({
+          total: 2,
+          failed: [
+            { id: 'a', title: 'x', reason: 'boom' },
+            { id: 'b', title: 'y', reason: 'boom' },
+          ],
+        }),
+      ),
+    ).toBe('Could not export any of the 2 documents.');
+  });
+
+  it('reports a partial success', () => {
+    expect(
+      summarizeProjectExport(
+        summary({ total: 3, succeeded: 2, failed: [{ id: 'c', title: 'z', reason: 'boom' }] }),
+      ),
+    ).toBe('Exported 2 of 3 documents. 1 could not be exported.');
+  });
+});
+
+describe('projectExportTone', () => {
+  it('maps outcomes to tones', () => {
+    expect(projectExportTone({ total: 0, succeeded: 0, failed: [] })).toBe('info');
+    expect(projectExportTone({ total: 2, succeeded: 2, failed: [] })).toBe('success');
+    expect(
+      projectExportTone({ total: 2, succeeded: 0, failed: [{ id: 'a', title: 'x', reason: 'e' }] }),
+    ).toBe('error');
+    expect(
+      projectExportTone({ total: 2, succeeded: 1, failed: [{ id: 'a', title: 'x', reason: 'e' }] }),
+    ).toBe('info');
+  });
+});
+
+describe('runProjectExport', () => {
+  function fakeFile(name: string): File {
+    return new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+  }
+
+  it('downloads every document under its planned filename, in order', async () => {
+    const documents = [
+      docRef({ id: 'a', title: 'photo' }),
+      docRef({ id: 'b', title: 'photo' }),
+    ];
+    const download = vi.fn();
+    const resolveFile: ProjectExportDeps['resolveFile'] = (ref) => Promise.resolve(fakeFile(`${ref.id}.png`));
+
+    const result = await runProjectExport(documents, { resolveFile, download });
+
+    expect(result).toEqual({ total: 2, succeeded: 2, failed: [] });
+    expect(download.mock.calls.map((call) => call[1])).toEqual(['photo.png', 'photo (2).png']);
+  });
+
+  it('records a failure when a file cannot be resolved but continues the batch', async () => {
+    const documents = [
+      docRef({ id: 'a', title: 'ok' }),
+      docRef({ id: 'b', title: 'missing' }),
+      docRef({ id: 'c', title: 'also-ok' }),
+    ];
+    const download = vi.fn();
+    const resolveFile: ProjectExportDeps['resolveFile'] = (ref) =>
+      Promise.resolve(ref.id === 'b' ? null : fakeFile(`${ref.id}.png`));
+
+    const result = await runProjectExport(documents, { resolveFile, download });
+
+    expect(result.total).toBe(3);
+    expect(result.succeeded).toBe(2);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]).toMatchObject({ id: 'b', title: 'missing' });
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it('collects a thrown error into the summary without aborting', async () => {
+    const documents = [
+      docRef({ id: 'a', title: 'boom' }),
+      docRef({ id: 'b', title: 'fine' }),
+    ];
+    const download = vi.fn();
+    const resolveFile: ProjectExportDeps['resolveFile'] = (ref) => {
+      if (ref.id === 'a') {
+        throw new Error('permission denied');
+      }
+      return Promise.resolve(fakeFile(`${ref.id}.png`));
+    };
+
+    const result = await runProjectExport(documents, { resolveFile, download });
+
+    expect(result.succeeded).toBe(1);
+    expect(result.failed).toEqual([{ id: 'a', title: 'boom', reason: 'permission denied' }]);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  it('handles an empty project', async () => {
+    const download = vi.fn();
+    const result = await runProjectExport([], { resolveFile: () => Promise.resolve(null), download });
+
+    expect(result).toEqual({ total: 0, succeeded: 0, failed: [] });
+    expect(download).not.toHaveBeenCalled();
+  });
+});
