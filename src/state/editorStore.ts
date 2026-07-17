@@ -191,6 +191,7 @@ export type LayerDropPosition = 'above' | 'below' | 'inside';
 export type EffectDropPosition = 'above' | 'below';
 export type MarqueeShape = 'rectangle' | 'ellipse';
 export type MarqueeStyle = 'normal' | 'fixed-size';
+export type SymmetryMode = 'off' | 'vertical' | 'horizontal' | 'both';
 export type LassoMode = 'freehand' | 'polygon';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
 export type PickerTarget = 'foreground' | 'background';
@@ -264,6 +265,7 @@ export interface ToolOptionsState {
   brushFlow: number;
   brushSpacing: number;
   brushSmoothing: number;
+  symmetryMode: SymmetryMode;
   cloneAligned: boolean;
   cloneSampleMerged: boolean;
   liquifyMode: LiquifyMode;
@@ -607,6 +609,7 @@ const DEFAULT_TOOL_OPTIONS: ToolOptionsState = {
   brushFlow: 35,
   brushSpacing: 10,
   brushSmoothing: 0,
+  symmetryMode: 'off',
   cloneAligned: false,
   cloneSampleMerged: false,
   liquifyMode: 'push',
