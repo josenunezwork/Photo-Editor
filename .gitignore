@@ -7,5 +7,10 @@ test-results
 *.tsbuildinfo
 .DS_Store
 
+# Real environment files (secrets). Keep the committed *.example templates.
+.env
+.env.*
+!.env*.example
+
 # Supabase CLI local artifacts
 supabase/.temp/
