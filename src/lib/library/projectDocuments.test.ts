@@ -15,6 +15,8 @@ import {
   projectDocumentToFile,
   projectSnapshotBudgetError,
   saveProjectDocumentSnapshot,
+  saveProjectDocumentSnapshotDetailed,
+  snapshotBytesForRefs,
 } from './projectDocuments';
 import type { LibraryDocumentRef } from './types';
 
@@ -209,5 +211,110 @@ describe('project document snapshots', () => {
     };
 
     expect(await projectDocumentToFile(ref)).toBeNull();
+  });
+
+  it('saveProjectDocumentSnapshotDetailed returns the recorded estimatedBytes', async () => {
+    const { document, composite, sources, masks } = twoLayerDocument();
+
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document,
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+
+    expect(saved.tileDocumentId).toMatch(/^library-doc-/);
+    expect(saved.estimatedBytes).toBeGreaterThan(0);
+
+    // The detailed byte count matches the record persisted in the tile store,
+    // which snapshotBytesForRefs later reads back.
+    const ref: LibraryDocumentRef = {
+      id: 'ref-detailed',
+      title: 'Snapshot',
+      width: 6,
+      height: 4,
+      layerCount: 2,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      addedAt: Date.now(),
+    };
+    expect(await snapshotBytesForRefs([ref])).toBe(saved.estimatedBytes);
+  });
+});
+
+describe('snapshotBytesForRefs', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  function snapshotRef(id: string, tileDocumentId: string): LibraryDocumentRef {
+    return {
+      id,
+      title: 'Snapshot',
+      width: 6,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'snapshot', tileDocumentId },
+      addedAt: Date.now(),
+    };
+  }
+
+  it('sums estimatedBytes only across the requested snapshot refs', async () => {
+    const first = twoLayerDocument();
+    const second = twoLayerDocument();
+
+    const savedA = await saveProjectDocumentSnapshotDetailed({
+      document: first.document,
+      composite: first.composite,
+      readLayerPixels: (layer) => first.sources.get(layer.id) ?? null,
+    });
+    const savedB = await saveProjectDocumentSnapshotDetailed({
+      document: second.document,
+      composite: second.composite,
+      readLayerPixels: (layer) => second.sources.get(layer.id) ?? null,
+    });
+
+    // Only ref A is requested, so ref B's bytes are excluded.
+    expect(await snapshotBytesForRefs([snapshotRef('a', savedA.tileDocumentId)])).toBe(savedA.estimatedBytes);
+    expect(await snapshotBytesForRefs([
+      snapshotRef('a', savedA.tileDocumentId),
+      snapshotRef('b', savedB.tileDocumentId),
+    ])).toBe(savedA.estimatedBytes + savedB.estimatedBytes);
+  });
+
+  it('ignores handle and placeholder refs and returns 0 with no snapshot refs', async () => {
+    const handleRef: LibraryDocumentRef = {
+      id: 'h',
+      title: 'Handle',
+      width: 6,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'handle', handle: {} as FileSystemFileHandle },
+      addedAt: Date.now(),
+    };
+    const placeholderRef: LibraryDocumentRef = {
+      id: 'p',
+      title: 'Placeholder',
+      width: 6,
+      height: 4,
+      layerCount: 1,
+      thumbnail: null,
+      source: { kind: 'placeholder', reason: 'remote-pending' },
+      addedAt: Date.now(),
+    };
+
+    expect(await snapshotBytesForRefs([handleRef, placeholderRef])).toBe(0);
+    expect(await snapshotBytesForRefs([])).toBe(0);
+  });
+
+  it('counts an unknown snapshot id as zero bytes', async () => {
+    expect(await snapshotBytesForRefs([snapshotRef('missing', 'library-doc-missing')])).toBe(0);
+  });
+
+  it('returns null when IndexedDB is unavailable', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    expect(await snapshotBytesForRefs([snapshotRef('a', 'library-doc-any')])).toBeNull();
   });
 });
