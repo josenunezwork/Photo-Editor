@@ -166,18 +166,26 @@ test('document tabs preserve layered pixels and require confirmation before clos
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await getStatus(page)).structure.layerCount).toBe(1);
   await expect.poll(async () => (await getStatus(page)).history.redoCount).toBe(1);
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('Untitled');
-    await dialog.dismiss();
-  });
+  // Closing a dirty tab now routes through the themed Radix CloseDocumentDialog
+  // (the former native window.confirm was removed). Cancelling keeps the tab; the
+  // dialog is activated by keyboard because Radix absorbs the first synthetic
+  // pointer event that arrives while the dialog is still animating in.
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
+  const firstCloseDialog = page.getByRole('alertdialog', { name: 'Close document' });
+  await expect(firstCloseDialog).toBeVisible();
+  await expect(firstCloseDialog).toContainText('Untitled');
+  await firstCloseDialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(firstCloseDialog).toBeHidden();
   await expect(tabs).toHaveCount(2);
 
-  page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('unsaved changes');
-    await dialog.accept();
-  });
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
+  const secondCloseDialog = page.getByRole('alertdialog', { name: 'Close document' });
+  await expect(secondCloseDialog).toBeVisible();
+  await expect(secondCloseDialog).toContainText('Unsaved changes will be lost');
+  await secondCloseDialog.getByRole('button', { name: 'Close without saving' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(secondCloseDialog).toBeHidden();
   await expect(tabs).toHaveCount(1);
   await expect.poll(async () => (await getStatus(page)).document?.name, { timeout: 30_000 }).toBe('Layered sample project');
   browserErrors.assertClean();

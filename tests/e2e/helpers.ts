@@ -55,6 +55,14 @@ export async function openFreshEditor(page: Page): Promise<void> {
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
 }
 
+export async function expectHomeDashboard(page: Page): Promise<void> {
+  // Home is the `!document` branch of the always-mounted #canvas-workspace, not a
+  // route: the workspace stays visible and the dashboard sits inside it. Both must
+  // be present whenever zero documents are open.
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
+  await expect(page.locator('#home-dashboard')).toBeVisible();
+}
+
 export async function getStatus(page: Page): Promise<CanaryStatus> {
   return page.evaluate(() => {
     const api = (window as AutomationWindow).gimpshopAutomation;
