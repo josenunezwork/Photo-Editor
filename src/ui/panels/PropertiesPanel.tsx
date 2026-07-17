@@ -46,6 +46,7 @@ import {
   CHANNEL_LABELS,
   COLOR_CURVE_CHANNELS,
   HUE_RANGE_LABELS,
+  SELECTIVE_COLOR_RANGES,
   defaultCurveMap,
   defaultLevelsMap,
   getOpDefinition,
@@ -3489,7 +3490,7 @@ interface ArraySliderControlProps {
 }
 
 function ArraySliderControl({ begin, commit, spec, value, onPreview, onSet }: ArraySliderControlProps) {
-  const labels = value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGES;
+  const labels = value.length === 9 ? SELECTIVE_COLOR_RANGES : value.length === 7 ? HUE_RANGE_LABELS : BALANCE_RANGES;
 
   return (
     <div className="space-y-2 rounded border border-border bg-canvas p-2">

@@ -74,6 +74,19 @@ export const CHANNEL_LABELS: Record<CurveChannel, string> = {
 
 export const HUE_RANGE_LABELS = ['Master', 'Red', 'Yellow', 'Green', 'Cyan', 'Blue', 'Magenta'] as const;
 
+// Selective Color hue/tone ranges, in the fixed order the shader reads (indices 0..8).
+export const SELECTIVE_COLOR_RANGES = [
+  'Reds',
+  'Yellows',
+  'Greens',
+  'Cyans',
+  'Blues',
+  'Magentas',
+  'Whites',
+  'Neutrals',
+  'Blacks',
+] as const;
+
 export function identityCurve(): CurveControlPoint[] {
   return [
     { x: 0, y: 0 },
@@ -230,6 +243,27 @@ export const OP_DEFINITIONS: OpDefinition[] = [
       { name: 'magentaGreen', label: 'Magenta / Green', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
       { name: 'yellowBlue', label: 'Yellow / Blue', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: [0, 0, 0] },
       { name: 'preserveLuminosity', label: 'Preserve luminosity', kind: 'checkbox', defaultValue: true },
+    ],
+  },
+  {
+    type: 'selective-color',
+    label: 'Selective Color',
+    category: 'Color',
+    params: [
+      { name: 'cyan', label: 'Cyan', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
+      { name: 'magenta', label: 'Magenta', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
+      { name: 'yellow', label: 'Yellow', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
+      { name: 'black', label: 'Black', kind: 'slider', min: -1, max: 1, step: 0.01, defaultValue: numberArray(9, 0) },
+      {
+        name: 'mode',
+        label: 'Method',
+        kind: 'choice',
+        defaultValue: 'relative',
+        options: [
+          { value: 'relative', label: 'Relative' },
+          { value: 'absolute', label: 'Absolute' },
+        ],
+      },
     ],
   },
   {
