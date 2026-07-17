@@ -108,6 +108,7 @@ import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -2594,6 +2595,12 @@ export function MenuBar() {
     {
       label: 'Window',
       items: [
+        {
+          commandId: 'editor.window.projects-browser',
+          label: 'Projects…',
+          onSelect: () => useLibraryStore.getState().openProjectsBrowser(),
+        },
+        { label: '-' },
         {
           label: 'Panels',
           children: [
