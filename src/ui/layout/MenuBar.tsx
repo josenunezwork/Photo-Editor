@@ -108,7 +108,7 @@ import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
-import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectHub } from '@/lib/projectHub';
 
 const panelLabels: Record<PanelId, string> = {
   layers: 'Layers',
@@ -397,6 +397,7 @@ export function MenuBar() {
   const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
+  const hubOpen = useEditorStore((state) => state.hubOpen);
   const compareEffectsEnabled = useEditorStore((state) => state.compareEffectsEnabled);
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
@@ -2596,9 +2597,10 @@ export function MenuBar() {
       label: 'Window',
       items: [
         {
-          commandId: 'editor.window.projects-browser',
-          label: 'Projects…',
-          onSelect: () => useLibraryStore.getState().openProjectsBrowser(),
+          commandId: 'editor.window.project-hub',
+          label: 'Project Hub',
+          shortcut: SHORTCUTS.projectHub,
+          onSelect: () => openProjectHub(),
         },
         { label: '-' },
         {
@@ -2908,14 +2910,25 @@ export function MenuBar() {
         text={handoffFallbackText ?? ''}
       />
       <header className="flex h-topbar w-full min-w-0 items-center overflow-hidden border-b border-strong bg-app">
-        <div className="flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3">
+        <button
+          aria-disabled={hubOpen}
+          aria-label="Open the Project Hub"
+          className="focus-ring flex h-full w-11 shrink-0 items-center justify-center border-r border-border px-2 transition-colors duration-150 ease-pro hover:bg-hover aria-disabled:pointer-events-none aria-disabled:cursor-default xl:w-[172px] xl:justify-start xl:gap-2 xl:px-3"
+          onClick={() => {
+            if (hubOpen) {
+              return;
+            }
+            openProjectHub();
+          }}
+          type="button"
+        >
           <div className="grid h-6 w-6 place-items-center rounded border border-accent-muted bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-4 w-4" />
           </div>
           <div className="hidden min-w-0 leading-none xl:block">
             <div className="truncate text-[13px] font-semibold tracking-normal text-primary">GIMPshop Web</div>
           </div>
-        </div>
+        </button>
         <nav
           aria-label="Application menus"
           className="flex h-full min-w-0 flex-1 items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
