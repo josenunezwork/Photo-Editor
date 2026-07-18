@@ -3,10 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {
+  batchExportLabel,
   buildMetadataRows,
+  CULL_FILTER_OPTIONS,
+  cullFilterEmptyMessage,
+  cycleDocumentFlag,
   documentSourceBadge,
   flagBadge,
   formatTimesOpened,
+  nextRatingForStarClick,
   notesCharsRemaining,
   NOTES_COUNTER_WINDOW,
   ratingLabel,
@@ -98,6 +103,54 @@ describe('flagBadge', () => {
     expect(flagBadge(makeRef({ flag: 'pick' }))).toBe('Pick');
     expect(flagBadge(makeRef({ flag: 'reject' }))).toBe('Reject');
     expect(flagBadge(makeRef())).toBeNull();
+  });
+});
+
+describe('nextRatingForStarClick', () => {
+  it('sets the clicked star and clears when the same star is clicked', () => {
+    expect(nextRatingForStarClick(null, 3)).toBe(3);
+    expect(nextRatingForStarClick(2, 4)).toBe(4);
+    expect(nextRatingForStarClick(3, 3)).toBeNull();
+  });
+});
+
+describe('cycleDocumentFlag', () => {
+  it('cycles none -> pick -> reject -> none', () => {
+    expect(cycleDocumentFlag(null)).toBe('pick');
+    expect(cycleDocumentFlag('pick')).toBe('reject');
+    expect(cycleDocumentFlag('reject')).toBeNull();
+  });
+});
+
+describe('CULL_FILTER_OPTIONS', () => {
+  it('lists All / Picks / Rejects then five star chips in order', () => {
+    expect(CULL_FILTER_OPTIONS.map((option) => option.value)).toEqual([
+      'all',
+      'picks',
+      'rejects',
+      1,
+      2,
+      3,
+      4,
+      5,
+    ]);
+    expect(CULL_FILTER_OPTIONS.map((option) => option.key)).toHaveLength(new Set(CULL_FILTER_OPTIONS.map((o) => o.key)).size);
+  });
+});
+
+describe('cullFilterEmptyMessage', () => {
+  it('reads the flag / star empty grammar', () => {
+    expect(cullFilterEmptyMessage('picks')).toBe('No picks yet.');
+    expect(cullFilterEmptyMessage('rejects')).toBe('No rejects yet.');
+    expect(cullFilterEmptyMessage(3)).toBe('No documents rated ★3 or higher.');
+  });
+});
+
+describe('batchExportLabel', () => {
+  it('names the picks export and falls back to "Export shown"', () => {
+    expect(batchExportLabel('picks')).toBe('Export picks');
+    expect(batchExportLabel('rejects')).toBe('Export shown');
+    expect(batchExportLabel(2)).toBe('Export shown');
   });
 });
 

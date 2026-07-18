@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ArrowLeft, Download, ExternalLink, HardDrive, ImageIcon, ImagePlus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Download, ExternalLink, Flag, HardDrive, ImageIcon, ImagePlus, Star, Trash2, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/fsAccess';
+import {
+  projectExportTone,
+  runProjectExport,
+  summarizeProjectExport,
+} from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
@@ -23,18 +28,44 @@ import { useEditorStore } from '@/state/editorStore';
 import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
-import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 
 import { addCurrentDocument } from './addCurrentDocument';
+import {
+  documentFlag,
+  documentRating,
+  filterDocumentsByCull,
+  sortDocuments,
+  type DocumentCullFilter,
+  type DocumentSortOrder,
+} from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
-import { buildMetadataRows, documentSourceBadge, shouldShowNotesCounter } from './detailModel';
+import {
+  batchExportLabel,
+  buildMetadataRows,
+  CULL_FILTER_OPTIONS,
+  cullFilterEmptyMessage,
+  cycleDocumentFlag,
+  documentSourceBadge,
+  flagBadge,
+  nextRatingForStarClick,
+  ratingLabel,
+  shouldShowNotesCounter,
+} from './detailModel';
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
 const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 
 /** Debounce window for the notes autosave, per the brief (~600 ms). */
 const NOTES_SAVE_DELAY_MS = 600;
+
+/** Documents-grid sort options (`data-doc-sort`) in brief order (Added default). */
+const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
+  { value: 'added', label: 'Added' },
+  { value: 'rating', label: 'Rating' },
+  { value: 'title', label: 'Title' },
+];
 
 interface ProjectDetailProps {
   project: LibraryProject;
@@ -66,6 +97,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
+  const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
@@ -92,8 +125,24 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
 
+  // --- Ephemeral culling view state (never persisted) ---
+  const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
+  const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
+  const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
+
+  // Filtered + sorted documents for the grid; both pure engines run at render.
+  const visibleDocuments = useMemo(
+    () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
+    [project.documents, cullFilter, docSort],
+  );
+  // Reject-flagged documents drive the "Remove rejects" batch action + its count.
+  const rejectDocuments = useMemo(
+    () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),
+    [project.documents],
+  );
 
   // --- Notes autosave (debounced, flushed on unmount / project switch / blur) ---
   const notesTimer = useRef<number | null>(null);
@@ -130,6 +179,11 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   useEffect(() => {
     setTitleDraft(project.name);
     setNotesDraft(project.notes ?? '');
+    // Culling view state is ephemeral and per-project: reset it so a stale filter
+    // never carries across into a different project's grid.
+    setCullFilter('all');
+    setDocSort('added');
+    setRemoveRejectsOpen(false);
     return () => {
       flushNotes();
     };
@@ -140,8 +194,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen);
-  }, [deleteOpen, removeTarget, cloudDialogOpen, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen);
+  }, [deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -308,8 +362,54 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
   };
 
+  // Rating / flag mutators for a tile's compact culling controls. Fire-and-forget
+  // (the store persists + re-renders); guarded on `working` like the other actions.
+  const handleSetRating = (ref: LibraryDocumentRef, star: number) => {
+    if (working) {
+      return;
+    }
+    void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star));
+  };
+
+  const handleCycleFlag = (ref: LibraryDocumentRef) => {
+    if (working) {
+      return;
+    }
+    void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref)));
+  };
+
+  // Batch export of the currently-filtered set — `runProjectExport` verbatim with
+  // the same handle-aware resolver + download deps as the per-document export.
+  const handleBatchExport = async () => {
+    if (!actions || working || visibleDocuments.length === 0) {
+      return;
+    }
+    setWorking(true);
+    try {
+      const summary = await runProjectExport(visibleDocuments, {
+        resolveFile: resolveDocumentFile,
+        download: (file, fileName) => downloadBlob(file, fileName),
+      });
+      actions.showToast(summarizeProjectExport(summary), projectExportTone(summary));
+    } catch (error) {
+      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Remove every reject-flagged document (behind a ConfirmDialog), looping the
+  // existing single-document remove mutator so snapshot cleanup runs per ref.
+  const confirmRemoveRejects = async () => {
+    setRemoveRejectsOpen(false);
+    for (const ref of rejectDocuments) {
+      await removeDocumentFromProject(project.id, ref.id);
+    }
+  };
+
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
+  const filterActive = cullFilter !== 'all';
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail={project.id}>
@@ -486,6 +586,83 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </Tooltip>
       </div>
 
+      {/* Cull filter row + sort — visible whenever the project has documents. */}
+      {project.documents.length > 0 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1" data-doc-cull-filter="true" role="group" aria-label="Filter documents">
+            {CULL_FILTER_OPTIONS.map((option) => {
+              const active = cullFilter === option.value;
+              return (
+                <button
+                  aria-label={`Show ${option.label}`}
+                  aria-pressed={active}
+                  className={
+                    'focus-ring inline-flex h-6 items-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro ' +
+                    (active
+                      ? 'border-accent bg-accent-muted text-primary'
+                      : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
+                  }
+                  data-doc-cull-filter-value={option.value.toString()}
+                  key={option.key}
+                  onClick={() => setCullFilter(option.value)}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="ml-auto flex items-center gap-1.5" data-doc-sort="true">
+            <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
+            <Select
+              className="h-6"
+              label="Sort documents"
+              onChange={(value) => setDocSort(value as DocumentSortOrder)}
+              options={DOCUMENT_SORT_OPTIONS}
+              value={docSort}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Batch bar — only while a cull filter narrows the grid. */}
+      {filterActive ? (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
+          data-doc-batch-bar="true"
+        >
+          <span className="numeric text-[11px] text-muted" data-doc-batch-count="true">
+            {visibleDocuments.length === 1
+              ? '1 document shown'
+              : `${visibleDocuments.length.toString()} documents shown`}
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              aria-label={batchExportLabel(cullFilter)}
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-doc-batch-export="true"
+              disabled={working || visibleDocuments.length === 0}
+              onClick={() => void handleBatchExport()}
+              type="button"
+            >
+              <Download aria-hidden="true" className="h-3 w-3" />
+              {batchExportLabel(cullFilter)}
+            </button>
+            <button
+              aria-label="Remove rejects"
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+              data-doc-batch-remove-rejects="true"
+              disabled={working || rejectDocuments.length === 0}
+              onClick={() => setRemoveRejectsOpen(true)}
+              type="button"
+            >
+              <Trash2 aria-hidden="true" className="h-3 w-3" />
+              Remove rejects
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {project.documents.length === 0 ? (
         <div
           className="mt-2 rounded border border-dashed border-border bg-input px-3 py-6 text-center text-[12px] text-muted"
@@ -493,13 +670,17 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         >
           No documents yet. Open a document, then use “Add current document”.
         </div>
+      ) : visibleDocuments.length === 0 ? (
+        <p className="mt-2 text-[12px] text-muted" data-doc-filter-empty="true">
+          {cullFilterEmptyMessage(cullFilter)}
+        </p>
       ) : (
         <div
           className="mt-2 grid gap-3"
           data-project-doc-grid="true"
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
         >
-          {project.documents.map((ref) => {
+          {visibleDocuments.map((ref) => {
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Best-effort "edits since added": only derivable against a live open
             // document, matched conservatively by title + dimensions so an
@@ -511,11 +692,16 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                 activeDocument.height === ref.height,
             );
             const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
+            const rating = documentRating(ref);
+            const flag = documentFlag(ref);
+            const flagLabel = flagBadge(ref);
 
             return (
               <div
                 className="flex flex-col overflow-hidden rounded border border-border bg-panel-raised"
                 data-project-doc-tile={ref.id}
+                data-project-doc-rating={(rating ?? 0).toString()}
+                data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
@@ -537,6 +723,27 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   >
                     {documentSourceBadge(ref)}
                   </span>
+                  {flagLabel ? (
+                    <span
+                      aria-label={`Flagged ${flagLabel}`}
+                      className={
+                        'absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[9px] font-semibold text-white ' +
+                        (flag === 'pick' ? 'bg-accent' : 'bg-danger')
+                      }
+                      data-project-doc-flag-badge={flag ?? 'none'}
+                    >
+                      {flagLabel}
+                    </span>
+                  ) : null}
+                  {rating !== null ? (
+                    <span
+                      aria-label={ratingLabel(ref)}
+                      className="numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                      data-project-doc-rating-badge={rating.toString()}
+                    >
+                      {'★'.repeat(rating)}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5">
                   <span className="truncate text-[12px] font-medium text-primary" data-project-doc-title={ref.id}>
@@ -554,6 +761,58 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {edits === 1 ? '1 edit since added' : `${edits.toString()} edits since added`}
                     </span>
                   ) : null}
+                  {/* Compact culling controls: five rating stars + a flag toggle.
+                      In normal flow (not absolutely positioned) so no pointer-capture
+                      seal is needed; real-click e2e lands in wave 3. */}
+                  <div
+                    aria-label={`Rate ${ref.title}`}
+                    className="mt-1.5 flex items-center gap-0.5"
+                    data-project-doc-cull-controls={ref.id}
+                    role="group"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const filled = rating !== null && star <= rating;
+                      return (
+                        <button
+                          aria-label={`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
+                          aria-pressed={filled}
+                          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                          data-project-doc-rating-star={star.toString()}
+                          disabled={working}
+                          key={star}
+                          onClick={() => handleSetRating(ref, star)}
+                          type="button"
+                        >
+                          <Star
+                            aria-hidden="true"
+                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-amber-400 text-amber-400' : '')}
+                          />
+                        </button>
+                      );
+                    })}
+                    <Tooltip content="Flag as pick, reject, or none" side="top">
+                      <button
+                        aria-label={`Flag ${ref.title}: ${flag ?? 'none'}`}
+                        className={
+                          'focus-ring ml-auto inline-flex h-5 w-5 items-center justify-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
+                          (flag === 'pick'
+                            ? 'text-accent hover:text-accent-hover'
+                            : flag === 'reject'
+                              ? 'text-danger hover:brightness-110'
+                              : 'text-muted hover:text-primary')
+                        }
+                        data-project-doc-flag-toggle={ref.id}
+                        disabled={working}
+                        onClick={() => handleCycleFlag(ref)}
+                        type="button"
+                      >
+                        <Flag
+                          aria-hidden="true"
+                          className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
+                        />
+                      </button>
+                    </Tooltip>
+                  </div>
                   <div className="mt-1.5 flex items-center gap-1">
                     <Tooltip content={isPlaceholder ? 'This file lives on another device' : 'Open in a new tab'} side="top">
                       <button
@@ -703,6 +962,23 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         }}
         open={removeTarget !== null}
         title="Remove Document"
+      />
+
+      <ConfirmDialog
+        body={
+          'Remove ' +
+          (rejectDocuments.length === 1
+            ? 'the 1 rejected document'
+            : rejectDocuments.length.toString() + ' rejected documents') +
+          ' from ' +
+          project.name +
+          '? Snapshot documents have their stored pixels deleted; linked files stay on your device.'
+        }
+        confirmLabel="Remove Rejects"
+        onConfirm={confirmRemoveRejects}
+        onOpenChange={setRemoveRejectsOpen}
+        open={removeRejectsOpen}
+        title="Remove Rejects"
       />
     </div>
   );
