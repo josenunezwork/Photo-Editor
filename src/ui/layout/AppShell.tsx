@@ -35,6 +35,7 @@ export function AppShell() {
   const togglePanels = useEditorStore((state) => state.togglePanels);
   const zenMode = useEditorStore((state) => state.zenMode);
   const setZenMode = useEditorStore((state) => state.setZenMode);
+  const hubOpen = useEditorStore((state) => state.hubOpen);
   const activeEssentialPanel = useEditorStore((state) => state.activeEssentialPanel);
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
@@ -93,10 +94,15 @@ export function AppShell() {
         <TooltipProvider>
           <div
             className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
+            data-hub-open={hubOpen ? 'true' : 'false'}
             style={{
-              gridTemplateRows: zenMode
-                ? 'minmax(0, 1fr)'
-                : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
+              // Hub takes precedence over zen: MenuBar stays as the one global header
+              // (topbar row), everything else collapses to the full-bleed workspace.
+              gridTemplateRows: hubOpen
+                ? 'var(--topbar-h) minmax(0, 1fr)'
+                : zenMode
+                  ? 'minmax(0, 1fr)'
+                  : 'var(--topbar-h) var(--optionsbar-h) minmax(0, 1fr) var(--statusbar-h)',
             }}
           >
             <a
@@ -105,15 +111,15 @@ export function AppShell() {
             >
               Skip to canvas
             </a>
-            {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. */}
-            <div className={zenMode ? 'hidden' : 'contents'}>
+            {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
+            <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
               <MenuBar />
             </div>
-            {zenMode ? null : <ToolOptionsBar />}
+            {zenMode || hubOpen ? null : <ToolOptionsBar />}
             <main
               className="relative grid min-h-0 min-w-0 w-full overflow-hidden border-y border-strong"
               style={{
-                gridTemplateColumns: zenMode
+                gridTemplateColumns: zenMode || hubOpen
                   ? 'minmax(0, 1fr)'
                   : narrowWorkspace
                     ? 'var(--toolbar-w) minmax(0, 1fr)'
@@ -122,16 +128,16 @@ export function AppShell() {
                     : 'var(--toolbar-w) minmax(0, 1fr) 0px',
               }}
             >
-              {zenMode ? null : <Toolbar />}
+              {zenMode || hubOpen ? null : <Toolbar />}
               <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                {zenMode ? null : <DocumentTabStrip />}
+                {zenMode || hubOpen ? null : <DocumentTabStrip />}
                 <CanvasView />
               </div>
               <div
                 className="pointer-events-none absolute inset-0 z-20"
                 id={CONTEXTUAL_ACTION_BAR_PORTAL_ID}
               />
-              {zenMode ? (
+              {hubOpen ? null : zenMode ? (
                 <ZenModeChrome onExit={() => setZenMode(false)} />
               ) : narrowWorkspace ? (
                 showPanels ? (
@@ -160,7 +166,7 @@ export function AppShell() {
                 <PanelDockRestoreButton onClick={togglePanels} />
               )}
             </main>
-            {zenMode ? null : <StatusBar />}
+            {zenMode || hubOpen ? null : <StatusBar />}
             <ServiceWorkerUpdateBanner />
           </div>
         </TooltipProvider>

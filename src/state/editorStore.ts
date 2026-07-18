@@ -1282,6 +1282,13 @@ interface EditorState {
   showPanels: boolean;
   showPerfHud: boolean;
   zenMode: boolean;
+  /**
+   * IMP8 PM-first shell: when true the full-bleed Project Hub covers the editor
+   * (an orthogonal UI-mode flag, sibling to {@link zenMode}). Initial state is
+   * true so every boot lands on the hub. Invariant: `document === null` ⇒
+   * `hubOpen === true`; see {@link EditorState.setHubOpen}.
+   */
+  hubOpen: boolean;
   compareEffectsEnabled: boolean;
   compareEffectsSplit: number;
   compareEffectsPeek: boolean;
@@ -1343,6 +1350,12 @@ interface EditorState {
   togglePerfHud: () => void;
   toggleZenMode: () => void;
   setZenMode: (zenMode: boolean) => void;
+  /**
+   * Opens ({@code true}) or leaves ({@code false}) the Project Hub. Leaving is a
+   * guarded no-op when no live document exists, upholding the invariant that the
+   * hub is always open with no document to return to.
+   */
+  setHubOpen: (open: boolean) => void;
   setCompareEffectsEnabled: (enabled: boolean) => void;
   toggleCompareEffects: () => void;
   setCompareEffectsSplit: (split: number) => void;
@@ -1722,6 +1735,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     showPanels: panelDockLayout.showPanels,
     showPerfHud: false,
     zenMode: false,
+    hubOpen: true,
     compareEffectsEnabled: false,
     compareEffectsSplit: 0.5,
     compareEffectsPeek: false,
@@ -2051,6 +2065,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
     togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
     toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
     setZenMode: (zenMode) => set({ zenMode }),
+    setHubOpen: (open) =>
+      set((state) => {
+        // Guarded invariant: with no live document there is nothing to return to,
+        // so leaving the hub is a no-op.
+        if (!open && state.document === null) {
+          return {};
+        }
+        return { hubOpen: open };
+      }),
     setCompareEffectsEnabled: (enabled) => set((state) => {
       if (enabled === state.compareEffectsEnabled) {
         return {};
