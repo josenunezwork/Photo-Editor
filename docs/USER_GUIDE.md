@@ -74,7 +74,8 @@ Use the File menu to:
 
 Browser security means recent files can be remembered by name, but real file handles may need to be picked again.
 
-When no document is open, Essentials presents New Canvas and Open File as the two primary choices, with compact Paste
+These starting choices live in the Project Hub's **Start** section (see **The Project Hub** below). In Essentials it
+presents New Canvas and Open File as the two primary choices, with compact Paste
 and guided-sample actions beneath them. **New Canvas** opens the full size, DPI, and fill setup; **Quick canvas** creates
 the ready-to-edit 1600 × 1000 transparent default. Choose **More starting options** to reveal canvas presets and the complete
 Sample tour strip. Pro shows the full start surface immediately. Each tour card opens the layered sample and focuses
@@ -82,13 +83,55 @@ the relevant panel: Editable type and Handoff open Inspector, while Live stack o
 are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
 from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
 
-## Home And Projects
+## The Project Hub
 
-When no document is open — at boot, or after you close the last tab — the canvas area shows **Home**:
-the start choices described above alongside a **Recent** strip and a folder-import row. Home is not a
-separate screen or a step you have to dismiss; it is simply what the canvas shows while zero documents
-are open, and it disappears the instant a document exists. Opening, creating, or pasting anything, or
-switching to a tab that already holds a document, replaces Home with the editor.
+GIMPshop Web opens into the **Project Hub** — a full-screen home for your projects, recent files, and
+ways to start something new. The editor is a space you *enter* by opening a document and *leave* again;
+your open tabs are preserved the whole time, so returning to the hub never closes or discards work.
+
+**Landing.** Every boot lands on the hub — a fresh browser profile, a recovered session, and a signed-in
+hosted build alike. The section you land on adapts to what you have: if you already have projects, the hub
+opens on **Projects**; a profile with no projects yet opens on **Start** so the fastest way to begin is
+front and centre. (On a first-run profile that means the layered sample stays one click away, exactly as
+before.) If the previous session left unsaved tabs, the **Restore previous tabs?** prompt appears over the
+hub; choosing to restore brings those tabs back **and** takes you straight into the editor, while dismissing
+it keeps you on the hub.
+
+**The three sections.** A left navigation rail (a segmented row on narrow screens) switches between:
+
+- **Projects** — every project and every document inside it. This is the same full-content project view
+  described under **Projects** below; it now lives here as a section of the hub rather than as a separate
+  overlay.
+- **Recents** — your recent files as thumbnail cards, described under **Recents** below.
+- **Start** — how to begin: New, Open, and Import tiles, the guided sample tours, quick canvas, paste, and
+  the canvas presets. This is where the old Home start choices moved.
+
+A slim header above the sections keeps three quick actions in reach from any section — **New** (opens the
+size/DPI/fill setup), **Open** (an image or `.gimpshop` project from disk), and **Import** (every supported
+image in a folder). Your current section is remembered while you move in and out of the editor during a
+session.
+
+**Continue editing.** Whenever you have at least one open document, a **Continue editing** strip appears
+above the active section with one card per open tab (its title and a dirty dot). Click a card to jump to
+that tab and return to the editor.
+
+**Leaving and returning to the editor.** Opening or creating anything — a hub project document, a recent,
+a quick canvas, the layered sample, a sample tour, a New Document, File ▸ Open, or a drag-and-drop — enters
+the editor. You can return to the hub at any time in four ways, all of which preserve every open tab, its
+pixels, layers, history, and view:
+
+- Click the **wordmark button** at the far left of the menu bar (labelled **Open the Project Hub**).
+- Choose **Window ▸ Project Hub**, or press **Shift+Cmd+P**.
+- Click the **Home button** at the left of the document tab strip (**Back to the Project Hub**).
+- Close the last open tab — with no document left, the hub returns automatically.
+
+**Esc inside the hub.** If a project detail view is open, Esc returns to the project grid. Otherwise, if a
+document is open, Esc returns you to the editor. On a fresh boot with no document open, Esc does nothing —
+there is nowhere to return to, and the hub is where you start.
+
+While the hub is open the editor chrome — toolbar, tool options, tab strip, status bar, and panels — steps
+aside for the full-bleed hub; the menu bar stays as the one persistent global header. Nothing about your
+open documents changes.
 
 ### Recents
 
@@ -107,7 +150,7 @@ Click a card to reopen that file:
 Thumbnails and captured handles live in your browser's local storage on this device only. Recents and their
 thumbnails, captured file handles, undo history, and crash-recovery data are never uploaded under any
 circumstances, in any build. The one thing that can ever leave your device is a project you personally opt into
-**Cloud backup** (hosted builds only) — described under **Projects browser** below — and even then only that
+**Cloud backup** (hosted builds only) — described under **Projects** below — and even then only that
 project's snapshot documents and metadata are uploaded, never your recents, analytics, undo, or file handles.
 
 ### Opening files and folders
@@ -123,26 +166,26 @@ project's snapshot documents and metadata are uploaded, never your recents, anal
   and on Chromium browsers the drop also captures a re-openable handle.
 
 **Close Document** (File menu, command id `editor.file.close-document`) closes the active document. When
-it is the last open document, Home returns.
+it is the last open document, the Project Hub returns.
 
-### Projects browser
+### Projects
 
-The **Projects browser** is a full-content view of every project and every document inside it. It is **free in
-both Essentials and Pro** — creating, renaming, deleting, notes, color tags, analytics, and opening documents are
-all available without switching to Pro. (The Pro-only extras are the in-editing Projects dock panel, batch
-export-all, and the automation project-batch tooling described further down.)
+The **Projects** section of the hub is a full-content view of every project and every document inside it. It is
+**free in both Essentials and Pro** — creating, renaming, deleting, notes, color tags, analytics, and opening
+documents are all available without switching to Pro. (The Pro-only extras are the in-editing Projects dock panel,
+batch export-all, and the automation project-batch tooling described further down.)
 
-Open it any of three ways:
+Reach it any of these ways:
 
-- **Window menu → Projects…** (command id `editor.window.projects-browser`, also reachable from the command
-  palette and the automation bridge).
-- The **Browse your projects** tile on Home.
-- The **Open in Projects browser** button on a row of the Pro Projects dock panel.
+- Choose **Projects** in the Project Hub's navigation rail (the hub itself opens from the wordmark button,
+  **Window ▸ Project Hub**, **Shift+Cmd+P**, the tab-strip Home button, or by closing the last tab).
+- The **Open in the Projects browser** button on a row of the Pro Projects dock panel opens the hub directly
+  on that project inside the Projects section.
 
-The browser opens as an overlay over the canvas workspace; it never closes your open documents. Press **Esc** or
-the **Close** button to dismiss it.
+The Projects section is part of the hub, not an overlay over a document — your open tabs are always preserved.
+Inside a project's detail view, press **Esc** to return to the project grid.
 
-**The grid.** The header shows the project count, a filter box, **New Project**, and **Close**. Below it, each
+**The grid.** The header shows the project count, a filter box, and **New Project**. Below it, each
 project is a card with a cover thumbnail (the most-recently-added document that has one, or a folder glyph when
 none do), the project name, its color dot, an "N documents" count, an "Updated <relative time>" line, and a Cloud
 backup badge when applicable. If you have no projects yet, a centered card explains what projects are and offers
@@ -188,9 +231,9 @@ Enable it from a project's detail view. Once enabled, the card and detail view s
   that had advanced on another device (a last-write-wins outcome).
 
 Backups happen when you press **Back up now**, when you first enable backup, and automatically a few seconds after
-you change a backup-enabled project. Opening the browser, signing in, and the header **Refresh** button pull the
-latest cloud state; remote-only projects (backed up from another device, not yet on this one) appear as grayed
-**In cloud** cards with **Download** and **Delete from cloud** actions.
+you change a backup-enabled project. Opening the hub's Projects section, signing in, and the header **Refresh**
+button pull the latest cloud state; remote-only projects (backed up from another device, not yet on this one)
+appear as grayed **In cloud** cards with **Download** and **Delete from cloud** actions.
 
 **What uploads, per opted-in project:** the project's metadata (name, notes, color tag, timestamps, and each
 document's metadata including its small thumbnail), and one lossless `.gimpshop` archive per **snapshot** document
@@ -709,6 +752,7 @@ timeline copy path is available from Edit > Copy History Summary and command-pal
 General:
 
 - Cmd+K: open the Essentials command center or Pro command palette to run a suggested action or fuzzy-search any menu command, adjustment, filter, preset, or tool.
+- Shift+Cmd+P: leave the editor for the Project Hub (open tabs are preserved). Also **Window ▸ Project Hub**.
 - ? or F1: open the searchable keyboard-shortcuts cheat-sheet from anywhere.
 - Shift while dragging with the Move tool constrains movement to a single axis.
 

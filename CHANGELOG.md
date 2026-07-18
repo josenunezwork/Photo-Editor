@@ -15,10 +15,21 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 ## [Unreleased]
 
 ### Added
-- **Home dashboard** — when no document is open (at boot or after closing the last
-  tab) the canvas area now shows **Home**: the existing start choices plus a
-  **Recent** strip with thumbnail cards and a folder-import row. Home appears only
-  while zero documents are open and disappears the moment a document exists.
+- **Project Hub — PM-first landing** — the app now opens into a full-screen **Project
+  Hub**, and the editor is a space you enter by opening a document and leave again with
+  your open tabs preserved. A left rail (a segmented row on narrow screens) switches
+  three sections: **Projects** (every project and document), **Recents** (thumbnail
+  cards with one-click reopen and a folder-import row), and **Start** (New, Open,
+  Import, quick canvas, paste, and the guided sample tours). Every boot lands on the
+  hub; the landing section adapts — **Projects** when you already have projects, else
+  **Start** so the fastest way to begin stays front and centre. A **Continue editing**
+  strip shows a card per open tab for jumping straight back into the editor.
+- **Return to the Project Hub, tabs preserved** — leave the editor for the hub in four
+  ways, none of which closes or changes your open documents: the menu-bar **wordmark
+  button** (*Open the Project Hub*), **Window ▸ Project Hub** or **Shift+Cmd+P**, the
+  **Home button** on the document tab strip (*Back to the Project Hub*), or by closing
+  the last open tab. Inside the hub, **Esc** backs out of a project detail view to the
+  grid, or returns to the editor when a document is open.
 - **Recents with one-click reopen** — recent cards show a thumbnail, name, kind, and
   relative time, and the recent list grew from 8 to 12 entries. On Chromium browsers
   a captured file handle reopens the exact file in one click (after a first-use
@@ -35,12 +46,20 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   into tabs (snapshot- or file-handle-backed), rename/remove/delete, and **Export all
   documents** as one PNG per document. Also available as a **Project documents** batch
   source in the Automation panel and via the `gimpshop.run_project_batch` agent tool.
-- **Projects browser** — a full-content view of every project and every document,
-  **free in both Essentials and Pro**. Open it from **Window → Projects…**, the **Browse
-  your projects** Home tile, or a Projects-panel row. Grid of project cards (cover
-  thumbnail, color dot, document count, updated time) with a filter and **New Project**;
-  a detail view per project with inline rename, an eight-swatch color tag, a **none**
-  option, and delete.
+- **Projects section** — a full-content view of every project and every document,
+  **free in both Essentials and Pro**, now the **Projects** section of the Project Hub.
+  Reach it from the hub's navigation rail or the **Open in the Projects browser** button
+  on a Pro Projects-panel row. Grid of project cards (cover thumbnail, color dot,
+  document count, updated time) with a filter and **New Project**; a detail view per
+  project with inline rename, an eight-swatch color tag, a **none** option, and delete.
+
+### Changed
+- **The Project Hub replaces the old Home dashboard and Projects overlay.** The former
+  Home start choices moved into the hub's **Start** section, recents into **Recents**,
+  and the standalone Projects overlay into the **Projects** section. The **Window ▸
+  Projects…** command (`editor.window.projects-browser`) is renamed to **Window ▸
+  Project Hub** (`editor.window.project-hub`) and gains the **Shift+Cmd+P** shortcut;
+  the **Browse your projects** Home tile is retired.
 - **Project notes & honest local analytics** — each project gains autosaved notes (capped
   at 10,000 characters) and an analytics strip: documents, total size on this device,
   total megapixels, layers, and a device-storage meter. Every figure is computed and

@@ -139,8 +139,8 @@ textures or history backups.
 
 ### Home and Library data layer
 
-The Home dashboard and the Pro Projects panel share a small dedicated store, `src/state/libraryStore.ts`, kept
-deliberately separate from the ~5k-line `editorStore` so the Home, Project-panel, and Automation surfaces can all
+The Project Hub and the Pro Projects panel share a small dedicated store, `src/state/libraryStore.ts`, kept
+deliberately separate from the ~5k-line `editorStore` so the hub, Project-panel, and Automation surfaces can all
 consume library state without any one of them monopolizing the editor store (which the library layer leaves
 untouched). `useLibraryStore` is a hydrated cache with no `persist` middleware: every write flows through the
 `src/lib/library/libraryDb.ts` helpers first and the in-memory state mirrors what was durably persisted, matching the
@@ -172,19 +172,23 @@ unit-tested "Export all documents" planner (safe de-collided filenames, order pr
 aggregation, and summary copy); the File-resolution and download side effects are injected so the Project panel stays
 UI-only.
 
-The IMP7 Projects browser (`src/ui/projects/ProjectsBrowser.tsx`, lazy-loaded like `ProjectPanel`) is an
-absolutely-positioned overlay inside the always-mounted `#canvas-workspace`, toggled by `browserOpen` view state in
-`useLibraryStore` rather than a route, so it never unmounts the canvas or Home branch (the IMP6 e2e-safe contract).
-Its pure logic lives in unit-tested sibling modules — `browserModel.ts` (grid filtering/sort, cover-thumbnail
-selection), `detailModel.ts` (metadata/analytics presentation), and `syncModel.ts` (sync-state label derivation).
+Since IMP8 the project grid is the **Projects** section of the Project Hub (see **Project Hub shell** under
+**UI Composition**) rather than a standalone overlay. `src/ui/hub/ProjectsSection.tsx` renders the IMP7 grid + cards
+on the eager hub entry path and defers only `ProjectDetail` (with `SyncControls` + `detailModel`) behind its own
+`lazy()` boundary loaded on card-open. Which project is expanded is `hubProjectId` view state in `useLibraryStore`;
+the grid never unmounts the canvas (the IMP6 e2e-safe contract survives: `#canvas-workspace` and its direct `canvas`
+child stay mounted while the hub is a full-bleed sibling layer). The pure grid/detail logic lives in unit-tested
+sibling modules — `browserModel.ts` (grid filtering/sort, cover-thumbnail selection), `detailModel.ts`
+(metadata/analytics presentation), and `syncModel.ts` (sync-state label derivation).
 The analytics are **honest and local**: `src/lib/library/projectStats.ts` derives every strip figure (`projectRollup`
 for document/megapixel/layer/source-kind counts, `editsSinceAdded`, and the megapixel/byte formatters) purely from
 `documents[]`, the tile store's `estimatedBytes`, and the `revisionAtAdd` captured on add, and
 `src/lib/library/storageUsage.ts` feature-detects `navigator.storage.estimate()` for the device-storage meter (whose
 markup mirrors the HistoryPanel memory meter). None of these counters is ever uploaded.
 
-Cloud backup keeps its transport out of `useLibraryStore` behind a seam. The store owns the view state
-(`browserOpen`), per-project `sync` meta, an ephemeral `syncBusy` label map, and a `remoteProjects` list, and exposes
+Cloud backup keeps its transport out of `useLibraryStore` behind a seam. The store owns the hub view state
+(`hubSection`, `hubProjectId`), per-project `sync` meta, an ephemeral `syncBusy` label map, and a `remoteProjects`
+list, and exposes
 `registerProjectSyncBackend(backend)` — a narrow structural interface (`refresh`, `enableBackup`, `disableBackup`,
 `backupNow`, `downloadRemoteProject`, `downloadRemoteDocument`, `deleteRemoteProject`) the browser UI calls. The
 engine that implements it (`src/lib/hosted/syncEngine.ts`) and the direct-supabase-js client
@@ -401,7 +405,7 @@ File and project IO lives under src/lib/.
   `src/types/fs-access.d.ts` so the whole flow (unsupported → null, directory depth/count caps, permission ordering)
   is unit-tested in the Node vitest env, following the `eyeDropper.ts` idiom. This is what lets Chromium capture
   re-openable handles on open, folder import, and drop, and re-open recent/project documents losslessly.
-- library/: the Home & Library data layer (see **Home and Library data layer** under **State And Commands**).
+- library/: the Project Hub & Library data layer (see **Home and Library data layer** under **State And Commands**).
   `library/libraryDb.ts` owns the `gimpshop-library` IndexedDB database (durable projects + the recents side-table),
   `library/projectDocuments.ts` owns durable document snapshots in the separate `gimpshop-library-tiles` tile
   database, and `library/batchExport.ts` is the pure per-file "Export all documents" planner. The multi-file open,
@@ -497,12 +501,28 @@ in both modes. A command that targets a Pro-only Scopes or Navigator panel may s
 it, but that is navigation, not authorization. Automation status reports `experienceMode` for operator
 context. Native `.gimpshop` serialization does not include the preference.
 
-The Home dashboard (`src/ui/home/HomeDashboard.tsx`) is the `!document` branch of the always-mounted
-`#canvas-workspace` section rather than a route or gate: it renders whenever zero documents are open and disappears the
-moment a document exists, which keeps the openFreshEditor and pixel-canary Playwright flows untouched. It is imported
-synchronously (no lazy chunk, per the PanelDock layout-shift precedent) and exposes semantic hooks — `id="home-dashboard"`
-and purpose-named `data-home-section` attributes — following the repo convention (no `data-testid`, and never the
-`data-automation-*` prefix owned by the AI-automation feature). The Pro **Projects** panel
+The **Project Hub** (`src/ui/hub/ProjectHub.tsx`) is the PM-first landing surface: a route-free, full-bleed layer
+(`absolute inset-0 bg-app`, `id="project-hub"`) rendered as a **sibling** of the WebGL canvas inside the
+always-mounted `#canvas-workspace` section, gated by the `hubOpen` editor-store flag rather than by document presence.
+The canvas element stays a **direct** child of the section at all times (the Playwright `mainCanvas` helper selects
+`#canvas-workspace > canvas`), so nothing in the GL branch ever unmounts when the hub covers the editor. State
+ownership is split across the two stores by concern: `useEditorStore` owns `hubOpen` (initial `true`) + `setHubOpen`
+— a zenMode-style orthogonal UI-mode flag whose invariant is `document === null ⇒ hubOpen === true` (`setHubOpen(false)`
+is a guarded no-op with no live document); `useLibraryStore` owns the ephemeral, non-persisted `hubSection`
+(`'projects' | 'recents' | 'start'`) + `hubProjectId`. The `src/lib/projectHub.ts` `openProjectHub(options?)` facade
+sets both stores from every "show the hub" caller (the MenuBar wordmark button, the `editor.window.project-hub`
+command / `Cmd+Shift+P` chord, the tab-strip Home button, and closing the last tab). The hub shell, Start, Recents,
+the Continue-editing strip, and the Projects grid (`ProjectsSection` + `ProjectCard`) sit on the **eager** entry path
+so the landing surface never flashes a Suspense fallback at boot; only `ProjectDetail` (with `SyncControls` +
+`detailModel`) defers behind its own `lazy()` boundary, and `syncEngine` stays in its lazy hosted chunk. The hub
+exposes purpose-named semantic hooks — `id="project-hub"`, `data-hub-section`, `data-hub-nav`, `data-hub-continue`,
+`data-hub-tab-card`, plus `data-hub-open` on the AppShell `.app-chrome` root — following the repo convention (no
+`data-testid`, and never the `data-automation-*` prefix owned by the AI-automation feature). This new e2e contract
+replaces the retired `#home-dashboard`/`data-home-section` and the `#projects-browser` overlay, and the
+`editor.window.projects-browser` command id is renamed to `editor.window.project-hub`. When `hubOpen`, AppShell hides
+the Toolbar, ToolOptionsBar, DocumentTabStrip, StatusBar, and PanelDock (extending the zenMode conditional), leaving
+MenuBar as the one persistent global header; the hub branch takes precedence over zenMode, which is restored intact
+when the editor is re-entered. The Pro **Projects** panel
 (`src/ui/panels/ProjectPanel.tsx`) is added to the `PanelDockPanelId` union and the `PRO_ONLY` set, so the compiler
 enumerates every Record site and the Window-menu Toggle/Focus commands generate automatically; it is workspace-gated
 only (`experienceMode === 'pro'`), adds zero hosted/paywall/entitlement code, and — like the AutomationPanel — is
