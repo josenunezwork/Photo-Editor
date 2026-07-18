@@ -176,11 +176,15 @@ estimated working-set size, so regressions are visible while you edit.
   restart checkpoints preserve 8-bit visible data but intentionally do not promise float precision or undo history.
   A separate exact raw WebGL checkpoint restores live texture precision and GPU-backed history after context loss only
   when its state signature still matches.
-- **Home & Projects** — when no document is open the canvas shows **Home**: recent-file cards with thumbnails and
-  one-click reopen, multi-file open, and folder import. Chromium browsers capture re-openable file handles for lossless
-  one-click reopen and true folder import; Safari and Firefox fall back to the multi-file picker and Pick-again recents,
-  with nothing disabled. A free **Projects browser** (Window → Projects…, a Home tile, or a Project-panel button) shows
-  every project and every document, with inline rename, an eight-swatch color tag, notes, honest device-local analytics
+- **Project Hub** — the app opens into a full-screen **Project Hub**, and the editor is a space you enter by opening a
+  document and leave again with your tabs preserved. A left rail switches three sections: **Projects** (every project
+  and document), **Recents** (recent-file cards with thumbnails and one-click reopen), and **Start** (New, Open, Import,
+  quick canvas, and the guided sample tours). Return to the hub from the menu-bar wordmark button, **Window ▸ Project
+  Hub** (**Shift+Cmd+P**), the tab-strip Home button, or by closing the last tab; a **Continue editing** strip jumps
+  back to any open tab. Chromium browsers capture re-openable file handles for lossless one-click reopen and true folder
+  import; Safari and Firefox fall back to the multi-file picker and Pick-again recents, with nothing disabled. The free
+  **Projects** section shows every project and every document, with inline rename, an eight-swatch color tag, notes,
+  honest device-local analytics
   (documents, on-device size, megapixels, layers, storage meter), and per-document Open/Remove/Export. **Pro** adds the
   in-editing **Projects** dock panel — reopen-into-tab, one-PNG-per-document batch export, and a **Project documents**
   batch source for automation. All of this is client-side by default: a dedicated `gimpshop-library` IndexedDB store on
@@ -499,6 +503,7 @@ src/
                command palette, geometry, seam carving, PatchMatch inpainting,
                and other pure-function modules
   ui/          app shell, canvas, panels, layout, themed Radix primitives
+    hub/        the Project Hub landing surface (Projects/Recents/Start)
     hosted/     sign-in, admission, capacity paywall, account and billing UX
 public/        PWA manifest, service worker, icons
 scripts/       stats, automation validation, hosted-readiness checks,
