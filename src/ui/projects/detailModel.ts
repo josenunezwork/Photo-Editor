@@ -12,7 +12,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
-import { documentFlag, documentRating } from './browserModel';
+import { documentFlag, documentRating, type DocumentCullFilter } from './browserModel';
 
 /**
  * The notes counter appears only once the user is within this many characters of
@@ -85,6 +85,82 @@ export function flagBadge(ref: LibraryDocumentRef): 'Pick' | 'Reject' | null {
     case null:
       return null;
   }
+}
+
+/**
+ * The next rating when the user clicks star number `star` (1–5) on a tile's
+ * rating control (IMP9 culling): clicking the currently-set star clears the
+ * rating (returns `null`, the "click same star clears" rule), otherwise it sets
+ * the clicked star. Pure so the toggle semantics are pinned by unit tests.
+ */
+export function nextRatingForStarClick(current: number | null, star: number): number | null {
+  return current === star ? null : star;
+}
+
+/**
+ * The next flag when the user clicks a tile's flag toggle (IMP9 culling): the
+ * cycle is none → pick → reject → none, so a single control reaches every state.
+ */
+export function cycleDocumentFlag(current: 'pick' | 'reject' | null): 'pick' | 'reject' | null {
+  switch (current) {
+    case null:
+      return 'pick';
+    case 'pick':
+      return 'reject';
+    case 'reject':
+      return null;
+  }
+}
+
+/** One cull-filter chip: its filter value, visible label, and stable react key. */
+export interface CullFilterOption {
+  value: DocumentCullFilter;
+  label: string;
+  key: string;
+}
+
+/**
+ * The ordered cull-filter chips for the documents grid (`data-doc-cull-filter`):
+ * All / Picks / Rejects then ★1–★5, matching the swatch-row idiom. Exported so
+ * the row's contents are unit-testable and reused verbatim by the component.
+ */
+export const CULL_FILTER_OPTIONS: readonly CullFilterOption[] = [
+  { value: 'all', label: 'All', key: 'all' },
+  { value: 'picks', label: 'Picks', key: 'picks' },
+  { value: 'rejects', label: 'Rejects', key: 'rejects' },
+  { value: 1, label: '★1', key: 'star-1' },
+  { value: 2, label: '★2', key: 'star-2' },
+  { value: 3, label: '★3', key: 'star-3' },
+  { value: 4, label: '★4', key: 'star-4' },
+  { value: 5, label: '★5', key: 'star-5' },
+];
+
+/**
+ * The empty-state paragraph shown when an active cull filter matches no
+ * documents (`data-doc-filter-empty`), mirroring the ProjectsSection grammar
+ * ("No projects match …"). Never shown for the `all` filter — that path uses the
+ * "no documents yet" empty state instead — but a copy is returned for totality.
+ */
+export function cullFilterEmptyMessage(cull: DocumentCullFilter): string {
+  switch (cull) {
+    case 'all':
+      return 'No documents yet.';
+    case 'picks':
+      return 'No picks yet.';
+    case 'rejects':
+      return 'No rejects yet.';
+    default:
+      return `No documents rated ★${cull.toString()} or higher.`;
+  }
+}
+
+/**
+ * The batch-export button label for the active cull filter: "Export picks" when
+ * the Picks filter is on (the design brief's named action), otherwise the
+ * generic "Export shown" over whatever the filter is currently displaying.
+ */
+export function batchExportLabel(cull: DocumentCullFilter): string {
+  return cull === 'picks' ? 'Export picks' : 'Export shown';
 }
 
 /**
