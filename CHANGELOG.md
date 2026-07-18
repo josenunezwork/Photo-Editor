@@ -83,6 +83,37 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   menu that ref-shares documents (no pixel copy) and produces a Local-only copy.
 
 ### Changed
+- **Cull is now a full-screen lightbox.** Culling a project opens an opaque, edge-to-edge review surface that
+  fully replaces the workspace (instead of a translucent overlay you could see the editor through), laid out as a
+  slim control bar (Close, project title, an "N of M" position counter, rating/flag controls, and a compact key
+  legend), a large letterboxed preview, and a horizontally scrolling filmstrip. The filmstrip is keyboard-navigable
+  with visible focus rings, and closing the lightbox returns focus to the **Cull** button you opened it from. The
+  keyboard model is unchanged.
+- **The hub header search is the single project-search surface.** The Projects grid's separate "Filter projects…"
+  box is removed; the header search (project names, notes, and document titles) covers the whole library. The header
+  search now appears only once your library has content, and the hub header's New/Open/Import quick actions are
+  hidden on **Start** (whose tiles already are those actions) so nothing is doubled up.
+- **The Projects grid toolbar is scoped to the grid.** The sort control, color-tag chips, and **New Project** button
+  render only when the grid is showing and you already have at least one project — never over a project's detail view
+  or over the empty state (whose card carries the create action). Color-tag chips now list only the colors actually in
+  use, and the header wraps gracefully on narrow windows without truncating **New Project**.
+- **Project detail leads with your documents.** The detail view reorders to header → documents grid → a single
+  compact metadata-and-analytics strip → a collapsible Notes area (collapsed on a project with no notes yet, expanded
+  when it already has notes). Snapshot documents no longer show a source badge (only **File** and **On another device**
+  are badged), and an unrated document tile reveals its star row on hover or focus so the grid stays uncluttered.
+- **Start section polish.** The New / Open File / Import folder tiles now sit in one balanced row that no longer
+  orphans **Import folder**, the sample action is honestly labelled **Open the sample document**, and an empty library
+  gets a one-line footer card with a **Create a project** button that jumps to the Projects section.
+- **Hub File menu trimmed.** While the Project Hub is open, the **File** menu shows only its four library-relevant
+  items — New…, Open…, Open Recent…, and Open Folder… — and every menu item across the app now uses the Unicode
+  ellipsis (…). Every command stays reachable through the command palette and keyboard shortcuts.
+- **Consistent product voice.** Copy was normalized across menus, dialogs, tooltips, toasts, and empty states —
+  Title Case dialog titles (for example **Close Document**), curly quotes for quoted names and echoed queries, and one
+  shared empty-state voice.
+- **Keyboard and accessibility.** While the hub is open the editor shortcuts are suspended except the always-safe
+  global keys (Cmd+K, Cmd+N, Shift+Cmd+P, and ? / F1), and the shortcuts cheat-sheet gains **Project Hub** and **Cull
+  Mode** sections. The active layer is now announced to assistive tech, color tags carry a text equivalent, and the
+  command-palette pin control and cull thumbnails gained focus rings.
 - **The Project Hub replaces the old Home dashboard and Projects overlay.** The former
   Home start choices moved into the hub's **Start** section, recents into **Recents**,
   and the standalone Projects overlay into the **Projects** section. The **Window ▸
@@ -109,6 +140,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   project you personally opt into **Cloud backup** (hosted builds only), and even then only
   that project's metadata and snapshot documents are uploaded — never your recents,
   analytics counters, undo history, recovery data, or file handles.
+
+### Fixed
+- **Canvas corner widgets no longer collide.** The notification bell now stacks just above the zoom/view bar
+  (instead of overlapping it), and the bottom-left suggestion strip no longer reserves phantom panel-width space
+  when the workspace is narrow.
+- **Truncated command names are readable again.** Contextual action-bar tooltips are rebuilt as label + rationale,
+  so hovering always reveals a command name that was cut off in the bar.
+- **Fatal engine errors offer a way out.** The fatal rendering-error box gained a **Reload** button.
+- **Honest failure states for library actions.** Fire-and-forget library mutations now surface a toast if they
+  fail, the cloud-sync badge title carries the real last error, and an ingest run's skip toast names up to two
+  skip reasons instead of a bare count.
 
 ## [0.0.0] — Initial shipped state
 
