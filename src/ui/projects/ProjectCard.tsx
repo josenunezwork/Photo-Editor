@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type DragEvent } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { FolderKanban, MoreHorizontal } from 'lucide-react';
@@ -17,10 +17,30 @@ import { ProjectCardSyncBadge } from './SyncControls';
 // `./projectColor`.
 export { PROJECT_COLOR_HEX };
 
+/** Live ingest progress for a card mid-drop (`data-ingest-progress`). */
+export interface CardIngestProgress {
+  done: number;
+  total: number;
+}
+
 interface ProjectCardProps {
   project: LibraryProject;
   /** Selects this project's detail view (`selectHubProject`). */
   onOpen: (id: string) => void;
+  /**
+   * IMP9 drag-drop ingest — the drop logic (handle/directory resolution +
+   * `bulkIngest`) is owned by `ProjectsSection`; the card stays presentational and
+   * merely wires the passed drag handlers onto its root and renders the affordance.
+   * `dropActive` shows the dashed-accent drop ring; `ingestProgress` renders the
+   * per-card progress bar (`data-ingest-progress`, same attr contract the detail
+   * pane uses). All four are optional so non-drop callers pass nothing.
+   */
+  dropActive?: boolean;
+  ingestProgress?: CardIngestProgress | null;
+  onCardDragEnter?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDragOver?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDragLeave?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }
 
 /**
@@ -31,7 +51,16 @@ interface ProjectCardProps {
  * Radix DropdownMenu with a single "Duplicate project" item (IMP9 hub-organize).
  * All other state lives in `useLibraryStore`; the parent passes `onOpen`.
  */
-export function ProjectCard({ project, onOpen }: ProjectCardProps) {
+export function ProjectCard({
+  project,
+  onOpen,
+  dropActive = false,
+  ingestProgress = null,
+  onCardDragEnter,
+  onCardDragOver,
+  onCardDragLeave,
+  onCardDrop,
+}: ProjectCardProps) {
   const duplicateProject = useLibraryStore((state) => state.duplicateProject);
   const actions = useCanvasActions();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -49,8 +78,23 @@ export function ProjectCard({ project, onOpen }: ProjectCardProps) {
     });
   };
 
+  const progressPercent = ingestProgress
+    ? ingestProgress.total > 0
+      ? Math.round((ingestProgress.done / ingestProgress.total) * 100)
+      : 0
+    : 0;
+
   return (
-    <div className="group relative" data-project-card-wrap={project.id}>
+    <div
+      className="group relative rounded"
+      data-project-card-drop={dropActive ? 'true' : undefined}
+      data-ingest-progress={ingestProgress ? `${ingestProgress.done}/${ingestProgress.total}` : undefined}
+      data-project-card-wrap={project.id}
+      onDragEnter={onCardDragEnter}
+      onDragLeave={onCardDragLeave}
+      onDragOver={onCardDragOver}
+      onDrop={onCardDrop}
+    >
       <button
         className="focus-ring flex w-full flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
         data-project-card={project.id}
@@ -120,6 +164,29 @@ export function ProjectCard({ project, onOpen }: ProjectCardProps) {
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+
+      {/* Dashed-accent drop affordance while a file drag hovers the card. */}
+      {dropActive ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent/10"
+        />
+      ) : null}
+
+      {/* Ingest progress bar while bulkIngest streams files onto this project. */}
+      {ingestProgress ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised/95 p-2">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+          <p className="numeric mt-1 text-[10px] text-secondary">
+            Adding {ingestProgress.done}/{ingestProgress.total}…
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }
