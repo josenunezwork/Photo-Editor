@@ -80,9 +80,13 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
   ));
 }
 
-// `onJumpToStart` is the Recents empty-state CTA; the hub wires it to its own
-// rail navigation, so it is not part of the hub's public prop surface.
-export interface ProjectHubProps extends StartSectionProps, Omit<RecentsSectionProps, 'onJumpToStart'> {
+// `onJumpToStart` is the Recents empty-state CTA and `onOpenProjects` is Start's
+// empty-library CTA; the hub wires both to its own rail navigation, and it feeds
+// `projectCount` from the library store, so none are part of the public prop
+// surface.
+export interface ProjectHubProps
+  extends Omit<StartSectionProps, 'onOpenProjects' | 'projectCount'>,
+    Omit<RecentsSectionProps, 'onJumpToStart'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -633,11 +637,13 @@ export function ProjectHub(props: ProjectHubProps) {
                 onImportFolder={onImportFolder}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenNewDocumentSetup={onOpenNewDocumentSetup}
+                onOpenProjects={() => navigate('projects')}
                 onOpenSampleTour={props.onOpenSampleTour}
                 onPasteImage={props.onPasteImage}
                 onToggleMoreStartOptions={props.onToggleMoreStartOptions}
                 openMeta={props.openMeta}
                 pasteMeta={props.pasteMeta}
+                projectCount={projectCount}
                 quickCanvasRequest={props.quickCanvasRequest}
                 sampleMeta={props.sampleMeta}
                 sampleTourItems={props.sampleTourItems}
