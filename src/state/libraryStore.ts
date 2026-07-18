@@ -127,12 +127,32 @@ interface LibraryState {
   createProject: (name: string) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<void>;
+  /**
+   * Duplicates a project: clones its name (+ " copy"), notes, color tag, and
+   * every document ref (fresh ref ids, but the SAME sources — snapshot refs
+   * share `tileDocumentId`, handle refs share the handle, so no pixels are
+   * copied). Sync meta is deliberately NOT cloned — duplicates are Local-only
+   * and must never double-consume the cloud project cap. Returns the new record,
+   * or `null` if the source project is missing.
+   */
+  duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
   deleteProject: (id: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Removes a document ref, cascading its snapshot deletion when snapshot-backed. */
   removeDocumentFromProject: (projectId: string, documentId: string) => Promise<void>;
+  /**
+   * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
+   * integer 1–5), bumps `updatedAt`, and persists. No-op if the project or ref
+   * is missing.
+   */
+  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<void>;
+  /**
+   * Sets (or, with `null`, clears) a document ref's cull flag (`pick`/`reject`),
+   * bumps `updatedAt`, and persists. No-op if the project or ref is missing.
+   */
+  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<void>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -194,10 +214,31 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
-/** Deletes every snapshot-backed document ref's durable tile snapshot. */
-async function cascadeSnapshotDeletions(documents: readonly LibraryDocumentRef[]): Promise<void> {
+/** Collects the snapshot `tileDocumentId`s referenced by any of the given refs. */
+function collectSnapshotTileIds(documents: readonly LibraryDocumentRef[]): Set<string> {
+  const ids = new Set<string>();
   for (const document of documents) {
     if (document.source.kind === 'snapshot') {
+      ids.add(document.source.tileDocumentId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Deletes each snapshot-backed document ref's durable tile snapshot — EXCEPT
+ * where its `tileDocumentId` is still referenced by a retained ref elsewhere.
+ * `duplicateProject` shares one tile across multiple refs (no pixel copy), so a
+ * blind delete would orphan the survivors' pixels; `retainedTileIds` is the set
+ * of tile ids that must survive, built by the caller from every project/ref that
+ * is NOT being deleted (an in-memory scan — cheap at library scale).
+ */
+async function cascadeSnapshotDeletions(
+  documents: readonly LibraryDocumentRef[],
+  retainedTileIds: ReadonlySet<string>,
+): Promise<void> {
+  for (const document of documents) {
+    if (document.source.kind === 'snapshot' && !retainedTileIds.has(document.source.tileDocumentId)) {
       await deleteProjectDocumentSnapshot(document.source.tileDocumentId);
     }
   }
@@ -245,10 +286,48 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set((state) => ({ projects: upsertProject(state.projects, next) }));
   },
 
+  duplicateProject: async (projectId) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return null;
+    }
+    const now = Date.now();
+    const duplicate: LibraryProject = {
+      id: createId('library-project'),
+      name: `${existing.name} copy`,
+      createdAt: now,
+      updatedAt: now,
+      // Fresh ref ids, SAME sources: snapshot refs share the immutable
+      // tileDocumentId and handle refs share the handle — no pixel copy.
+      documents: existing.documents.map((document) => ({
+        ...document,
+        id: createId('library-doc-ref'),
+      })),
+    };
+    if (existing.notes !== undefined) {
+      duplicate.notes = existing.notes;
+    }
+    if (existing.colorTag !== undefined) {
+      duplicate.colorTag = existing.colorTag;
+    }
+    // `sync` is deliberately NOT copied: the duplicate is Local-only so it never
+    // double-consumes the 100-project cloud cap.
+    await saveProject(duplicate);
+    set((state) => ({ projects: upsertProject(state.projects, duplicate) }));
+    return duplicate;
+  },
+
   deleteProject: async (id) => {
     const existing = get().projects.find((project) => project.id === id);
     if (existing) {
-      await cascadeSnapshotDeletions(existing.documents);
+      // Retained: every ref in every OTHER project — a duplicated project may
+      // share this one's tile ids, and those survivors must keep their pixels.
+      const retained = collectSnapshotTileIds(
+        get().projects
+          .filter((project) => project.id !== id)
+          .flatMap((project) => project.documents),
+      );
+      await cascadeSnapshotDeletions(existing.documents, retained);
     }
     await deleteProjectRecord(id);
     set((state) => ({ projects: state.projects.filter((project) => project.id !== id) }));
@@ -277,11 +356,76 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!removed) {
       return;
     }
-    await cascadeSnapshotDeletions([removed]);
+    // Retained: every ref that survives this removal — sibling refs in this
+    // project plus all refs in every other project (duplicates may share tiles).
+    const retained = collectSnapshotTileIds(
+      get().projects.flatMap((project) =>
+        project.id === projectId
+          ? project.documents.filter((document) => document.id !== documentId)
+          : project.documents,
+      ),
+    );
+    await cascadeSnapshotDeletions([removed], retained);
     const next: LibraryProject = {
       ...existing,
       updatedAt: Date.now(),
       documents: existing.documents.filter((document) => document.id !== documentId),
+    };
+    await saveProject(next);
+    set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  setDocumentRating: async (projectId, refId, rating) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    if (!existing.documents.some((document) => document.id === refId)) {
+      return;
+    }
+    const next: LibraryProject = {
+      ...existing,
+      updatedAt: Date.now(),
+      documents: existing.documents.map((document) => {
+        if (document.id !== refId) {
+          return document;
+        }
+        const updated: LibraryDocumentRef = { ...document };
+        if (rating === null) {
+          delete updated.rating;
+        } else {
+          updated.rating = rating;
+        }
+        return updated;
+      }),
+    };
+    await saveProject(next);
+    set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  setDocumentFlag: async (projectId, refId, flag) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    if (!existing.documents.some((document) => document.id === refId)) {
+      return;
+    }
+    const next: LibraryProject = {
+      ...existing,
+      updatedAt: Date.now(),
+      documents: existing.documents.map((document) => {
+        if (document.id !== refId) {
+          return document;
+        }
+        const updated: LibraryDocumentRef = { ...document };
+        if (flag === null) {
+          delete updated.flag;
+        } else {
+          updated.flag = flag;
+        }
+        return updated;
+      }),
     };
     await saveProject(next);
     set((state) => ({ projects: upsertProject(state.projects, next) }));

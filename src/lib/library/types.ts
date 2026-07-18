@@ -51,6 +51,18 @@ export interface LibraryDocumentRef {
    * device" analytics figure. Undefined for handle/placeholder sources.
    */
   storageBytes?: number;
+  /**
+   * Lightroom-style star rating, an integer 1–5. Undefined means unrated. This
+   * is editorial metadata (like `notes`/`colorTag`) and DOES sync to the cloud.
+   * Invalid values (non-integer, out of range) drop the record on load.
+   */
+  rating?: number;
+  /**
+   * Lightroom-style cull flag. Named `flag` (not `picked`) because the
+   * AutomationPanel already owns the `picked` vocabulary. Undefined means
+   * unflagged. Editorial metadata that DOES sync to the cloud.
+   */
+  flag?: 'pick' | 'reject';
 }
 
 export type LibraryDocumentSource =
