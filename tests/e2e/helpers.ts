@@ -180,7 +180,23 @@ export interface LibraryProjectSummary {
   updatedAt: number;
   notes: string;
   colorTag: string | null;
-  documents: unknown[];
+  documents: LibraryDocumentSummary[];
+}
+
+/**
+ * The serializable per-document facts the automation bridge exposes on a project
+ * summary (see `librarySummaries.ts`). Note it deliberately carries NO rating /
+ * flag / versions fields — those are asserted through the DOM (`data-project-doc-*`)
+ * and the version popover, never the bridge, so the IMP9 culling specs read
+ * editorial state exactly where a real user sees it.
+ */
+export interface LibraryDocumentSummary {
+  id: string;
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  sourceKind: 'handle' | 'snapshot' | 'placeholder';
 }
 
 export interface LibraryProjectAnalytics {
@@ -202,6 +218,7 @@ interface LibraryAutomationApi {
   ) => Promise<LibraryProjectSummary>;
   getProjectAnalytics: (projectId: string) => Promise<LibraryProjectAnalytics>;
   runEditorCommand: (request: { id: string }) => Promise<{ outcome: string }>;
+  createBlankDocument: (payload: { width: number; height: number; name?: string }) => unknown;
 }
 
 interface LibraryAutomationWindow extends Window {
@@ -246,7 +263,70 @@ export function libraryApi(page: Page) {
         if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
         return api.runEditorCommand({ id: commandId });
       }, id),
+    /**
+     * Mount a live blank document so the always-mounted `#canvas-workspace` has a
+     * real GL document beneath the hub — needed both to make a document "live"
+     * (so the cull overlay's pointer-capture seal is actually under test) and to
+     * seed the ProjectPanel "Save version" flow.
+     */
+    createBlankDocument: (width: number, height: number, name?: string) =>
+      page.evaluate((payload) => {
+        const api = (window as LibraryAutomationWindow).gimpshopAutomation;
+        if (!api) throw new Error('The GIMPshop automation bridge is not ready.');
+        return api.createBlankDocument(payload);
+      }, { height, name, width }),
   };
+}
+
+/**
+ * Build an in-page {@link DataTransfer} carrying `names.length` distinct real PNG
+ * `File`s (each a tiny solid-color square painted through a throwaway 2D canvas —
+ * pure decode-side IO, never GL compositing). Returned as a live `JSHandle` so it
+ * can be handed straight to Playwright's `dispatchEvent`. Synthetic drops carry no
+ * File System Access handle, so ingest deterministically takes the durable
+ * snapshot path (`resolveDropSources` → `files.map(...)`), exactly like a
+ * Safari/Firefox drop.
+ */
+export async function makeImagePngDataTransfer(page: Page, names: readonly string[]) {
+  return page.evaluateHandle(async (fileNames) => {
+    const dataTransfer = new DataTransfer();
+
+    for (let index = 0; index < fileNames.length; index += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 16;
+      const context = canvas.getContext('2d');
+
+      if (context) {
+        context.fillStyle = `hsl(${((index * 71) % 360).toString()}, 70%, 50%)`;
+        context.fillRect(0, 0, 16, 16);
+      }
+
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result), 'image/png');
+      });
+
+      if (blob) {
+        dataTransfer.items.add(new File([blob], fileNames[index], { type: 'image/png' }));
+      }
+    }
+
+    return dataTransfer;
+  }, names as string[]);
+}
+
+/**
+ * Dispatch a real `drop` of `names.length` PNG files onto `target` (the CPU-only
+ * bulk-ingest drop pane, `data-project-ingest-drop`). Synthetic DataTransfer is
+ * acceptable for the drop gesture itself — the IMP8 real-click rule governs
+ * BUTTONS (pointer-capture swallowing), not drag payloads, which cannot be
+ * delivered any other way from a test.
+ */
+export async function dropImagePngsOnto(page: Page, target: Locator, names: readonly string[]): Promise<void> {
+  const dataTransfer = await makeImagePngDataTransfer(page, names);
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await target.dispatchEvent('drop', { dataTransfer });
+  await dataTransfer.dispose();
 }
 
 export async function assertNoViewportOverflow(page: Page): Promise<void> {
