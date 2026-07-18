@@ -52,6 +52,35 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
   on a Pro Projects-panel row. Grid of project cards (cover thumbnail, color dot,
   document count, updated time) with a filter and **New Project**; a detail view per
   project with inline rename, an eight-swatch color tag, a **none** option, and delete.
+- **Bulk ingest onto projects, no tabs** — drop a folder or files onto a project card, or use the project
+  detail **Add files… / Add folder…** buttons and whole-pane drop target, to add every supported image to
+  a project as a document **without opening an editor tab or touching the GPU compositor**. Ingest is
+  CPU-only and sequential; on Chromium each file stores a cheap re-openable handle plus a small thumbnail
+  (so hundreds of files scale), while Safari/Firefox drops and pickers fall back to durable per-layer
+  snapshots. One aggregate **Added N · Skipped M** toast reports the batch. Folder picking is Chromium-only.
+- **Lightroom-style culling and ratings** — each project document gains a star **rating** (1–5) and a
+  **pick / reject** flag, shown as corner badges in the documents grid. A filter row (**All / Picks /
+  Rejects / ★1–5**), a sort control (**Added / Rating / Title**), and batch actions (**Export picks**,
+  **Remove rejects**) act on the filtered set. A full-viewport **Cull** overlay drives it keyboard-first:
+  arrows/**Space** navigate, **1**–**5** rate then auto-advance, **0** clears the rating, **P**/**X** flag
+  pick/reject then auto-advance, **U** clears the flag, **Esc** closes. Ratings and flags are editorial
+  metadata that sync with Cloud backup.
+- **Per-document version history** — **Save version** in the Pro **Projects** panel archives the active
+  document's current head as a full on-device copy (up to five per document; the oldest is evicted). The
+  documents grid shows **Versions (N)** with **Open a copy** (a non-destructive new tab) and **Restore**
+  (the current head becomes a saved version). Version pixels are **stored on this device only** and are
+  never uploaded, even for a Cloud-backed project.
+- **Hub-wide search** — a search box in the Project Hub header searches every project name, note, and
+  document title across your whole library, with grouped, highlighted results ranked name → document
+  title → notes. Enter or click jumps to the project; a document hit briefly highlights its tile.
+- **Portable single-file projects** — **Export project…** writes a portable **`.gimpshoproj`** archive
+  containing the project's metadata (including ratings and flags), a full-fidelity `.gimpshop` archive per
+  snapshot document, and the original bytes of file-backed documents. Opening or dropping a `.gimpshoproj`
+  file imports it as a fresh **Local** project (names de-collided) and jumps the hub to it — never opening
+  a tab. Placeholder ("on another device") documents and version history are excluded by design.
+- **Hub organization** — the Projects grid gains a sort control (**Updated / Name / Created / Size**),
+  color-tag filter chips (ANDed with the name filter), and a **Duplicate project** action on each card's
+  menu that ref-shares documents (no pixel copy) and produces a Local-only copy.
 
 ### Changed
 - **The Project Hub replaces the old Home dashboard and Projects overlay.** The former

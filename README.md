@@ -5,7 +5,7 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-2113_passing-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-2798_passing-22c55e)](#testing--quality)
 [![Coverage](https://img.shields.io/badge/coverage-91.6%25_statements-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
@@ -39,7 +39,7 @@ color operations, spatial filters, selections, and color management all follow d
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
-<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 170-file Vitest suite.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 212-file Vitest suite.</sub>
 
 The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
 workspace with every precision and automation surface visible. This is progressive disclosure, not
@@ -58,6 +58,34 @@ On a newly created blank canvas, that guidance becomes a **Fresh Canvas Launchpa
 Place as Layer, and Brush replace photo corrections that cannot produce a visible result yet. Tools,
 workspace changes, zoom, guides, selections, and layer organization keep the launchpad available; the
 first authored content advances to ordinary context-aware suggestions, and undo brings the launchpad back.
+
+## Why GIMPshop for project work
+
+Most editors treat "a project" as one open document. GIMPshop Web treats a project as a **shoot** — a
+durable, named collection you organize, cull, and version without leaving the app, and every part of that
+workflow is shipped and on-device, not a roadmap promise:
+
+- **Ingest without opening tabs.** Drag a whole folder onto a project card (or use **Add files… / Add
+  folder…**) and every supported image lands as a project document — no tab opens, no GPU compositor
+  spins up. On Chromium a cheap re-openable file handle plus a 192px thumbnail is stored per file, so a
+  drop scales to hundreds of photos.
+- **Cull it keyboard-first.** A full-viewport **Cull** overlay drives ratings (`1`–`5`), pick/reject
+  flags (`P`/`X`), and navigation (arrows / `Space`) with Lightroom-style auto-advance, plus a grid
+  filter row (All / Picks / Rejects / ★1–5), a sort control, **Export picks**, and **Remove rejects**.
+- **Keep per-document version history.** **Save version** archives the current head as a full on-device
+  copy (up to 5 per document, oldest evicted); restore or **open a copy** later, non-destructively.
+- **Find anything.** One hub search box scans every project name, note, and document title across your
+  whole library and jumps straight to the hit.
+- **Move a whole project as one file.** **Export project…** writes a portable `.gimpshoproj` archive
+  (metadata, ratings/flags, and full-fidelity document bytes) that re-imports into the Library on any
+  device — no account and no cloud required.
+
+That is the moat, stated honestly. **Photoshop** delivers this only by pairing you with **Adobe Bridge**
+or **Lightroom** — separate products, separate windows, a subscription. **GIMP** has no project
+management at all. GIMPshop Web ships ingest, culling, versioning, search, and single-file portable
+projects in the same 100%-client-side editor, free in both Essentials and Pro. (Cloud backup of a
+project is the one optional, hosted-only, per-project opt-in; ratings and flags travel with it, while
+version history stays local by design.)
 
 ## Product tour
 
@@ -407,7 +435,7 @@ npm install
 npm run dev        # start the Vite dev server
 npm run build      # tsc -b + the default offline production build
 npm test           # run the Vitest suite once
-npm run test:e2e   # run 15 Playwright checks across desktop, narrow, and hosted profiles
+npm run test:e2e   # run 23 Playwright checks across desktop, narrow, and hosted profiles
 ```
 
 To publish, `npm run build` and serve `dist/` as static files — see
@@ -426,7 +454,7 @@ caveats around `public/_headers`.
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:e2e` | Run 15 Chromium checks across desktop, narrow, and hosted profiles |
+| `npm run test:e2e` | Run 23 Chromium checks across desktop, narrow, and hosted profiles |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 
@@ -447,7 +475,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **2,113 tests across 170 Vitest files** cover the pure-function core and integration contracts: color management
+- **2,798 tests across 212 Vitest files** cover the pure-function core and integration contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
   raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
@@ -462,10 +490,11 @@ Layer-style presets            11
   quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
   **Bowyer–Watson Delaunay** triangulation. Current coverage is **91.53% statements / 86.64% branches /
   95.05% functions** on that core.
-- **15 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
+- **23 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
   responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
-  exact WebGL context restoration, lazy PSD layered import/export, hosted sign-in, the 11th-user upgrade boundary,
-  and lease-expiry recovery. Failure artifacts retain the browser report and test results for diagnosis.
+  exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and project detail, hosted sign-in,
+  the 11th-user upgrade boundary, lease-expiry recovery, and the Cloud-backup privacy contract (no pixels, handles, or
+  local analytics on the wire). Failure artifacts retain the browser report and test results for diagnosis.
 - **61 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
   CORS, request parsing, Stripe signatures, and subscription normalization; the 98-assertion pgTAP suite plus a
   real 20-client race prove the database contract and ten-seat limit against local Supabase.
