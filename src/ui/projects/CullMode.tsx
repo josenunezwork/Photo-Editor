@@ -388,7 +388,11 @@ export function CullMode() {
     }
     const focusables = Array.from(
       root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-    ).filter((element) => element !== root);
+      // Exclude the roving-tabindex filmstrip options that aren't current: they
+      // are `button`s (so the selector matches them) but carry tabIndex -1, so
+      // the browser skips them on Tab. Counting them here would put the trap's
+      // `last` on a non-tabbable button and let focus escape the overlay.
+    ).filter((element) => element !== root && element.tabIndex !== -1);
     if (focusables.length === 0) {
       return;
     }
@@ -459,7 +463,14 @@ export function CullMode() {
           </span>
         </div>
 
-        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this document" data-cull-rating="true">
+        {/* Compact key legend (mirrors PanelDock's "Arrow keys switch panels"
+            idiom): keyboard-first hint, hidden below sm so it never crowds the
+            controls on narrow widths. */}
+        <span className="ml-auto hidden shrink-0 whitespace-nowrap text-[10px] text-muted sm:inline">
+          ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
+        </span>
+
+        <div className="flex items-center gap-1" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -591,7 +602,11 @@ export function CullMode() {
         className="shrink-0 overflow-x-auto border-t border-border bg-panel px-3 py-2.5"
         data-cull-film="true"
         ref={filmRef}
-        role="group"
+        // Roving-tabindex listbox: the filmstrip is a single Tab stop — only the
+        // current thumbnail is tabbable, and the global cull keys (which move
+        // `index`) move the tabbable stop with it. Arrow keys are owned by the
+        // window-capture keydown, not the browser's default option roving.
+        role="listbox"
       >
         <div className="flex items-stretch gap-2">
           {documents.map((ref, itemIndex) => {
@@ -600,16 +615,20 @@ export function CullMode() {
             const itemFlag = documentFlag(ref);
             return (
               <button
-                aria-current={isCurrent ? 'true' : undefined}
                 aria-label={`Cull ${ref.title}`}
+                aria-selected={isCurrent}
                 className={
-                  'group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro ' +
+                  'focus-ring group relative h-[108px] w-[144px] shrink-0 overflow-hidden rounded border transition-colors duration-150 ease-pro ' +
                   (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
                 }
                 data-cull-film-current={isCurrent ? 'true' : undefined}
                 data-cull-film-item={ref.id}
                 key={ref.id}
                 onClick={() => setIndex(itemIndex)}
+                role="option"
+                // Roving tabindex: only the current option is tabbable, so the
+                // filmstrip is one Tab stop and cull's arrow keys move it.
+                tabIndex={isCurrent ? 0 : -1}
                 type="button"
               >
                 {ref.thumbnail ? (
