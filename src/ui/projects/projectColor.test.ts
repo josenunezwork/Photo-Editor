@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProjectColorTag } from '@/lib/library/types';
+import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
-import { PROJECT_COLOR_HEX } from './projectColor';
+import { PROJECT_COLOR_HEX, usedProjectColorTags } from './projectColor';
 
 /** Every member of the {@link ProjectColorTag} union, in swatch-row order. */
 const ALL_TAGS: ProjectColorTag[] = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'gray'];
+
+/** Minimal `LibraryProject` factory — only the fields these helpers read. */
+function project(id: string, colorTag?: ProjectColorTag): LibraryProject {
+  return { id, name: id, createdAt: 0, updatedAt: 0, documents: [], colorTag };
+}
 
 describe('PROJECT_COLOR_HEX', () => {
   it('maps every ProjectColorTag to a distinct #rrggbb hex', () => {
@@ -21,5 +26,29 @@ describe('PROJECT_COLOR_HEX', () => {
 
   it('preserves the canonical swatch-row ordering', () => {
     expect(Object.keys(PROJECT_COLOR_HEX)).toEqual(ALL_TAGS);
+  });
+});
+
+describe('usedProjectColorTags', () => {
+  it('returns no tags for an empty grid or a grid with no tagged projects', () => {
+    expect(usedProjectColorTags([])).toEqual([]);
+    expect(usedProjectColorTags([project('a'), project('b')])).toEqual([]);
+  });
+
+  it('returns only the tags actually in use, deduplicated', () => {
+    const projects = [project('a', 'blue'), project('b', 'red'), project('c', 'blue')];
+    expect(usedProjectColorTags(projects)).toEqual(['red', 'blue']);
+  });
+
+  it('returns used tags in canonical swatch-row order, not project order', () => {
+    const projects = [project('a', 'gray'), project('b', 'red'), project('c', 'green')];
+    expect(usedProjectColorTags(projects)).toEqual(['red', 'green', 'gray']);
+  });
+
+  it('does not mutate the input array', () => {
+    const projects = [project('a', 'blue')];
+    const snapshot = [...projects];
+    usedProjectColorTags(projects);
+    expect(projects).toEqual(snapshot);
   });
 });
