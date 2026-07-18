@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { Download, ExternalLink, FolderKanban, FolderPlus, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
+import { Download, ExternalLink, FolderKanban, FolderPlus, History, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
 import { openProjectHub } from '@/lib/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -21,6 +21,10 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { createId } from '@/model/Layer';
+import {
+  getProjectDocumentLink,
+  rememberProjectDocumentLink,
+} from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 /** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
@@ -51,6 +55,7 @@ export function ProjectPanel() {
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const pushDocumentVersion = useLibraryStore((state) => state.pushDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
@@ -78,6 +83,12 @@ export function ProjectPanel() {
   const canCreate = trimmedCreateName.length > 0;
   const canRename = trimmedRenameName.length > 0 && trimmedRenameName !== renameTarget?.name;
   const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  // Linkage from the active document back to the project snapshot ref it was
+  // opened from (recorded at open time in `handleOpenDocument`). Drives the
+  // per-project "Save version" button, which is rendered only on the owning
+  // project's row. Reading the module-scoped Map here is safe: every code path
+  // that mutates it (open) also toggles `working`, forcing a re-render.
+  const activeLink = activeDocument ? getProjectDocumentLink(activeDocument.id) : undefined;
 
   const openCreate = () => {
     setCreateName('');
@@ -181,9 +192,61 @@ export function ProjectPanel() {
       };
 
       await addDocumentToProject(project.id, ref);
+      // Link the live document to the just-captured snapshot ref so "Save
+      // version" lights up on this row immediately (mirrors addCurrentDocument).
+      rememberProjectDocumentLink(activeDocument.id, { projectId: project.id, refId: ref.id });
       actions.showToast(`Added “${title}” to ${project.name}.`, 'success');
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Save the active document as a new version of the snapshot ref it was opened
+  // from. Runs the exact two-snapshot capture flow as `handleAddCurrent`, then —
+  // instead of appending a sibling ref — archives the outgoing head into the
+  // ref's `versions[]` via `pushDocumentVersion` (which also refreshes
+  // `storageBytes` and prunes at the cap). A budget failure throws out of
+  // `saveProjectDocumentSnapshotDetailed` before the mutator runs, so the ref is
+  // left untouched and the error surfaces honestly.
+  const handleSaveVersion = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
+    if (!actions || !activeDocument || working || ref.source.kind !== 'snapshot') {
+      return;
+    }
+
+    setWorking(true);
+
+    try {
+      const thumb = await actions.snapshotComposite({ maxEdge: 192 });
+      const full = await actions.snapshotComposite({
+        maxEdge: Math.max(activeDocument.width, activeDocument.height),
+      });
+
+      if (!full) {
+        actions.showToast('Could not capture the current document.', 'error');
+        return;
+      }
+
+      const composite = await decodeCompositePixels(full.blob);
+      const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
+        document: activeDocument,
+        composite,
+        readLayerPixels: () => null,
+      });
+
+      await pushDocumentVersion(project.id, ref.id, { tileDocumentId, estimatedBytes });
+
+      // Report how many versions survived pruning at the cap of 5.
+      const kept =
+        useLibraryStore
+          .getState()
+          .projects.find((candidate) => candidate.id === project.id)
+          ?.documents.find((candidate) => candidate.id === ref.id)?.versions?.length ?? 0;
+      const suffix = kept === 1 ? '1 kept' : kept.toString() + ' kept';
+      actions.showToast('Version saved · ' + suffix, 'success');
+    } catch (error) {
+      actions.showToast(error instanceof Error ? error.message : 'Could not save the version.', 'error');
     } finally {
       setWorking(false);
     }
@@ -215,6 +278,15 @@ export function ProjectPanel() {
       }
 
       await actions.openFileByMode(file, 'open');
+      // Record the in-memory linkage so "Save version" can archive THIS ref's
+      // head instead of minting a sibling. Only snapshot refs can hold versions,
+      // so handle/placeholder opens deliberately record nothing (button hidden).
+      if (ref.source.kind === 'snapshot') {
+        const openedId = useEditorStore.getState().document?.id;
+        if (openedId) {
+          rememberProjectDocumentLink(openedId, { projectId: project.id, refId: ref.id });
+        }
+      }
       // Best-effort open-tracking analytics (never blocks or fails the open).
       void touchProjectOpened(project.id, ref.id);
     } catch (error) {
@@ -274,7 +346,17 @@ export function ProjectPanel() {
         </div>
       ) : (
         <ul className="space-y-2" data-project-list="true">
-          {projects.map((project) => (
+          {projects.map((project) => {
+            // The snapshot ref (in THIS project) the active document was opened
+            // from, if any — gates the per-project "Save version" button.
+            const linkedRef =
+              activeLink && activeLink.projectId === project.id
+                ? project.documents.find(
+                    (candidate) => candidate.id === activeLink.refId && candidate.source.kind === 'snapshot',
+                  )
+                : undefined;
+
+            return (
             <li
               className="rounded border border-border bg-panel-raised"
               data-project-row={project.id}
@@ -336,6 +418,20 @@ export function ProjectPanel() {
                     <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
                 </Tooltip>
+                {linkedRef ? (
+                  <Tooltip content="Save the current document as a new version" side="left">
+                    <button
+                      aria-label={'Save a new version of ' + linkedRef.title}
+                      className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      data-project-save-version={project.id}
+                      disabled={working}
+                      onClick={() => void handleSaveVersion(project, linkedRef)}
+                      type="button"
+                    >
+                      <History aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </Tooltip>
+                ) : null}
                 <Tooltip content="Export all documents (PNG)" side="left">
                   <button
                     aria-label={'Export all documents in ' + project.name}
@@ -454,7 +550,8 @@ export function ProjectPanel() {
                 </ul>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 
