@@ -115,6 +115,40 @@ export async function ingestFilesToProject(
 }
 
 /**
+ * Renders an {@link IngestSummary} into the single aggregate toast string every
+ * ingest entry point shows — `Added N · Skipped M (reason1; reason2, …)`. It names
+ * up to the first two DISTINCT skip reasons (in first-seen order) so the user gets
+ * an actual diagnosis, not a bare count; a `, …` tail marks any further distinct
+ * reasons. With nothing skipped it collapses to `Added N` (no empty parenthetical).
+ * Pure — the DECISION was to make the enriched toast the diagnosis instead of a
+ * new dialog/popover (bundle).
+ */
+export function ingestSummaryToast(summary: IngestSummary): string {
+  const added = 'Added ' + summary.added.toString();
+
+  if (summary.skipped.length === 0) {
+    return added;
+  }
+
+  const base = added + ' · Skipped ' + summary.skipped.length.toString();
+
+  const distinctReasons: string[] = [];
+  for (const { reason } of summary.skipped) {
+    if (!distinctReasons.includes(reason)) {
+      distinctReasons.push(reason);
+    }
+  }
+
+  if (distinctReasons.length === 0) {
+    return base;
+  }
+
+  const named = distinctReasons.slice(0, 2).join('; ');
+  const tail = distinctReasons.length > 2 ? ', …' : '';
+  return base + ' (' + named + tail + ')';
+}
+
+/**
  * Ingests a single file, dispatching on extension and branching on whether a
  * re-grantable handle is available. Returns the outcome; throws only on
  * unexpected decode/persist failures (the batch loop turns those into skips).
