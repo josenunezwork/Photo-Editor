@@ -211,6 +211,36 @@ describe('remoteProjectRowFromColumns', () => {
     const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc({ thumbnail: null })] }));
     expect(row.documents[0].thumbnail).toBeNull();
   });
+
+  it('carries valid cull rating and flag inbound', () => {
+    const row = remoteProjectRowFromColumns(rawRow({
+      documents: [rawDoc({ rating: 4, flag: 'pick' })],
+    }));
+    expect(row.documents[0].rating).toBe(4);
+    expect(row.documents[0].flag).toBe('pick');
+  });
+
+  it('omits cull fields when absent', () => {
+    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc()] }));
+    expect(row.documents[0]).not.toHaveProperty('rating');
+    expect(row.documents[0]).not.toHaveProperty('flag');
+  });
+
+  it.each([
+    ['rating below range', { rating: 0 }],
+    ['rating above range', { rating: 6 }],
+    ['non-integer rating', { rating: 2.5 }],
+    ['non-number rating', { rating: '5' }],
+    ['unknown flag', { flag: 'maybe' }],
+    ['non-string flag', { flag: 1 }],
+  ])('drops an invalid cull value (%s) but still accepts the document', (_label, patch) => {
+    const row = remoteProjectRowFromColumns(rawRow({ documents: [rawDoc(patch)] }));
+    // The document survives; only the bad editorial field is dropped.
+    expect(row.documents).toHaveLength(1);
+    expect(row.documents[0].id).toBe('doc-1');
+    if ('rating' in patch) expect(row.documents[0]).not.toHaveProperty('rating');
+    if ('flag' in patch) expect(row.documents[0]).not.toHaveProperty('flag');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -321,6 +351,85 @@ describe('remoteRowFromProject', () => {
     expect(Object.keys(row.documents[0])).toEqual([
       'id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'kind', 'archived', 'thumbnail',
     ]);
+  });
+
+  it('carries valid cull rating and flag outbound', () => {
+    const project = sampleProject({
+      documents: [{
+        id: 'doc-snap',
+        title: 'edit.gimpshop',
+        width: 800,
+        height: 600,
+        layerCount: 3,
+        thumbnail: null,
+        addedAt: 1_700_000_050_000,
+        source: { kind: 'snapshot' },
+        rating: 5,
+        flag: 'reject',
+      }],
+    });
+    const row = remoteRowFromProject(project);
+    expect(row.documents[0].rating).toBe(5);
+    expect(row.documents[0].flag).toBe('reject');
+    expect(Object.keys(row.documents[0])).toEqual([
+      'id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'kind', 'archived', 'thumbnail', 'rating', 'flag',
+    ]);
+  });
+
+  it('never emits versions, per-doc analytics, or storage bytes (privacy contract)', () => {
+    // rating/flag ARE editorial metadata and ride along; versions[] and the
+    // analytics/storage fields are local-only and must never reach the row.
+    const contaminated = sampleProject({
+      documents: [{
+        id: 'doc-snap',
+        title: 'edit.gimpshop',
+        width: 800,
+        height: 600,
+        layerCount: 3,
+        thumbnail: null,
+        addedAt: 1_700_000_050_000,
+        source: { kind: 'snapshot' },
+        rating: 3,
+        flag: 'pick',
+        versions: [{ id: 'v1', tileDocumentId: 'tile-v1', savedAt: 9, estimatedBytes: 10, revisionAtSave: 2 }],
+        revisionAtAdd: 7,
+        storageBytes: 4096,
+        lastOpenedAt: 1_700_000_999_000,
+        openCount: 12,
+      }],
+    } as unknown as SyncableProject);
+    const row = remoteRowFromProject(contaminated);
+    const serialized = JSON.stringify(row);
+    for (const leak of [
+      'versions', 'tileDocumentId', 'revisionAtSave', 'revisionAtAdd',
+      'storageBytes', 'lastOpenedAt', 'openCount',
+    ]) {
+      expect(serialized).not.toContain(leak);
+    }
+    expect(row.documents[0]).toMatchObject({ rating: 3, flag: 'pick' });
+    expect(Object.keys(row.documents[0])).toEqual([
+      'id', 'title', 'width', 'height', 'layerCount', 'addedAt', 'kind', 'archived', 'thumbnail', 'rating', 'flag',
+    ]);
+  });
+
+  it('drops an out-of-range or unknown cull value outbound', () => {
+    const project = sampleProject({
+      documents: [{
+        id: 'doc-snap',
+        title: 'edit.gimpshop',
+        width: 800,
+        height: 600,
+        layerCount: 3,
+        thumbnail: null,
+        addedAt: 1_700_000_050_000,
+        source: { kind: 'snapshot' },
+        rating: 9,
+        flag: 'maybe',
+      }],
+    } as unknown as SyncableProject);
+    const row = remoteRowFromProject(project);
+    expect(row.documents[0]).not.toHaveProperty('rating');
+    expect(row.documents[0]).not.toHaveProperty('flag');
   });
 
   it('keeps a placeholder ref at its remembered remote kind', () => {
