@@ -84,6 +84,10 @@ import {
   supportsFileSystemAccess,
 } from '@/lib/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
+// `saveProjectDocumentSnapshotDetailed` is statically imported (it already lives in
+// the entry chunk via `libraryStore`, so this costs no bytes) to avoid the mixed
+// static/dynamic-import warning; the heavy archive/ingest codecs stay dynamic below.
+import { saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
 import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
@@ -103,6 +107,7 @@ import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectHub } from '@/lib/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
 import { Dialog, IconButton, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
@@ -448,7 +453,8 @@ function firstImageFile(fileList: FileList | File[]): File | null {
 /** True for any file this editor can open into a document tab (image or project). */
 function isOpenableFile(file: File): boolean {
   return (
-    isGimpshopProjectFile(file)
+    isProjectArchiveFileCandidate(file)
+    || isGimpshopProjectFile(file)
     || isOpenRasterFile(file)
     || isPhotoshopFileCandidate(file)
     || isSupportedImageFile(file)
@@ -459,7 +465,10 @@ function isOpenableFile(file: File): boolean {
 function isOpenableFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
-    lower.endsWith('.gimpshop')
+    // `.gimpshoproj` routes to a Library import, not a tab — but it is still an
+    // "openable" name so folder scans and drops hand it to `openFileByMode`.
+    lower.endsWith(PROJECT_ARCHIVE_EXTENSION)
+    || lower.endsWith('.gimpshop')
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
@@ -467,6 +476,25 @@ function isOpenableFileName(name: string): boolean {
     || lower.endsWith('.jpg')
     || lower.endsWith('.jpeg')
     || lower.endsWith('.webp')
+  );
+}
+
+/**
+ * `.gimpshoproj` portable-project extension + MIME. Mirrored locally (the
+ * canonical `isProjectArchiveFile` lives in `project/projectArchive.ts`) so the
+ * dispatch decision costs no static import of the heavy archive codec —
+ * projectArchive is a dynamic-import-only chunk (design brief: entry ≤420 kB gzip).
+ * ORDERING TRAP: `'x.gimpshoproj'.endsWith('.gimpshop')` is FALSE, so this never
+ * collides with `isGimpshopProjectFile`; the archive branch is nonetheless
+ * dispatched FIRST (see `openFileByMode`) so no lax sniff could ever shadow it.
+ */
+const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
+const PROJECT_ARCHIVE_MIME_TYPE = 'application/x-gimpshop-project';
+
+function isProjectArchiveFileCandidate(file: Pick<File, 'name' | 'type'>): boolean {
+  return (
+    file.name.toLowerCase().endsWith(PROJECT_ARCHIVE_EXTENSION)
+    || file.type === PROJECT_ARCHIVE_MIME_TYPE
   );
 }
 
@@ -5360,9 +5388,77 @@ export function CanvasView() {
     showToast('Merged layer down', 'success');
   }, [commitCompletedDocumentResourceCommand, showToast]);
 
+  // Route a `.gimpshoproj` portable project into the Library as a fresh Local
+  // project — NEVER a document tab and NEVER the compositor. Parsing +
+  // materialization live in the dynamic `projectArchive` chunk (design brief: the
+  // archive codec is dynamic-import-only). The archive-bomb + manifest guards in
+  // `parseProjectArchive` throw on junk/oversized files, and `importProjectArchive`
+  // registers no project until its metadata persists, so a failure surfaces as a
+  // single error toast with no half-imported project. A clean import jumps the hub
+  // to the imported project's detail view.
+  const importProjectArchiveFile = useCallback(async (file: File): Promise<void> => {
+    try {
+      const [{ parseProjectArchive, importProjectArchive }, { ingestFilesToProject }, { syncArchiveToSnapshot }] =
+        await Promise.all([
+          import('@/lib/project/projectArchive'),
+          import('@/lib/library/bulkIngest'),
+          import('@/lib/library/syncArchive'),
+        ]);
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const parsed = parseProjectArchive(bytes);
+
+      const result = await importProjectArchive(parsed, {
+        existingProjectNames: useLibraryStore.getState().projects.map((project) => project.name),
+        createProject: async (input) => {
+          const project = await useLibraryStore.getState().createProject(input.name);
+          if (input.notes !== undefined) {
+            await useLibraryStore.getState().setProjectNotes(project.id, input.notes);
+          }
+          if (input.colorTag !== undefined) {
+            await useLibraryStore.getState().setProjectColor(project.id, input.colorTag);
+          }
+          return project;
+        },
+        addDocumentToProject: (projectId, ref) => useLibraryStore.getState().addDocumentToProject(projectId, ref),
+        archiveToSnapshot: (archiveBytes) => syncArchiveToSnapshot(archiveBytes),
+        saveSnapshot: (snapshotInput) => saveProjectDocumentSnapshotDetailed(snapshotInput),
+        ingestFiles: (sources, projectId) =>
+          ingestFilesToProject(sources, projectId, {
+            addDocumentToProject: (targetId, ref) => useLibraryStore.getState().addDocumentToProject(targetId, ref),
+          }),
+      });
+
+      openProjectHub({ section: 'projects', projectId: result.projectId });
+
+      const importedName =
+        useLibraryStore.getState().projects.find((project) => project.id === result.projectId)?.name
+        ?? parsed.manifest.project.name;
+      const skippedCount = result.skipped.length;
+      const documentsLabel = `${result.added.toString()} document${result.added === 1 ? '' : 's'}`;
+      showToast(
+        skippedCount > 0
+          ? `Imported project '${importedName}' — ${documentsLabel} · ${skippedCount.toString()} skipped`
+          : `Imported project '${importedName}' — ${documentsLabel}`,
+        skippedCount > 0 ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(errorMessage(error, `Could not import ${file.name}.`), 'error');
+    }
+  }, [showToast]);
+
   const openFileByMode = useCallback(
     async (file: File, mode: FilePickerMode) => {
       try {
+        // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
+        // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
+        // it to a Library import instead of a tab. `mode` is irrelevant here: a
+        // project archive is never placeable or openable-as-tab.
+        if (isProjectArchiveFileCandidate(file)) {
+          await importProjectArchiveFile(file);
+          return;
+        }
+
         if (isGimpshopProjectFile(file)) {
           if (mode === 'place') {
             showToast('Project files cannot be placed as layers.', 'error');
@@ -5400,7 +5496,7 @@ export function CanvasView() {
         showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
       }
     },
-    [openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
+    [importProjectArchiveFile, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
@@ -5547,6 +5643,7 @@ export function CanvasView() {
       await openFileByMode(
         file,
         useEditorStore.getState().document
+          && !isProjectArchiveFileCandidate(file)
           && !isGimpshopProjectFile(file)
           && !isOpenRasterFile(file)
           && !isPhotoshopFileCandidate(file)
@@ -8493,7 +8590,7 @@ export function CanvasView() {
         </div>
       ) : null}
       <input
-        accept=".gimpshop,.ora,.psd,.psb,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/*"
+        accept=".gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,image/*"
         className="hidden"
         multiple
         onChange={(event) => {
