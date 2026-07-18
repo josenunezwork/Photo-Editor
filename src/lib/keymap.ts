@@ -6,6 +6,7 @@ import type { ToolId } from '@/model/EditorValueTypes';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
+import { openProjectHub } from '@/lib/projectHub';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -65,6 +66,10 @@ export const SHORTCUTS = {
   swapColors: 'X',
   defaultColors: 'D',
   zenMode: 'F',
+  // Cmd+Shift+H (the natural "Hub" mnemonic) is already claimed by
+  // `copyEditorHandoffPack`, so the Project Hub leave-editor chord uses
+  // Cmd+Shift+P ("Project") instead.
+  projectHub: displayShortcut('Cmd+Shift+P'),
 } as const;
 
 export const TOOL_SHORTCUTS: Record<ToolId, string> = {
@@ -171,6 +176,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Command palette', shortcut: SHORTCUTS.commandPalette },
       { action: 'Keyboard shortcuts', shortcut: SHORTCUTS.keyboardShortcuts },
+      { action: 'Project Hub', shortcut: SHORTCUTS.projectHub },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
     ],
   },
@@ -499,6 +505,14 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
 
         if (key === 'h' && event.shiftKey) {
           dialogs.copyEditorHandoffPack();
+          event.preventDefault();
+          return;
+        }
+
+        // Cmd+Shift+P leaves the editor for the Project Hub, routing through the
+        // same `openProjectHub` facade as the Window▸Project Hub menu command.
+        if (key === 'p' && event.shiftKey) {
+          openProjectHub();
           event.preventDefault();
           return;
         }
