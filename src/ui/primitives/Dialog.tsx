@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 
 import { dialogCloseMeta } from '@/lib/dialogMeta';
 
-import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_SURFACE_CLASS, DIALOG_TITLE_CLASS } from './dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_HEADER_CLASS, DIALOG_TITLE_CLASS, dialogSurfaceClass } from './dialogLayout';
 import { IconButton } from './IconButton';
 import { Tooltip } from './Tooltip';
 
@@ -19,6 +19,10 @@ interface DialogProps {
   open: boolean;
   role?: 'alertdialog' | 'dialog';
   showCloseButton?: boolean;
+  /** Extra utilities appended to the surface (rarely needed). */
+  surfaceClassName?: string;
+  /** Override the default 420px surface width, e.g. for wide dialogs. */
+  surfaceWidthClass?: string;
   title: string;
 }
 
@@ -32,6 +36,8 @@ export function Dialog({
   open,
   role = 'dialog',
   showCloseButton = true,
+  surfaceClassName,
+  surfaceWidthClass,
   title,
 }: DialogProps) {
   const closeMeta = dialogCloseMeta(title);
@@ -42,7 +48,10 @@ export function Dialog({
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           {...(description ? {} : { 'aria-describedby': undefined })}
-          className={DIALOG_SURFACE_CLASS + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
+          className={
+            dialogSurfaceClass({ className: surfaceClassName, widthClass: surfaceWidthClass }) +
+            ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
+          }
           onInteractOutside={(event) => {
             if (!dismissable) {
               event.preventDefault();

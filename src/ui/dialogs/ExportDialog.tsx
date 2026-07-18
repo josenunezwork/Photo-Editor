@@ -571,10 +571,13 @@ export function ExportDialog({
       open={open}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        {/* Hand-copied dialog chrome kept in sync with primitives/dialogLayout canon.
+            This bespoke form-based dialog can't drop into the shared <Dialog>, but a
+            future refactor could reuse it via dialogSurfaceClass({ widthClass: 'w-[min(860px,…)]' }). */}
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
         <DialogPrimitive.Content
           aria-describedby="export-workspace-description"
-          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/55 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+          className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(860px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50 data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
           data-export-workspace="true"
         >
           <div className={DIALOG_HEADER_CLASS}>
