@@ -74,14 +74,22 @@ Use the File menu to:
 
 Browser security means recent files can be remembered by name, but real file handles may need to be picked again.
 
-These starting choices live in the Project Hub's **Start** section (see **The Project Hub** below). In Essentials it
-presents New Canvas and Open File as the two primary choices, with compact Paste
-and guided-sample actions beneath them. **New Canvas** opens the full size, DPI, and fill setup; **Quick canvas** creates
-the ready-to-edit 1600 × 1000 transparent default. Choose **More starting options** to reveal canvas presets and the complete
-Sample tour strip. Pro shows the full start surface immediately. Each tour card opens the layered sample and focuses
-the relevant panel: Editable type and Handoff open Inspector, while Live stack opens Layers. The same guided paths
-are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack, File > Try Sample: Handoff, and
-from the command palette with intent phrases such as `editable type demo`, `live stack mask`, or `handoff css sample`.
+These starting choices live in the Project Hub's **Start** section (see **The Project Hub** below). The three
+primary tiles — **New Canvas / Open File / Import folder** — sit in a single balanced row (they stack to one
+column on the narrowest widths and spread to three across from small screens up, so **Import folder** is never
+left orphaned on its own line). Beneath them are compact Paste and guided-sample actions; the Essentials quick row's
+sample action is labelled **Open the sample document** (its visible label, accessible name, and behavior all agree,
+and the label wraps to two lines rather than truncating). **New Canvas** opens the full size, DPI, and fill setup;
+**Quick canvas** creates the ready-to-edit 1600 × 1000 transparent default. Choose **More starting options** to reveal
+canvas presets and the complete Sample tour strip. Pro shows the full start surface immediately. Each tour card opens
+the layered sample and focuses the relevant panel: Editable type and Handoff open Inspector, while Live stack opens
+Layers. The same guided paths are available from File > Try Sample: Editable Type, File > Try Sample: Live Stack,
+File > Try Sample: Handoff, and from the command palette with intent phrases such as `editable type demo`,
+`live stack mask`, or `handoff css sample`.
+
+When you have **no projects yet**, Start also shows a one-line footer card — *"Projects keep your work organized on
+this device"* — with a **Create a project** button that takes you to the **Projects** section, whose empty-state card
+carries the full pitch and the create flow (so there is no duplicated copy and no second way to make a project).
 
 ## The Project Hub
 
@@ -106,10 +114,13 @@ it keeps you on the hub.
 - **Start** — how to begin: New, Open, and Import tiles, the guided sample tours, quick canvas, paste, and
   the canvas presets. This is where the old Home start choices moved.
 
-A slim header above the sections keeps three quick actions in reach from any section — **New** (opens the
-size/DPI/fill setup), **Open** (an image or `.gimpshop` project from disk), and **Import** (every supported
-image in a folder). Your current section is remembered while you move in and out of the editor during a
-session.
+A slim header above the sections keeps three quick actions in reach — **New** (opens the size/DPI/fill setup),
+**Open** (an image or `.gimpshop` project from disk), and **Import** (every supported image in a folder). These
+appear on **Projects** and **Recents**; they are hidden on **Start**, whose large tiles *are* those same actions,
+so the choices are never doubled up. A library **search** box also lives in the header (see **Searching your
+projects**); it appears only once your library has content — at least one project or recent — so a brand-new,
+empty profile isn't shown a search box with nothing to search. Your current section is remembered while you move
+in and out of the editor during a session.
 
 **Continue editing.** Whenever you have at least one open document, a **Continue editing** strip appears
 above the active section with one card per open tab (its title and a dirty dot). Click a card to jump to
@@ -130,8 +141,12 @@ document is open, Esc returns you to the editor. On a fresh boot with no documen
 there is nowhere to return to, and the hub is where you start.
 
 While the hub is open the editor chrome — toolbar, tool options, tab strip, status bar, and panels — steps
-aside for the full-bleed hub; the menu bar stays as the one persistent global header. Nothing about your
-open documents changes.
+aside for the full-bleed hub; the menu bar stays as the one persistent global header. In hub mode the menu bar
+shows only **File** and **Help** (the document-scoped menus would re-assert editor framing on the landing
+surface), and the **File** menu itself is trimmed to its four library-relevant items — **New…**, **Open…**,
+**Open Recent…**, and **Open Folder…**. Everything else (Save/Export, Quick Export, Export for Web, Place as
+Layer, Close Document) simply isn't shown while the hub is up; every command stays registered, so the command
+palette and keyboard shortcuts still reach them. Nothing about your open documents changes.
 
 ### Recents
 
@@ -185,36 +200,49 @@ Reach it any of these ways:
 The Projects section is part of the hub, not an overlay over a document — your open tabs are always preserved.
 Inside a project's detail view, press **Esc** to return to the project grid.
 
-**The grid.** The header shows the project count, a filter box, and **New Project**. Below it, each
-project is a card with a cover thumbnail (the most-recently-added document that has one, or a folder glyph when
-none do), the project name, its color dot, an "N documents" count, an "Updated <relative time>" line, and a Cloud
-backup badge when applicable. If you have no projects yet, a centered card explains what projects are and offers
-**Create your first project**. Click a card to open its detail view; **Back** returns to the grid.
+**The grid.** A toolbar sits directly above the grid — but only when the grid is actually showing **and**
+you already have at least one project. It shows the project count, a **sort** control, the **color-tag filter
+chips**, and **New Project**; it never appears over a project's detail view or over the empty state. Below it,
+each project is a card with a cover thumbnail (the most-recently-added document that has one, or a folder glyph
+when none do), the project name, its color dot, an "N documents" count, an "Updated <relative time>" line, and a
+Cloud backup badge when applicable. If you have no projects yet, a centered card explains what projects are and
+offers **Create your first project** (the toolbar stays hidden — the empty-state card carries the create action).
+Click a card to open its detail view; **Back** returns to the grid.
 
-**Organizing the grid.** Alongside the filter box the header adds a **sort** control — **Updated** (the
-default), **Name**, **Created**, or **Size** (on-device size) — and a row of **color-tag filter chips**.
-Picking a color narrows the grid to projects with that tag, combined with (ANDed to) whatever the name
-filter matches, and **All** clears the color filter. Each card also carries a menu with **Duplicate
-project**: the copy shares its documents' pixels rather than re-storing them (so it is cheap and instant)
-and is always **Local only** — a duplicate never carries a cloud backup across, so it cannot double-count
-against a hosted project cap.
+To search projects, use the **hub header search** box (see **Searching your projects** below) — it is the single
+search surface for the whole library and covers project names, notes, and document titles. The grid toolbar has
+no separate filter box.
 
-**Project detail.** The detail view is where you manage one project:
+**Organizing the grid.** The toolbar's **sort** control orders the grid by **Updated** (the default), **Name**,
+**Created**, or **Size** (on-device size). The **color-tag filter chips** show **only the colors actually in use**
+across your projects (with **All** appearing once at least one tag is in use); picking a color narrows the grid to
+projects with that tag — ANDed with whatever the header search matches — and **All** clears the color filter. On a
+narrow window the header wraps gracefully: the count stays on one line, the color chips wrap first, and **New
+Project** never truncates. Each card also carries a menu with **Duplicate project**: the copy shares its documents'
+pixels rather than re-storing them (so it is cheap and instant) and is always **Local only** — a duplicate never
+carries a cloud backup across, so it cannot double-count against a hosted project cap.
 
-- **Title** — click to rename inline.
-- **Color tag** — pick one of eight swatches or **none**; the dot appears on the card and detail header.
-- **Delete** — removes the project (and cascades its local snapshots). If the project is backed up, a checkbox
-  **Also delete cloud backup** (on by default) lets you choose whether the cloud copy goes too.
-- **Notes** — a plain text area, autosaved about half a second after you stop typing, capped at 10,000 characters
-  (a counter appears as you approach the cap).
-- **Metadata** — Created, Updated, Last opened, and Times opened.
-- **Analytics strip** — Documents, Total size on this device, Total megapixels, and Layers, plus a device-storage
-  meter (shown only where the browser exposes `navigator.storage.estimate()`), styled like the History panel's
-  memory meter.
-- **Documents grid** — one tile per document with its thumbnail, title, dimensions, layer count, a source badge
-  (**File**, **Snapshot**, or **On another device**), and when it was last opened. Each tile has **Open** (which
-  also bumps the open counters), **Remove** (confirmed; a snapshot's stored bytes are deleted with it), and
-  **Export**. When a document is active in the editor, **Add current document** captures it into the project.
+**Project detail.** The detail view leads with your documents and keeps the surrounding metadata compact, in this
+order top to bottom:
+
+- **Header** — **Back**, the project **Title** (click to rename inline), a compact row of **color chips** (pick one
+  of eight swatches or **none**; the dot appears on the card and detail header), and **Delete** (removes the project
+  and cascades its local snapshots; if the project is backed up, a checkbox **Also delete cloud backup** — on by
+  default — lets you choose whether the cloud copy goes too).
+- **Documents grid** — the first thing below the header. One tile per document with its thumbnail, title,
+  dimensions, layer count, a source badge, and when it was last opened. A badge appears only for the notable
+  provenances — **File** and **On another device**; snapshot documents carry no badge. A tile's rating stars stay
+  hidden until you hover or focus the tile (unrated documents don't clutter the grid), while a document that already
+  carries a rating or a pick/reject flag shows it as a corner badge. Each tile has **Open** (which also bumps the
+  open counters), **Remove** (confirmed; a snapshot's stored bytes are deleted with it), and **Export**. When a
+  document is active in the editor, **Add current document** captures it into the project.
+- **Metadata & analytics strip** — one compact strip: Created, Updated, Last opened, Times opened, plus Documents,
+  Total size on this device, Total megapixels, Layers, and a device-storage meter (shown only where the browser
+  exposes `navigator.storage.estimate()`, styled like the History panel's memory meter).
+- **Notes** — a collapsible plain-text area at the bottom, autosaved about half a second after you stop typing and
+  capped at 10,000 characters (a counter appears as you approach the cap). It starts **collapsed** on a project with
+  no notes yet and **expanded** when the project already has notes, so an empty notes field never pushes the
+  documents down.
 
 **Honest, local analytics.** Every number in the analytics strip is computed on your device from data the app
 already stores — the project's document list, each snapshot's stored byte estimate, and the document revision
@@ -244,8 +272,9 @@ per-layer pixels for layered `.gimpshop`, OpenRaster, and PSD documents.
 ### Culling and ratings
 
 Every project document can carry a **star rating** (1–5) and a **pick** or **reject** flag — the same
-editorial pass a photographer makes before editing. In the documents grid each tile shows its rating stars
-and a pick/reject badge in the corner; click the stars or the flag badge to set them directly.
+editorial pass a photographer makes before editing. In the documents grid a rated or flagged document shows
+its stars and pick/reject badge in the corner; hover or focus a tile to reveal its star row and click the stars
+or the flag badge to set them directly.
 
 **Filter and sort.** Above the grid, a filter row switches the visible set between **All**, **Picks**,
 **Rejects**, and **★1**–**★5**, and a sort control orders documents by **Added**, **Rating**, or **Title**.
@@ -253,12 +282,23 @@ The filter also drives two batch actions over exactly what is shown: **Export pi
 on) downloads the filtered documents as one PNG each, and **Remove rejects** deletes the reject-flagged
 documents after a confirmation.
 
-**Cull mode.** The **Cull** button opens a full-viewport overlay for a fast, keyboard-first pass over the
-project, one document at a time, with a large preview and its rating/flag state. Snapshot-backed documents
-load their stored preview (with the next couple prefetched); a File-backed document shows its thumbnail and a
-**Load full preview** button (re-granting read permission); a document that lives on another device shows its
-thumbnail and an **On another device** note — the overlay never fabricates a preview it does not have. The
-keys:
+**Cull mode.** The **Cull** button opens a full-screen **lightbox** — an opaque, edge-to-edge review surface
+that fully replaces the workspace (it is not a translucent overlay you can see the editor through) for a fast,
+keyboard-first pass over the project one document at a time. It is laid out in three rows:
+
+- A slim **control bar** across the top: a **Close** button, the project title with a **"N of M"** position
+  counter, the current document's rating/flag readout, click-to-set rating stars and pick/reject controls, and a
+  compact key legend (**← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close**).
+- A large **letterboxed preview** in the middle — the document centered and fit against a neutral canvas
+  backdrop. Snapshot-backed documents load their stored preview (with the next couple prefetched); a File-backed
+  document shows its thumbnail and a **Load full preview** button (re-granting read permission); a document that
+  lives on another device shows its thumbnail and an **On another device** note — the lightbox never fabricates a
+  preview it does not have.
+- A **filmstrip** of thumbnails along the bottom that scrolls horizontally and marks the current document; it is
+  a keyboard-navigable list you can arrow through, and each thumbnail takes a visible focus ring.
+
+Closing the lightbox (the **Close** button or **Esc**) returns focus to the **Cull** button you opened it from.
+The keys:
 
 | Key | Action |
 |---|---|
@@ -292,8 +332,10 @@ saved version by age and size, with two actions:
 
 ### Searching your projects
 
-The Project Hub header has a **search** box that is available from every section. It searches across your
-whole library at once — **project names**, **notes**, and **document titles** — and shows grouped, ranked
+The Project Hub header has a **search** box — the single search surface for your whole library (the Projects
+grid has no separate filter box of its own). It appears once your library has any content, is available from
+every section, and searches across your whole library at once — **project names**, **notes**, and **document
+titles** — and shows grouped, ranked
 results as you type (project-name matches first, then document titles, then notes, with the matched text
 highlighted and a short snippet around a note match). Press **Enter** or click a result to jump to it:
 a project result opens that project, and a document result opens its project and briefly highlights the
@@ -492,7 +534,8 @@ Use the center canvas to inspect and edit the document.
 - Long-running CPU filters (seam carve, content-aware fill, dehaze, equalize, and similar) show a busy indicator on the canvas while they work.
 - The status bar shows zoom, dimensions, cursor position, document memory, selection footprint, and active tool context.
 - Empty workspaces mute document-only tools and replace the options strip with a short start hint, so disabled editing chrome does not compete with onboarding.
-- Success and informational notices clear after a readable interval. Errors stay until dismissed, and the bell at the lower-right of the canvas reopens recent notices and any available retry action.
+- Success and informational notices clear after a readable interval. Errors stay until dismissed, and the notification bell in the lower-right of the canvas — stacked just above the zoom/view bar so the two never overlap at any width — reopens recent notices and any available retry action.
+- If the rendering engine hits a fatal error, a centered message explains it and offers a **Reload** button to restart the app.
 - The on-canvas selection HUD also includes that footprint percentage beside bounds and feather radius.
 - The same HUD has Fit and Copy actions for selection navigation and selection-status handoff without opening a menu.
 
@@ -854,8 +897,13 @@ General:
 
 - Cmd+K: open the Essentials command center or Pro command palette to run a suggested action or fuzzy-search any menu command, adjustment, filter, preset, or tool.
 - Shift+Cmd+P: leave the editor for the Project Hub (open tabs are preserved). Also **Window ▸ Project Hub**.
-- ? or F1: open the searchable keyboard-shortcuts cheat-sheet from anywhere.
+- ? or F1: open the searchable keyboard-shortcuts cheat-sheet from anywhere. It now includes **Project Hub**
+  and **Cull Mode** sections alongside the editor shortcuts.
 - Shift while dragging with the Move tool constrains movement to a single axis.
+
+While the **Project Hub** is open the document/editor shortcuts are suspended so hub typing and navigation stay
+predictable; only the always-safe global keys still fire — **Cmd+K**, **Cmd+N**, **Shift+Cmd+P**, and **?** / **F1**.
+The editor shortcuts below apply once you are back in the editor with a document open.
 
 In search results, tap or click a row's star to pin it, use the footer **Pin** control for the active result, or press Option+S; pinned commands appear in the Pro palette's Favorites row.
 

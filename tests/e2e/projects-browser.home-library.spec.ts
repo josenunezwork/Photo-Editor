@@ -122,6 +122,11 @@ test('shows a created project card, opens its detail, and persists notes across 
   const detail = projectsPane.locator(`[data-project-detail="${created.id}"]`);
   await expect(detail).toBeVisible();
 
+  // Notes now live in a disclosure that defaults COLLAPSED on a fresh (empty-notes)
+  // project (IMP10 D1: `notesDefaultOpen` is false until notes exist), so the
+  // textarea is not mounted until the disclosure is expanded. Open it first.
+  await detail.locator('[data-project-notes-toggle]').click();
+
   // Type notes and flush the debounced autosave via blur (onBlur → flushNotes).
   const notes = detail.locator('[data-project-notes]');
   const notesText = 'Autosaved from the Project Hub e2e.';

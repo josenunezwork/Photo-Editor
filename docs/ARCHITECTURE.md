@@ -190,10 +190,17 @@ is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (me
 document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
 placeholder docs are excluded (placeholders reported in `manifest.excluded`), and import routes through
 `openFileByMode` (dispatched before `.gimpshop` so its sniff can't be shadowed) to mint a fresh Local project
-and jump the hub to it. `src/ui/projects/CullMode.tsx` (pillar 2) is a `React.lazy` overlay — a full-bleed
-sibling inside the canvas section following `ProjectHub`'s `absolute inset-0` + root `onPointerDown`
-`stopPropagation` pattern, NOT a Radix Dialog — so the `#canvas-workspace > canvas` direct-child contract
-survives.
+and jump the hub to it. `src/ui/projects/CullMode.tsx` (pillar 2) is a `React.lazy`, **propless** full-bleed
+lightbox mounted by `CanvasView` **directly under `#canvas-workspace` as a sibling of `ProjectHub`** — the
+same mount tier whose full-coverage guarantee the hub proves (AppShell unmounts the Toolbar/ToolOptions/
+PanelDock/StatusBar in hub mode). It is gated on `hubOpen && cullRequest`, reads its target off
+`libraryStore.cullRequest` (`{ projectId, initialIndex } | null`, opened/closed via `openCull`/`closeCull`)
+rather than props, follows `ProjectHub`'s `absolute inset-0` + root `onPointerDown` `stopPropagation` pattern
+(and adds focus restore to the trigger on close, a strict editable-target keydown guard, Escape-yield when a
+Radix dialog is open above it, and swallowing of digits 6–9), and is opaque `bg-app` — NOT a Radix Dialog —
+so the `#canvas-workspace > canvas` direct-child contract survives. The `[data-cull-mode|open|close|counter]`
+contract is byte-stable. It is no longer a child of `ProjectDetail`'s scroll pane (which lost its local
+`cullOpen` state), so the overlay reliably covers the whole workspace at every width.
 
 Per-document versions (pillar 3) store **numbers and ids only** in the ref (`LibraryDocumentVersion` =
 `{ id, tileDocumentId, savedAt, estimatedBytes, revisionAtSave }`, no per-version thumbnail so five versions
@@ -579,6 +586,32 @@ enumerates every Record site and the Window-menu Toggle/Focus commands generate 
 only (`experienceMode === 'pro'`), adds zero hosted/paywall/entitlement code, and — like the AutomationPanel — is
 lazy-loaded behind a fixed-size placeholder so its IndexedDB-backed library code stays out of the eager main chunk
 without a canary-disturbing layout shift.
+
+### Overlay z-layer scale and canvas-corner ownership
+
+Overlays inside the always-mounted `#canvas-workspace` section (and the Radix portals above it) follow a small,
+fixed stacking scale so a new overlay picks its tier deliberately instead of inventing a `z-` value:
+
+| Tier | `z-` | Occupants |
+|---|---|---|
+| Chrome accents | `z-10` | inline badges/accents that only need to clear their own row |
+| Canvas HUD | `z-20` | over-canvas widgets: zoom/view bar, selection HUD, contextual suggestion strip |
+| Hub & notification overlays | `z-30` | `ProjectHub` (`absolute inset-0 bg-app`), the notification center, drag-drop and zoom readouts |
+| Full-bleed modal layers | `z-40` | `CullMode` (opaque `bg-app`, above the hub), the busy/engine-error overlays |
+| Radix portals | `z-50` | dialogs, dropdowns, tooltips, context menus (rendered in Radix portals) |
+
+`CullMode` sits one tier above `ProjectHub` on purpose: it is a modal place launched *from* the hub and must
+cover it completely.
+
+**Canvas-corner ownership.** The over-canvas widgets share four corners by a documented rule (mirrored in a
+comment block in `CanvasView.tsx`) so they never collide as the workspace narrows:
+- **Bottom-right** belongs to the zoom/view bar at `bottom-3`; the notification bell stacks **above** it at
+  `bottom-14 right-3` (the same offset idiom the selection HUD uses).
+- **Bottom-left** belongs to the contextual suggestion strip / Pro selection HUD; its right offset reserves
+  panel-width space only when panels are shown and the workspace is not narrow, so it does not leave a phantom
+  gap on a narrow canvas.
+- The Essentials selection HUD moves to the upper-left (`left-3 top-14`) so it does not compete with the
+  bottom-left suggestion strip.
 
 ### Export for Web workspace
 
