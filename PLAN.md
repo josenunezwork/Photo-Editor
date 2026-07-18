@@ -5222,6 +5222,12 @@ keyboard cull overlay, Duplicate project via card menu, versions button on snaps
 onMouseDown/Enter, not synthetic .click(); synthetic DataTransfer + DragEvent drops DO exercise React
 onDrop handlers end-to-end (incl. the real ingest pipeline) in Chromium.
 
+**Post-round polish (owner UX direction, 2026-07-18):** in hub mode the menu bar now renders only
+File + Help (plus wordmark/search/account/palette) and hides the document-status chip — the seven
+document-scoped menus re-asserted editor framing on the landing surface. Render-only filter:
+paletteCommands still registers every command, so palette/shortcuts/bridge work unchanged in hub mode
+(all 29 Playwright green).
+
 **Judge-rejected (recorded reasons, not started):** palette omnisearch (duplicative with hub search);
 cloud share-links via signed URLs (no single-artifact object; new server surface); syncing versions
 (history-class data stays local); per-version thumbnails (blows the 4 MiB metadata cap); snapshot-by-
