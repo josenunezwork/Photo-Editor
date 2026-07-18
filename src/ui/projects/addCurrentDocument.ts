@@ -20,6 +20,7 @@ import { MAX_LIBRARY_THUMBNAIL_BYTES } from '@/lib/library/libraryDb';
 import { saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 export interface AddCurrentDocumentDeps {
   projectId: string;
@@ -76,6 +77,9 @@ export async function addCurrentDocument({
   };
 
   await addDocumentToProject(projectId, ref);
+  // Link the live document to the snapshot ref it was just captured into, so the
+  // Pro dock's "Save version" action lights up immediately without a reopen.
+  rememberProjectDocumentLink(document.id, { projectId, refId: ref.id });
   return ref;
 }
 
