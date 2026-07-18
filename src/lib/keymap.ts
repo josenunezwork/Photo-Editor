@@ -7,6 +7,7 @@ import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
 import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
 import { openProjectHub } from '@/lib/projectHub';
+import { CULL_SHORTCUT_HINTS } from '@/lib/cullKeys';
 
 export type ShortcutPlatform = 'mac' | 'other';
 
@@ -181,6 +182,23 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
+    title: 'Project Hub',
+    rows: [
+      { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
+      { action: 'Move between hub sections', shortcut: 'Arrow keys' },
+      { action: 'Jump to first or last section', shortcut: 'Home / End' },
+      { action: 'Move through search results', shortcut: '↑ ↓' },
+      { action: 'Open search result', shortcut: 'Enter' },
+      { action: 'Clear or close search', shortcut: 'Esc' },
+    ],
+  },
+  {
+    title: 'Cull Mode',
+    // Sourced from `CULL_SHORTCUT_HINTS` (src/lib/cullKeys.ts) so the cheat-sheet
+    // and the overlay's own key model share one source of truth.
+    rows: CULL_SHORTCUT_HINTS.map((hint) => ({ ...hint })),
+  },
+  {
     title: 'File',
     rows: [
       { action: 'New document', shortcut: SHORTCUTS.newDocument },
@@ -302,7 +320,7 @@ export function shortcutSearchEmptyState(query: string): ShortcutSearchEmptyStat
 
   return {
     actionLabel: 'Clear search',
-    body: 'No shortcut actions or key chords match "' + trimmed + '". Clear search to show the full shortcut map.',
+    body: 'No shortcut actions or key chords match “' + trimmed + '”. Clear search to show the full shortcut map.',
     title: 'No matching shortcuts',
   };
 }
@@ -394,6 +412,54 @@ export function isCommandPaletteShortcut(event: CommandPaletteKeyboardEvent): bo
     && event.key.toLowerCase() === 'k';
 }
 
+/** Minimal keyboard-event shape consumed by {@link editorKeymapAllowedInHub}. */
+export interface HubKeymapEvent {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/**
+ * While the Project Hub is open the editor surface is unmounted, so the global
+ * editor keymap early-returns for everything EXCEPT this allowlist. Otherwise a
+ * hub-focused keystroke would silently flip zen mode ('f'), swap/reset colors
+ * ('x'/'d'), pick a tool, or set the background layer's opacity (digits) —
+ * exactly the mutations the command palette already refuses with its "Open or
+ * create a document first" gating. Pure and event-shaped so both branches are
+ * unit-testable in the Node vitest env.
+ *
+ * Allowed in hub mode:
+ * - `Cmd/Ctrl+K` — command palette;
+ * - `Cmd/Ctrl+N` (no Shift) — new document (Shift+N is New Layer, which needs a
+ *   live document and stays gated out);
+ * - `Cmd/Ctrl+Shift+P` — toggle the Project Hub;
+ * - `?` or `F1` (no command/Alt) — keyboard-shortcuts cheat-sheet.
+ */
+export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
+  const command = event.metaKey || event.ctrlKey;
+  const key = event.key.toLowerCase();
+
+  if (command && key === 'k') {
+    return true;
+  }
+
+  if (command && !event.shiftKey && key === 'n') {
+    return true;
+  }
+
+  if (command && event.shiftKey && key === 'p') {
+    return true;
+  }
+
+  if ((event.key === '?' || event.key === 'F1') && !command && !event.altKey) {
+    return true;
+  }
+
+  return false;
+}
+
 export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDialogs): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -406,6 +472,15 @@ export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDi
       }
 
       const store = useEditorStore.getState();
+
+      // In Project Hub mode the editor chrome is unmounted; only a tiny allowlist
+      // of global chords stays live so hub-focused keys can't mutate the editor
+      // behind the hub (zen/colors/tools/opacity). Cmd/Ctrl+K is handled above and
+      // is redundantly allowed by the predicate for testability.
+      if (store.hubOpen && !editorKeymapAllowedInHub(event)) {
+        return;
+      }
+
       if (
         effectSoloOwnsEscape(event.key, store.effectSoloTarget)
         && !isLocalShortcutBoundary(event.target)
