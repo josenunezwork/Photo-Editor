@@ -5097,6 +5097,72 @@ runtime_config quota keys; syncing analytics counters/recents (telemetry-shaped 
 re-affirmed: 8-tab cap, zustand persist.
 
 ---
+## IMP8 — PM-first shell: the Project Hub (2026-07-17)  ✅
+
+Seventh autonomous fleet round, run on the owner's direction that project management was getting
+embedded in the editor when it should be the FRONT DOOR. The shell inverted: the app now opens into a
+full-screen **Project Hub** (Figma-file-browser / Lightroom Library→Develop model) and the editor is a
+space you enter per-document and leave again with tabs preserved. 13 items / 7 lanes / 3 waves; one
+predicted merge conflict (MenuBar, resolved as pre-planned by the flagging agent) — the first in seven
+rounds.
+
+- **Shell inversion (wave 1, serial lane):** `hubOpen` on editorStore (initial true; `setHubOpen(false)`
+  guarded no-op with no document) + `hubSection`/`hubProjectId` on libraryStore + `openProjectHub`
+  facade (`src/lib/projectHub.ts`); `src/ui/hub/` — ProjectHub full-bleed layer (`#project-hub`,
+  left rail Projects/Recents/Start with `data-hub-nav`, panes `data-hub-section`, h-12 header with
+  New/Open/Import quick actions, sub-`sm` segmented-row collapse), StartSection + RecentsSection
+  (HomeDashboard content ported, accessible names verbatim), ContinueStrip (`data-hub-tab-card` per
+  live tab), pure `hubModel.ts` (adaptive landing: projects if any exist, else start). ProjectsBrowser
+  became ProjectsSection (overlay chrome stripped, all `data-project-*` byte-identical, ProjectDetail
+  split to its own lazy chunk). CanvasView renders the hub as a full-bleed SIBLING of the always-mounted
+  GL canvas; every document-opening path funnels through `runAsNewDocumentTab` → `setHubOpen(false)`;
+  close-last-tab returns to the hub; AppShell hides Toolbar/ToolOptions/TabStrip/StatusBar/PanelDock in
+  hub mode (zenMode-pattern, `data-hub-open` on `.app-chrome`). HomeDashboard.tsx and the
+  `#projects-browser` overlay deleted.
+- **Entry points + alignment (wave 2, 4 parallel lanes):** MenuBar wordmark → "Open the Project Hub"
+  button (aria-disabled while open); Window ▸ "Project Hub" (`editor.window.project-hub`, old
+  `editor.window.projects-browser` retired with NO alias); shortcut **Cmd+Shift+P** (brief suggested
+  Cmd+Shift+H — collides with copyEditorHandoffPack; implementer detected and re-chose);
+  DocumentTabStrip leading Home button "Back to the Project Hub"; ProjectPanel deep-links via
+  `openProjectHub({section:'projects', projectId})`; wave-1 deprecated shims deleted; canonical
+  `projectColor.ts` consolidates the 8-swatch map (Panel/Card/Detail); hub polish (roving-tabindex rail
+  nav with Arrow/Home/End wrap, first-focus on active rail item, narrow-width hardening,
+  `data-recents-empty` state).
+- **E2E contract migration + docs (wave 3):** helpers `expectHomeDashboard` → `expectProjectHub`;
+  `openFreshEditor` asserts hub landing; all six affected specs migrated preserving intent (home-library
+  Pro-panel test now enters the editor before toggling the dock — PanelDock is hidden in hub mode;
+  responsive-canary gained an editor|hub mode parameter + segmented-rail collapse assertion; hosted
+  specs land on the hub post-auth). Docs: USER_GUIDE "The Project Hub", ARCHITECTURE hub composition +
+  state split, README, CHANGELOG.
+
+**Fixes found by wave-3 verification (both real product bugs, fixed by orchestrator on main):**
+(1) `b876710` — the bottom-right canvas view-controls bar (Compare effects/rulers/zoom) lacked the
+`onPointerDown` stopPropagation its sibling overlays have; with the Move tool active the canvas section
+captured the pointer and real mouse clicks never fired (editor-canary test 1 caught it; synthetic
+`.click()` masks it). (2) `e9a84cd` — same class: with a live document, real pointerdowns inside the
+hub bubbled to the canvas section's capture path and swallowed Continue-strip card clicks; the hub root
+now seals itself with stopPropagation. Verified with a throwaway real-click Playwright probe (passed,
+then deleted).
+
+**State after IMP8:** 207 test files / 2,693 unit tests green; typecheck/build clean; bundle
+389.67 / 691.05 kB gzip (vs 420/720); hosted:check + docs:check green; Playwright 23/23 on the NEW hub
+contract. Orchestrator browser pass verified: boot lands on hub (adaptive section), all four leave
+paths (wordmark, command, tab-strip Home, close-last-tab), Continue strip, Esc semantics, chrome
+hiding, GL canvas never unmounts, IMP7 projects/notes/analytics/cloud surfaces intact inside the hub.
+
+**Verify learnings:** synthetic `element.click()` CANNOT detect pointer-capture swallowing — any
+overlay button rendered inside the canvas section needs a real-click (Playwright/CDP) check;
+`read_page` returning "0x0 viewport" means the browser pane's accessibility snapshot is degraded — fall
+back to Playwright probes for real-input verification.
+
+**Judge-rejected (recorded reasons, not started):** URL router (third rejection); command-id alias for
+the retired overlay command; skipping the hub on recovered boots; keeping DocumentTabStrip visible in
+hub mode; persisting hubSection; eager ProjectDetail; icon-only collapsible rail; renaming spec files
+(testMatch silently drops them); bridge openProjectHub method (command registry suffices); folding the
+Pro dock panel into the hub; unified Card component this round (cross-lane coupling); hub-level cloud
+status banner.
+
+---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
