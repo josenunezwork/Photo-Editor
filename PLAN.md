@@ -5238,6 +5238,73 @@ scope); search MRU; grid virtualization dep; RAW ingest (needs WASM toolchain �
 decision); re-affirmed: 8-tab cap, 720 kB budget raise (owner call).
 
 ---
+## IMP10 — Whole-app UX polish: coherence pass (2026-07-18)  ✅
+
+Ninth fleet round, on the owner's ask to "look through the entire project and put a lot of thought
+into the UI and UX". New round shape: the ORCHESTRATOR did a personal visual tour first (screenshots
+of every major surface on a fresh profile) and injected its findings as ground truth into the
+designer-judge alongside 9 code-level surveys (tokens, a11y, states, copy, responsive, overlay
+layering, hub IA, keyboard, first-run). 16 items / 12 lanes / 3 waves; zero lane conflicts (slate
+linted for cross-lane file overlaps before baking — the IMP9 learning, now automated).
+
+- **Cull lightbox rebuild (headline, wave 1):** CullMode left ProjectDetail's scroll pane (where
+  detail content bled around a floating preview) and became a propless full-bleed sibling of
+  ProjectHub under #canvas-workspace (opaque bg-app, z-40; `cullRequest`/openCull/closeCull on
+  libraryStore): h-12 control bar (Close, title, counter, rating/flag readout, key legend), flex-1
+  letterboxed preview, never-clipped filmstrip with listbox/roving-tabindex semantics + focus ring.
+  Input integrity: focus restore to the trigger, Escape yields to stacked Radix dialogs, digits 6–9
+  sealed, editable-target guard.
+- **Hub IA (wave 1):** projects-grid toolbar is grid-scoped (never above detail, never on the empty
+  state, gated on hydration to kill the boot flash); the redundant "Filter projects…" input REMOVED
+  (header search is the single surface); color-filter dots render only tags in use; New project is
+  shrink-0 (never truncates again). ProjectDetail reordered documents-FIRST: header with compact
+  color chips → documents grid → one-row metadata+analytics strip → collapsible Notes (open iff
+  non-empty). Source badges only for notable sources (File / On another device); star rows reveal on
+  hover/focus. Hub header: quick actions hide on Start (they duplicate its tiles); search hides until
+  the library has content.
+- **Wave 2 (8 parallel lanes):** Start balance (sm:grid-cols-3, orphan tile fixed) + honest "Open the
+  sample document" label + empty-library "Create a project" footer CTA; corner-widget ownership rules
+  (bell stacks above the zoom bar, suggestion-strip offset fix, tooltips carry full labels for
+  truncating buttons, engineError gains Reload); hub-scoped File menu (New/Open/Recent/Folder only)
+  + explicit opensDialog field + Unicode-ellipsis sweep (23 labels); editor keymap gated in hub mode
+  (only Cmd+K/Cmd+N/Cmd+Shift+P/?/F1 pass) + Project Hub & Cull sections in the shortcuts dialog;
+  a11y gaps (aria-current rail unification, active-layer aria-current, color-tag text equivalents,
+  last two focus rings); error-state parity (mutator .catch toasts, sync badge title carries real
+  lastError, ingest toasts name up to two skip reasons); copy ruleset (casing/curly quotes/canonical
+  labels/Delete-vs-Remove); token drift (dialog chrome, gate card, rounded-md sweep).
+- **Wave 3:** e2e contract true-up (notes disclosure, ellipsis labels, mobile-rail selector, NEW
+  full-bleed regression guard asserting cull covers #canvas-workspace on all edges) + docs (AGENTS.md
+  copy-conventions section + tokens.css sync + shadow/radius rules; ARCHITECTURE overlay z-scale
+  table + cull mount; USER_GUIDE true-up; CHANGELOG).
+
+**Fix found by verification (orchestrator, on main, 23a9aa2):** the wave-1 editable guard used
+keymap's isEditableTarget, whose shortcut-boundary selector counts [role=dialog]/[role=listbox] as
+editable — matching cull's own self-focused root and filmstrip, so EVERY cull key died. Caught by the
+e2e lane's real-keyboard run (synthetic dispatch masked it — event.target was document, not the
+focused overlay). New strict `isTextEntryTarget` (form fields + contenteditable only) guards the cull
+key model; keymap.ts export documented.
+
+**State after IMP10:** 213 test files / 2,839 unit tests green; typecheck/build clean; bundle
+396.60 / 712.52 kB gzip (vs 420/720 — the whole polish round cost ~1.2/2 kB; total headroom now
+~7.5 kB, next runtime-code round needs the owner's budget call); hosted:check + docs:check green;
+Playwright **29/29**. Orchestrator before/after visual passes confirmed every tour finding landed
+(cull lightbox opaque full-bleed with legend + filmstrip badges; toolbar scoped + pruned; detail
+documents-first with collapsible notes; Start deduped/balanced; keymap gated).
+
+**Verify learnings:** a self-focused overlay that IS a dialog/listbox must NOT reuse
+isEditableTarget for its own key guard (role-based boundary selectors match the overlay itself) —
+use isTextEntryTarget; real-keyboard e2e caught this where synthetic window-dispatch could not
+(third instance of the synthetic-input blind spot: pointer capture, drop bubble-through, now
+focused-element key targeting).
+
+**Judge-rejected (recorded reasons, not started):** dirty-close save-to-project option (save-flow
+redesign); roving arrows for all hub grids (L, new interaction model); panel-primitive consolidation
+(out of scope); mechanical shadow sweep (legit per-context variance); ingest skip-details dialog
+(budget); default-open sample-tour disclosure (cross-lane state); PM-ifying sample-tour copy (tour is
+an editing demo; S4 CTA covers the funnel); merging grid filter INTO header search (different
+behaviors); Radix-Dialog cull conversion (deliberate non-Radix architecture).
+
+---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
