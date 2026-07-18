@@ -230,7 +230,7 @@ export function ProjectsSection() {
     setIngestProgress((current) => ({ ...current, [projectId]: { done: 0, total: sources.length } }));
 
     try {
-      const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+      const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
       const summary = await ingestFilesToProject(
         sources,
         projectId,
@@ -241,10 +241,7 @@ export function ProjectsSection() {
         },
       );
 
-      const message = summary.skipped.length > 0
-        ? `Added ${summary.added} · Skipped ${summary.skipped.length}`
-        : `Added ${summary.added}`;
-      actions?.showToast(message, summary.added > 0 ? 'success' : 'error');
+      actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'error');
     } catch {
       actions?.showToast('Could not add the dropped files.', 'error');
     } finally {

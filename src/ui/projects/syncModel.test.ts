@@ -6,6 +6,7 @@ import {
   handleSourceDocCount,
   isBackupEnabled,
   syncBadgeLabel,
+  syncBadgeTitle,
   syncStateForProject,
 } from './syncModel';
 
@@ -115,6 +116,28 @@ describe('syncBadgeLabel', () => {
 
   it('renders a bare synced label when no timestamp exists', () => {
     expect(syncBadgeLabel('synced', makeProject(), null, now)).toBe('Backed up');
+  });
+});
+
+describe('syncBadgeTitle', () => {
+  it('surfaces the persisted lastError verbatim in the error state', () => {
+    const project = makeProject({ sync: makeSync({ lastError: 'Upload failed: 507 Insufficient Storage' }) });
+    expect(syncBadgeTitle('error', project, 'Backup error')).toBe('Upload failed: 507 Insufficient Storage');
+  });
+
+  it('falls back to the label when the error state has no recorded lastError', () => {
+    expect(syncBadgeTitle('error', makeProject({ sync: makeSync({ lastError: null }) }), 'Backup error')).toBe(
+      'Backup error',
+    );
+    expect(syncBadgeTitle('error', makeProject({ sync: makeSync({ lastError: '' }) }), 'Backup error')).toBe(
+      'Backup error',
+    );
+  });
+
+  it('returns the label for non-error states even when a stale lastError lingers', () => {
+    const project = makeProject({ sync: makeSync({ lastError: 'old failure' }) });
+    expect(syncBadgeTitle('synced', project, 'Backed up · 1 minute ago')).toBe('Backed up · 1 minute ago');
+    expect(syncBadgeTitle('local', makeProject(), 'Local only')).toBe('Local only');
   });
 });
 
