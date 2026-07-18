@@ -112,6 +112,15 @@ interface LibraryState {
   hubSection: 'projects' | 'recents' | 'start';
   hubProjectId: string | null;
   /**
+   * Ephemeral cull-overlay request: the project + filmstrip position the
+   * immersive {@link import('@/ui/projects/CullMode').CullMode} lightbox opens on,
+   * or `null` when the overlay is closed. Written by `openCull`/`closeCull`; read
+   * by the propless overlay (which mounts as a full-bleed sibling of the hub inside
+   * `#canvas-workspace`, matching `hubProjectId`'s convention). UI state, not data —
+   * reset on reload.
+   */
+  cullRequest: { projectId: string; initialIndex: number } | null;
+  /**
    * Ephemeral document-ref id to transiently flash in `ProjectDetail` after a
    * hub-search jump lands on a document row (rendered as `data-doc-search-hit`).
    * `null` = nothing flashing. Written only by the hub-search bar (via
@@ -227,6 +236,10 @@ interface LibraryState {
    * grid).
    */
   selectHubProject: (id: string | null) => void;
+  /** Opens the immersive cull overlay on `projectId`, starting at `initialIndex`. */
+  openCull: (projectId: string, initialIndex: number) => void;
+  /** Closes the cull overlay (clears `cullRequest`). */
+  closeCull: () => void;
   /**
    * Sets (or, with `null`, clears) the transient hub-search hit ref id. The hub
    * search bar sets it when jumping to a document and clears it after the flash
@@ -302,6 +315,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   recentAssets: {},
   hubSection: 'projects',
   hubProjectId: null,
+  cullRequest: null,
   hubSearchHitRefId: null,
   remoteProjects: [],
   syncBusy: {},
@@ -677,6 +691,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   selectHubProject: (id) => {
     set({ hubProjectId: id });
+  },
+
+  openCull: (projectId, initialIndex) => {
+    set({ cullRequest: { projectId, initialIndex } });
+  },
+
+  closeCull: () => {
+    set({ cullRequest: null });
   },
 
   setHubSearchHit: (refId) => {

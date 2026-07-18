@@ -13,10 +13,12 @@ import {
   formatTimesOpened,
   nextRatingForStarClick,
   notesCharsRemaining,
+  notesDefaultOpen,
   NOTES_COUNTER_WINDOW,
   ratingLabel,
   relativeAbsoluteTime,
   shouldShowNotesCounter,
+  shouldShowSourceBadge,
 } from './detailModel';
 
 const CAP = 10_000;
@@ -85,6 +87,32 @@ describe('documentSourceBadge', () => {
     expect(documentSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-handle' } }))).toBe(
       'On another device',
     );
+  });
+});
+
+describe('shouldShowSourceBadge', () => {
+  it('shows a badge only for handle and placeholder sources', () => {
+    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } }))).toBe(true);
+    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-pending' } }))).toBe(true);
+    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-handle' } }))).toBe(true);
+  });
+
+  it('hides the badge on snapshot tiles', () => {
+    expect(shouldShowSourceBadge(makeRef({ source: { kind: 'snapshot', tileDocumentId: 't' } }))).toBe(false);
+  });
+});
+
+describe('notesDefaultOpen', () => {
+  it('defaults open only when notes carry content', () => {
+    expect(notesDefaultOpen('A note')).toBe(true);
+    expect(notesDefaultOpen('  padded  ')).toBe(true);
+  });
+
+  it('stays collapsed for empty, whitespace, or missing notes', () => {
+    expect(notesDefaultOpen('')).toBe(false);
+    expect(notesDefaultOpen('   \n\t ')).toBe(false);
+    expect(notesDefaultOpen(null)).toBe(false);
+    expect(notesDefaultOpen(undefined)).toBe(false);
   });
 });
 
