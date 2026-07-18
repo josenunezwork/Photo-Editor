@@ -1,4 +1,4 @@
-import { History, Image as ImageIcon } from 'lucide-react';
+import { History, Image as ImageIcon, Sparkles } from 'lucide-react';
 
 import {
   formatRecentRelativeTime,
@@ -28,8 +28,10 @@ export interface RecentsSectionProps {
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
-  /** Open the file picker (the "Pick file…" fallback + empty-state CTA). */
+  /** Open the file picker (the "Pick file…" quick action in the populated header). */
   onOpenFilePicker: () => void;
+  /** Jump the hub to the Start section — the empty-state CTA (nothing to reopen yet). */
+  onJumpToStart: () => void;
 }
 
 /**
@@ -43,11 +45,15 @@ export function RecentsSection({
   recentAssets,
   onOpenRecent,
   onOpenFilePicker,
+  onJumpToStart,
 }: RecentsSectionProps) {
   if (recentPreview.length === 0) {
     return (
       <div className="grid h-full place-items-center p-4">
-        <div className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center">
+        <div
+          className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center"
+          data-recents-empty="true"
+        >
           <History aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
           <p className="mt-3 text-[13px] font-medium text-primary">No recent files yet</p>
           <p className="mt-1 text-[12px] text-muted">
@@ -55,11 +61,11 @@ export function RecentsSection({
           </p>
           <button
             className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-            onClick={onOpenFilePicker}
+            onClick={onJumpToStart}
             type="button"
           >
-            <ImageIcon aria-hidden="true" className="h-3.5 w-3.5" />
-            Open an image
+            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            Start a document
           </button>
         </div>
       </div>
