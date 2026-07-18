@@ -1,7 +1,12 @@
-import { FolderKanban } from 'lucide-react';
+import { useState, type DragEvent } from 'react';
+
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { FolderKanban, MoreHorizontal } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { pickCoverThumbnail } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -12,61 +17,176 @@ import { ProjectCardSyncBadge } from './SyncControls';
 // `./projectColor`.
 export { PROJECT_COLOR_HEX };
 
+/** Live ingest progress for a card mid-drop (`data-ingest-progress`). */
+export interface CardIngestProgress {
+  done: number;
+  total: number;
+}
+
 interface ProjectCardProps {
   project: LibraryProject;
   /** Selects this project's detail view (`selectHubProject`). */
   onOpen: (id: string) => void;
+  /**
+   * IMP9 drag-drop ingest — the drop logic (handle/directory resolution +
+   * `bulkIngest`) is owned by `ProjectsSection`; the card stays presentational and
+   * merely wires the passed drag handlers onto its root and renders the affordance.
+   * `dropActive` shows the dashed-accent drop ring; `ingestProgress` renders the
+   * per-card progress bar (`data-ingest-progress`, same attr contract the detail
+   * pane uses). All four are optional so non-drop callers pass nothing.
+   */
+  dropActive?: boolean;
+  ingestProgress?: CardIngestProgress | null;
+  onCardDragEnter?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDragOver?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDragLeave?: (event: DragEvent<HTMLDivElement>) => void;
+  onCardDrop?: (event: DragEvent<HTMLDivElement>) => void;
 }
 
 /**
- * A single project tile in the Projects-browser grid. Presentational and pure —
- * all state lives in `useLibraryStore`, the parent passes `onOpen`. The
- * `data-sync-state` badge slot is intentionally left empty here; IMP7-10 fills it
- * once the sync backend is wired.
+ * A single project tile in the Projects-browser grid. The card body is a `button`
+ * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
+ * button (never nested — a button cannot contain a button), absolutely positioned
+ * over the cover so it stays clickable without triggering card-open. The menu is a
+ * Radix DropdownMenu with a single "Duplicate project" item (IMP9 hub-organize).
+ * All other state lives in `useLibraryStore`; the parent passes `onOpen`.
  */
-export function ProjectCard({ project, onOpen }: ProjectCardProps) {
+export function ProjectCard({
+  project,
+  onOpen,
+  dropActive = false,
+  ingestProgress = null,
+  onCardDragEnter,
+  onCardDragOver,
+  onCardDragLeave,
+  onCardDrop,
+}: ProjectCardProps) {
+  const duplicateProject = useLibraryStore((state) => state.duplicateProject);
+  const actions = useCanvasActions();
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const cover = pickCoverThumbnail(project);
   const documentLabel = project.documents.length === 1
     ? '1 document'
     : project.documents.length.toString() + ' documents';
 
+  const handleDuplicate = () => {
+    void duplicateProject(project.id).then((duplicate) => {
+      if (duplicate) {
+        actions?.showToast(`Duplicated “${project.name}” as “${duplicate.name}”.`, 'success');
+      }
+    });
+  };
+
+  const progressPercent = ingestProgress
+    ? ingestProgress.total > 0
+      ? Math.round((ingestProgress.done / ingestProgress.total) * 100)
+      : 0
+    : 0;
+
   return (
-    <button
-      className="focus-ring group flex flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
-      data-project-card={project.id}
-      onClick={() => onOpen(project.id)}
-      type="button"
+    <div
+      className="group relative rounded"
+      data-project-card-drop={dropActive ? 'true' : undefined}
+      data-ingest-progress={ingestProgress ? `${ingestProgress.done}/${ingestProgress.total}` : undefined}
+      data-project-card-wrap={project.id}
+      onDragEnter={onCardDragEnter}
+      onDragLeave={onCardDragLeave}
+      onDragOver={onCardDragOver}
+      onDrop={onCardDrop}
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
-        {cover ? (
-          <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
-        ) : (
-          <div className="grid h-full w-full place-items-center text-muted">
-            <FolderKanban aria-hidden="true" className="h-8 w-8" />
+      <button
+        className="focus-ring flex w-full flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
+        data-project-card={project.id}
+        onClick={() => onOpen(project.id)}
+        type="button"
+      >
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
+          {cover ? (
+            <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
+          ) : (
+            <div className="grid h-full w-full place-items-center text-muted">
+              <FolderKanban aria-hidden="true" className="h-8 w-8" />
+            </div>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1 p-2.5">
+          <div className="flex items-center gap-1.5">
+            {project.colorTag ? (
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                data-project-card-color={project.colorTag}
+                style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+              />
+            ) : null}
+            <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
+              {project.name}
+            </span>
+            {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
+            <ProjectCardSyncBadge project={project} />
           </div>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-col gap-1 p-2.5">
-        <div className="flex items-center gap-1.5">
-          {project.colorTag ? (
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              data-project-card-color={project.colorTag}
-              style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+          <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
+            <span>{documentLabel}</span>
+            <span>Updated {formatRecentRelativeTime(project.updatedAt)}</span>
+          </div>
+        </div>
+      </button>
+
+      <DropdownMenu.Root onOpenChange={setMenuOpen} open={menuOpen}>
+        <DropdownMenu.Trigger asChild>
+          <button
+            aria-label={`Project actions for ${project.name}`}
+            className={
+              'focus-ring absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded border border-border bg-panel-raised/90 text-secondary shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover:opacity-100 ' +
+              (menuOpen ? 'opacity-100' : 'opacity-0')
+            }
+            data-project-card-menu={project.id}
+            onClick={(event) => event.stopPropagation()}
+            type="button"
+          >
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            sideOffset={4}
+          >
+            <DropdownMenu.Item
+              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              data-project-duplicate={project.id}
+              onSelect={handleDuplicate}
+            >
+              Duplicate project
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+
+      {/* Dashed-accent drop affordance while a file drag hovers the card. */}
+      {dropActive ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-10 rounded border-2 border-dashed border-accent bg-accent/10"
+        />
+      ) : null}
+
+      {/* Ingest progress bar while bulkIngest streams files onto this project. */}
+      {ingestProgress ? (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 rounded-b bg-panel-raised/95 p-2">
+          <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+              style={{ width: `${progressPercent}%` }}
             />
-          ) : null}
-          <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
-            {project.name}
-          </span>
-          {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
-          <ProjectCardSyncBadge project={project} />
+          </div>
+          <p className="numeric mt-1 text-[10px] text-secondary">
+            Adding {ingestProgress.done}/{ingestProgress.total}…
+          </p>
         </div>
-        <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-          <span>{documentLabel}</span>
-          <span>Updated {formatRecentRelativeTime(project.updatedAt)}</span>
-        </div>
-      </div>
-    </button>
+      ) : null}
+    </div>
   );
 }
