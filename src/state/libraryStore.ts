@@ -16,6 +16,7 @@
 
 import { create } from 'zustand';
 
+import { openProjectHub } from '@/lib/projectHub';
 import { createId } from '@/model/Layer';
 import {
   deleteProject as deleteProjectRecord,
@@ -101,11 +102,24 @@ interface LibraryState {
   recentAssets: Record<string, RecentAsset>;
 
   /**
-   * Ephemeral (NOT persisted) Projects-browser view state. `browserOpen` toggles
-   * the always-mounted overlay; `browserProjectId` is the project whose detail
-   * view is shown (`null` = the grid). Reset on reload — this is UI state, not data.
+   * Ephemeral (NOT persisted) Project Hub view state. `hubSection` is the active
+   * hub nav rail section; `hubProjectId` is the project whose detail view is shown
+   * within the Projects section (`null` = the grid). Reset on reload — UI state,
+   * not data. The hub's open/closed flag lives on {@link import('./editorStore').useEditorStore}
+   * as `hubOpen` (the orthogonal, zenMode-style UI-mode flag).
+   */
+  hubSection: 'projects' | 'recents' | 'start';
+  hubProjectId: string | null;
+  /**
+   * @deprecated IMP8 — removed in the wave-2 library lane. Mirror of
+   * `hubSection === 'projects' && hubProjectId !== undefined` open state, kept so
+   * un-migrated consumers (CanvasView, MenuBar, HomeDashboard, ProjectPanel,
+   * ProjectCard, ProjectDetail, ProjectsBrowser) still compile.
    */
   browserOpen: boolean;
+  /**
+   * @deprecated IMP8 — removed in the wave-2 library lane. Mirror of `hubProjectId`.
+   */
   browserProjectId: string | null;
   /**
    * Remote-only ("In cloud") project summaries surfaced by the sync engine.
@@ -167,11 +181,25 @@ interface LibraryState {
    */
   applyRemoteProjectMetadata: (project: LibraryProject) => Promise<void>;
 
-  /** Opens the Projects browser, optionally onto a specific project's detail view. */
+  /** Switches the active hub nav-rail section (also mirrors the deprecated `browserOpen`). */
+  setHubSection: (section: 'projects' | 'recents' | 'start') => void;
+  /**
+   * Selects the Projects section's detail-view project (`null` returns to the
+   * grid). Also mirrors the deprecated `browserProjectId`.
+   */
+  selectHubProject: (id: string | null) => void;
+
+  /**
+   * @deprecated IMP8 — removed in the wave-2 library lane. Delegates to
+   * {@link import('@/lib/projectHub').openProjectHub} with the Projects section.
+   */
   openProjectsBrowser: (projectId?: string) => void;
-  /** Closes the Projects browser overlay. */
+  /** @deprecated IMP8 — removed in the wave-2 library lane. Clears the `browserOpen` mirror. */
   closeProjectsBrowser: () => void;
-  /** Selects the browser's detail-view project (`null` returns to the grid). */
+  /**
+   * @deprecated IMP8 — removed in the wave-2 library lane. Delegates to
+   * {@link selectHubProject}.
+   */
   selectBrowserProject: (id: string | null) => void;
 
   /** Replaces the cached remote-only project summaries (from `refresh()`). */
@@ -204,6 +232,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
   projects: [],
   recentAssets: {},
+  hubSection: 'projects',
+  hubProjectId: null,
   browserOpen: false,
   browserProjectId: null,
   remoteProjects: [],
@@ -373,8 +403,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set((state) => ({ projects: upsertProject(state.projects, project) }));
   },
 
+  setHubSection: (section) => {
+    // Mirror the deprecated `browserOpen` from the section: the Projects section
+    // IS the old Projects browser, so "browser open" ≡ "Projects section active".
+    set({ hubSection: section, browserOpen: section === 'projects' });
+  },
+
+  selectHubProject: (id) => {
+    set({ hubProjectId: id, browserProjectId: id });
+  },
+
   openProjectsBrowser: (projectId) => {
-    set({ browserOpen: true, browserProjectId: projectId ?? null });
+    openProjectHub({ section: 'projects', projectId: projectId ?? null });
   },
 
   closeProjectsBrowser: () => {
@@ -382,7 +422,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   selectBrowserProject: (id) => {
-    set({ browserProjectId: id });
+    get().selectHubProject(id);
   },
 
   setRemoteProjects: (list) => {
