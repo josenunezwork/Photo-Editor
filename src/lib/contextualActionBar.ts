@@ -129,7 +129,7 @@ export function contextualActionBarItemMetas(
       rationale,
       shortcut,
       suggestion,
-      tooltip: rationale + (shortcut ? ' Shortcut: ' + shortcut + '.' : ''),
+      tooltip: label + '. ' + rationale + (shortcut ? ' Shortcut: ' + shortcut + '.' : ''),
     };
   });
 }

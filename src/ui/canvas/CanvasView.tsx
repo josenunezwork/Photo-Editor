@@ -8700,6 +8700,13 @@ export function CanvasView() {
           </div>
         </div>
       ) : null}
+      {/*
+        Corner ownership (keep new widgets a deliberate choice):
+        - bottom-right: the zoom/view bar lives at bottom-3; the notification bell
+          stacks above it at bottom-14 (NotificationCenter) — the same offset idiom
+          the selection HUD uses so the two never collide at any width.
+        - bottom-left: the contextual suggestion strip / selection HUD.
+      */}
       <NotificationCenter
         active={toasts}
         history={notificationHistory}
@@ -8711,7 +8718,16 @@ export function CanvasView() {
           role="alert"
           className="absolute left-1/2 top-1/2 z-40 w-[360px] -translate-x-1/2 -translate-y-1/2 rounded border border-danger bg-panel p-4 text-[12px] text-primary"
         >
-          {engineError}
+          <p className="whitespace-pre-line">{engineError}</p>
+          <div className="mt-4 flex items-center justify-end">
+            <button
+              className="focus-ring h-8 rounded border border-accent-muted bg-accent px-3 text-[12px] font-semibold text-white transition-colors duration-150 ease-pro hover:bg-accent-hover"
+              onClick={() => window.location.reload()}
+              type="button"
+            >
+              Reload
+            </button>
+          </div>
         </div>
       ) : null}
       {zoomReadout !== null ? (

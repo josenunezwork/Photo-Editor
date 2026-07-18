@@ -94,14 +94,21 @@ describe('contextualActionBarItemMetas', () => {
       label: 'Auto Contrast',
       rationale: 'Improve light and contrast non-destructively.',
       shortcut: 'A',
-      tooltip: 'Improve light and contrast non-destructively. Shortcut: A.',
+      tooltip: 'Auto Contrast. Improve light and contrast non-destructively. Shortcut: A.',
     });
     expect(metas[1]).toMatchObject({
       emphasis: 'secondary',
       rationale: 'Try a polished color look.',
       shortcut: null,
-      tooltip: 'Try a polished color look.',
+      tooltip: 'Apply Vivid Look. Try a polished color look.',
     });
+  });
+
+  it('leads the tooltip with the full label so a truncated chip stays discoverable on hover', () => {
+    const source = suggestion('preset:look:vivid', 'Apply Vivid Cinematic Look', 'Try a polished color look');
+    const [meta] = contextualActionBarItemMetas([source]);
+
+    expect(meta?.tooltip).toBe('Apply Vivid Cinematic Look. Try a polished color look.');
   });
 
   it('caps visible action metadata at three without mutating input', () => {
