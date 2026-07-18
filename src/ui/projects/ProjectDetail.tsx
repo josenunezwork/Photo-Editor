@@ -122,6 +122,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
   const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
   const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+  const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
+
+  // Scroll the search-jumped tile into view while its flash is active (the hub
+  // sets hubSearchHitRefId on a document search hit and clears it after a beat).
+  useEffect(() => {
+    if (searchHitRefId === null) {
+      return;
+    }
+    window.document
+      .querySelector(`[data-project-doc-tile="${searchHitRefId}"]`)
+      ?.scrollIntoView({ block: 'center' });
+  }, [searchHitRefId]);
   const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
@@ -1052,7 +1064,13 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
             return (
               <div
-                className="flex flex-col overflow-hidden rounded border border-border bg-panel-raised"
+                className={
+                  'flex flex-col overflow-hidden rounded border bg-panel-raised '
+                  + (searchHitRefId === ref.id
+                    ? 'border-accent ring-2 ring-accent'
+                    : 'border-border')
+                }
+                data-doc-search-hit={searchHitRefId === ref.id ? 'true' : undefined}
                 data-project-doc-tile={ref.id}
                 data-project-doc-rating={(rating ?? 0).toString()}
                 data-project-doc-flag={flag ?? 'none'}
