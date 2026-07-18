@@ -98,7 +98,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         role="alert"
       >
         <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
-          <h1 className="text-sm font-semibold text-primary">Something went wrong</h1>
+          <h1 className="text-[14px] font-semibold text-primary">Something went wrong</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">
             The editor hit an unexpected error and stopped rendering. Your work in the current tab may be
             unsaved. You can copy the diagnostic details for a bug report, then reload.

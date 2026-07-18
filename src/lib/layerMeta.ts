@@ -220,11 +220,11 @@ function layerFilterEmptyBody(query: string, colorLabel: LayerListColorFilter): 
       : layerColorLabelName(colorLabel) + ' labeled layers';
 
   if (query && labelText) {
-    return 'No layers match "' + query + '" within ' + labelText + '. Clear search or label filters to show the full stack.';
+    return 'No layers match “' + query + '” within ' + labelText + '. Clear search or label filters to show the full stack.';
   }
 
   if (query) {
-    return 'No layers match "' + query + '". Clear search to show the full stack.';
+    return 'No layers match “' + query + '”. Clear search to show the full stack.';
   }
 
   return 'No ' + labelText + ' found. Clear label filters to show the full stack.';

@@ -31,7 +31,7 @@ export function CloseDocumentDialog({ request }: { request: CloseDocumentRequest
       open={request !== null}
       role={CONFIRM_DIALOG_ACCESSIBILITY.role}
       showCloseButton={CONFIRM_DIALOG_ACCESSIBILITY.showCloseButton}
-      title="Close document"
+      title="Close Document"
     >
       <div className={DIALOG_FOOTER_CLASS + ' mt-4'}>
         <button
