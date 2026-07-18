@@ -23,9 +23,11 @@ import { decodePngToPixels } from './syncArchive';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import {
   ingestFilesToProject,
+  ingestSummaryToast,
   isIngestableFileName,
   type IngestDeps,
   type IngestSource,
+  type IngestSummary,
 } from './bulkIngest';
 
 const openImageFileMock = vi.mocked(openImageFile);
@@ -259,5 +261,53 @@ describe('isIngestableFileName', () => {
     for (const name of ['notes.txt', 'clip.mp4', 'archive.zip', 'noext']) {
       expect(isIngestableFileName(name)).toBe(false);
     }
+  });
+});
+
+describe('ingestSummaryToast', () => {
+  const skip = (name: string, reason: string) => ({ name, reason });
+  const summary = (added: number, skipped: IngestSummary['skipped']): IngestSummary => ({ added, skipped });
+
+  it('collapses to a bare count when nothing was skipped (0 reasons)', () => {
+    expect(ingestSummaryToast(summary(3, []))).toBe('Added 3');
+  });
+
+  it('names the single skip reason (1 reason)', () => {
+    expect(ingestSummaryToast(summary(2, [skip('notes.txt', 'unsupported file type')]))).toBe(
+      'Added 2 · Skipped 1 (unsupported file type)',
+    );
+  });
+
+  it('names two distinct reasons joined with a semicolon (2 reasons)', () => {
+    const result = ingestSummaryToast(
+      summary(1, [
+        skip('notes.txt', 'unsupported file type'),
+        skip('flat.psd', 'no composite preview'),
+      ]),
+    );
+    expect(result).toBe('Added 1 · Skipped 2 (unsupported file type; no composite preview)');
+  });
+
+  it('marks further distinct reasons with an ellipsis tail (3+ reasons)', () => {
+    const result = ingestSummaryToast(
+      summary(0, [
+        skip('notes.txt', 'unsupported file type'),
+        skip('flat.psd', 'no composite preview'),
+        skip('huge.ora', 'storage budget'),
+      ]),
+    );
+    expect(result).toBe('Added 0 · Skipped 3 (unsupported file type; no composite preview, …)');
+  });
+
+  it('dedupes repeated reasons by first-seen order, counting every skipped file', () => {
+    const result = ingestSummaryToast(
+      summary(0, [
+        skip('a.txt', 'unsupported file type'),
+        skip('b.mp4', 'unsupported file type'),
+        skip('c.txt', 'unsupported file type'),
+      ]),
+    );
+    // Three files skipped, one distinct reason → no ellipsis tail.
+    expect(result).toBe('Added 0 · Skipped 3 (unsupported file type)');
   });
 });

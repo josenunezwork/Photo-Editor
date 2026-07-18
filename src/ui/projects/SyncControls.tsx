@@ -20,6 +20,7 @@ import {
   handleSourceDocCount,
   isBackupEnabled,
   syncBadgeLabel,
+  syncBadgeTitle,
   syncStateForProject,
   type SyncState,
 } from './syncModel';
@@ -50,9 +51,11 @@ const BADGE_META: Record<SyncState, { Icon: typeof Cloud; className: string; spi
 /**
  * The presentational sync badge — a bare span (no nested interactive controls) so
  * it is safe inside the `<button>` project card. `data-sync-state` carries the
- * resolved state for tests / styling; the label is honest per the brief.
+ * resolved state for tests / styling; the label is honest per the brief. `title`
+ * defaults to the label but callers pass {@link syncBadgeTitle} so a failed backup
+ * reveals its real `lastError` on hover.
  */
-export function SyncBadge({ state, label }: { state: SyncState; label: string }) {
+export function SyncBadge({ state, label, title }: { state: SyncState; label: string; title?: string }) {
   const meta = BADGE_META[state];
   const Icon = meta.Icon;
   return (
@@ -63,7 +66,7 @@ export function SyncBadge({ state, label }: { state: SyncState; label: string })
         meta.className
       }
       data-sync-state={state}
-      title={label}
+      title={title ?? label}
     >
       <Icon aria-hidden="true" className={'h-3 w-3 shrink-0 ' + (meta.spin ? 'animate-spin' : '')} />
       <span className="truncate">{label}</span>
@@ -83,9 +86,10 @@ export function ProjectCardSyncBadge({ project }: { project: LibraryProject }) {
     return null;
   }
   const state = syncStateForProject(project, busyLabel);
+  const label = syncBadgeLabel(state, project, busyLabel);
   return (
     <span className="ml-auto shrink-0">
-      <SyncBadge label={syncBadgeLabel(state, project, busyLabel)} state={state} />
+      <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
     </span>
   );
 }
@@ -387,7 +391,7 @@ export function CloudBackupSection({
 
         {enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
-            <SyncBadge label={label} state={state} />
+            <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
             <button
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
