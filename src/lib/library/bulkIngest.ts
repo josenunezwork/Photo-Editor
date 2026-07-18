@@ -1,0 +1,501 @@
+/**
+ * CPU-only bulk ingest (IMP9 pillar 1). Turns a batch of dropped/picked files
+ * into {@link LibraryDocumentRef}s appended to a project — without ever opening
+ * an editor tab or touching the live GL compositor.
+ *
+ * This module is the concrete reversal of IMP7's "bulk import is a decoder
+ * coupled to the live GL compositor" rejection. Every decode path here is pure
+ * CPU/IO: {@link openImageFile} draws into a throwaway `<canvas>`,
+ * {@link parsePhotoshopBuffer} returns already-`PixelBuffer`-shaped assets, and
+ * `.gimpshop`/`.ora` layer/composite PNGs are decoded through the sanctioned
+ * GL-free {@link decodePngToPixels} path. It MUST NOT import `ResourceManager`
+ * or `Compositor` runtime (type-only imports would be fine, but none are
+ * needed), and it is reached exclusively via dynamic import so it stays out of
+ * the entry chunk.
+ *
+ * Ref strategy — the scale-honest design dictated by the 512 MiB device-wide
+ * tile aggregate (~5 full-res photos):
+ *   • a re-grantable `FileSystemFileHandle` is present (Chromium drop/pick) →
+ *     store a cheap `{ kind: 'handle' }` ref plus a ≤192px thumbnail ONLY; no
+ *     tile-store writes, so ingest scales to hundreds of files;
+ *   • no handle (Safari/Firefox drops & pickers, portable-archive import) →
+ *     fall back to a durable snapshot via {@link saveProjectDocumentSnapshotDetailed}
+ *     carrying REAL per-layer pixels for PSD/`.ora`/`.gimpshop` (strictly better
+ *     fidelity than the composite-only "Add current" ceiling) and composite-only
+ *     pixels for flat rasters.
+ *
+ * Processing is sequential (mirrors CanvasView's `openFileList` discipline) with
+ * a per-file try/catch so one unreadable file never aborts the batch; the caller
+ * renders a single aggregate "Added N · Skipped M" toast from the returned
+ * {@link IngestSummary}.
+ */
+
+import { createDocument, type Document } from '@/model/Document';
+import { createId, createRasterLayer, type Layer } from '@/model/Layer';
+import type { PixelBuffer } from '@/lib/export/encode';
+import { openImageFile } from '@/lib/image/open';
+import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
+import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { parseOpenRasterArchive } from '@/lib/project/openRaster';
+
+import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
+import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
+import { decodePngToPixels } from './syncArchive';
+import type { LibraryDocumentRef } from './types';
+
+/** One file to ingest, optionally paired with its re-grantable handle. */
+export interface IngestSource {
+  file: File;
+  /** Present on Chromium drops/pickers; drives the handle-vs-snapshot strategy. */
+  handle?: FileSystemFileHandle;
+}
+
+/** Per-batch outcome: how many refs were added and which files were skipped. */
+export interface IngestSummary {
+  added: number;
+  skipped: { name: string; reason: string }[];
+}
+
+/** Collaborators the ingest needs from the caller (kept minimal for testability). */
+export interface IngestDeps {
+  addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
+}
+
+export interface IngestOptions {
+  /** Fired after each file (added or skipped) so the caller can drive a progress bar. */
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** The openable file kinds, mirroring `isOpenableFileName` (CanvasView). */
+type IngestKind = 'raster' | 'photoshop' | 'gimpshop' | 'openraster';
+
+/** `true` when the file was added; a human-readable reason string when skipped. */
+type IngestOutcome = true | string;
+
+/** ORA baseline flattened preview asset (see `MERGED_IMAGE_PATH` in openRaster.ts). */
+const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
+
+/** Longest edge of a stored thumbnail, matching the "Add current" 192px preview. */
+const THUMBNAIL_MAX_EDGE = 192;
+
+/**
+ * Ingests `sources` into `projectId` sequentially, isolating each file's failure
+ * so a single bad decode never aborts the batch. Returns the aggregate counts the
+ * caller surfaces as one toast. Never throws.
+ */
+export async function ingestFilesToProject(
+  sources: readonly IngestSource[],
+  projectId: string,
+  deps: IngestDeps,
+  opts: IngestOptions = {},
+): Promise<IngestSummary> {
+  const total = sources.length;
+  const skipped: { name: string; reason: string }[] = [];
+  let added = 0;
+  let done = 0;
+
+  for (const source of sources) {
+    try {
+      const outcome = await ingestOne(source, projectId, deps);
+
+      if (outcome === true) {
+        added += 1;
+      } else {
+        skipped.push({ name: source.file.name, reason: outcome });
+      }
+    } catch (error) {
+      skipped.push({ name: source.file.name, reason: classifyError(error) });
+    } finally {
+      done += 1;
+      opts.onProgress?.(done, total);
+    }
+  }
+
+  return { added, skipped };
+}
+
+/**
+ * Ingests a single file, dispatching on extension and branching on whether a
+ * re-grantable handle is available. Returns the outcome; throws only on
+ * unexpected decode/persist failures (the batch loop turns those into skips).
+ */
+async function ingestOne(source: IngestSource, projectId: string, deps: IngestDeps): Promise<IngestOutcome> {
+  const kind = classifyFileName(source.file.name);
+
+  if (!kind) {
+    return 'unsupported file type';
+  }
+
+  return source.handle
+    ? ingestAsHandle(source.file, source.handle, kind, projectId, deps)
+    : ingestAsSnapshot(source.file, kind, projectId, deps);
+}
+
+/**
+ * Handle path: no tile-store writes. Reads only the cheap metadata + a ≤192px
+ * preview and stores a `{ kind: 'handle' }` ref, so the batch scales to hundreds
+ * of files without spending the device-wide tile budget.
+ */
+async function ingestAsHandle(
+  file: File,
+  handle: FileSystemFileHandle,
+  kind: IngestKind,
+  projectId: string,
+  deps: IngestDeps,
+): Promise<IngestOutcome> {
+  const meta = await readHandleMeta(file, kind);
+  const ref: LibraryDocumentRef = {
+    id: createId('library-doc-ref'),
+    title: meta.title,
+    width: meta.width,
+    height: meta.height,
+    layerCount: meta.layerCount,
+    thumbnail: pixelsToThumbnail(meta.thumbnailSource),
+    source: { kind: 'handle', handle },
+    addedAt: Date.now(),
+  };
+
+  await deps.addDocumentToProject(projectId, ref);
+  return true;
+}
+
+/**
+ * Snapshot fallback: persists REAL per-layer pixels (PSD/`.ora`/`.gimpshop`) or a
+ * composite-only raster into the durable library tile database, then stores a
+ * `{ kind: 'snapshot' }` ref carrying the recorded `estimatedBytes`. A storage
+ * budget breach is surfaced as a clean skip, never swallowed.
+ */
+async function ingestAsSnapshot(
+  file: File,
+  kind: IngestKind,
+  projectId: string,
+  deps: IngestDeps,
+): Promise<IngestOutcome> {
+  const snap = await readSnapshot(file, kind);
+
+  if (!snap.composite) {
+    return 'no composite preview';
+  }
+
+  const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
+    document: snap.document,
+    composite: snap.composite,
+    readLayerPixels: snap.readLayerPixels,
+    readMaskPixels: snap.readMaskPixels,
+  });
+
+  const ref: LibraryDocumentRef = {
+    id: createId('library-doc-ref'),
+    title: snap.title,
+    width: snap.document.width,
+    height: snap.document.height,
+    layerCount: snap.document.layers.length,
+    thumbnail: pixelsToThumbnail(snap.composite),
+    source: { kind: 'snapshot', tileDocumentId },
+    addedAt: Date.now(),
+    // v2 analytics inputs, exactly like `addCurrentDocument`.
+    revisionAtAdd: snap.document.revision,
+    storageBytes: estimatedBytes,
+  };
+
+  await deps.addDocumentToProject(projectId, ref);
+  return true;
+}
+
+/** Cheap metadata + optional preview pixels for the handle path (no per-layer decode). */
+interface HandleMeta {
+  title: string;
+  width: number;
+  height: number;
+  layerCount: number;
+  /** ≤192px-ish preview pixels for the stored thumbnail, or `null` when none is cheap. */
+  thumbnailSource: PixelBuffer | null;
+}
+
+async function readHandleMeta(file: File, kind: IngestKind): Promise<HandleMeta> {
+  const title = baseName(file.name);
+
+  switch (kind) {
+    case 'raster': {
+      // Decode straight to the thumbnail edge — the handle keeps the full pixels.
+      const opened = await openImageFile(file, { maxTextureSize: THUMBNAIL_MAX_EDGE });
+      return {
+        title,
+        width: opened.originalWidth,
+        height: opened.originalHeight,
+        layerCount: 1,
+        thumbnailSource: canvasToPixelBuffer(opened.bitmap, opened.width, opened.height),
+      };
+    }
+    case 'photoshop': {
+      const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+      const composite = parsed.compositeAsset;
+      return {
+        title,
+        width: parsed.header.width,
+        height: parsed.header.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: composite ? { width: composite.width, height: composite.height, data: composite.data } : null,
+      };
+    }
+    case 'gimpshop': {
+      const parsed = await parseGimpshopProject(file);
+      const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;
+      return {
+        title,
+        width: parsed.document.width,
+        height: parsed.document.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
+      };
+    }
+    case 'openraster': {
+      const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+      const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
+      return {
+        title,
+        width: parsed.document.width,
+        height: parsed.document.height,
+        layerCount: parsed.document.layers.length,
+        thumbnailSource: mergedBytes ? await decodePngToPixels(mergedBytes) : null,
+      };
+    }
+  }
+}
+
+/** Everything the snapshot save needs: a document, a composite, and pixel readers. */
+interface SnapshotDecode {
+  title: string;
+  document: Document;
+  /** Full-resolution flattened composite; `null` when no preview is recoverable. */
+  composite: PixelBuffer | null;
+  readLayerPixels: (layer: Layer) => PixelBuffer | null;
+  readMaskPixels: (layer: Layer) => PixelBuffer | null;
+}
+
+async function readSnapshot(file: File, kind: IngestKind): Promise<SnapshotDecode> {
+  const title = baseName(file.name);
+
+  switch (kind) {
+    case 'raster':
+      return readRasterSnapshot(file, title);
+    case 'photoshop':
+      return readPhotoshopSnapshot(file, title);
+    case 'gimpshop':
+      return readGimpshopSnapshot(file);
+    case 'openraster':
+      return readOpenRasterSnapshot(file);
+  }
+}
+
+async function readRasterSnapshot(file: File, title: string): Promise<SnapshotDecode> {
+  const opened = await openImageFile(file);
+  const composite = canvasToPixelBuffer(opened.bitmap, opened.width, opened.height);
+  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
+  const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
+
+  return {
+    title,
+    document,
+    composite,
+    // The single flattened layer IS the composite.
+    readLayerPixels: (candidate) => (candidate.id === layer.id ? composite : null),
+    readMaskPixels: () => null,
+  };
+}
+
+async function readPhotoshopSnapshot(file: File, title: string): Promise<SnapshotDecode> {
+  const parsed = parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
+  const composite = parsed.compositeAsset
+    ? { width: parsed.compositeAsset.width, height: parsed.compositeAsset.height, data: parsed.compositeAsset.data }
+    : null;
+
+  return {
+    title,
+    document: parsed.document,
+    composite,
+    readLayerPixels: (layer) => {
+      const asset = parsed.layerAssets[layer.id];
+      return asset ? { width: asset.width, height: asset.height, data: asset.data } : null;
+    },
+    // PSD masks are single-channel coverage; expand to the RGBA the snapshot store expects.
+    readMaskPixels: (layer) => {
+      const mask = parsed.maskAssets[layer.id];
+      return mask ? coverageToRgba(mask.width, mask.height, mask.data) : null;
+    },
+  };
+}
+
+async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
+  const parsed = await parseGimpshopProject(file);
+  // `readLayerPixels` is synchronous, so pre-decode every layer/mask PNG here.
+  const layerPixels = new Map<string, PixelBuffer>();
+  const maskPixels = new Map<string, PixelBuffer>();
+
+  for (const layer of parsed.manifest.layers) {
+    const rasterBytes = layer.rasterAsset ? parsed.files[layer.rasterAsset] : undefined;
+
+    if (rasterBytes) {
+      layerPixels.set(layer.id, await decodePngToPixels(rasterBytes));
+    }
+
+    const maskBytes = layer.maskAsset ? parsed.files[layer.maskAsset] : undefined;
+
+    if (maskBytes) {
+      maskPixels.set(layer.id, await decodePngToPixels(maskBytes));
+    }
+  }
+
+  const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;
+
+  return {
+    title: parsed.document.name,
+    document: parsed.document,
+    composite: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
+    readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+    readMaskPixels: (layer) => maskPixels.get(layer.id) ?? null,
+  };
+}
+
+async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
+  const parsed = parseOpenRasterArchive(new Uint8Array(await file.arrayBuffer()));
+  const layerPixels = new Map<string, PixelBuffer>();
+
+  for (const [layerId, assetPath] of Object.entries(parsed.layerAssets)) {
+    const rasterBytes = parsed.files[assetPath];
+
+    if (rasterBytes) {
+      layerPixels.set(layerId, await decodePngToPixels(rasterBytes));
+    }
+  }
+
+  const mergedBytes = parsed.files[OPEN_RASTER_MERGED_IMAGE_PATH];
+
+  return {
+    title: parsed.document.name,
+    document: parsed.document,
+    composite: mergedBytes ? await decodePngToPixels(mergedBytes) : null,
+    readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+    // The openRaster parser exposes raster assets only; masks are folded into them.
+    readMaskPixels: () => null,
+  };
+}
+
+function classifyFileName(name: string): IngestKind | null {
+  const lower = name.toLowerCase();
+
+  if (lower.endsWith('.gimpshop')) {
+    return 'gimpshop';
+  }
+
+  if (lower.endsWith('.ora')) {
+    return 'openraster';
+  }
+
+  if (lower.endsWith('.psd') || lower.endsWith('.psb')) {
+    return 'photoshop';
+  }
+
+  if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp')) {
+    return 'raster';
+  }
+
+  return null;
+}
+
+/** Filename without its extension, falling back to a stable label. */
+function baseName(name: string): string {
+  const stripped = name.replace(/\.[^.]+$/, '').trim();
+  return stripped.length > 0 ? stripped : 'Untitled';
+}
+
+/**
+ * Reads a decoded {@link TexImageSource} back to straight-alpha RGBA via
+ * `getImageData` — the sanctioned GL-free pixel path (mirrors `decodeCompositePixels`
+ * in addCurrentDocument.ts). Returns `null` in a DOM-less environment (the node
+ * test seam), where the caller degrades to no thumbnail / a skipped composite.
+ */
+function canvasToPixelBuffer(source: TexImageSource, width: number, height: number): PixelBuffer | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+
+  if (!context) {
+    return null;
+  }
+
+  // `openImageFile` always yields a drawable canvas/bitmap, never the `ImageData`
+  // arm of `TexImageSource`, so narrowing to `CanvasImageSource` here is sound.
+  context.drawImage(source as CanvasImageSource, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  return { width, height, data: new Uint8Array(data.buffer.slice(0)) };
+}
+
+/**
+ * Expands single-channel coverage (`0..1`) into the grayscale RGBA the snapshot
+ * store persists, matching `sessionRecovery`'s `maskToRgba8` mapping so a snapshot
+ * mask round-trips back to coverage on reopen.
+ */
+function coverageToRgba(width: number, height: number, coverage: Float32Array): PixelBuffer {
+  const data = new Uint8Array(width * height * 4);
+
+  for (let index = 0; index < coverage.length; index += 1) {
+    const value = Math.round(Math.min(1, Math.max(0, coverage[index] ?? 0)) * 255);
+    const offset = index * 4;
+    data[offset] = value;
+    data[offset + 1] = value;
+    data[offset + 2] = value;
+    data[offset + 3] = 255;
+  }
+
+  return { width, height, data };
+}
+
+/**
+ * Downscales preview pixels to a ≤192px data URL for the stored thumbnail,
+ * dropping it to `null` when the encode is unavailable (DOM-less) or the result
+ * would exceed the thumbnail byte cap (mirrors the addCurrentDocument guard).
+ */
+function pixelsToThumbnail(pixels: PixelBuffer | null): string | null {
+  if (!pixels || typeof document === 'undefined') {
+    return null;
+  }
+
+  const scale = Math.min(1, THUMBNAIL_MAX_EDGE / Math.max(pixels.width, pixels.height));
+  const width = Math.max(1, Math.round(pixels.width * scale));
+  const height = Math.max(1, Math.round(pixels.height * scale));
+
+  const source = document.createElement('canvas');
+  source.width = pixels.width;
+  source.height = pixels.height;
+  const sourceContext = source.getContext('2d');
+
+  if (!sourceContext) {
+    return null;
+  }
+
+  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
+
+  const scaled = document.createElement('canvas');
+  scaled.width = width;
+  scaled.height = height;
+  const scaledContext = scaled.getContext('2d');
+
+  if (!scaledContext) {
+    return null;
+  }
+
+  scaledContext.drawImage(source, 0, 0, width, height);
+  const dataUrl = scaled.toDataURL('image/png');
+  return dataUrl.length <= MAX_LIBRARY_THUMBNAIL_BYTES ? dataUrl : null;
+}
+
+function classifyError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes('storage budget') ? 'storage budget' : message || 'could not be read';
+}
