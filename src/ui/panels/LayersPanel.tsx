@@ -1836,8 +1836,9 @@ function LayerRow({
         >
           {colorLabel?.color ? (
             <span
-              aria-hidden="true"
+              aria-label={'Color label ' + colorLabel.label}
               className="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-1 rounded-r"
+              role="img"
               style={{ backgroundColor: colorLabel.color }}
             />
           ) : null}
@@ -1861,7 +1862,7 @@ function LayerRow({
               }}
               type="button"
             >
-              <VisibilityIcon aria-hidden="true" className="h-4 w-4" />
+              <VisibilityIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
           <Tooltip content={targetMeta.tooltip} side="left">
@@ -1927,30 +1928,33 @@ function LayerRow({
                     </button>
                   </Tooltip>
                 ) : null}
-                <button
-                  className={clsx(
-                    'focus-ring min-w-0 flex-1 truncate rounded px-1 text-left text-[12px] font-medium',
-                    matchedSearch ? 'text-accent-hover' : 'text-primary',
-                  )}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onSelect();
-                  }}
-                  onDoubleClick={(event) => {
-                    event.stopPropagation();
-                    onRenameStart();
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'F2') {
-                      event.preventDefault();
+                <Tooltip content={layer.name} side="left">
+                  <button
+                    aria-current={active ? 'true' : undefined}
+                    className={clsx(
+                      'focus-ring min-w-0 flex-1 truncate rounded px-1 text-left text-[12px] font-medium',
+                      matchedSearch ? 'text-accent-hover' : 'text-primary',
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelect();
+                    }}
+                    onDoubleClick={(event) => {
                       event.stopPropagation();
                       onRenameStart();
-                    }
-                  }}
-                  type="button"
-                >
-                  {layer.name}
-                </button>
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'F2') {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onRenameStart();
+                      }
+                    }}
+                    type="button"
+                  >
+                    {layer.name}
+                  </button>
+                </Tooltip>
                 <Tooltip content="Rename layer" side="left">
                   <button
                     aria-label={'Rename ' + layer.name}
