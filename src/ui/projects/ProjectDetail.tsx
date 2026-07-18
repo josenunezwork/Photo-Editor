@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronRight, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
@@ -66,8 +66,10 @@ import {
   documentSourceBadge,
   flagBadge,
   nextRatingForStarClick,
+  notesDefaultOpen,
   ratingLabel,
   shouldShowNotesCounter,
+  shouldShowSourceBadge,
 } from './detailModel';
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
@@ -139,6 +141,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const [titleDraft, setTitleDraft] = useState(project.name);
   const [notesDraft, setNotesDraft] = useState(project.notes ?? '');
+  // Notes is a collapsible disclosure (IMP10 D1): default open only when the
+  // project already carries a note, so a fresh project keeps the documents grid
+  // higher up. Re-seeded on project switch alongside the other per-project drafts.
+  const [notesOpen, setNotesOpen] = useState(() => notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
   // Cloud-delete state for the delete-project dialog (item 4). Default ON so a
@@ -223,6 +229,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   useEffect(() => {
     setTitleDraft(project.name);
     setNotesDraft(project.notes ?? '');
+    setNotesOpen(notesDefaultOpen(project.notes));
     // Culling view state is ephemeral and per-project: reset it so a stale filter
     // never carries across into a different project's grid.
     setCullFilter('all');
@@ -653,6 +660,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
+  const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = cullFilter !== 'all';
   const canPickFolder = supportsDirectoryPicker();
   const ingestBusy = ingestProgress !== null;
@@ -701,7 +709,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           </span>
         </div>
       ) : null}
-      {/* Header: Back, inline title, color swatches, Delete */}
+      {/* Header: Back, inline title, compact color chips, Delete — one row.
+          (IMP10 D1) Documents lead this view now; the color swatches compact into
+          the header using the ProjectsSection h-4 w-4 chip idiom. */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           aria-label="Back to all projects"
@@ -733,6 +743,39 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           }}
           value={titleDraft}
         />
+        {/* Compact color chips (h-4 w-4), matching ProjectsSection's filter dots.
+            Every "Set project color …" aria-label + data-project-color attr is
+            preserved so projects-browser's aria-pressed assertion survives. */}
+        <div className="flex flex-wrap items-center gap-1" data-project-color-row="true" role="group" aria-label="Project color">
+          {PROJECT_COLOR_TAGS.map((tag) => (
+            <button
+              aria-label={`Set project color ${tag}`}
+              aria-pressed={project.colorTag === tag}
+              className={
+                'focus-ring h-4 w-4 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
+                (project.colorTag === tag ? 'border-primary ring-2 ring-accent' : 'border-border')
+              }
+              data-project-color={tag}
+              key={tag}
+              onClick={() => void setProjectColor(project.id, tag)}
+              style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+              type="button"
+            />
+          ))}
+          <button
+            aria-label="Set project color none"
+            aria-pressed={!project.colorTag}
+            className={
+              'focus-ring grid h-4 w-4 place-items-center rounded-full border text-muted transition-transform duration-150 ease-pro hover:scale-110 ' +
+              (!project.colorTag ? 'border-primary ring-2 ring-accent' : 'border-border')
+            }
+            data-project-color-none="true"
+            onClick={() => void setProjectColor(project.id, null)}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-2.5 w-2.5" />
+          </button>
+        </div>
         <button
           aria-label="Delete project"
           className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger"
@@ -744,119 +787,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         </button>
       </div>
 
-      {/* Color swatch row (+ none) */}
-      <div className="mt-3 flex items-center gap-1.5" data-project-color-row="true" role="group" aria-label="Project color">
-        {PROJECT_COLOR_TAGS.map((tag) => (
-          <button
-            aria-label={`Set project color ${tag}`}
-            aria-pressed={project.colorTag === tag}
-            className={
-              'focus-ring h-5 w-5 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
-              (project.colorTag === tag ? 'border-primary ring-2 ring-accent' : 'border-border')
-            }
-            data-project-color={tag}
-            key={tag}
-            onClick={() => void setProjectColor(project.id, tag)}
-            style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
-            type="button"
-          />
-        ))}
-        <button
-          aria-label="Set project color none"
-          aria-pressed={!project.colorTag}
-          className={
-            'focus-ring grid h-5 w-5 place-items-center rounded-full border text-muted transition-transform duration-150 ease-pro hover:scale-110 ' +
-            (!project.colorTag ? 'border-primary ring-2 ring-accent' : 'border-border')
-          }
-          data-project-color-none="true"
-          onClick={() => void setProjectColor(project.id, null)}
-          type="button"
-        >
-          <X aria-hidden="true" className="h-3 w-3" />
-        </button>
-      </div>
-
-      {/* Notes */}
-      <div className="mt-4">
-        <div className="mb-1 flex items-center justify-between">
-          <label className="text-[11px] font-medium text-secondary" htmlFor="project-notes-input">
-            Notes
-          </label>
-          {shouldShowNotesCounter(notesLength) ? (
-            <span className="numeric text-[10px] text-muted" data-project-notes-counter="true">
-              {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
-            </span>
-          ) : null}
-        </div>
-        <textarea
-          aria-label="Project notes"
-          className="focus-ring min-h-[72px] w-full resize-y rounded border border-border bg-input px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
-          data-project-notes="true"
-          id="project-notes-input"
-          maxLength={MAX_LIBRARY_PROJECT_NOTES_CHARS}
-          onBlur={flushNotes}
-          onChange={(event) => handleNotesChange(event.currentTarget.value)}
-          placeholder="Add notes about this project…"
-          value={notesDraft}
-        />
-      </div>
-
-      {/* Metadata */}
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4" data-project-metadata="true">
-        {metadataRows.map((row) => (
-          <div key={row.key}>
-            <dt className="text-[10px] uppercase tracking-wide text-muted">{row.label}</dt>
-            {row.tooltip ? (
-              <Tooltip content={row.tooltip}>
-                <dd className="numeric text-[12px] text-primary" tabIndex={0}>
-                  {row.value}
-                </dd>
-              </Tooltip>
-            ) : (
-              <dd className="numeric text-[12px] text-primary">{row.value}</dd>
-            )}
-          </div>
-        ))}
-      </dl>
-
-      {/* Analytics strip — honest, local ("On this device") */}
-      <section aria-label="On this device" className="mt-4" data-project-analytics="true">
-        <h3 className="mb-2 text-[11px] font-medium text-secondary">On this device</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <AnalyticsTile label="Documents" value={rollup.documentCount.toString()} />
-          <AnalyticsTile label="Layers" value={rollup.layerCount.toString()} />
-          <AnalyticsTile label="Megapixels" value={formatMegapixels(rollup.totalPixels)} />
-          <AnalyticsTile label="Size here" value={sizeBytes === null ? '—' : formatProjectBytes(sizeBytes)} />
-        </div>
-        {meter ? (
-          <div
-            aria-label={meter.ariaLabel}
-            className="mt-2 flex items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
-            data-project-storage-meter="true"
-            tabIndex={0}
-          >
-            <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-            <span className="shrink-0 text-[10px] text-muted">Device storage</span>
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
-              <div
-                className={
-                  'h-full rounded-full ' +
-                  (meter.percent >= 90 ? 'bg-danger' : meter.percent >= 70 ? 'bg-accent-hover' : 'bg-accent')
-                }
-                style={{ width: meter.percent.toString() + '%' }}
-              />
-            </div>
-            <span className="numeric shrink-0 text-[10px] text-muted">
-              {meter.usageLabel} / {meter.quotaLabel}
-            </span>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
-      <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
-
-      {/* Documents grid */}
+      {/* Documents grid — leads the view (IMP10 D1) so photos are the subject */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1060,7 +991,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             return (
               <div
                 className={
-                  'flex flex-col overflow-hidden rounded border bg-panel-raised '
+                  'group flex flex-col overflow-hidden rounded border bg-panel-raised '
                   + (searchHitRefId === ref.id
                     ? 'border-accent ring-2 ring-accent'
                     : 'border-border')
@@ -1084,12 +1015,16 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       <ImageIcon aria-hidden="true" className="h-7 w-7" />
                     </div>
                   )}
-                  <span
-                    className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
-                    data-project-doc-badge={ref.source.kind}
-                  >
-                    {documentSourceBadge(ref)}
-                  </span>
+                  {/* (D2) Source badge only for the notable provenances — File and
+                      On another device; snapshot tiles carry none. */}
+                  {shouldShowSourceBadge(ref) ? (
+                    <span
+                      className="absolute left-1.5 top-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-white"
+                      data-project-doc-badge={ref.source.kind}
+                    >
+                      {documentSourceBadge(ref)}
+                    </span>
+                  ) : null}
                   {flagLabel ? (
                     <span
                       aria-label={`Flagged ${flagLabel}`}
@@ -1130,10 +1065,19 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   ) : null}
                   {/* Compact culling controls: five rating stars + a flag toggle.
                       In normal flow (not absolutely positioned) so no pointer-capture
-                      seal is needed; real-click e2e lands in wave 3. */}
+                      seal is needed; real-click e2e lands in wave 3.
+                      (D3) On an unrated tile the row is transparent until hover /
+                      keyboard focus enters the tile — DOM stays present so keyboard
+                      and Playwright actionability are unaffected; rated tiles always
+                      show their stars. */}
                   <div
                     aria-label={`Rate ${ref.title}`}
-                    className="mt-1.5 flex items-center gap-0.5"
+                    className={
+                      'mt-1.5 flex items-center gap-0.5 transition-opacity duration-150 ease-pro '
+                      + (rating === null
+                        ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                        : '')
+                    }
                     data-project-doc-cull-controls={ref.id}
                     role="group"
                   >
@@ -1315,6 +1259,86 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           })}
         </div>
       )}
+
+      {/* Compact metadata + analytics strip — one honest, local ("On this device")
+          row of small stats plus the device-storage meter (IMP10 D1). */}
+      <section aria-label="On this device" className="mt-5" data-project-analytics="true">
+        <h3 className="mb-2 text-[11px] font-medium text-secondary">On this device</h3>
+        <div
+          className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded border border-border bg-input px-3 py-2"
+          data-project-metadata="true"
+        >
+          <CompactStat label="Documents" value={rollup.documentCount.toString()} />
+          <CompactStat label="Layers" value={rollup.layerCount.toString()} />
+          <CompactStat label="Megapixels" value={formatMegapixels(rollup.totalPixels)} />
+          <CompactStat label="Size here" value={sizeBytes === null ? '—' : formatProjectBytes(sizeBytes)} />
+          {metadataRows.map((row) => (
+            <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
+          ))}
+        </div>
+        {meter ? (
+          <div
+            aria-label={meter.ariaLabel}
+            className="mt-2 flex items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
+            data-project-storage-meter="true"
+            tabIndex={0}
+          >
+            <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span className="shrink-0 text-[10px] text-muted">Device storage</span>
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
+              <div
+                className={
+                  'h-full rounded-full ' +
+                  (meter.percent >= 90 ? 'bg-danger' : meter.percent >= 70 ? 'bg-accent-hover' : 'bg-accent')
+                }
+                style={{ width: meter.percent.toString() + '%' }}
+              />
+            </div>
+            <span className="numeric shrink-0 text-[10px] text-muted">
+              {meter.usageLabel} / {meter.quotaLabel}
+            </span>
+          </div>
+        ) : null}
+      </section>
+
+      {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
+      <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
+
+      {/* Notes — collapsible disclosure (IMP10 D1), default open iff notes exist.
+          Autosave/flush logic and the data-project-notes* contract are unchanged. */}
+      <div className="mt-5 overflow-hidden rounded border border-border bg-input" data-project-notes-section="true">
+        <button
+          aria-controls="project-notes-input"
+          aria-expanded={notesOpen}
+          className="focus-ring flex w-full items-center gap-2 bg-panel-raised px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-hover"
+          data-project-notes-toggle="true"
+          onClick={() => setNotesOpen((open) => !open)}
+          type="button"
+        >
+          <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+          <span className="min-w-0 flex-1 text-[11px] font-semibold text-primary">Notes</span>
+          {shouldShowNotesCounter(notesLength) ? (
+            <span className="numeric text-[10px] text-muted" data-project-notes-counter="true">
+              {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
+            </span>
+          ) : null}
+        </button>
+        {notesOpen ? (
+          <div className="p-2.5">
+            <textarea
+              aria-label="Project notes"
+              className="focus-ring min-h-[72px] w-full resize-y rounded border border-border bg-input px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
+              data-project-notes="true"
+              id="project-notes-input"
+              maxLength={MAX_LIBRARY_PROJECT_NOTES_CHARS}
+              onBlur={flushNotes}
+              onChange={(event) => handleNotesChange(event.currentTarget.value)}
+              placeholder="Add notes about this project…"
+              value={notesDraft}
+            />
+          </div>
+        ) : null}
+      </div>
 
       {showCloudDeleteOption ? (
         <Dialog
@@ -1515,11 +1539,26 @@ function sanitizeProjectFileName(name: string): string {
   return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
-function AnalyticsTile({ label, value }: { label: string; value: string }) {
+/**
+ * One inline stat in the compact metadata + analytics strip (IMP10 D1). A tiny
+ * uppercase label over a numeric value; timestamp stats pass a `tooltip` so the
+ * absolute date is reachable on hover / keyboard focus (matching the old
+ * per-row Metadata behaviour).
+ */
+function CompactStat({ label, tooltip, value }: { label: string; tooltip?: string; value: string }) {
+  const valueNode = tooltip ? (
+    <Tooltip content={tooltip}>
+      <span className="numeric text-[12px] font-semibold text-primary" tabIndex={0}>
+        {value}
+      </span>
+    </Tooltip>
+  ) : (
+    <span className="numeric text-[12px] font-semibold text-primary">{value}</span>
+  );
   return (
-    <div className="flex flex-col justify-center gap-0.5 rounded border border-border bg-input px-2.5 py-2">
-      <span className="text-[10px] uppercase tracking-wide text-muted">{label}</span>
-      <span className="numeric truncate text-[13px] font-semibold text-primary">{value}</span>
+    <div className="flex flex-col gap-0.5">
+      <span className="text-[9px] uppercase tracking-wide text-muted">{label}</span>
+      {valueNode}
     </div>
   );
 }

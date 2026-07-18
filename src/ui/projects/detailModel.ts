@@ -58,6 +58,27 @@ export function documentSourceBadge(ref: LibraryDocumentRef): string {
 }
 
 /**
+ * Whether a document tile renders a source badge at all (IMP10 D2). Only the two
+ * notable provenances earn one — a linked-file handle ("File") and a remote
+ * placeholder ("On another device"); the common snapshot tile shows none, so the
+ * badge reads as a signal rather than universal chrome. Pairs with
+ * {@link documentSourceBadge}, which still supplies the label when shown.
+ */
+export function shouldShowSourceBadge(ref: LibraryDocumentRef): boolean {
+  return ref.source.kind === 'handle' || ref.source.kind === 'placeholder';
+}
+
+/**
+ * Whether the collapsible Notes disclosure defaults open (IMP10 D1). Open iff the
+ * project already carries notes, so an existing note is visible on entry while a
+ * fresh project keeps the section collapsed and the documents grid higher up.
+ * Whitespace-only notes count as empty. Pure so the default is pinned by tests.
+ */
+export function notesDefaultOpen(notes: string | null | undefined): boolean {
+  return typeof notes === 'string' && notes.trim().length > 0;
+}
+
+/**
  * The accessible star-rating label for a document tile (IMP9 culling). Reads the
  * validated 1–5 rating via {@link documentRating}; unrated / invalid documents
  * read "Unrated" and a single star reads "1 star". Pure display text — the tile's
