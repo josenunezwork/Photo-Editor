@@ -269,8 +269,8 @@ describe('commandPaletteEmptyState', () => {
   it('uses outcome-oriented no-result guidance in Essentials', () => {
     expect(commandPaletteEmptyState('  mystery edit  ', 'essentials')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No actions match "mystery edit". Try “remove object”, “brighten photo”, or “export for web”.',
-      title: 'I couldn’t find that action',
+      body: 'No actions match “mystery edit”. Try “remove object”, “brighten photo”, or “export for web”.',
+      title: 'No matching commands',
     });
   });
 });

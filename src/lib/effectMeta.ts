@@ -171,7 +171,7 @@ export function effectPresetSearchEmptyState(query: string): EffectPresetSearchE
 
   return {
     actionLabel: 'Clear search',
-    body: 'No look presets match "' + trimmed + '". Clear search to show every look preset.',
+    body: 'No look presets match “' + trimmed + '”. Clear search to show every look preset.',
     title: 'No matching looks',
   };
 }
