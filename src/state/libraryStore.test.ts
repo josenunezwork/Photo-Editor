@@ -14,6 +14,7 @@ import type {
   RecentAsset,
 } from '@/lib/library/types';
 
+import { remoteRowFromProject } from '@/lib/hosted/projectSync';
 import { openProjectHub } from '@/lib/projectHub';
 import { createBlankDocument } from '@/model/Document';
 
@@ -291,6 +292,206 @@ describe('useLibraryStore', () => {
 
     await useLibraryStore.getState().removeDocumentFromProject(dup!.id, dupRefId);
     expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-x');
+  });
+
+  it('pushDocumentVersion archives the head, repoints the source, and bumps updatedAt', async () => {
+    const project = await useLibraryStore.getState().createProject('Hist');
+    const ref = snapshotRef({
+      id: 'doc-h',
+      source: { kind: 'snapshot', tileDocumentId: 'tile-A' },
+      storageBytes: 500,
+      revisionAtAdd: 7,
+    });
+    await useLibraryStore.getState().addDocumentToProject(project.id, ref);
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-h', {
+      tileDocumentId: 'tile-B',
+      estimatedBytes: 600,
+    });
+
+    const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-h');
+    expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-B' });
+    expect(stored?.storageBytes).toBe(600);
+    expect(stored?.versions).toHaveLength(1);
+    expect(stored?.versions?.[0]).toMatchObject({
+      tileDocumentId: 'tile-A',
+      estimatedBytes: 500,
+      revisionAtSave: 7,
+    });
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt)
+      .toBeGreaterThanOrEqual(before);
+    // A first version evicts nothing.
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('pushDocumentVersion prunes beyond MAX_DOCUMENT_VERSIONS, evicting the oldest tile', async () => {
+    let clock = 3_000_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1));
+    try {
+      const project = await useLibraryStore.getState().createProject('Versions');
+      await useLibraryStore.getState().addDocumentToProject(
+        project.id,
+        snapshotRef({ id: 'doc-v', source: { kind: 'snapshot', tileDocumentId: 'tile-head-0' }, storageBytes: 100 }),
+      );
+      // Six pushes archive heads 0..5; the cap is 5, so the oldest (head-0) evicts.
+      for (let i = 1; i <= 6; i += 1) {
+        await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-v', {
+          tileDocumentId: `tile-head-${i}`,
+          estimatedBytes: 100,
+        });
+      }
+
+      const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-v');
+      expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-head-6' });
+      expect(stored?.versions).toHaveLength(5);
+      expect(stored?.versions?.map((v) => v.tileDocumentId)).toEqual([
+        'tile-head-1',
+        'tile-head-2',
+        'tile-head-3',
+        'tile-head-4',
+        'tile-head-5',
+      ]);
+      expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head-0');
+      expect(deleteProjectDocumentSnapshot).toHaveBeenCalledTimes(1);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('pushDocumentVersion is a no-op for a handle-backed ref or unknown ids', async () => {
+    const project = await useLibraryStore.getState().createProject('Guard');
+    const handle = { name: 'hero.psd', kind: 'file' } as unknown as FileSystemFileHandle;
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({ id: 'doc-handle', source: { kind: 'handle', handle } }),
+    );
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    await useLibraryStore.getState().pushDocumentVersion('missing', 'x', { tileDocumentId: 't', estimatedBytes: 1 });
+    await useLibraryStore.getState().pushDocumentVersion(project.id, 'no-such-ref', { tileDocumentId: 't', estimatedBytes: 1 });
+    await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-handle', { tileDocumentId: 't', estimatedBytes: 1 });
+
+    const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-handle');
+    expect(stored?.versions).toBeUndefined();
+    expect(stored?.source).toEqual({ kind: 'handle', handle });
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt).toBe(before);
+  });
+
+  it('restoreDocumentVersion swaps head and version non-destructively', async () => {
+    const project = await useLibraryStore.getState().createProject('Restore');
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({ id: 'doc-r', source: { kind: 'snapshot', tileDocumentId: 'tile-1' }, storageBytes: 100, revisionAtAdd: 1 }),
+    );
+    await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-r', { tileDocumentId: 'tile-2', estimatedBytes: 200 });
+    // Head is now tile-2; the single version holds the old tile-1 head.
+    const versionId = useLibraryStore.getState().projects
+      .find((p) => p.id === project.id)!.documents.find((d) => d.id === 'doc-r')!.versions![0].id;
+    deleteProjectDocumentSnapshot.mockClear();
+
+    await useLibraryStore.getState().restoreDocumentVersion(project.id, 'doc-r', versionId);
+
+    const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-r');
+    // tile-1 is head again; the outgoing tile-2 head is archived in the freed slot.
+    expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1' });
+    expect(stored?.storageBytes).toBe(100);
+    expect(stored?.revisionAtAdd).toBe(1);
+    expect(stored?.versions).toHaveLength(1);
+    expect(stored?.versions?.[0].tileDocumentId).toBe('tile-2');
+    expect(stored?.versions?.[0].estimatedBytes).toBe(200);
+    // Non-destructive: no tile is reclaimed on restore.
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('restoreDocumentVersion is a no-op for an unknown version id', async () => {
+    const project = await useLibraryStore.getState().createProject('NoRestore');
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({ id: 'doc-nr', source: { kind: 'snapshot', tileDocumentId: 'tile-1' } }),
+    );
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    await useLibraryStore.getState().restoreDocumentVersion(project.id, 'doc-nr', 'ghost-version');
+
+    const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-nr');
+    expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-1' });
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt).toBe(before);
+  });
+
+  it('deleteProject cascades version-tile deletions alongside the head', async () => {
+    const project = await useLibraryStore.getState().createProject('Del');
+    await useLibraryStore.getState().addDocumentToProject(
+      project.id,
+      snapshotRef({
+        id: 'doc-d',
+        source: { kind: 'snapshot', tileDocumentId: 'tile-head' },
+        versions: [
+          { id: 'v1', tileDocumentId: 'tile-ver-1', savedAt: 1, estimatedBytes: 5, revisionAtSave: 1 },
+          { id: 'v2', tileDocumentId: 'tile-ver-2', savedAt: 2, estimatedBytes: 5, revisionAtSave: 2 },
+        ],
+      }),
+    );
+
+    await useLibraryStore.getState().deleteProject(project.id);
+
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head');
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver-1');
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver-2');
+  });
+
+  it('removeDocumentFromProject retains version tiles still shared by a duplicate', async () => {
+    const source = await useLibraryStore.getState().createProject('Src');
+    await useLibraryStore.getState().addDocumentToProject(
+      source.id,
+      snapshotRef({
+        id: 'sref',
+        source: { kind: 'snapshot', tileDocumentId: 'tile-head' },
+        versions: [{ id: 'v1', tileDocumentId: 'tile-ver', savedAt: 1, estimatedBytes: 5, revisionAtSave: 1 }],
+      }),
+    );
+    const dup = await useLibraryStore.getState().duplicateProject(source.id);
+    const dupRefId = dup!.documents[0]!.id;
+    deleteProjectDocumentSnapshot.mockClear();
+
+    // The duplicate shares both the head and the version tile, so nothing drops.
+    await useLibraryStore.getState().removeDocumentFromProject(source.id, 'sref');
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+
+    // Removing the last referrer finally reclaims both tiles.
+    await useLibraryStore.getState().removeDocumentFromProject(dup!.id, dupRefId);
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head');
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver');
+  });
+
+  it('never emits per-document versions in the outbound sync row (LOCAL-ONLY)', () => {
+    // versions[] is history-class data that must never leave the device. Even a
+    // contaminated local record carrying it must serialize to a version-free row.
+    const contaminated = {
+      id: 'p',
+      name: 'P',
+      notes: '',
+      colorTag: null,
+      createdAt: 1,
+      updatedAt: 2,
+      documents: [
+        {
+          id: 'd',
+          title: 't',
+          width: 10,
+          height: 10,
+          layerCount: 1,
+          thumbnail: null,
+          addedAt: 1,
+          source: { kind: 'snapshot' },
+          versions: [{ id: 'v1', tileDocumentId: 'tile-secret-ver', savedAt: 1, estimatedBytes: 5, revisionAtSave: 3 }],
+        },
+      ],
+    } as unknown as Parameters<typeof remoteRowFromProject>[0];
+
+    const serialized = JSON.stringify(remoteRowFromProject(contaminated));
+    expect(serialized).not.toContain('versions');
+    expect(serialized).not.toContain('tile-secret-ver');
   });
 
   it('round-trips a recent asset through putRecentAsset/getRecentAsset', async () => {

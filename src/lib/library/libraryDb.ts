@@ -18,6 +18,7 @@ import type { RecentFileKind } from '@/lib/recent';
 import type {
   LibraryDocumentRef,
   LibraryDocumentSource,
+  LibraryDocumentVersion,
   LibraryProject,
   LibraryProjectSyncMeta,
   ProjectColorTag,
@@ -42,6 +43,8 @@ export const MAX_LIBRARY_PROJECT_BYTES = 4 * 1024 * 1024;
 export const MAX_LIBRARY_PROJECT_NOTES_CHARS = 10_000;
 /** Residency cap for the recent-asset side-table. */
 export const MAX_RECENT_ASSETS = 24;
+/** Hard cap on retained per-document versions (oldest-`savedAt` LRU evicted). */
+export const MAX_DOCUMENT_VERSIONS = 5;
 
 /** The eight valid project color-tag values (see {@link ProjectColorTag}). */
 const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
@@ -416,6 +419,25 @@ function isOptionalFlag(value: unknown): value is 'pick' | 'reject' | undefined 
   return value === undefined || value === 'pick' || value === 'reject';
 }
 
+/** A single version entry: numbers/ids only, every field required and finite. */
+function isLibraryDocumentVersion(value: unknown): value is LibraryDocumentVersion {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+
+  const version = value as Partial<LibraryDocumentVersion>;
+  return isNonEmptyString(version.id)
+    && isNonEmptyString(version.tileDocumentId)
+    && typeof version.savedAt === 'number' && Number.isFinite(version.savedAt)
+    && typeof version.estimatedBytes === 'number' && Number.isFinite(version.estimatedBytes)
+    && typeof version.revisionAtSave === 'number' && Number.isFinite(version.revisionAtSave);
+}
+
+/** Optional version history: absent, or an array of well-shaped entries. */
+function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVersion[] | undefined {
+  return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
+}
+
 function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource {
   if (!value || typeof value !== 'object') {
     return false;
@@ -466,7 +488,9 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && isOptionalFiniteNumber(ref.storageBytes)
     // Optional IMP9 cull fields: rating is an integer 1..5, flag is pick/reject.
     && isOptionalRating(ref.rating)
-    && isOptionalFlag(ref.flag);
+    && isOptionalFlag(ref.flag)
+    // Optional IMP9 version history: an array of well-shaped entries when present.
+    && isOptionalVersions(ref.versions);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */
