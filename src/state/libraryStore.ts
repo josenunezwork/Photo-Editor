@@ -16,7 +16,6 @@
 
 import { create } from 'zustand';
 
-import { openProjectHub } from '@/lib/projectHub';
 import { createId } from '@/model/Layer';
 import {
   deleteProject as deleteProjectRecord,
@@ -111,17 +110,6 @@ interface LibraryState {
   hubSection: 'projects' | 'recents' | 'start';
   hubProjectId: string | null;
   /**
-   * @deprecated IMP8 — removed in the wave-2 library lane. Mirror of
-   * `hubSection === 'projects' && hubProjectId !== undefined` open state, kept so
-   * un-migrated consumers (CanvasView, MenuBar, HomeDashboard, ProjectPanel,
-   * ProjectCard, ProjectDetail, ProjectsBrowser) still compile.
-   */
-  browserOpen: boolean;
-  /**
-   * @deprecated IMP8 — removed in the wave-2 library lane. Mirror of `hubProjectId`.
-   */
-  browserProjectId: string | null;
-  /**
    * Remote-only ("In cloud") project summaries surfaced by the sync engine.
    * Ephemeral cache of the last `refresh()`; never persisted (the cloud is the
    * source of truth for these).
@@ -181,26 +169,13 @@ interface LibraryState {
    */
   applyRemoteProjectMetadata: (project: LibraryProject) => Promise<void>;
 
-  /** Switches the active hub nav-rail section (also mirrors the deprecated `browserOpen`). */
+  /** Switches the active hub nav-rail section. */
   setHubSection: (section: 'projects' | 'recents' | 'start') => void;
   /**
    * Selects the Projects section's detail-view project (`null` returns to the
-   * grid). Also mirrors the deprecated `browserProjectId`.
+   * grid).
    */
   selectHubProject: (id: string | null) => void;
-
-  /**
-   * @deprecated IMP8 — removed in the wave-2 library lane. Delegates to
-   * {@link import('@/lib/projectHub').openProjectHub} with the Projects section.
-   */
-  openProjectsBrowser: (projectId?: string) => void;
-  /** @deprecated IMP8 — removed in the wave-2 library lane. Clears the `browserOpen` mirror. */
-  closeProjectsBrowser: () => void;
-  /**
-   * @deprecated IMP8 — removed in the wave-2 library lane. Delegates to
-   * {@link selectHubProject}.
-   */
-  selectBrowserProject: (id: string | null) => void;
 
   /** Replaces the cached remote-only project summaries (from `refresh()`). */
   setRemoteProjects: (list: RemoteProjectSummary[]) => void;
@@ -234,8 +209,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   recentAssets: {},
   hubSection: 'projects',
   hubProjectId: null,
-  browserOpen: false,
-  browserProjectId: null,
   remoteProjects: [],
   syncBusy: {},
 
@@ -404,25 +377,11 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setHubSection: (section) => {
-    // Mirror the deprecated `browserOpen` from the section: the Projects section
-    // IS the old Projects browser, so "browser open" ≡ "Projects section active".
-    set({ hubSection: section, browserOpen: section === 'projects' });
+    set({ hubSection: section });
   },
 
   selectHubProject: (id) => {
-    set({ hubProjectId: id, browserProjectId: id });
-  },
-
-  openProjectsBrowser: (projectId) => {
-    openProjectHub({ section: 'projects', projectId: projectId ?? null });
-  },
-
-  closeProjectsBrowser: () => {
-    set({ browserOpen: false });
-  },
-
-  selectBrowserProject: (id) => {
-    get().selectHubProject(id);
+    set({ hubProjectId: id });
   },
 
   setRemoteProjects: (list) => {
