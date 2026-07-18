@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 
 import { Download, ExternalLink, FolderKanban, FolderPlus, ImagePlus, Pencil, StickyNote, Trash2, X } from 'lucide-react';
 
+import { openProjectHub } from '@/lib/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
 import { downloadBlob, type PixelBuffer } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/fsAccess';
@@ -19,23 +21,7 @@ import {
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { createId } from '@/model/Layer';
-import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
-
-/**
- * The eight fixed project color-tag swatches → their dot fill. Defined locally in
- * the panel to avoid a cross-bucket import this wave; the Projects browser detail
- * view owns the canonical 8-swatch picker. TODO consolidate onto one shared map.
- */
-const PROJECT_COLOR_DOT: Record<ProjectColorTag, string> = {
-  red: '#ef4444',
-  orange: '#f97316',
-  yellow: '#eab308',
-  green: '#22c55e',
-  blue: '#3b82f6',
-  purple: '#a855f7',
-  pink: '#ec4899',
-  gray: '#6b7280',
-};
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 /** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
 function notesPreview(notes: string): string {
@@ -65,7 +51,6 @@ export function ProjectPanel() {
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
-  const openProjectsBrowser = useLibraryStore((state) => state.openProjectsBrowser);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
@@ -303,7 +288,7 @@ export function ProjectPanel() {
                         aria-hidden="true"
                         className="h-2 w-2 shrink-0 rounded-full"
                         data-project-color-dot={project.id}
-                        style={{ backgroundColor: PROJECT_COLOR_DOT[project.colorTag] }}
+                        style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
                       />
                     ) : null}
                     <span className="truncate text-[12px] font-medium text-primary" data-project-name="true">
@@ -333,7 +318,7 @@ export function ProjectPanel() {
                     aria-label={'Open ' + project.name + ' in the Projects browser'}
                     className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
                     data-project-open-browser={project.id}
-                    onClick={() => openProjectsBrowser(project.id)}
+                    onClick={() => openProjectHub({ section: 'projects', projectId: project.id })}
                     type="button"
                   >
                     <FolderKanban aria-hidden="true" className="h-3.5 w-3.5" />
