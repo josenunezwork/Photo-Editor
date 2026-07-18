@@ -1,0 +1,21 @@
+import type { ProjectColorTag } from '@/lib/library/types';
+
+/**
+ * The canonical eight-swatch project color-tag map (tailwind-500 family) → hex.
+ * The single source of truth consumed by every project surface: the browser-grid
+ * {@link import('./ProjectCard').ProjectCard} dot, the Pro dock
+ * {@link import('@/ui/panels/ProjectPanel').ProjectPanel} row dot, and the
+ * {@link import('./ProjectDetail').ProjectDetail} swatch picker. Insertion order
+ * is the swatch-row order in the detail view. Consolidated in IMP8 from the three
+ * duplicated copies that had drifted apart across buckets.
+ */
+export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
+  red: '#ef4444',
+  orange: '#f97316',
+  yellow: '#eab308',
+  green: '#22c55e',
+  blue: '#3b82f6',
+  purple: '#a855f7',
+  pink: '#ec4899',
+  gray: '#6b7280',
+};

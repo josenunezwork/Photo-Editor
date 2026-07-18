@@ -1,25 +1,16 @@
 import { FolderKanban } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import type { LibraryProject } from '@/lib/library/types';
 
 import { pickCoverThumbnail } from './browserModel';
+import { PROJECT_COLOR_HEX } from './projectColor';
 import { ProjectCardSyncBadge } from './SyncControls';
 
-/**
- * The eight fixed color-tag swatch hexes (tailwind-500 family). Kept alongside the
- * card that renders the dot; the IMP7-09 detail view owns the full swatch picker.
- */
-export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
-  red: '#ef4444',
-  orange: '#f97316',
-  yellow: '#eab308',
-  green: '#22c55e',
-  blue: '#3b82f6',
-  purple: '#a855f7',
-  pink: '#ec4899',
-  gray: '#6b7280',
-};
+// Re-exported so pre-existing importers (`ProjectDetail`, hub `ProjectsSection`)
+// keep resolving the swatch map from here; the canonical copy lives in
+// `./projectColor`.
+export { PROJECT_COLOR_HEX };
 
 interface ProjectCardProps {
   project: LibraryProject;

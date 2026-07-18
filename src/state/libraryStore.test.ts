@@ -54,8 +54,6 @@ function resetStore(): void {
     recentAssets: {},
     hubSection: 'projects',
     hubProjectId: null,
-    browserOpen: false,
-    browserProjectId: null,
     remoteProjects: [],
     syncBusy: {},
   });
@@ -332,54 +330,24 @@ describe('useLibraryStore', () => {
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
   });
 
-  it('switches hub sections, mirroring the deprecated browserOpen flag', () => {
+  it('switches hub sections', () => {
     const store = useLibraryStore.getState();
 
     store.setHubSection('start');
     expect(useLibraryStore.getState().hubSection).toBe('start');
-    // browserOpen mirrors "Projects section active" for un-migrated consumers.
-    expect(useLibraryStore.getState().browserOpen).toBe(false);
 
     store.setHubSection('projects');
     expect(useLibraryStore.getState().hubSection).toBe('projects');
-    expect(useLibraryStore.getState().browserOpen).toBe(true);
   });
 
-  it('selects a hub project, mirroring the deprecated browserProjectId', () => {
+  it('selects a hub project', () => {
     const store = useLibraryStore.getState();
 
     store.selectHubProject('proj-9');
     expect(useLibraryStore.getState().hubProjectId).toBe('proj-9');
-    expect(useLibraryStore.getState().browserProjectId).toBe('proj-9');
 
     store.selectHubProject(null);
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
-    expect(useLibraryStore.getState().browserProjectId).toBeNull();
-  });
-
-  it('deprecated Projects-browser shims delegate to the hub state', () => {
-    const store = useLibraryStore.getState();
-    expect(store.browserOpen).toBe(false);
-
-    store.openProjectsBrowser('proj-7');
-    expect(useLibraryStore.getState().hubSection).toBe('projects');
-    expect(useLibraryStore.getState().hubProjectId).toBe('proj-7');
-    expect(useLibraryStore.getState().browserOpen).toBe(true);
-    expect(useLibraryStore.getState().browserProjectId).toBe('proj-7');
-    // The facade also opens the hub on the editor store.
-    expect(useEditorStore.getState().hubOpen).toBe(true);
-
-    store.selectBrowserProject(null);
-    expect(useLibraryStore.getState().hubProjectId).toBeNull();
-    expect(useLibraryStore.getState().browserProjectId).toBeNull();
-
-    // No id resets the detail selection back to the grid.
-    store.openProjectsBrowser();
-    expect(useLibraryStore.getState().hubProjectId).toBeNull();
-    expect(useLibraryStore.getState().browserProjectId).toBeNull();
-
-    store.closeProjectsBrowser();
-    expect(useLibraryStore.getState().browserOpen).toBe(false);
   });
 
   it('setHubOpen(false) is a guarded no-op when no document exists', () => {
