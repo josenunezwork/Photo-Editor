@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest';
+
+import { searchLibrary } from './hubSearch';
+import type { LibraryDocumentRef, LibraryProject } from './types';
+
+function doc(overrides: Partial<LibraryDocumentRef> & { title: string }): LibraryDocumentRef {
+  return {
+    id: `ref-${overrides.title}`,
+    width: 100,
+    height: 100,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'placeholder', reason: 'remote-pending' },
+    addedAt: 1_000,
+    ...overrides,
+  };
+}
+
+function project(overrides: Partial<LibraryProject> & { id: string; name: string }): LibraryProject {
+  return {
+    createdAt: 1_000,
+    updatedAt: 2_000,
+    documents: [],
+    ...overrides,
+  };
+}
+
+describe('searchLibrary', () => {
+  it('returns [] for empty or whitespace queries', () => {
+    const projects = [project({ id: 'p1', name: 'Sunset' })];
+    expect(searchLibrary(projects, '')).toEqual([]);
+    expect(searchLibrary(projects, '   ')).toEqual([]);
+  });
+
+  it('ranks project-name > document-title > notes matches', () => {
+    const projects = [
+      project({ id: 'p-notes', name: 'Unrelated', notes: 'a beach shot at dawn' }),
+      project({ id: 'p-doc', name: 'Nothing', documents: [doc({ title: 'beach walk' })] }),
+      project({ id: 'p-name', name: 'Beach day' }),
+    ];
+
+    const results = searchLibrary(projects, 'beach');
+
+    expect(results.map((r) => ({ kind: r.kind, projectId: r.projectId }))).toEqual([
+      { kind: 'project', projectId: 'p-name' },
+      { kind: 'document', projectId: 'p-doc' },
+      { kind: 'project', projectId: 'p-notes' },
+    ]);
+    // Scores must strictly descend across tiers.
+    expect(results[0].score).toBeGreaterThan(results[1].score);
+    expect(results[1].score).toBeGreaterThan(results[2].score);
+  });
+
+  it('prefers a name hit over a notes hit within the same project (one row)', () => {
+    const projects = [project({ id: 'p1', name: 'Beach', notes: 'beach beach beach' })];
+    const results = searchLibrary(projects, 'beach');
+
+    expect(results).toHaveLength(1);
+    expect(results[0].kind).toBe('project');
+    expect(results[0].titleRanges).toEqual([[0, 5]]);
+    expect(results[0].snippet).toBeUndefined();
+  });
+
+  it('extracts a ±40-char notes snippet and rebases ranges to it', () => {
+    const prefix = 'x'.repeat(100);
+    const notes = `${prefix}TARGET tail`;
+    const projects = [project({ id: 'p1', name: 'Unrelated', notes })];
+
+    const results = searchLibrary(projects, 'target');
+
+    expect(results).toHaveLength(1);
+    const [{ snippet, snippetRanges }] = results;
+    expect(snippet).toBeDefined();
+    // The window starts 40 chars before the first matched char (index 100).
+    expect(snippet).toBe(notes.slice(60, 140));
+    expect(snippetRanges).toEqual([[40, 46]]);
+    // The rebased range points at "TARGET" inside the snippet.
+    const [start, end] = snippetRanges![0];
+    expect(snippet!.slice(start, end)).toBe('TARGET');
+  });
+
+  it('breaks score ties by owning updatedAt descending', () => {
+    const projects = [
+      project({ id: 'older', name: 'Sunset', updatedAt: 1_000 }),
+      project({ id: 'newer', name: 'Sunset', updatedAt: 5_000 }),
+    ];
+
+    const results = searchLibrary(projects, 'Sunset');
+
+    expect(results.map((r) => r.projectId)).toEqual(['newer', 'older']);
+  });
+
+  it('caps results at 20', () => {
+    const projects = Array.from({ length: 30 }, (_, i) =>
+      project({ id: `p${i}`, name: `Sunset ${i}` }),
+    );
+
+    expect(searchLibrary(projects, 'sunset')).toHaveLength(20);
+  });
+
+  it('is case-insensitive and matches unicode content', () => {
+    const projects = [
+      project({ id: 'p1', name: 'CAFÉ Münchën', documents: [doc({ title: 'Ölgemälde' })] }),
+    ];
+
+    expect(searchLibrary(projects, 'café').map((r) => r.projectId)).toContain('p1');
+    expect(searchLibrary(projects, 'CAFÉ')).toHaveLength(1);
+    expect(searchLibrary(projects, 'ölgemälde').some((r) => r.kind === 'document')).toBe(true);
+  });
+
+  it('surfaces the owning project name on document rows', () => {
+    const projects = [
+      project({ id: 'p1', name: 'Holiday', documents: [doc({ title: 'palm tree' })] }),
+    ];
+
+    const [result] = searchLibrary(projects, 'palm');
+    expect(result.kind).toBe('document');
+    expect(result.refId).toBe('ref-palm tree');
+    expect(result.projectName).toBe('Holiday');
+  });
+});
