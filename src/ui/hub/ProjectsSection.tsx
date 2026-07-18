@@ -9,14 +9,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DialogButtons, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestProgress } from '@/ui/projects/ProjectCard';
-import { PROJECT_COLOR_TAGS } from '@/ui/projects/projectColor';
+import { usedProjectColorTags } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
-import {
-  filterProjects,
-  filterProjectsByColor,
-  sortProjects,
-  type ProjectSortOrder,
-} from '@/ui/projects/browserModel';
+import { filterProjectsByColor, sortProjects, type ProjectSortOrder } from '@/ui/projects/browserModel';
 
 /**
  * The hub sort Select options (`data-project-sort`). Order and labels mirror the
@@ -91,9 +86,10 @@ export function ProjectsSection() {
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const actions = useCanvasActions();
 
-  const [filter, setFilter] = useState('');
   // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
   // is judge-rejected, so the sort order and color filter reset each hub visit.
+  // (IMP10 removed the local name-filter input — the hub header search is now the
+  // single search surface across names, notes, and documents.)
   const [sortOrder, setSortOrder] = useState<ProjectSortOrder>('updated');
   const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set());
   const [createOpen, setCreateOpen] = useState(false);
@@ -266,14 +262,13 @@ export function ProjectsSection() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  // Compose the two filters (AND) over the sorted list: name substring first, then
-  // color-tag membership. An empty color set means "no color filter".
-  const visibleProjects = filterProjectsByColor(
-    filterProjects(sortProjects(projects, sortOrder), filter),
-    colorFilter,
-  );
-  const nameFilterActive = filter.trim().length > 0;
+  // Color-tag membership filter over the sorted list. An empty color set means
+  // "no color filter" (see {@link filterProjectsByColor}).
+  const visibleProjects = filterProjectsByColor(sortProjects(projects, sortOrder), colorFilter);
   const colorFilterActive = colorFilter.size > 0;
+  // The color-filter row renders only tags actually in use (plus "All" only when
+  // ≥1 tag is used) — no dead swatches for colors no project carries.
+  const usedColorTags = usedProjectColorTags(projects);
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
@@ -311,83 +306,11 @@ export function ProjectsSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-border bg-panel px-4 py-2.5">
-        <span className="numeric text-[11px] text-muted" data-project-count>
-          {projects.length === 1 ? '1 project' : projects.length.toString() + ' projects'}
-        </span>
-        <div
-          aria-label="Filter projects by color"
-          className="flex items-center gap-1"
-          data-project-color-filter="true"
-          role="group"
-        >
-          <button
-            aria-label="Show all project colors"
-            aria-pressed={!colorFilterActive}
-            className={
-              'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro ' +
-              (colorFilterActive
-                ? 'border-border text-muted hover:bg-hover hover:text-primary'
-                : 'border-accent-muted bg-accent-muted text-primary')
-            }
-            data-project-color-all="true"
-            onClick={() => setColorFilter(new Set())}
-            type="button"
-          >
-            All
-          </button>
-          {PROJECT_COLOR_TAGS.map((tag) => {
-            const active = colorFilter.has(tag);
-            return (
-              <button
-                aria-label={`Filter by ${tag}`}
-                aria-pressed={active}
-                className={
-                  'focus-ring h-4 w-4 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
-                  (active ? 'border-primary ring-2 ring-accent' : 'border-border')
-                }
-                data-project-color-chip={tag}
-                key={tag}
-                onClick={() => toggleColorFilter(tag)}
-                style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
-                type="button"
-              />
-            );
-          })}
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <div data-project-sort={sortOrder}>
-            <Select
-              className="w-28"
-              label="Sort projects"
-              onChange={(value) => setSortOrder(value as ProjectSortOrder)}
-              options={PROJECT_SORT_OPTIONS}
-              value={sortOrder}
-            />
-          </div>
-          <input
-            aria-label="Filter projects"
-            className="focus-ring h-7 w-44 rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
-            data-project-filter="true"
-            onChange={(event) => setFilter(event.currentTarget.value)}
-            placeholder="Filter projects…"
-            type="search"
-            value={filter}
-          />
-          <button
-            className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-            data-project-create="true"
-            onClick={openCreate}
-            type="button"
-          >
-            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            New project
-          </button>
-          <BrowserRefreshButton />
-        </div>
-      </header>
-
-      {selectedProject ? (
+      {!hydrated ? (
+        // Hydration gate: hold a neutral pane until the library has loaded so the
+        // empty-state card never flashes on boot before the grid resolves.
+        <div className="min-h-0 flex-1" data-projects-loading="true" />
+      ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
             onBack={() => selectHubProject(null)}
@@ -396,31 +319,106 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {hasNothing ? (
-            <div className="grid h-full place-items-center">
-              <div
-                className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center"
-                data-projects-empty="true"
-              >
-                <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
-                <p className="mt-3 text-[13px] font-medium text-primary">No projects yet</p>
-                <p className="mt-1 text-[12px] text-muted">
-                  Projects are durable, named collections of your documents — saved on this device.
-                </p>
+        <>
+          {/* Grid-scoped toolbar: renders only over the grid (never above
+              ProjectDetail) and only when the library is non-empty — the empty
+              state carries its own create CTA, so the toolbar is suppressed there. */}
+          {!hasNothing ? (
+            <header className="flex flex-wrap items-center gap-3 gap-y-2 border-b border-border bg-panel px-4 py-2.5">
+              <span className="numeric whitespace-nowrap text-[11px] text-muted" data-project-count>
+                {projects.length === 1 ? '1 project' : projects.length.toString() + ' projects'}
+              </span>
+              {usedColorTags.length > 0 ? (
+                <div
+                  aria-label="Filter projects by color"
+                  className="flex items-center gap-1"
+                  data-project-color-filter="true"
+                  role="group"
+                >
+                  <button
+                    aria-label="Show all project colors"
+                    aria-pressed={!colorFilterActive}
+                    className={
+                      'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro ' +
+                      (colorFilterActive
+                        ? 'border-border text-muted hover:bg-hover hover:text-primary'
+                        : 'border-accent-muted bg-accent-muted text-primary')
+                    }
+                    data-project-color-all="true"
+                    onClick={() => setColorFilter(new Set())}
+                    type="button"
+                  >
+                    All
+                  </button>
+                  {usedColorTags.map((tag) => {
+                    const active = colorFilter.has(tag);
+                    return (
+                      <button
+                        aria-label={`Filter by ${tag}`}
+                        aria-pressed={active}
+                        className={
+                          'focus-ring h-4 w-4 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
+                          (active ? 'border-primary ring-2 ring-accent' : 'border-border')
+                        }
+                        data-project-color-chip={tag}
+                        key={tag}
+                        onClick={() => toggleColorFilter(tag)}
+                        style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+                        type="button"
+                      />
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="ml-auto flex items-center gap-2">
+                <div data-project-sort={sortOrder}>
+                  <Select
+                    className="w-28"
+                    label="Sort projects"
+                    onChange={(value) => setSortOrder(value as ProjectSortOrder)}
+                    options={PROJECT_SORT_OPTIONS}
+                    value={sortOrder}
+                  />
+                </div>
                 <button
-                  className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
-                  data-project-create-first="true"
+                  className="focus-ring inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+                  data-project-create="true"
                   onClick={openCreate}
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Create your first project
+                  New project
                 </button>
+                <BrowserRefreshButton />
               </div>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-5">
+            </header>
+          ) : null}
+
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {hasNothing ? (
+              <div className="grid h-full place-items-center">
+                <div
+                  className="max-w-sm rounded border border-border bg-panel-raised p-6 text-center"
+                  data-projects-empty="true"
+                >
+                  <FolderKanban aria-hidden="true" className="mx-auto h-8 w-8 text-muted" />
+                  <p className="mt-3 text-[13px] font-medium text-primary">No projects yet</p>
+                  <p className="mt-1 text-[12px] text-muted">
+                    Projects are durable, named collections of your documents — saved on this device.
+                  </p>
+                  <button
+                    className="focus-ring mt-4 inline-flex h-8 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+                    data-project-create-first="true"
+                    onClick={openCreate}
+                    type="button"
+                  >
+                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                    Create your first project
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-5">
               {visibleProjects.length > 0 ? (
                 <div
                   className="grid gap-3"
@@ -444,21 +442,14 @@ export function ProjectsSection() {
               ) : projects.length > 0 ? (
                 <p className="text-[12px] text-muted" data-project-filter-empty="true">
                   {(() => {
-                    const clauses: string[] = [];
-                    if (nameFilterActive) {
-                      clauses.push(`the name “${filter.trim()}”`);
-                    }
                     if (colorFilterActive) {
-                      const tags = PROJECT_COLOR_TAGS.filter((tag) => colorFilter.has(tag));
-                      clauses.push(
-                        tags.length === 1
-                          ? `the ${tags[0]} color tag`
-                          : `the ${tags.join(', ')} color tags`,
-                      );
+                      const tags = usedColorTags.filter((tag) => colorFilter.has(tag));
+                      const clause = tags.length === 1
+                        ? `the ${tags[0]} color tag`
+                        : `the ${tags.join(', ')} color tags`;
+                      return `No projects match ${clause}.`;
                     }
-                    return clauses.length > 0
-                      ? `No projects match ${clauses.join(' and ')}.`
-                      : 'No projects match the current filters.';
+                    return 'No projects match the current filters.';
                   })()}
                 </p>
               ) : null}
@@ -519,8 +510,9 @@ export function ProjectsSection() {
                 </section>
               ) : null}
             </div>
-          )}
-        </div>
+            )}
+          </div>
+        </>
       )}
 
       <Dialog onOpenChange={setCreateOpen} open={createOpen} title="New Project">

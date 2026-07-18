@@ -1,4 +1,4 @@
-import type { ProjectColorTag } from '@/lib/library/types';
+import type { LibraryProject, ProjectColorTag } from '@/lib/library/types';
 
 /**
  * The canonical eight-swatch project color-tag map (tailwind-500 family) → hex.
@@ -28,3 +28,20 @@ export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
  * already uses, but typed and shared so filter/picker stay byte-identical in order.
  */
 export const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
+
+/**
+ * The subset of {@link PROJECT_COLOR_TAGS} actually assigned to at least one of
+ * the given projects, returned in canonical swatch-row order. Drives the IMP10
+ * hub color-filter row so it only ever renders dots the user can act on: a grid
+ * with no tagged projects shows no dots at all (and the caller then also hides
+ * the "All" reset, since there is nothing to filter). Pure — never mutates input.
+ */
+export function usedProjectColorTags(projects: readonly LibraryProject[]): ProjectColorTag[] {
+  const used = new Set<ProjectColorTag>();
+  for (const project of projects) {
+    if (project.colorTag !== undefined) {
+      used.add(project.colorTag);
+    }
+  }
+  return PROJECT_COLOR_TAGS.filter((tag) => used.has(tag));
+}
