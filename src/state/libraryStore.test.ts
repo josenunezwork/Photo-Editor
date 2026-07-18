@@ -55,6 +55,7 @@ function resetStore(): void {
     recentAssets: {},
     hubSection: 'projects',
     hubProjectId: null,
+    hubSearchHitRefId: null,
     remoteProjects: [],
     syncBusy: {},
   });
@@ -663,6 +664,18 @@ describe('useLibraryStore', () => {
 
     store.selectHubProject(null);
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
+  });
+
+  it('sets and clears the transient hub-search hit ref id', () => {
+    const store = useLibraryStore.getState();
+
+    expect(useLibraryStore.getState().hubSearchHitRefId).toBeNull();
+
+    store.setHubSearchHit('ref-42');
+    expect(useLibraryStore.getState().hubSearchHitRefId).toBe('ref-42');
+
+    store.setHubSearchHit(null);
+    expect(useLibraryStore.getState().hubSearchHitRefId).toBeNull();
   });
 
   it('setHubOpen(false) is a guarded no-op when no document exists', () => {
