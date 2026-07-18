@@ -13,6 +13,8 @@
  * - `p` flags the document a pick, then AUTO-ADVANCE;
  * - `x` flags the document a reject, then AUTO-ADVANCE;
  * - `u` clears the flag and does NOT advance;
+ * - `6`–`9` are CONSUMED (swallowed, no-op) so the global keymap can't set the
+ *   background layer opacity out from under a live cull;
  * - `Escape` closes the overlay.
  *
  * Auto-advance is a documented invariant of the action *type*, not a field: the
@@ -29,6 +31,7 @@ export type CullAction =
   | { type: 'clear-rating' }
   | { type: 'flag'; flag: 'pick' | 'reject' }
   | { type: 'clear-flag' }
+  | { type: 'consume' }
   | { type: 'close' };
 
 /**
@@ -63,6 +66,13 @@ export function cullKeyAction(key: string): CullAction | null {
       return { type: 'flag', flag: 'reject' };
     case 'u':
       return { type: 'clear-flag' };
+    case '6':
+    case '7':
+    case '8':
+    case '9':
+      // Swallow the higher digits: the global keymap binds them to background
+      // layer opacity, which must not mutate while culling.
+      return { type: 'consume' };
     case 'Escape':
       return { type: 'close' };
     default:
