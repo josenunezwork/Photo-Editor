@@ -26,7 +26,7 @@ import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 
 import { addCurrentDocument } from './addCurrentDocument';
-import { PROJECT_COLOR_HEX } from './ProjectCard';
+import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
 import { buildMetadataRows, documentSourceBadge, shouldShowNotesCounter } from './detailModel';
 
