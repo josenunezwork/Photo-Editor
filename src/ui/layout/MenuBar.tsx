@@ -2664,6 +2664,15 @@ export function MenuBar() {
     }),
   }));
 
+  // In hub mode only File and Help stay visible — the other menus are
+  // document-scoped and would re-assert editor framing on the PM-first landing
+  // surface. Only the RENDERED triggers are filtered: paletteCommands below is
+  // built from the full array, so every command (palette, bridge, shortcuts)
+  // stays registered while the hub is open.
+  const visibleMenus = hubOpen
+    ? menusWithDisabledReasons.filter((menu) => menu.label === 'File' || menu.label === 'Help')
+    : menusWithDisabledReasons;
+
   const paletteCommands: PaletteCommand[] = [];
 
   for (const menu of menusWithDisabledReasons) {
@@ -2933,7 +2942,7 @@ export function MenuBar() {
           aria-label="Application menus"
           className="flex h-full min-w-0 flex-1 items-center overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {menusWithDisabledReasons.map((menu) => (
+          {visibleMenus.map((menu) => (
             <Dropdown
               items={menu.items}
               key={menu.label}
@@ -3020,15 +3029,20 @@ export function MenuBar() {
               </kbd>
             </button>
           </Tooltip>
-          <Tooltip content={topbarStatus.tooltip} side="bottom">
-            <div
-              aria-label={topbarStatus.ariaLabel}
-              className="numeric hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
-            >
-              <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>
-              <span className="sr-only">{topbarStatus.ariaLabel}</span>
-            </div>
-          </Tooltip>
+          {/* Hidden in hub mode: the chip narrates the ACTIVE document ("No
+              document" / "title @ zoom"), which is editor framing — the hub's
+              Continue strip already communicates open tabs. */}
+          {hubOpen ? null : (
+            <Tooltip content={topbarStatus.tooltip} side="bottom">
+              <div
+                aria-label={topbarStatus.ariaLabel}
+                className="numeric hidden h-full max-w-[220px] items-center truncate border-l border-border px-3 text-[11px] text-muted md:flex"
+              >
+                <span aria-hidden="true" className="truncate">{topbarStatus.label}</span>
+                <span className="sr-only">{topbarStatus.ariaLabel}</span>
+              </div>
+            </Tooltip>
+          )}
         </div>
       </header>
 
