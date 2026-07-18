@@ -152,6 +152,11 @@ export function ProjectsSection() {
 
   const handleCardDrop = (projectId: string, event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    // Seal the drop: the card grid lives inside #canvas-workspace, whose own
+    // onDrop opens dropped files as document tabs. Without stopPropagation the
+    // drop bubbles there too, so a card ingest would ALSO open tabs and close the
+    // hub — defeating pillar 1's "add to a project without opening a tab" promise.
+    event.stopPropagation();
     dragDepthRef.current.delete(projectId);
     setDropTargetId((current) => (current === projectId ? null : current));
     // Read files + start getAsFileSystemHandle() synchronously — the DataTransfer
