@@ -19,7 +19,14 @@ test('primary New Canvas opens the canonical New Document setup', async ({ page 
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);
 
-  await page.getByRole('button', { name: NEW_DOCUMENT_SETUP_LABEL }).click();
+  // The New Document tile lives on the hub's Start pane on a fresh boot (zero
+  // extra clicks). Scope to the Start pane so the assertion targets the primary
+  // tile and not the hub header's compact "New" quick-action, which shares this
+  // verbatim accessible name.
+  await page
+    .locator('[data-hub-section="start"]')
+    .getByRole('button', { name: NEW_DOCUMENT_SETUP_LABEL })
+    .click();
 
   const dialog = page.getByRole('dialog', { name: 'New Document' });
   await expect(dialog).toBeVisible();

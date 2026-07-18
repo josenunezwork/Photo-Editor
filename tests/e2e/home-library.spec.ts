@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { collectBrowserErrors, expectHomeDashboard, getStatus, mainCanvas } from './helpers';
+import { collectBrowserErrors, expectProjectHub, getStatus, mainCanvas } from './helpers';
 
 // Accessible name shared with ux-intuitiveness.spec.ts; kept as a literal so the
 // two specs stay independent (no cross-spec imports).
@@ -30,22 +30,29 @@ interface LibraryAutomationWindow extends Window {
 
 test.use({ viewport: { height: 1000, width: 1440 } });
 
-async function bootEssentialsHome(page: Page): Promise<void> {
+// IMP8 PM-first shell: every boot lands on the Project Hub (`hubOpen` initial
+// true), a full-bleed sibling layer inside the always-mounted #canvas-workspace.
+// This mirrors helpers.ts `openFreshEditor` semantics without importing it, so the
+// spec's private boot stays independent of the shared helper module.
+async function bootEssentialsHub(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.clear();
   });
   await page.goto('/');
+  await expect(page.locator('#canvas-workspace')).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => Boolean((window as LibraryAutomationWindow).gimpshopAutomation)))
     .toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
+  await expectProjectHub(page);
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
 }
 
 // Pro tests need experienceMode='pro' seeded before boot AND kept across reloads.
 // addInitScript re-runs on every navigation (including reload), so it clears
 // localStorage and re-seeds the mode each time; IndexedDB (the library store) is
 // untouched, which is exactly what lets a created project survive the reload.
-async function bootProHome(page: Page): Promise<void> {
+async function bootProHub(page: Page): Promise<void> {
   await page.addInitScript((key) => {
     window.localStorage.clear();
     window.localStorage.setItem(key, 'pro');
@@ -55,6 +62,18 @@ async function bootProHome(page: Page): Promise<void> {
     .poll(() => page.evaluate(() => Boolean((window as LibraryAutomationWindow).gimpshopAutomation)))
     .toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'pro');
+}
+
+// Enter the editor from the hub via the Start section's Quick canvas tile. The
+// PanelDock (which hosts the Pro `#project-panel`) is hidden while the hub is open,
+// so a document must be opened first to reach it. Navigating to Start is idempotent
+// on a fresh boot and required after a reload once a project exists (the adaptive
+// landing then becomes the Projects section).
+async function enterEditorViaQuickCanvas(page: Page): Promise<void> {
+  await page.locator('[data-hub-nav="start"]').click();
+  await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
+  await expect(page.locator('#project-hub')).toBeHidden();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
 }
 
 // Every accessor re-derives the bridge from `window` INSIDE page.evaluate: the
@@ -83,30 +102,36 @@ function libraryApi(page: Page) {
   };
 }
 
-test('Home dashboard renders with zero documents and yields to the canvas on Quick canvas', async ({ page }) => {
+test('Project Hub renders with zero documents and yields to the canvas on Quick canvas', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await bootEssentialsHome(page);
+  await bootEssentialsHub(page);
 
-  // Boot with no document → Home is visible inside the always-mounted workspace.
-  // The pixel-canary canvas stays mounted in both states (that is the whole point
-  // of keeping #canvas-workspace unconditional), so document presence — not the
-  // canvas count — is what separates Home from the editor.
-  await expectHomeDashboard(page);
+  // Boot with no document → the Project Hub is the landing surface inside the
+  // always-mounted workspace. The pixel-canary canvas stays mounted in both states
+  // (that is the whole point of keeping #canvas-workspace unconditional), so
+  // document presence — not the canvas count — is what separates hub from editor.
+  // A fresh context has an empty IndexedDB, so the adaptive landing is the Start
+  // section, where Quick canvas is zero-click reachable.
+  await expectProjectHub(page);
+  await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
   expect((await getStatus(page)).document).toBeNull();
 
-  // Creating a document flips the `!document` branch off: Home disappears, the
-  // effect-comparison canary canvas is the visible surface.
+  // Creating a document leaves the hub (`hubOpen` → false): the hub layer hides
+  // and the effect-comparison canary canvas is the visible surface, with the
+  // editor chrome restored (`data-hub-open="false"`).
   await page.getByRole('button', { name: QUICK_CANVAS_LABEL }).click();
   await expect.poll(async () => (await getStatus(page)).document?.width).toBe(1600);
-  await expect(page.locator('#home-dashboard')).toBeHidden();
+  await expect(page.locator('#project-hub')).toBeHidden();
   await expect(mainCanvas(page)).toBeVisible();
   await expect(page.locator('#canvas-workspace')).toBeVisible();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'false');
 
-  // Closing the last tab returns to zero documents → Home comes back. A fresh
-  // Quick canvas is dirty, so the themed Radix close-confirm dialog gates the
-  // close. The destructive button is activated by keyboard: Radix swallows the
-  // first synthetic pointer event that lands while the dialog is still animating
-  // in, so focus + Enter is the deterministic way to confirm.
+  // Closing the last tab returns to zero documents → the hub comes back
+  // automatically. A fresh Quick canvas is dirty, so the themed Radix
+  // close-confirm dialog gates the close. The destructive button is activated by
+  // keyboard: Radix swallows the first synthetic pointer event that lands while
+  // the dialog is still animating in, so focus + Enter is the deterministic way
+  // to confirm.
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
   const closeDialog = page.getByRole('alertdialog', { name: 'Close document' });
   await expect(closeDialog).toBeVisible();
@@ -116,19 +141,30 @@ test('Home dashboard renders with zero documents and yields to the canvas on Qui
   await expect(closeDialog).toBeHidden();
 
   await expect.poll(async () => (await getStatus(page)).document).toBeNull();
-  await expectHomeDashboard(page);
+  await expectProjectHub(page);
+  // `hubSection` is sticky across enter/leave within a session, so the hub returns
+  // to the Start section it was on when the document was created.
+  await expect(page.locator('[data-hub-section="start"]')).toBeVisible();
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
   browserErrors.assertClean();
 });
 
 test('a Pro Library project renders in the Project panel and survives a reload', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
-  await bootProHome(page);
+  await bootProHub(page);
 
   const api = libraryApi(page);
   const projectName = 'Launch Campaign';
 
+  // Leave the hub for the editor first: the PanelDock (and with it the Pro-only
+  // `#project-panel`) is hidden while the hub is open, so the panel is only
+  // reachable from editor mode.
+  await enterEditorViaQuickCanvas(page);
+
   // Expand the Pro-only Project panel (default-collapsed), then persist a project
   // through the document-agnostic bridge. Both drive the same store the panel reads.
+  // This dock panel is orthogonal to the hub — `editor.window.toggle-project-panel`
+  // is unchanged by the PM-first inversion.
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const created = await api.createProject(projectName);
   expect(created.name).toBe(projectName);
@@ -147,6 +183,9 @@ test('a Pro Library project renders in the Project panel and survives a reload',
   await expect
     .poll(async () => (await api.listProjects()).map((project) => project.name))
     .toContain(projectName);
+
+  // Re-enter the editor to reach the PanelDock again (the reload lands on the hub).
+  await enterEditorViaQuickCanvas(page);
 
   await api.runEditorCommand('editor.window.toggle-project-panel');
   const reloadedPanel = page.locator('#project-panel');
