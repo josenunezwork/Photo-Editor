@@ -152,6 +152,9 @@ export function ProjectsSection() {
 
   const handleCardDrop = (projectId: string, event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
+    // The grid sits inside #canvas-workspace, whose own onDrop opens files as
+    // tabs — without this, a card drop is double-handled by both.
+    event.stopPropagation();
     dragDepthRef.current.delete(projectId);
     setDropTargetId((current) => (current === projectId ? null : current));
     // Read files + start getAsFileSystemHandle() synchronously — the DataTransfer

@@ -581,6 +581,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const handleIngestDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
       event.preventDefault();
+      // The pane sits inside #canvas-workspace, whose own onDrop opens files as
+      // tabs — without this, an ingest drop is double-handled by both.
+      event.stopPropagation();
       setDragActive(false);
       const files = Array.from(event.dataTransfer.files ?? []);
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
