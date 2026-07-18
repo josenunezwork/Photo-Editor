@@ -1,7 +1,12 @@
-import { FolderKanban } from 'lucide-react';
+import { useState } from 'react';
+
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { FolderKanban, MoreHorizontal } from 'lucide-react';
 
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryProject } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { pickCoverThumbnail } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -19,54 +24,102 @@ interface ProjectCardProps {
 }
 
 /**
- * A single project tile in the Projects-browser grid. Presentational and pure —
- * all state lives in `useLibraryStore`, the parent passes `onOpen`. The
- * `data-sync-state` badge slot is intentionally left empty here; IMP7-10 fills it
- * once the sync backend is wired.
+ * A single project tile in the Projects-browser grid. The card body is a `button`
+ * that opens the detail view; the corner overflow menu ("…") is a *sibling* of that
+ * button (never nested — a button cannot contain a button), absolutely positioned
+ * over the cover so it stays clickable without triggering card-open. The menu is a
+ * Radix DropdownMenu with a single "Duplicate project" item (IMP9 hub-organize).
+ * All other state lives in `useLibraryStore`; the parent passes `onOpen`.
  */
 export function ProjectCard({ project, onOpen }: ProjectCardProps) {
+  const duplicateProject = useLibraryStore((state) => state.duplicateProject);
+  const actions = useCanvasActions();
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const cover = pickCoverThumbnail(project);
   const documentLabel = project.documents.length === 1
     ? '1 document'
     : project.documents.length.toString() + ' documents';
 
+  const handleDuplicate = () => {
+    void duplicateProject(project.id).then((duplicate) => {
+      if (duplicate) {
+        actions?.showToast(`Duplicated “${project.name}” as “${duplicate.name}”.`, 'success');
+      }
+    });
+  };
+
   return (
-    <button
-      className="focus-ring group flex flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
-      data-project-card={project.id}
-      onClick={() => onOpen(project.id)}
-      type="button"
-    >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
-        {cover ? (
-          <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
-        ) : (
-          <div className="grid h-full w-full place-items-center text-muted">
-            <FolderKanban aria-hidden="true" className="h-8 w-8" />
+    <div className="group relative" data-project-card-wrap={project.id}>
+      <button
+        className="focus-ring flex w-full flex-col overflow-hidden rounded border border-border bg-panel-raised text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
+        data-project-card={project.id}
+        onClick={() => onOpen(project.id)}
+        type="button"
+      >
+        <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
+          {cover ? (
+            <img alt="" className="h-full w-full object-cover" data-project-card-cover={project.id} src={cover} />
+          ) : (
+            <div className="grid h-full w-full place-items-center text-muted">
+              <FolderKanban aria-hidden="true" className="h-8 w-8" />
+            </div>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1 p-2.5">
+          <div className="flex items-center gap-1.5">
+            {project.colorTag ? (
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                data-project-card-color={project.colorTag}
+                style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+              />
+            ) : null}
+            <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
+              {project.name}
+            </span>
+            {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
+            <ProjectCardSyncBadge project={project} />
           </div>
-        )}
-      </div>
-      <div className="flex min-w-0 flex-col gap-1 p-2.5">
-        <div className="flex items-center gap-1.5">
-          {project.colorTag ? (
-            <span
-              aria-hidden="true"
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              data-project-card-color={project.colorTag}
-              style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
-            />
-          ) : null}
-          <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
-            {project.name}
-          </span>
-          {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}
-          <ProjectCardSyncBadge project={project} />
+          <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
+            <span>{documentLabel}</span>
+            <span>Updated {formatRecentRelativeTime(project.updatedAt)}</span>
+          </div>
         </div>
-        <div className="numeric flex items-center justify-between gap-2 text-[11px] text-muted">
-          <span>{documentLabel}</span>
-          <span>Updated {formatRecentRelativeTime(project.updatedAt)}</span>
-        </div>
-      </div>
-    </button>
+      </button>
+
+      <DropdownMenu.Root onOpenChange={setMenuOpen} open={menuOpen}>
+        <DropdownMenu.Trigger asChild>
+          <button
+            aria-label={`Project actions for ${project.name}`}
+            className={
+              'focus-ring absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded border border-border bg-panel-raised/90 text-secondary shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover:opacity-100 ' +
+              (menuOpen ? 'opacity-100' : 'opacity-0')
+            }
+            data-project-card-menu={project.id}
+            onClick={(event) => event.stopPropagation()}
+            type="button"
+          >
+            <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded border border-border bg-panel-raised p-1 text-[12px] text-primary shadow-xl shadow-black/30 data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            sideOffset={4}
+          >
+            <DropdownMenu.Item
+              className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary"
+              data-project-duplicate={project.id}
+              onSelect={handleDuplicate}
+            >
+              Duplicate project
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    </div>
   );
 }

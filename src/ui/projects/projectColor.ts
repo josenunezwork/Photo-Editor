@@ -19,3 +19,12 @@ export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
   pink: '#ec4899',
   gray: '#6b7280',
 };
+
+/**
+ * The eight color tags in canonical swatch-row order (the {@link PROJECT_COLOR_HEX}
+ * key order). The single ordered source consumed by the IMP9 hub color-tag filter
+ * chips and any surface that needs to iterate the tags — matching the local
+ * `Object.keys(PROJECT_COLOR_HEX)` derivation the `ProjectDetail` swatch picker
+ * already uses, but typed and shared so filter/picker stay byte-identical in order.
+ */
+export const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];

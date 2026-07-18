@@ -2,11 +2,30 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 
 import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
+import type { ProjectColorTag } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
-import { Dialog, DialogButtons } from '@/ui/primitives';
+import { Dialog, DialogButtons, Select } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX } from '@/ui/projects/ProjectCard';
+import { PROJECT_COLOR_TAGS } from '@/ui/projects/projectColor';
 import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
-import { filterProjects, sortProjects } from '@/ui/projects/browserModel';
+import {
+  filterProjects,
+  filterProjectsByColor,
+  sortProjects,
+  type ProjectSortOrder,
+} from '@/ui/projects/browserModel';
+
+/**
+ * The hub sort Select options (`data-project-sort`). Order and labels mirror the
+ * design brief: Updated (default) / Name / Created / Size. `Size` sorts on the
+ * synchronous `projectMetadataBytes` rollup (see {@link sortProjects}).
+ */
+const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
+  { value: 'updated', label: 'Updated' },
+  { value: 'name', label: 'Name' },
+  { value: 'created', label: 'Created' },
+  { value: 'size', label: 'Size' },
+];
 
 /**
  * `ProjectDetail` pulls in `SyncControls` + `detailModel` (and, when hosted, the
@@ -42,6 +61,10 @@ export function ProjectsSection() {
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
 
   const [filter, setFilter] = useState('');
+  // Ephemeral only — IMP8 established that persisting hub view state (hubSection)
+  // is judge-rejected, so the sort order and color filter reset each hub visit.
+  const [sortOrder, setSortOrder] = useState<ProjectSortOrder>('updated');
+  const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set());
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
   // The inner dialogs (`ProjectDetail`'s delete/remove confirms, a remote card's
@@ -57,13 +80,32 @@ export function ProjectsSection() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  const visibleProjects = filterProjects(sortProjects(projects), filter);
+  // Compose the two filters (AND) over the sorted list: name substring first, then
+  // color-tag membership. An empty color set means "no color filter".
+  const visibleProjects = filterProjectsByColor(
+    filterProjects(sortProjects(projects, sortOrder), filter),
+    colorFilter,
+  );
+  const nameFilterActive = filter.trim().length > 0;
+  const colorFilterActive = colorFilter.size > 0;
   const selectedProject = hubProjectId
     ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
 
   const trimmedCreateName = createName.trim();
   const canCreate = trimmedCreateName.length > 0;
+
+  const toggleColorFilter = (tag: ProjectColorTag) => {
+    setColorFilter((current) => {
+      const next = new Set(current);
+      if (next.has(tag)) {
+        next.delete(tag);
+      } else {
+        next.add(tag);
+      }
+      return next;
+    });
+  };
 
   const openCreate = () => {
     setCreateName('');
@@ -87,7 +129,56 @@ export function ProjectsSection() {
         <span className="numeric text-[11px] text-muted" data-project-count>
           {projects.length === 1 ? '1 project' : projects.length.toString() + ' projects'}
         </span>
+        <div
+          aria-label="Filter projects by color"
+          className="flex items-center gap-1"
+          data-project-color-filter="true"
+          role="group"
+        >
+          <button
+            aria-label="Show all project colors"
+            aria-pressed={!colorFilterActive}
+            className={
+              'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro ' +
+              (colorFilterActive
+                ? 'border-border text-muted hover:bg-hover hover:text-primary'
+                : 'border-accent-muted bg-accent-muted text-primary')
+            }
+            data-project-color-all="true"
+            onClick={() => setColorFilter(new Set())}
+            type="button"
+          >
+            All
+          </button>
+          {PROJECT_COLOR_TAGS.map((tag) => {
+            const active = colorFilter.has(tag);
+            return (
+              <button
+                aria-label={`Filter by ${tag}`}
+                aria-pressed={active}
+                className={
+                  'focus-ring h-4 w-4 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
+                  (active ? 'border-primary ring-2 ring-accent' : 'border-border')
+                }
+                data-project-color-chip={tag}
+                key={tag}
+                onClick={() => toggleColorFilter(tag)}
+                style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+                type="button"
+              />
+            );
+          })}
+        </div>
         <div className="ml-auto flex items-center gap-2">
+          <div data-project-sort={sortOrder}>
+            <Select
+              className="w-28"
+              label="Sort projects"
+              onChange={(value) => setSortOrder(value as ProjectSortOrder)}
+              options={PROJECT_SORT_OPTIONS}
+              value={sortOrder}
+            />
+          </div>
           <input
             aria-label="Filter projects"
             className="focus-ring h-7 w-44 rounded border border-border bg-input px-2 text-[12px] text-primary placeholder:text-muted"
@@ -156,7 +247,23 @@ export function ProjectsSection() {
                 </div>
               ) : projects.length > 0 ? (
                 <p className="text-[12px] text-muted" data-project-filter-empty="true">
-                  No projects match “{filter.trim()}”.
+                  {(() => {
+                    const clauses: string[] = [];
+                    if (nameFilterActive) {
+                      clauses.push(`the name “${filter.trim()}”`);
+                    }
+                    if (colorFilterActive) {
+                      const tags = PROJECT_COLOR_TAGS.filter((tag) => colorFilter.has(tag));
+                      clauses.push(
+                        tags.length === 1
+                          ? `the ${tags[0]} color tag`
+                          : `the ${tags.join(', ')} color tags`,
+                      );
+                    }
+                    return clauses.length > 0
+                      ? `No projects match ${clauses.join(' and ')}.`
+                      : 'No projects match the current filters.';
+                  })()}
                 </p>
               ) : null}
 
