@@ -697,7 +697,7 @@ export default function HostedAccessGateImpl({ children }: { children: ReactNode
       ) : null}
       {blocked ? <HostedBlockingOverlay announcement={blockingAnnouncement(gateState)}>{blockingScreen}</HostedBlockingOverlay> : null}
       {!blocked && billingNoticeText ? (
-        <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded-md border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
+        <div aria-live="polite" className="fixed left-1/2 top-12 z-40 max-w-[520px] -translate-x-1/2 rounded border border-accent-muted bg-panel-raised px-4 py-2 text-[11px] text-secondary shadow-lg" role="status">
           {billingNoticeText}
           <button aria-label="Dismiss billing notice" className="focus-ring ml-3 rounded px-1.5 py-0.5 text-muted hover:bg-hover hover:text-primary" onClick={() => setBillingNoticeText(null)} type="button">Dismiss</button>
         </div>
@@ -764,7 +764,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
       </div>
       <div className="mt-4 grid gap-2">
         <button
-          className="focus-ring inline-flex min-h-10 items-center justify-center rounded-md border border-border bg-panel-raised px-3 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-60"
+          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-border bg-panel-raised px-3 text-[11px] font-medium text-primary hover:bg-hover disabled:opacity-60"
           disabled={busy}
           onClick={() => onConfirm(false)}
           type="button"
@@ -772,7 +772,7 @@ function SignOutChoiceDialog({ busy, onCancel, onConfirm, open }: {
           {busy ? 'Signing out…' : 'Keep local workspace and sign out'}
         </button>
         <button
-          className="focus-ring inline-flex min-h-10 items-center justify-center rounded-md border border-danger/60 bg-danger/10 px-3 text-[11px] font-medium text-danger hover:bg-danger/20 disabled:opacity-60"
+          className="focus-ring inline-flex min-h-10 items-center justify-center rounded border border-danger/60 bg-danger/10 px-3 text-[11px] font-medium text-danger hover:bg-danger/20 disabled:opacity-60"
           disabled={busy}
           onClick={() => onConfirm(true)}
           type="button"
@@ -791,7 +791,7 @@ function HostedFrame({ children }: { children: ReactNode }) {
   return (
     <main className="relative flex h-full min-h-[540px] w-full items-center justify-center overflow-auto bg-app px-4 py-8 text-primary">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-60 [background-image:radial-gradient(circle_at_50%_0%,color-mix(in_srgb,var(--accent)_24%,transparent),transparent_42%)]" />
-      <div className="relative w-full max-w-[470px] overflow-hidden rounded-xl border border-border bg-panel shadow-2xl shadow-black/40">
+      <div className="relative w-full max-w-[470px] overflow-hidden rounded-lg border border-border bg-panel shadow-2xl shadow-black/40">
         <header className="flex items-center gap-3 border-b border-border bg-panel-raised px-5 py-4">
           <div className="grid h-9 w-9 place-items-center rounded-lg border border-accent-muted bg-accent-muted text-accent-hover">
             <Box aria-hidden="true" className="h-5 w-5" />
@@ -812,7 +812,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
     <HostedFrame>
       <div aria-live="polite" className="flex flex-col items-center py-8 text-center" role="status">
         <LoaderCircle aria-hidden="true" className="h-8 w-8 animate-spin text-accent" />
-        <h1 className="mt-4 text-[18px] font-semibold">{checking ? 'Finding an available workspace' : 'Securing your workspace'}</h1>
+        <h1 className="mt-4 text-[19px] font-semibold">{checking ? 'Finding an available workspace' : 'Securing your workspace'}</h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">
           Your images stay in this browser. We only check sign-in, capacity, and subscription status.
         </p>
@@ -893,7 +893,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
             <input
               autoComplete="email"
               autoFocus
-              className="focus-ring mt-1.5 h-10 w-full rounded-md border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted hover:border-accent-muted"
+              className="focus-ring mt-1.5 h-10 w-full rounded border border-border bg-input px-3 text-[13px] text-primary placeholder:text-muted hover:border-accent-muted"
               id="hosted-sign-in-email"
               onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
@@ -906,7 +906,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
               <TurnstileChallenge key={captchaReset} onTokenChange={setCaptchaToken} siteKey={turnstileSiteKey} />
             </div>
             <button
-              className="focus-ring mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
+              className="focus-ring mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
               disabled={submitting || !captchaToken}
               type="submit"
             >
@@ -977,7 +977,7 @@ function HostedCapacityScreen({
       {notice ? <p aria-live="polite" className="mt-3 rounded border border-accent-muted bg-accent-muted/10 px-3 py-2 text-[11px] text-secondary" role="status">{notice}</p> : null}
       {error ? <p className="mt-3 rounded border border-danger/50 bg-danger/10 px-3 py-2 text-[11px] text-danger" role="alert">{error}</p> : null}
       <button
-        className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-md bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
+        className="focus-ring mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover disabled:cursor-wait disabled:opacity-60"
         disabled={billingBusy}
         onClick={() => void onSubscribe()}
         type="button"
@@ -1010,8 +1010,8 @@ function HostedErrorScreen({ message, onRetry, onSignOut, requestId, supportEmai
         <CircleAlert aria-hidden="true" className="mx-auto h-9 w-9 text-danger" />
         <h1 className="mt-3 text-[19px] font-semibold">Workspace access needs attention</h1>
         <p className="mt-2 text-[12px] leading-5 text-secondary">{message}</p>
-        <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded-md bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
-        <button className="focus-ring ml-2 inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border bg-input px-4 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-4 w-4" />Sign out</button>
+        <button className="focus-ring mt-5 inline-flex h-9 items-center justify-center gap-2 rounded bg-accent px-4 text-[12px] font-semibold text-white hover:bg-accent-hover" onClick={() => void onRetry()} type="button"><RefreshCw aria-hidden="true" className="h-4 w-4" />Try again</button>
+        <button className="focus-ring ml-2 inline-flex h-9 items-center justify-center gap-2 rounded border border-border bg-input px-4 text-[12px] text-secondary hover:bg-hover hover:text-primary" onClick={() => void onSignOut()} type="button"><LogOut aria-hidden="true" className="h-4 w-4" />Sign out</button>
         {requestId ? <p className="mt-4 text-[10px] text-muted">Support request ID: {requestId}</p> : null}
         {supportEmail ? <p className="mt-1 text-[10px] text-muted"><a className="text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>Contact support</a></p> : null}
       </div>
@@ -1026,11 +1026,11 @@ function HostedConfigurationError({ errors, supportEmail }: { errors: string[]; 
         <div className="flex items-start gap-3">
           <CircleAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-danger" />
           <div>
-            <h1 className="text-[18px] font-semibold">Hosted access is not configured</h1>
+            <h1 className="text-[19px] font-semibold">Hosted access is not configured</h1>
             <p className="mt-1 text-[12px] leading-5 text-secondary">This production build is intentionally failing closed.</p>
           </div>
         </div>
-        <ul className="mt-4 space-y-2 rounded border border-danger/40 bg-danger/10 p-3 text-[11px] text-secondary">
+        <ul className="mt-4 space-y-2 rounded border border-danger/50 bg-danger/10 p-3 text-[11px] text-secondary">
           {errors.map((error) => <li key={error}>• {error}</li>)}
         </ul>
         <p className="mt-4 text-[11px] leading-5 text-muted">Follow <code className="rounded bg-input px-1.5 py-0.5 text-secondary">docs/HOSTED_DEPLOYMENT.md</code>, then rebuild. Never put the service-role or Stripe secret in a VITE_ variable.</p>
