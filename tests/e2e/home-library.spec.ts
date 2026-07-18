@@ -133,7 +133,7 @@ test('Project Hub renders with zero documents and yields to the canvas on Quick 
   // the dialog is still animating in, so focus + Enter is the deterministic way
   // to confirm.
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
-  const closeDialog = page.getByRole('alertdialog', { name: 'Close document' });
+  const closeDialog = page.getByRole('alertdialog', { name: 'Close Document' });
   await expect(closeDialog).toBeVisible();
   const discardButton = closeDialog.getByRole('button', { name: 'Close without saving' });
   await discardButton.focus();

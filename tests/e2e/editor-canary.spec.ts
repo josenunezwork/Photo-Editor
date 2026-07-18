@@ -171,7 +171,7 @@ test('document tabs preserve layered pixels and require confirmation before clos
   // dialog is activated by keyboard because Radix absorbs the first synthetic
   // pointer event that arrives while the dialog is still animating in.
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
-  const firstCloseDialog = page.getByRole('alertdialog', { name: 'Close document' });
+  const firstCloseDialog = page.getByRole('alertdialog', { name: 'Close Document' });
   await expect(firstCloseDialog).toBeVisible();
   await expect(firstCloseDialog).toContainText('Untitled');
   await firstCloseDialog.getByRole('button', { name: 'Cancel', exact: true }).focus();
@@ -180,7 +180,7 @@ test('document tabs preserve layered pixels and require confirmation before clos
   await expect(tabs).toHaveCount(2);
 
   await page.getByRole('button', { name: 'Close Untitled, unsaved changes' }).click();
-  const secondCloseDialog = page.getByRole('alertdialog', { name: 'Close document' });
+  const secondCloseDialog = page.getByRole('alertdialog', { name: 'Close Document' });
   await expect(secondCloseDialog).toBeVisible();
   await expect(secondCloseDialog).toContainText('Unsaved changes will be lost');
   await secondCloseDialog.getByRole('button', { name: 'Close without saving' }).focus();

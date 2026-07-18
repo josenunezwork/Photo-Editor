@@ -121,7 +121,7 @@ describe('TEXT_STYLE_PRESETS', () => {
     expect(textStylePresetSearchEmptyState('   ')).toBeNull();
     expect(textStylePresetSearchEmptyState('  script  ')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No Type Styles match "script". Clear search to show every Type Style.',
+      body: 'No Type Styles match “script”. Clear search to show every Type Style.',
       title: 'No matching Type Styles',
     });
   });
