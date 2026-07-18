@@ -159,7 +159,15 @@ export function ProjectHub(props: ProjectHubProps) {
   const activeMeta = HUB_SECTION_METAS.find((meta) => meta.section === hubSection) ?? HUB_SECTION_METAS[0];
 
   return (
-    <section aria-label="Project Hub" className="absolute inset-0 z-30 flex flex-col bg-app" id="project-hub">
+    <section
+      aria-label="Project Hub"
+      className="absolute inset-0 z-30 flex flex-col bg-app"
+      id="project-hub"
+      // The hub overlays the canvas section, whose pointer handlers run whenever
+      // a document is live; without this, real pointerdowns inside the hub reach
+      // the canvas pointer-capture path and swallow button clicks.
+      onPointerDown={(event) => event.stopPropagation()}
+    >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
         <h1 className="min-w-0 truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
