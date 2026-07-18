@@ -157,7 +157,8 @@ supabase test db      # from a running local Supabase stack
     `gimpshop-library-tiles` IndexedDB databases and are never sent to the control plane.
   - **(b) Opt-in exception (Cloud backup).** A signed-in **hosted** user may enable Cloud
     backup **per project**. Doing so uploads that project's **metadata** (name, notes,
-    color tag, and per-document metadata including the ≤48 KB thumbnails) to the
+    color tag, and per-document metadata including the ≤48 KB thumbnails and cull
+    metadata (star rating, pick/reject flag)) to the
     owner-scoped `public.projects` Postgres table, and each **snapshot-source document**'s
     `.gimpshop` archive (≤50 MiB per object) to the **private** `project-files` Supabase
     Storage bucket, both under owner-scoped RLS. Handle-source (on-disk) files are never
