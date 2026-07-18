@@ -191,6 +191,14 @@ none do), the project name, its color dot, an "N documents" count, an "Updated <
 backup badge when applicable. If you have no projects yet, a centered card explains what projects are and offers
 **Create your first project**. Click a card to open its detail view; **Back** returns to the grid.
 
+**Organizing the grid.** Alongside the filter box the header adds a **sort** control — **Updated** (the
+default), **Name**, **Created**, or **Size** (on-device size) — and a row of **color-tag filter chips**.
+Picking a color narrows the grid to projects with that tag, combined with (ANDed to) whatever the name
+filter matches, and **All** clears the color filter. Each card also carries a menu with **Duplicate
+project**: the copy shares its documents' pixels rather than re-storing them (so it is cheap and instant)
+and is always **Local only** — a duplicate never carries a cloud backup across, so it cannot double-count
+against a hosted project cap.
+
 **Project detail.** The detail view is where you manage one project:
 
 - **Title** — click to rename inline.
@@ -212,6 +220,99 @@ backup badge when applicable. If you have no projects yet, a centered card expla
 already stores — the project's document list, each snapshot's stored byte estimate, and the document revision
 captured when each document was added. None of it is telemetry, nothing is aggregated on a server, and the
 analytics counters are **never uploaded**, even for a project you have opted into Cloud backup.
+
+### Adding files to a project
+
+You can fill a project with a whole shoot at once, and doing so **never opens a document tab** — every file
+lands as a project document, the editor stays where it is, and the GPU compositor is not touched. There are
+three ways to add:
+
+- **Add files…** (project detail header) opens the file picker; select one or many supported images.
+- **Add folder…** (project detail header) adds every supported image in a folder. Like **Open Folder…**,
+  this uses the native folder picker only on **Chromium browsers**; on Safari and Firefox, which have no
+  folder picker, the button is disabled with a tooltip and you use **Add files…** or drag-and-drop instead.
+- **Drag and drop** files — or a whole folder on Chromium — onto a project card in the grid, or anywhere on
+  a project's detail pane. The drop zone highlights while you hover.
+
+Ingest runs one file at a time and reports the whole batch in a single **Added N · Skipped M** toast; a file
+that cannot be read is skipped, never aborting the rest. On Chromium, a dropped or picked file is stored as a
+lightweight **File** reference (a re-openable handle plus a small thumbnail), so adding hundreds of photos
+does not copy their pixels onto the device. Where no handle is available — Safari/Firefox drops and pickers,
+or importing a portable archive — the file is stored as a durable **Snapshot** instead, preserving real
+per-layer pixels for layered `.gimpshop`, OpenRaster, and PSD documents.
+
+### Culling and ratings
+
+Every project document can carry a **star rating** (1–5) and a **pick** or **reject** flag — the same
+editorial pass a photographer makes before editing. In the documents grid each tile shows its rating stars
+and a pick/reject badge in the corner; click the stars or the flag badge to set them directly.
+
+**Filter and sort.** Above the grid, a filter row switches the visible set between **All**, **Picks**,
+**Rejects**, and **★1**–**★5**, and a sort control orders documents by **Added**, **Rating**, or **Title**.
+The filter also drives two batch actions over exactly what is shown: **Export picks** (with the Picks filter
+on) downloads the filtered documents as one PNG each, and **Remove rejects** deletes the reject-flagged
+documents after a confirmation.
+
+**Cull mode.** The **Cull** button opens a full-viewport overlay for a fast, keyboard-first pass over the
+project, one document at a time, with a large preview and its rating/flag state. Snapshot-backed documents
+load their stored preview (with the next couple prefetched); a File-backed document shows its thumbnail and a
+**Load full preview** button (re-granting read permission); a document that lives on another device shows its
+thumbnail and an **On another device** note — the overlay never fabricates a preview it does not have. The
+keys:
+
+| Key | Action |
+|---|---|
+| **←** / **→** | Previous / next document |
+| **Space** | Next document |
+| **1**–**5** | Set that star rating, then advance to the next document |
+| **0** | Clear the rating (stay on this document) |
+| **P** | Flag as **pick**, then advance |
+| **X** | Flag as **reject**, then advance |
+| **U** | Clear the flag (stay on this document) |
+| **Esc** | Close cull mode |
+
+Rating and setting a flag **auto-advance** so you can keep judging without reaching for the mouse; clearing a
+rating or flag deliberately stays put so you can re-judge. Ratings and flags are editorial metadata: like
+notes and color tags they **do** travel with a project's Cloud backup.
+
+### Version history
+
+While a project document is open in the editor, **Save version** (in the Pro **Projects** panel) archives its
+current state as a point-in-time version you can return to later. Versions are **stored on this device only** —
+they are history-class data and are **never uploaded**, even for a Cloud-backed project. Each document keeps
+**up to five** versions; saving a sixth evicts the oldest.
+
+On the document's tile in the project detail view, a **Versions (N)** control opens a popover listing each
+saved version by age and size, with two actions:
+
+- **Open a copy** — opens that version in a new tab as an independent document, leaving the project's current
+  document untouched.
+- **Restore** — makes that version the document's current head; the head it replaces is kept as a saved
+  version, so a restore is reversible and never discards work. A confirmation spells this out before it runs.
+
+### Searching your projects
+
+The Project Hub header has a **search** box that is available from every section. It searches across your
+whole library at once — **project names**, **notes**, and **document titles** — and shows grouped, ranked
+results as you type (project-name matches first, then document titles, then notes, with the matched text
+highlighted and a short snippet around a note match). Press **Enter** or click a result to jump to it:
+a project result opens that project, and a document result opens its project and briefly highlights the
+document's tile. Search is entirely in-memory and is not saved between sessions.
+
+### Portable project archives
+
+**Export project…** (in the project detail header) writes the whole project to a single portable
+**`.gimpshoproj`** file — a genuine one-file backup you can move between devices or browsers with no account
+and no cloud. The archive contains the project's metadata (name, notes, color tag, timestamps, and per-document
+metadata **including each document's rating and flag**), a full-fidelity `.gimpshop` archive for every snapshot
+document, and the original file bytes for File-backed documents. Two things are deliberately **excluded**:
+documents that live only on another device (their bytes are not present to pack) — these are reported in the
+export summary — and per-document **version history**, which stays local by design.
+
+To import, open or drag-and-drop a `.gimpshoproj` file the same way you open an image. It is brought into the
+Library as a **fresh Local project** (its name de-collided with a " (2)" suffix if one already matches), and
+the hub jumps to the imported project — importing a project **never opens a document tab**. Because a local
+project has none of the cloud caps, a `.gimpshoproj` archive is a strict superset of a Cloud backup.
 
 ### Cloud backup (hosted builds only)
 

@@ -163,6 +163,57 @@ self-imposed byte budgets (a ~48 KB thumbnail cap, a 4 MiB per-project metadata 
 residency cap). The localStorage MRU `gimpshop.recentFiles.v1` (`recent.ts`) stays the authoritative ordered list for
 JSON-safe metadata (cap raised 8 → 12); IndexedDB holds only the bits localStorage cannot.
 
+IMP9 ("PM as the moat") widens the project model with three more **optional** ref fields and **no
+`DB_VERSION` bump** — following the v1→v2 precedent exactly, because no object store or index changes, only
+the record shape. `LibraryDocumentRef` gains `rating?: number` (integer 1–5), `flag?: 'pick' | 'reject'`,
+and `versions?: readonly LibraryDocumentVersion[]` (`src/lib/library/types.ts`). The `isLibraryDocumentRef`/
+`isLibraryProject` guards get new clauses in the existing `isOptionalFiniteNumber` style, and per the house
+rule an invalid value (non-integer/out-of-range rating, unknown flag, malformed version entry) drops that
+field on load rather than throwing. The keyboard model for culling is a pure, unit-tested mapper
+(`src/lib/cullKeys.ts`, the `toolbarNav.ts` precedent): `cullKeyAction(key)` returns a typed `CullAction`
+union and `cullActionAdvances(action)` pins the auto-advance invariant, so `CullMode` only interprets
+actions and the intent is testable in the Node vitest env with no DOM.
+
+Four pure engines carry the IMP9 pillars, each reached only from the already-lazy hub/detail surfaces and
+kept out of the entry chunk so the tight bundle budget holds. `src/lib/library/bulkIngest.ts` (pillar 1) is
+CPU-only: it decodes dropped/picked files through the sanctioned GL-free paths (`openImageFile`,
+`parsePhotoshopBuffer`/`parseGimpshopProject`/`parseOpenRasterArchive`, and `decodePngToPixels`) and appends
+`LibraryDocumentRef`s — a Chromium handle becomes a cheap `{ kind: 'handle' }` ref plus a ≤192px thumbnail
+with no tile writes, while the no-handle fallback saves a durable snapshot with real per-layer pixels. It
+must never import `ResourceManager`/`Compositor` and is dynamic-import-only, which is the concrete reversal of
+IMP7's "bulk import is a decoder coupled to the live GL compositor" rejection. `src/lib/library/hubSearch.ts`
+(pillar 4) is a pure `searchLibrary()` over the already-hydrated in-memory store — no index, no debounce at
+the 4 MiB/project scale — reusing the command-palette `fuzzyMatch`/`MatchRange` machinery and ranking
+project-name > document-title > notes with recency tiebreak. `src/lib/project/projectArchive.ts` (pillar 5)
+is the portable `.gimpshoproj` codec: an outer fflate ZIP of `manifest.json` (metadata including
+`rating`/`flag`) plus a full-fidelity `.gimpshop` archive per snapshot document and original bytes per handle
+document; all IndexedDB/DOM contact is injected so the round-trip is node-unit-testable, `versions[]` and
+placeholder docs are excluded (placeholders reported in `manifest.excluded`), and import routes through
+`openFileByMode` (dispatched before `.gimpshop` so its sniff can't be shadowed) to mint a fresh Local project
+and jump the hub to it. `src/ui/projects/CullMode.tsx` (pillar 2) is a `React.lazy` overlay — a full-bleed
+sibling inside the canvas section following `ProjectHub`'s `absolute inset-0` + root `onPointerDown`
+`stopPropagation` pattern, NOT a Radix Dialog — so the `#canvas-workspace > canvas` direct-child contract
+survives.
+
+Per-document versions (pillar 3) store **numbers and ids only** in the ref (`LibraryDocumentVersion` =
+`{ id, tileDocumentId, savedAt, estimatedBytes, revisionAtSave }`, no per-version thumbnail so five versions
+across ten docs cannot blow the 4 MiB per-project metadata budget). The pixels are **full tile copies** in
+the durable `gimpshop-library-tiles` store (never crash-recovery's database), deduped per-`documentId` only,
+capped at `MAX_DOCUMENT_VERSIONS = 5` with oldest-`savedAt` LRU eviction that cascades
+`deleteProjectDocumentSnapshot`; budget errors surface rather than silently swallow. `cascadeSnapshotDeletions`
+walks `versions[]` (and a cross-project tile refcount check for duplicated projects, since `duplicateProject`
+ref-shares tiles) so no version bytes orphan when a project or document is deleted. Versions are
+**local-only**: history-class data never leaves the device, so unlike `rating`/`flag` they are never part of
+any upload.
+
+The sync-boundary widening is deliberate and confined to `src/lib/hosted`. `rating` and `flag` are editorial
+metadata exactly like `notes`/`colorTag`, so culling decisions survive a device move; the allowlist types
+(`SyncableProjectDocument`/`RemoteDocumentMeta`) and the `remoteRowFromProject`/`validateRemoteDocument`
+projection carry the two fields, the AGENTS.md upload-contract sentence is amended to match, and the
+privacy-contract e2e keeps asserting that analytics, handles, pixels, and `versions[]` never appear in a
+remote row. No SQL migration is needed — the row is `jsonb`. `versions[]` stay local-only for the reasons
+above.
+
 A Pro project document is either a re-grantable file handle (Chromium) or a durable tile snapshot. Snapshots live in
 `src/lib/library/projectDocuments.ts`, which reuses the content-addressed `IndexedDbTileStore` primitive pointed at a
 second database, `gimpshop-library-tiles` — separate from crash recovery's `gimpshop-tile-checkpoints`, keyed by a
