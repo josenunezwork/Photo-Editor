@@ -1,18 +1,23 @@
 import {
+  Fragment,
   useEffect,
+  useMemo,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MutableRefObject,
   type ReactNode,
 } from 'react';
 
 import { clsx } from 'clsx';
-import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Sparkles } from 'lucide-react';
+import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Search, Sparkles, X } from 'lucide-react';
 
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
+import type { MatchRange } from '@/lib/commandPalette';
+import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
 
 import { ContinueStrip } from './ContinueStrip';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
@@ -25,6 +30,48 @@ const sectionIcons: Record<HubSection, typeof FolderKanban> = {
   recents: History,
   start: Sparkles,
 };
+
+/** DOM id of the search results listbox — referenced by the combobox's `aria-controls`. */
+const HUB_SEARCH_LIST_ID = 'hub-search-results';
+
+/** How long a jumped-to document tile stays flashed before the highlight clears (ms). */
+const SEARCH_HIT_FLASH_MS = 1_600;
+
+/**
+ * Render `text` with the fuzzy-match `ranges` wrapped in accent `<mark>`s.
+ * Replicates the command-palette `highlightTitle` idiom so hub-search results
+ * highlight identically (CommandPalette.tsx:49-57).
+ */
+function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode {
+  if (ranges.length === 0) {
+    return text;
+  }
+
+  const segments: Array<{ text: string; match: boolean }> = [];
+  let cursor = 0;
+
+  for (const [start, end] of ranges) {
+    if (start > cursor) {
+      segments.push({ text: text.slice(cursor, start), match: false });
+    }
+    segments.push({ text: text.slice(start, end), match: true });
+    cursor = end;
+  }
+
+  if (cursor < text.length) {
+    segments.push({ text: text.slice(cursor), match: false });
+  }
+
+  return segments.map((segment, index) => (
+    <Fragment key={index}>
+      {segment.match ? (
+        <mark className="bg-transparent font-semibold text-accent-hover">{segment.text}</mark>
+      ) : (
+        segment.text
+      )}
+    </Fragment>
+  ));
+}
 
 // `onJumpToStart` is the Recents empty-state CTA; the hub wires it to its own
 // rail navigation, so it is not part of the hub's public prop surface.
@@ -67,12 +114,167 @@ export function ProjectHub(props: ProjectHubProps) {
   } = props;
 
   const hydrated = useLibraryStore((state) => state.hydrated);
-  const projectCount = useLibraryStore((state) => state.projects.length);
+  const projects = useLibraryStore((state) => state.projects);
+  const projectCount = projects.length;
   const hubSection = useLibraryStore((state) => state.hubSection);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const setHubSection = useLibraryStore((state) => state.setHubSection);
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
+  const setHubSearchHit = useLibraryStore((state) => state.setHubSearchHit);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
+
+  // Hub-wide search. `query` drives a pure re-scan of the in-memory project
+  // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
+  // opSearch idiom, PropertiesPanel.tsx:284-313). `activeIndex` is the roving
+  // selection over the *display-ordered* flat result list (projects then
+  // documents), surfaced via aria-activedescendant.
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const searchHitTimerRef = useRef<number | null>(null);
+
+  const trimmedQuery = query.trim();
+  const searchResults = useMemo(() => searchLibrary(projects, query), [projects, query]);
+  // Group for display (Projects above Documents) but keep one flat, display-ordered
+  // list so the roving index and the rendered rows share a coordinate space.
+  const projectResults = useMemo(
+    () => searchResults.filter((result) => result.kind === 'project'),
+    [searchResults],
+  );
+  const documentResults = useMemo(
+    () => searchResults.filter((result) => result.kind === 'document'),
+    [searchResults],
+  );
+  const orderedResults = useMemo(
+    () => [...projectResults, ...documentResults],
+    [projectResults, documentResults],
+  );
+  const searchActive = trimmedQuery.length > 0;
+
+  // Clamp/reset the roving selection whenever the result set changes so the
+  // highlight never points past the list (or lingers on a stale row).
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [trimmedQuery]);
+
+  // Clear any pending flash timer on unmount so it can't fire into a torn-down store.
+  useEffect(
+    () => () => {
+      if (searchHitTimerRef.current !== null) {
+        window.clearTimeout(searchHitTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // Jump to a result: projects land on their detail view; documents additionally
+  // flash the target tile via the ephemeral store field (data-doc-search-hit),
+  // cleared after a beat so the highlight is momentary. Both dismiss the dropdown.
+  const activateSearchResult = (result: HubSearchResult) => {
+    setHubSection('projects');
+    selectHubProject(result.projectId);
+    if (result.kind === 'document' && result.refId) {
+      setHubSearchHit(result.refId);
+      if (searchHitTimerRef.current !== null) {
+        window.clearTimeout(searchHitTimerRef.current);
+      }
+      searchHitTimerRef.current = window.setTimeout(() => {
+        useLibraryStore.getState().setHubSearchHit(null);
+        searchHitTimerRef.current = null;
+      }, SEARCH_HIT_FLASH_MS);
+    }
+    userNavigatedRef.current = true;
+    setQuery('');
+    setMobileSearchOpen(false);
+    searchInputRef.current?.blur();
+  };
+
+  // Search-field keys are owned here (and sealed with stopPropagation) so they
+  // never reach the hub's global Esc handler: Arrow roving, Enter to activate,
+  // Esc to clear-then-blur.
+  const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') {
+      if (orderedResults.length === 0) {
+        return;
+      }
+      event.preventDefault();
+      setActiveIndex((index) => Math.min(index + 1, orderedResults.length - 1));
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      if (orderedResults.length === 0) {
+        return;
+      }
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+      return;
+    }
+    if (event.key === 'Enter') {
+      const target = orderedResults[activeIndex];
+      if (target) {
+        event.preventDefault();
+        activateSearchResult(target);
+      }
+      return;
+    }
+    if (event.key === 'Escape') {
+      // Own Esc here so it never fights the hub's global "back / return to editor"
+      // handler: first Esc clears the query (keeping focus), second Esc blurs.
+      event.stopPropagation();
+      if (query.length > 0) {
+        event.preventDefault();
+        setQuery('');
+        return;
+      }
+      setMobileSearchOpen(false);
+      searchInputRef.current?.blur();
+    }
+  };
+
+  const activeDescendantId = orderedResults[activeIndex]
+    ? `${HUB_SEARCH_LIST_ID}-option-${activeIndex}`
+    : undefined;
+
+  // One listbox option. `onMouseDown` (not `onClick`) with `preventDefault`
+  // activates without first blurring the input — the blur would tear the dropdown
+  // down before the click resolved.
+  const renderSearchRow = (result: HubSearchResult): ReactNode => {
+    const index = orderedResults.indexOf(result);
+    const active = index === activeIndex;
+
+    return (
+      <div
+        aria-selected={active}
+        className={clsx(
+          'cursor-pointer px-3 py-1.5',
+          active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+        )}
+        data-hub-search-result
+        id={`${HUB_SEARCH_LIST_ID}-option-${index}`}
+        key={`${result.kind}-${result.projectId}-${result.refId ?? ''}`}
+        onMouseDown={(event) => {
+          if (event.button !== 0) {
+            return;
+          }
+          event.preventDefault();
+          activateSearchResult(result);
+        }}
+        onMouseEnter={() => setActiveIndex(index)}
+        role="option"
+      >
+        <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
+        {result.kind === 'document' && result.projectName ? (
+          <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
+        ) : null}
+        {result.snippet ? (
+          <span className="block min-w-0 truncate text-[11px] text-muted">
+            {highlightRanges(result.snippet, result.snippetRanges ?? [])}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
 
   // Adaptive landing: pick the initial section exactly once, when the library
   // cache first hydrates and only if the user hasn't navigated the rail yet. A
@@ -170,7 +372,102 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
         <h1 className="min-w-0 truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+
+        {/* Hub-wide search — visible on every section. Below sm it collapses to an
+            expanding icon field (matching the mobile segmented-row collapse); the
+            field pops in when the icon is tapped and the dropdown anchors to it. */}
+        <div className="relative ml-auto flex shrink-0 items-center">
+          <button
+            aria-expanded={mobileSearchOpen}
+            aria-label="Search projects and documents"
+            className={clsx(
+              'focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:hidden',
+              mobileSearchOpen && 'hidden',
+            )}
+            onClick={() => {
+              setMobileSearchOpen(true);
+              window.requestAnimationFrame(() => searchInputRef.current?.focus());
+            }}
+            type="button"
+          >
+            <Search aria-hidden="true" className="h-4 w-4" />
+          </button>
+
+          <div className={clsx('relative items-center', mobileSearchOpen ? 'flex' : 'hidden', 'sm:flex')}>
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-muted"
+            />
+            <input
+              aria-activedescendant={activeDescendantId}
+              aria-autocomplete="list"
+              aria-controls={HUB_SEARCH_LIST_ID}
+              aria-expanded={searchActive}
+              aria-label="Search projects and documents"
+              autoComplete="off"
+              className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted sm:w-[200px]"
+              data-hub-search
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              placeholder="Search projects…"
+              ref={searchInputRef}
+              role="combobox"
+              type="search"
+              value={query}
+            />
+            {query.length > 0 ? (
+              <button
+                aria-label="Clear search"
+                className="focus-ring absolute right-1.5 inline-flex h-4 w-4 items-center justify-center rounded text-muted hover:text-primary"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  setQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                type="button"
+              >
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+
+            {searchActive ? (
+              <div
+                aria-label="Search results"
+                className="absolute right-0 top-full z-40 mt-1 max-h-[60vh] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-border bg-panel-raised py-1 text-primary shadow-xl shadow-black/40"
+                data-hub-search-results
+                id={HUB_SEARCH_LIST_ID}
+                role="listbox"
+              >
+                {orderedResults.length === 0 ? (
+                  <div className="px-3 py-2 text-[12px] text-secondary" data-hub-search-empty>
+                    No matches for &ldquo;{trimmedQuery}&rdquo;
+                  </div>
+                ) : (
+                  <>
+                    {projectResults.length > 0 ? (
+                      <div aria-label="Projects" role="group">
+                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          Projects
+                        </div>
+                        {projectResults.map(renderSearchRow)}
+                      </div>
+                    ) : null}
+                    {documentResults.length > 0 ? (
+                      <div aria-label="Documents" role="group">
+                        <div className="px-3 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                          Documents
+                        </div>
+                        {documentResults.map(renderSearchRow)}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
