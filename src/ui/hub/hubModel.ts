@@ -41,6 +41,42 @@ export function initialHubSection(projectCount: number): HubSection {
   return projectCount > 0 ? 'projects' : 'start';
 }
 
+/** Arrow/Home/End keys that move roving focus within the hub nav rail. */
+const RAIL_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+
+/**
+ * Roving-focus target for the hub nav rail: given the currently-active section
+ * and a keyboard event key, returns the section focus should move to, or `null`
+ * when the key isn't a rail navigation key (so the caller can let it bubble).
+ * Both rail orientations share this helper — the vertical sm+ rail
+ * (ArrowUp/ArrowDown) and the below-`sm` segmented row (ArrowLeft/ArrowRight) —
+ * plus Home/End jump to the first/last section. Movement wraps at the ends,
+ * matching the app's other roving-tabindex controls. Pure so the wrap arithmetic
+ * is exercised by node vitest rather than left to the browser pass.
+ */
+export function nextHubSection(current: HubSection, key: string): HubSection | null {
+  if (!RAIL_NAV_KEYS.has(key)) {
+    return null;
+  }
+  const order = HUB_SECTION_METAS.map((meta) => meta.section);
+  const index = order.indexOf(current);
+  if (index === -1) {
+    return null;
+  }
+  const count = order.length;
+  switch (key) {
+    case 'Home':
+      return order[0] ?? null;
+    case 'End':
+      return order[count - 1] ?? null;
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      return order[(index - 1 + count) % count] ?? null;
+    default: // ArrowDown | ArrowRight
+      return order[(index + 1) % count] ?? null;
+  }
+}
+
 /** A single Continue-strip card: one live `kind:'document'` tab. */
 export interface ContinueTabCard {
   tabId: string;

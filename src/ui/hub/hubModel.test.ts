@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/documentTabs';
 
-import { HUB_SECTION_METAS, continueStripCards, initialHubSection } from './hubModel';
+import { HUB_SECTION_METAS, continueStripCards, initialHubSection, nextHubSection } from './hubModel';
 
 function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummary {
   return {
@@ -67,5 +67,33 @@ describe('continueStripCards', () => {
   it('returns empty when every tab is an empty placeholder', () => {
     const empty = makeTab({ kind: 'empty' });
     expect(continueStripCards([empty])).toEqual([]);
+  });
+});
+
+describe('nextHubSection', () => {
+  it('ignores keys that are not rail navigation keys', () => {
+    expect(nextHubSection('projects', 'a')).toBeNull();
+    expect(nextHubSection('projects', 'Enter')).toBeNull();
+    expect(nextHubSection('projects', ' ')).toBeNull();
+    expect(nextHubSection('projects', 'Tab')).toBeNull();
+  });
+
+  it('moves to the next section on ArrowDown/ArrowRight, wrapping at the end', () => {
+    expect(nextHubSection('projects', 'ArrowDown')).toBe('recents');
+    expect(nextHubSection('recents', 'ArrowRight')).toBe('start');
+    expect(nextHubSection('start', 'ArrowDown')).toBe('projects');
+  });
+
+  it('moves to the previous section on ArrowUp/ArrowLeft, wrapping at the start', () => {
+    expect(nextHubSection('start', 'ArrowUp')).toBe('recents');
+    expect(nextHubSection('recents', 'ArrowLeft')).toBe('projects');
+    expect(nextHubSection('projects', 'ArrowUp')).toBe('start');
+  });
+
+  it('jumps to the first/last section on Home/End', () => {
+    expect(nextHubSection('start', 'Home')).toBe('projects');
+    expect(nextHubSection('projects', 'End')).toBe('start');
+    expect(nextHubSection('recents', 'Home')).toBe('projects');
+    expect(nextHubSection('recents', 'End')).toBe('start');
   });
 });

@@ -267,7 +267,10 @@ export function StartSection({
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary">
+        <div
+          className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary"
+          data-hub-drop-hint="true"
+        >
           <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
           <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
             <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
