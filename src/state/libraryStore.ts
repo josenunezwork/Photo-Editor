@@ -21,6 +21,7 @@ import {
   deleteProject as deleteProjectRecord,
   loadProjects,
   loadRecentAssets,
+  MAX_DOCUMENT_VERSIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   saveProject,
   saveRecentAsset,
@@ -28,6 +29,7 @@ import {
 import { deleteProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
   LibraryDocumentRef,
+  LibraryDocumentVersion,
   LibraryProject,
   LibraryProjectSyncMeta,
   ProjectColorTag,
@@ -153,6 +155,28 @@ interface LibraryState {
    * bumps `updatedAt`, and persists. No-op if the project or ref is missing.
    */
   setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<void>;
+  /**
+   * Records a new saved version of a snapshot-backed document. The CALLER first
+   * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
+   * (which surfaces `projectSnapshotBudgetError` on overflow — never swallow it)
+   * and passes the resulting `{ tileDocumentId, estimatedBytes }`. This mutator
+   * then archives the OUTGOING head into `versions[]`, repoints `source` to the
+   * new snapshot, bumps `updatedAt`, and prunes beyond `MAX_DOCUMENT_VERSIONS`
+   * (oldest `savedAt` first), cascading the evicted version tiles unless still
+   * shared by a duplicate. No-op unless the ref exists with a `snapshot` source.
+   */
+  pushDocumentVersion: (
+    projectId: string,
+    refId: string,
+    next: { tileDocumentId: string; estimatedBytes: number },
+  ) => Promise<void>;
+  /**
+   * Restores an archived version to head. Non-destructive: the outgoing head is
+   * archived into the slot the restored version vacated (a head↔version swap), so
+   * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
+   * `snapshot` source and `versionId` names one of its versions.
+   */
+  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<void>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -214,12 +238,20 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
-/** Collects the snapshot `tileDocumentId`s referenced by any of the given refs. */
+/**
+ * Collects every durable tile id referenced by any of the given refs — both the
+ * live `snapshot` head AND each archived `versions[]` entry (version pixels live
+ * in the same durable tile database). Used to build the "must survive" set for
+ * the delete cascade so a duplicated project sharing a tile keeps its pixels.
+ */
 function collectSnapshotTileIds(documents: readonly LibraryDocumentRef[]): Set<string> {
   const ids = new Set<string>();
   for (const document of documents) {
     if (document.source.kind === 'snapshot') {
       ids.add(document.source.tileDocumentId);
+    }
+    for (const version of document.versions ?? []) {
+      ids.add(version.tileDocumentId);
     }
   }
   return ids;
@@ -240,6 +272,13 @@ async function cascadeSnapshotDeletions(
   for (const document of documents) {
     if (document.source.kind === 'snapshot' && !retainedTileIds.has(document.source.tileDocumentId)) {
       await deleteProjectDocumentSnapshot(document.source.tileDocumentId);
+    }
+    // Version pixels are full tile copies in the same durable database; reclaim
+    // them too, or they orphan in `gimpshop-library-tiles` forever.
+    for (const version of document.versions ?? []) {
+      if (!retainedTileIds.has(version.tileDocumentId)) {
+        await deleteProjectDocumentSnapshot(version.tileDocumentId);
+      }
     }
   }
 }
@@ -429,6 +468,104 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     };
     await saveProject(next);
     set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  pushDocumentVersion: async (projectId, refId, next) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    const ref = existing.documents.find((document) => document.id === refId);
+    // Only a snapshot-backed head can be archived — versions need a tile id.
+    if (!ref || ref.source.kind !== 'snapshot') {
+      return;
+    }
+
+    const now = Date.now();
+    const archivedHead: LibraryDocumentVersion = {
+      id: createId('library-doc-version'),
+      tileDocumentId: ref.source.tileDocumentId,
+      savedAt: now,
+      estimatedBytes: ref.storageBytes ?? 0,
+      revisionAtSave: ref.revisionAtAdd ?? 0,
+    };
+
+    // Keep only the newest MAX_DOCUMENT_VERSIONS by savedAt (oldest evicted
+    // first, ties broken on id for determinism — mirrors `saveRecentAsset`).
+    const combined = [...(ref.versions ?? []), archivedHead].sort(
+      (a, b) => (a.savedAt - b.savedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    const evicted = combined.slice(0, Math.max(0, combined.length - MAX_DOCUMENT_VERSIONS));
+    const retainedVersions = combined.slice(evicted.length);
+
+    const updatedRef: LibraryDocumentRef = {
+      ...ref,
+      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId },
+      storageBytes: next.estimatedBytes,
+      versions: retainedVersions,
+    };
+    const nextProject: LibraryProject = {
+      ...existing,
+      updatedAt: now,
+      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
+    };
+    await saveProject(nextProject);
+    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
+
+    // Reclaim the evicted version tiles — but never one still referenced by a
+    // surviving ref/version anywhere (a duplicated project may share it). The
+    // retained set is scanned AFTER the write, so it reflects the pruned state.
+    if (evicted.length > 0) {
+      const retained = collectSnapshotTileIds(get().projects.flatMap((project) => project.documents));
+      for (const version of evicted) {
+        if (!retained.has(version.tileDocumentId)) {
+          await deleteProjectDocumentSnapshot(version.tileDocumentId);
+        }
+      }
+    }
+  },
+
+  restoreDocumentVersion: async (projectId, refId, versionId) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    const ref = existing.documents.find((document) => document.id === refId);
+    if (!ref || ref.source.kind !== 'snapshot') {
+      return;
+    }
+    const versions = ref.versions ?? [];
+    const target = versions.find((version) => version.id === versionId);
+    if (!target) {
+      return;
+    }
+
+    const now = Date.now();
+    // The outgoing head takes the restored version's slot, so the swap is
+    // reversible and no tiles are deleted (restore is non-destructive).
+    const archivedHead: LibraryDocumentVersion = {
+      id: createId('library-doc-version'),
+      tileDocumentId: ref.source.tileDocumentId,
+      savedAt: now,
+      estimatedBytes: ref.storageBytes ?? 0,
+      revisionAtSave: ref.revisionAtAdd ?? 0,
+    };
+    const nextVersions = versions.map((version) => (version.id === versionId ? archivedHead : version));
+
+    const updatedRef: LibraryDocumentRef = {
+      ...ref,
+      source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId },
+      storageBytes: target.estimatedBytes,
+      revisionAtAdd: target.revisionAtSave,
+      versions: nextVersions,
+    };
+    const nextProject: LibraryProject = {
+      ...existing,
+      updatedAt: now,
+      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
+    };
+    await saveProject(nextProject);
+    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
   },
 
   putRecentAsset: async (id, asset) => {
