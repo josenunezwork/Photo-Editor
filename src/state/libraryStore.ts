@@ -112,6 +112,13 @@ interface LibraryState {
   hubSection: 'projects' | 'recents' | 'start';
   hubProjectId: string | null;
   /**
+   * Ephemeral document-ref id to transiently flash in `ProjectDetail` after a
+   * hub-search jump lands on a document row (rendered as `data-doc-search-hit`).
+   * `null` = nothing flashing. Written only by the hub-search bar (via
+   * {@link setHubSearchHit}); the project-detail lane only reads it.
+   */
+  hubSearchHitRefId: string | null;
+  /**
    * Remote-only ("In cloud") project summaries surfaced by the sync engine.
    * Ephemeral cache of the last `refresh()`; never persisted (the cloud is the
    * source of truth for these).
@@ -220,6 +227,12 @@ interface LibraryState {
    * grid).
    */
   selectHubProject: (id: string | null) => void;
+  /**
+   * Sets (or, with `null`, clears) the transient hub-search hit ref id. The hub
+   * search bar sets it when jumping to a document and clears it after the flash
+   * so `ProjectDetail`'s `data-doc-search-hit` highlight is momentary.
+   */
+  setHubSearchHit: (refId: string | null) => void;
 
   /** Replaces the cached remote-only project summaries (from `refresh()`). */
   setRemoteProjects: (list: RemoteProjectSummary[]) => void;
@@ -289,6 +302,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   recentAssets: {},
   hubSection: 'projects',
   hubProjectId: null,
+  hubSearchHitRefId: null,
   remoteProjects: [],
   syncBusy: {},
 
@@ -663,6 +677,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   selectHubProject: (id) => {
     set({ hubProjectId: id });
+  },
+
+  setHubSearchHit: (refId) => {
+    set({ hubSearchHitRefId: refId });
   },
 
   setRemoteProjects: (list) => {
