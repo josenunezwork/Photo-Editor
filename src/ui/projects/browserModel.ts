@@ -5,15 +5,76 @@
  * as the Home recents grid factors its logic into `recentAssetView.ts`.
  */
 
-import type { LibraryProject } from '@/lib/library/types';
+import { projectMetadataBytes } from '@/lib/library/libraryDb';
+import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+
+/** The IMP9 hub sort orders for the project grid (`data-project-sort`). */
+export type ProjectSortOrder = 'updated' | 'name' | 'created' | 'size';
+
+/** The IMP9 document-grid sort orders (`data-doc-sort`). */
+export type DocumentSortOrder = 'added' | 'rating' | 'title';
+
+/** The IMP9 cull filter buttons (`data-doc-cull-filter`); numbers are star ratings. */
+export type DocumentCullFilter = 'all' | 'picks' | 'rejects' | 1 | 2 | 3 | 4 | 5;
 
 /**
- * Newest-updated-first ordering, matching `useLibraryStore`'s persisted sort. The
- * store already keeps `projects` in this order; sorting again here keeps the
- * helper self-contained (and correct for callers that pass an unsorted list).
+ * The IMP9 culling fields the `w1-cull-fields-org-mutators` lane adds to
+ * `LibraryDocumentRef`. Read here through a local intersection so this engine
+ * compiles both before that lane lands (fields absent) and after it merges
+ * (fields present) without ever editing `types.ts`, which is out of this lane's
+ * scope. Values are validated on read — the house rule is drop-invalid.
  */
-export function sortProjects(projects: readonly LibraryProject[]): LibraryProject[] {
-  return [...projects].sort((a, b) => b.updatedAt - a.updatedAt);
+type DocumentCullFields = {
+  rating?: number;
+  flag?: 'pick' | 'reject';
+};
+
+/**
+ * The document's star rating as an integer 1–5, or `null` when unrated / invalid
+ * (undefined, non-finite, or out of the 1–5 range). Shared by the cull filters
+ * and the detail-view label helpers so parsing lives in exactly one place.
+ */
+export function documentRating(ref: LibraryDocumentRef): number | null {
+  const value = (ref as LibraryDocumentRef & DocumentCullFields).rating;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Math.floor(value);
+  return rounded >= 1 && rounded <= 5 ? rounded : null;
+}
+
+/** The document's pick/reject flag, or `null` when unflagged / invalid. */
+export function documentFlag(ref: LibraryDocumentRef): 'pick' | 'reject' | null {
+  const value = (ref as LibraryDocumentRef & DocumentCullFields).flag;
+  return value === 'pick' || value === 'reject' ? value : null;
+}
+
+/**
+ * Newest-updated-first ordering by default, matching `useLibraryStore`'s
+ * persisted sort. `order` selects the IMP9 hub sort:
+ * - `updated` / `created` — newest timestamp first (the recency idiom);
+ * - `name` — case-insensitive locale ascending (A→Z);
+ * - `size` — largest first on the SYNCHRONOUS `projectMetadataBytes`
+ *   (`ProjectRollup.metadataBytes`), never the async on-device snapshot bytes.
+ *
+ * The default is preserved so existing call sites (`sortProjects(projects)`)
+ * compile unchanged. Pure — returns a copy, never mutating the input array.
+ */
+export function sortProjects(
+  projects: readonly LibraryProject[],
+  order: ProjectSortOrder = 'updated',
+): LibraryProject[] {
+  const copy = [...projects];
+  switch (order) {
+    case 'updated':
+      return copy.sort((a, b) => b.updatedAt - a.updatedAt);
+    case 'created':
+      return copy.sort((a, b) => b.createdAt - a.createdAt);
+    case 'name':
+      return copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    case 'size':
+      return copy.sort((a, b) => projectMetadataBytes(b) - projectMetadataBytes(a));
+  }
 }
 
 /**
@@ -32,6 +93,94 @@ export function filterProjects(
   }
 
   return projects.filter((project) => project.name.toLowerCase().includes(needle));
+}
+
+/**
+ * IMP9 color-tag filter (`data-project-color-filter`). Keeps projects whose
+ * `colorTag` is in `colors`; an empty set means "no filter" and returns every
+ * project. Designed to compose (AND) with {@link filterProjects}: run one after
+ * the other. `ReadonlySet<ProjectColorTag>` cannot contain the undefined "none",
+ * so a non-empty set always excludes untagged projects. Returns a copy.
+ */
+export function filterProjectsByColor(
+  projects: readonly LibraryProject[],
+  colors: ReadonlySet<ProjectColorTag>,
+): LibraryProject[] {
+  if (colors.size === 0) {
+    return [...projects];
+  }
+  return projects.filter((project) => project.colorTag !== undefined && colors.has(project.colorTag));
+}
+
+/**
+ * IMP9 document-grid sort (`data-doc-sort`):
+ * - `added` — most-recently-added first (newest `addedAt` first);
+ * - `rating` — highest rating first, unrated documents last, ties by newest
+ *   `addedAt` (the "tie by addedAt" rule from the design brief);
+ * - `title` — case-insensitive locale ascending, ties by newest `addedAt`.
+ *
+ * Pure and stable: equal keys preserve input order. Returns a copy.
+ */
+export function sortDocuments(
+  refs: readonly LibraryDocumentRef[],
+  order: DocumentSortOrder,
+): LibraryDocumentRef[] {
+  const copy = [...refs];
+  switch (order) {
+    case 'added':
+      return copy.sort((a, b) => b.addedAt - a.addedAt);
+    case 'rating':
+      return copy.sort((a, b) => {
+        // Unrated (null) sorts after every rated document regardless of rating.
+        const ratingA = documentRating(a);
+        const ratingB = documentRating(b);
+        if (ratingA !== ratingB) {
+          if (ratingA === null) {
+            return 1;
+          }
+          if (ratingB === null) {
+            return -1;
+          }
+          return ratingB - ratingA;
+        }
+        return b.addedAt - a.addedAt;
+      });
+    case 'title':
+      return copy.sort((a, b) => {
+        const byTitle = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+        return byTitle !== 0 ? byTitle : b.addedAt - a.addedAt;
+      });
+  }
+}
+
+/**
+ * IMP9 cull filter (`data-doc-cull-filter`) over the document grid:
+ * - `all` — every document (a copy);
+ * - `picks` / `rejects` — documents flagged pick / reject;
+ * - `1`–`5` — documents rated at least N stars (Lightroom-style ≥ semantics,
+ *   so the ★3 chip keeps 3-, 4-, and 5-star documents).
+ *
+ * Pure; returns a copy and never mutates the input.
+ */
+export function filterDocumentsByCull(
+  refs: readonly LibraryDocumentRef[],
+  cull: DocumentCullFilter,
+): LibraryDocumentRef[] {
+  switch (cull) {
+    case 'all':
+      return [...refs];
+    case 'picks':
+      return refs.filter((ref) => documentFlag(ref) === 'pick');
+    case 'rejects':
+      return refs.filter((ref) => documentFlag(ref) === 'reject');
+    default: {
+      const threshold = cull;
+      return refs.filter((ref) => {
+        const rating = documentRating(ref);
+        return rating !== null && rating >= threshold;
+      });
+    }
+  }
 }
 
 /**
