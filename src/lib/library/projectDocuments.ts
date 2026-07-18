@@ -391,6 +391,27 @@ export async function loadProjectDocumentSnapshot(tileDocumentId: string): Promi
   return { document: payload.document, composite, layerPixels, maskPixels };
 }
 
+/**
+ * Loads just the flattened composite raster of a stored snapshot (the reserved
+ * {@link COMPOSITE_RESOURCE_ID} resource), skipping every per-layer rehydration.
+ * This is the sanctioned GL-free preview path for the IMP9 cull overlay: the
+ * caller draws the returned buffer via `putImageData` (decode/display IO, not GL
+ * compositing). Returns `null` when IndexedDB is unavailable or the composite
+ * cannot be reconstructed. Feature-detects IndexedDB and never throws.
+ */
+export async function loadProjectDocumentComposite(tileDocumentId: string): Promise<PixelBuffer | null> {
+  if (!idbAvailable()) {
+    return null;
+  }
+
+  try {
+    await snapshotMutationQueue;
+    return await loadResourceBuffer(tileDocumentId, COMPOSITE_RESOURCE_ID);
+  } catch {
+    return null;
+  }
+}
+
 /** Deletes a snapshot and cascades its manifests + tiles from the tile database. */
 export async function deleteProjectDocumentSnapshot(tileDocumentId: string): Promise<void> {
   if (!idbAvailable()) {

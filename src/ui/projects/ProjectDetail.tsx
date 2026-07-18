@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, Copy, Download, ExternalLink, Flag, HardDrive, History, ImageIcon, ImagePlus, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, ImageIcon, ImagePlus, RotateCcw, Star, Trash2, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/fsAccess';
@@ -60,6 +60,13 @@ import {
   ratingLabel,
   shouldShowNotesCounter,
 } from './detailModel';
+
+/**
+ * The IMP9 keyboard-first cull overlay pulls in the composite-decode preview
+ * pipeline the grid never needs, so it defers behind its own `React.lazy` chunk
+ * — reached only when the user clicks "Cull". Mirrors {@link ProjectDetailLazy}.
+ */
+const CullModeLazy = lazy(() => import('./CullMode').then((module) => ({ default: module.CullMode })));
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
 const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
@@ -137,6 +144,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
   const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+  // Whether the keyboard-first cull overlay is open. Ephemeral, reset on switch.
+  const [cullOpen, setCullOpen] = useState(false);
   // The version pending a Restore confirmation ({ref, version}), or null. Kept
   // outside the popover so the ConfirmDialog survives the popover's own close.
   const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
@@ -196,6 +205,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setDocSort('added');
     setRemoveRejectsOpen(false);
     setRestoreTarget(null);
+    setCullOpen(false);
     return () => {
       flushNotes();
     };
@@ -628,19 +638,35 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       {/* Documents grid */}
       <div className="mt-5 flex items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
-        <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
-          <button
-            aria-label="Add current document"
-            className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            data-project-add-current="true"
-            disabled={!canAddCurrent}
-            onClick={() => void handleAddCurrent()}
-            type="button"
-          >
-            <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-            Add current document
-          </button>
-        </Tooltip>
+        <div className="flex items-center gap-2">
+          {project.documents.length > 0 ? (
+            <Tooltip content="Cull this project keyboard-first" side="left">
+              <button
+                aria-label="Cull documents"
+                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                data-cull-open="true"
+                onClick={() => setCullOpen(true)}
+                type="button"
+              >
+                <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                Cull
+              </button>
+            </Tooltip>
+          ) : null}
+          <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
+            <button
+              aria-label="Add current document"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-add-current="true"
+              disabled={!canAddCurrent}
+              onClick={() => void handleAddCurrent()}
+              type="button"
+            >
+              <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
+              Add current document
+            </button>
+          </Tooltip>
+        </div>
       </div>
 
       {/* Cull filter row + sort — visible whenever the project has documents. */}
@@ -1148,6 +1174,20 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         open={removeRejectsOpen}
         title="Remove Rejects"
       />
+
+      {/* Keyboard-first cull overlay — a full-pane sibling layer inside
+          #canvas-workspace (its own lazy chunk). Culls the whole project set in
+          stored order; rating / flag mutations persist through the store. */}
+      {cullOpen ? (
+        <Suspense fallback={null}>
+          <CullModeLazy
+            documents={project.documents}
+            onClose={() => setCullOpen(false)}
+            onFlag={(ref, flag) => void setDocumentFlag(project.id, ref.id, flag)}
+            onRate={(ref, rating) => void setDocumentRating(project.id, ref.id, rating)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+
+import { type CullAction, cullActionAdvances, cullKeyAction } from './cullKeys';
+
+describe('cullKeyAction', () => {
+  it('navigates with the arrow keys', () => {
+    expect(cullKeyAction('ArrowRight')).toEqual({ type: 'navigate', delta: 1 });
+    expect(cullKeyAction('ArrowLeft')).toEqual({ type: 'navigate', delta: -1 });
+  });
+
+  it('treats Space as advance-to-next', () => {
+    expect(cullKeyAction(' ')).toEqual({ type: 'navigate', delta: 1 });
+  });
+
+  it('maps digit keys 1–5 to a star rating', () => {
+    expect(cullKeyAction('1')).toEqual({ type: 'rate', rating: 1 });
+    expect(cullKeyAction('3')).toEqual({ type: 'rate', rating: 3 });
+    expect(cullKeyAction('5')).toEqual({ type: 'rate', rating: 5 });
+  });
+
+  it('clears the rating on 0 (never a rate action)', () => {
+    expect(cullKeyAction('0')).toEqual({ type: 'clear-rating' });
+  });
+
+  it('flags pick on p and reject on x', () => {
+    expect(cullKeyAction('p')).toEqual({ type: 'flag', flag: 'pick' });
+    expect(cullKeyAction('x')).toEqual({ type: 'flag', flag: 'reject' });
+  });
+
+  it('clears the flag on u', () => {
+    expect(cullKeyAction('u')).toEqual({ type: 'clear-flag' });
+  });
+
+  it('matches letter keys case-insensitively (a stray Shift still works)', () => {
+    expect(cullKeyAction('P')).toEqual({ type: 'flag', flag: 'pick' });
+    expect(cullKeyAction('X')).toEqual({ type: 'flag', flag: 'reject' });
+    expect(cullKeyAction('U')).toEqual({ type: 'clear-flag' });
+  });
+
+  it('closes on Escape', () => {
+    expect(cullKeyAction('Escape')).toEqual({ type: 'close' });
+  });
+
+  it('returns null for keys the overlay does not own', () => {
+    expect(cullKeyAction('Enter')).toBeNull();
+    expect(cullKeyAction('Tab')).toBeNull();
+    expect(cullKeyAction('6')).toBeNull();
+    expect(cullKeyAction('9')).toBeNull();
+    expect(cullKeyAction('a')).toBeNull();
+    expect(cullKeyAction('ArrowUp')).toBeNull();
+    expect(cullKeyAction('ArrowDown')).toBeNull();
+  });
+});
+
+describe('cullActionAdvances', () => {
+  it('auto-advances after a rate or flag mutation', () => {
+    expect(cullActionAdvances({ type: 'rate', rating: 4 })).toBe(true);
+    expect(cullActionAdvances({ type: 'flag', flag: 'pick' })).toBe(true);
+  });
+
+  it('does not advance after clearing, navigating, or closing', () => {
+    const stay: CullAction[] = [
+      { type: 'clear-rating' },
+      { type: 'clear-flag' },
+      { type: 'navigate', delta: 1 },
+      { type: 'navigate', delta: -1 },
+      { type: 'close' },
+    ];
+    for (const action of stay) {
+      expect(cullActionAdvances(action)).toBe(false);
+    }
+  });
+});
