@@ -4,6 +4,7 @@ import { Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
 import { ensureReadPermission } from '@/lib/fsAccess';
 import { cullActionAdvances, cullKeyAction } from '@/lib/cullKeys';
+import { isEditableTarget } from '@/lib/keymap';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -109,6 +110,9 @@ export function CullMode() {
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
+  // The element focused when cull opened (the `data-cull-open` trigger), captured
+  // once so focus can be restored to it on close/unmount.
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   // Close self (clear the request) on Esc, the Close button, or an empty set.
   const onClose = closeCull;
@@ -291,9 +295,22 @@ export function CullMode() {
   // --- Scoped keyboard listener (mounted lifetime only) ---
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Never swallow keys typed into an input / textarea / select / contenteditable
+      // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
+      // cull key model is single-character shortcuts, none of which should fire while
+      // the user is typing.
+      if (isEditableTarget(event.target)) {
+        return;
+      }
       const action = cullKeyAction(event.key);
       if (!action) {
         // Leave Enter (activate a focused button) and Tab (the focus trap) alone.
+        return;
+      }
+      // Escape yields to any Radix dialog stacked above cull (Shortcuts, a confirm):
+      // let the dialog close itself instead of tearing cull down underneath it. Our
+      // own root carries role="dialog" but no data-state, so it never matches here.
+      if (action.type === 'close' && document.querySelector('[role="dialog"][data-state="open"]')) {
         return;
       }
       // Own every mapped key: prevent Space from scrolling / activating a focused
@@ -318,6 +335,10 @@ export function CullMode() {
         case 'clear-flag':
           applyFlag(null, advance);
           break;
+        case 'consume':
+          // Digits 6–9: already prevented / stopped above; swallow so the global
+          // keymap can't set background layer opacity mid-cull. No state change.
+          break;
         case 'close':
           onClose();
           break;
@@ -328,6 +349,16 @@ export function CullMode() {
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [navigate, applyRating, applyFlag, onClose]);
+
+  // Capture the trigger (the `data-cull-open` button) that had focus when cull
+  // opened, then restore focus to it on unmount so keyboard users land back where
+  // they left off. Mount-only — the target is fixed for the overlay's lifetime.
+  useEffect(() => {
+    restoreFocusRef.current = document.activeElement as HTMLElement | null;
+    return () => {
+      restoreFocusRef.current?.focus?.();
+    };
+  }, []);
 
   // Focus the overlay on mount so the first Tab lands inside it; close if the set
   // is empty (nothing to cull).
