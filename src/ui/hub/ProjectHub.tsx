@@ -1,4 +1,10 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 
 import { clsx } from 'clsx';
 import { FilePlus2, FolderInput, FolderKanban, FolderOpen, History, Sparkles } from 'lucide-react';
@@ -11,7 +17,7 @@ import type { DocumentTabSummary } from '@/lib/documentTabs';
 import { ContinueStrip } from './ContinueStrip';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
-import { HUB_SECTION_METAS, type HubSection, initialHubSection } from './hubModel';
+import { HUB_SECTION_METAS, type HubSection, initialHubSection, nextHubSection } from './hubModel';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: Record<HubSection, typeof FolderKanban> = {
@@ -20,7 +26,9 @@ const sectionIcons: Record<HubSection, typeof FolderKanban> = {
   start: Sparkles,
 };
 
-export interface ProjectHubProps extends StartSectionProps, RecentsSectionProps {
+// `onJumpToStart` is the Recents empty-state CTA; the hub wires it to its own
+// rail navigation, so it is not part of the hub's public prop surface.
+export interface ProjectHubProps extends StartSectionProps, Omit<RecentsSectionProps, 'onJumpToStart'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -99,9 +107,46 @@ export function ProjectHub(props: ProjectHubProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hubProjectId, hasLiveDocument, selectHubProject, setHubOpen]);
 
+  // Roving-tabindex plumbing: each rail button registers itself so the keyboard
+  // handler can move DOM focus, and so the hub can focus the active item on open.
+  // The two rail renderings (sm+ vertical nav, below-`sm` segmented row) keep
+  // separate maps because both live in the DOM at once (CSS toggles visibility).
+  const desktopRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
+  const mobileRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
+
+  // First focus lands on the active rail item whenever the hub opens (this
+  // component mounts fresh each time `hubOpen` flips true). Focus the rail that is
+  // actually on-screen at the current width so focus never lands on a hidden node.
+  useEffect(() => {
+    const prefersDesktopRail =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-width: 640px)').matches
+        : true;
+    const refs = prefersDesktopRail ? desktopRailRefs : mobileRailRefs;
+    // Read the section the hub opened on directly (not via a dep) so this stays a
+    // mount-only effect — refocusing on later section changes would steal focus
+    // from a pane the user is working in.
+    refs.current.get(useLibraryStore.getState().hubSection)?.focus();
+  }, []);
+
   const navigate = (section: HubSection) => {
     userNavigatedRef.current = true;
     setHubSection(section);
+  };
+
+  // Arrow/Home/End roving within a rail: move the active section and carry DOM
+  // focus with it (ARIA-standard for a single-select nav/tablist).
+  const handleRailKeyDown = (
+    event: ReactKeyboardEvent<HTMLElement>,
+    refs: MutableRefObject<Map<HubSection, HTMLButtonElement | null>>,
+  ) => {
+    const next = nextHubSection(hubSection, event.key);
+    if (next === null) {
+      return;
+    }
+    event.preventDefault();
+    navigate(next);
+    refs.current.get(next)?.focus();
   };
 
   // Continue-strip cards jump back into the editor: activate the tab, then leave
@@ -116,8 +161,8 @@ export function ProjectHub(props: ProjectHubProps) {
   return (
     <section aria-label="Project Hub" className="absolute inset-0 z-30 flex flex-col bg-app" id="project-hub">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
-        <h1 className="text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
-        <div className="ml-auto flex items-center gap-1.5">
+        <h1 className="min-w-0 truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
@@ -154,9 +199,15 @@ export function ProjectHub(props: ProjectHubProps) {
         </div>
       </header>
 
-      {/* Below sm: the rail collapses to a horizontal segmented row (ToggleGroup idiom). */}
-      <div className="shrink-0 border-b border-border bg-panel px-3 py-2 sm:hidden">
-        <div className="inline-flex overflow-hidden rounded border border-border bg-input" role="tablist" aria-label="Project Hub sections">
+      {/* Below sm: the rail collapses to a horizontal segmented row (ToggleGroup idiom).
+          `overflow-x-auto` lets it scroll rather than push the page at 320px. */}
+      <div className="shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2 sm:hidden">
+        <div
+          aria-label="Project Hub sections"
+          className="inline-flex overflow-hidden rounded border border-border bg-input"
+          onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
+          role="tablist"
+        >
           {HUB_SECTION_METAS.map((meta) => {
             const Icon = sectionIcons[meta.section];
             const active = meta.section === hubSection;
@@ -166,12 +217,16 @@ export function ProjectHub(props: ProjectHubProps) {
                 aria-label={meta.label}
                 aria-selected={active}
                 className={clsx(
-                  'focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0',
+                  'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0',
                   active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                 )}
                 key={meta.section}
                 onClick={() => navigate(meta.section)}
+                ref={(node) => {
+                  mobileRailRefs.current.set(meta.section, node);
+                }}
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 type="button"
               >
                 <Icon aria-hidden="true" className="h-3.5 w-3.5" />
@@ -187,6 +242,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <nav
           aria-label="Project Hub sections"
           className="hidden w-[200px] shrink-0 flex-col gap-0.5 border-r border-border bg-panel p-2 sm:flex"
+          onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
         >
           {HUB_SECTION_METAS.map((meta) => {
             const Icon = sectionIcons[meta.section];
@@ -204,6 +260,10 @@ export function ProjectHub(props: ProjectHubProps) {
                 data-hub-nav={meta.section}
                 key={meta.section}
                 onClick={() => navigate(meta.section)}
+                ref={(node) => {
+                  desktopRailRefs.current.set(meta.section, node);
+                }}
+                tabIndex={active ? 0 : -1}
                 type="button"
               >
                 <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
@@ -217,12 +277,13 @@ export function ProjectHub(props: ProjectHubProps) {
           <ContinueStrip onContinue={handleContinue} tabs={continueTabs} />
 
           {hubSection === 'projects' ? (
-            <div className="flex min-h-0 flex-1 flex-col" data-hub-section="projects">
+            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="projects">
               {projectsSlot}
             </div>
           ) : hubSection === 'recents' ? (
-            <div className="flex min-h-0 flex-1 flex-col" data-hub-section="recents">
+            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="recents">
               <RecentsSection
+                onJumpToStart={() => navigate('start')}
                 onOpenFilePicker={onOpenFilePicker}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
@@ -230,7 +291,7 @@ export function ProjectHub(props: ProjectHubProps) {
               />
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col" data-hub-section="start">
+            <div className="flex min-h-0 flex-1 flex-col animate-slide-up-fade" data-hub-section="start">
               <StartSection
                 experienceMode={props.experienceMode}
                 newMeta={props.newMeta}
