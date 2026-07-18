@@ -124,7 +124,7 @@ export function NavigatorPanel() {
     }
     : {
       label: 'Make a selection to fit Navigator view to selection',
-      tooltip: hasDocument ? 'Make a selection before fitting the Navigator view to it.' : 'Open a document before fitting the Navigator view to a selection.',
+      tooltip: hasDocument ? 'Make a selection before fitting the Navigator view to it.' : 'Open or create a document before fitting the Navigator view to a selection.',
     };
   const fitLayerMeta = canFitLayer
     ? {
@@ -133,7 +133,7 @@ export function NavigatorPanel() {
     }
     : {
       label: 'Select a non-group layer to fit Navigator view to layer',
-      tooltip: hasDocument ? 'Select a raster, text, or adjustment layer before fitting the Navigator view to it.' : 'Open a document before fitting the Navigator view to a layer.',
+      tooltip: hasDocument ? 'Select a raster, text, or adjustment layer before fitting the Navigator view to it.' : 'Open or create a document before fitting the Navigator view to a layer.',
     };
 
   const draw = useCallback(() => {
@@ -313,7 +313,7 @@ export function NavigatorPanel() {
 
   const copyNavigatorViewSummary = useCallback(() => {
     if (!hasDocument || !documentName) {
-      actions?.showToast('Open a document before copying Navigator view summary', 'error');
+      actions?.showToast('Open or create a document before copying Navigator view summary', 'error');
       return;
     }
 

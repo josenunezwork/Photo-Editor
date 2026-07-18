@@ -15,6 +15,9 @@ export interface DropdownItem {
   commandId?: string;
   disabled?: boolean;
   disabledReason?: string;
+  /** Marks a command that opens a dialog/input surface. Drives the palette's
+   * requiresInput flag; the trailing '…' on the label is purely cosmetic. */
+  opensDialog?: boolean;
   onSelect?: () => unknown | Promise<unknown>;
 }
 
