@@ -114,13 +114,18 @@ export function ProjectCard({
           <div className="flex items-center gap-1.5">
             {project.colorTag ? (
               <span
-                aria-hidden="true"
+                aria-label={`Color tag ${project.colorTag}`}
                 className="h-2.5 w-2.5 shrink-0 rounded-full"
                 data-project-card-color={project.colorTag}
+                role="img"
                 style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
               />
             ) : null}
-            <span className="truncate text-[13px] font-medium text-primary" data-project-card-name={project.id}>
+            <span
+              className="truncate text-[13px] font-medium text-primary"
+              data-project-card-name={project.id}
+              title={project.name}
+            >
               {project.name}
             </span>
             {/* Sync-badge slot: hosted + backup-enabled projects only; plain cards stay clean. */}

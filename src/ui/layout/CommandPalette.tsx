@@ -612,7 +612,7 @@ export function CommandPalette({
                         + (favorite ? ' from favorites' : ' to favorites')}
                       aria-pressed={favorite}
                       className={clsx(
-                        'grid h-9 w-8 place-items-center rounded border border-transparent transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary',
+                        'focus-ring grid h-9 w-8 place-items-center rounded border border-transparent transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary',
                         favorite ? 'text-accent-hover' : 'text-muted opacity-55',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
