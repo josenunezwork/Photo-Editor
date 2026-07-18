@@ -110,6 +110,47 @@ export async function pickOpenFile(
 }
 
 /**
+ * Open the native multi-file picker and resolve to every picked file paired
+ * with its re-openable handle, or `null` when the API is unavailable OR the user
+ * cancels. Mirrors {@link pickOpenFile} but `multiple: true` — the IMP9 bulk
+ * ingest path captures a handle per file so Chromium drops/picks store cheap
+ * `{ kind: 'handle' }` refs instead of spending the tile budget. Non-cancel
+ * errors propagate.
+ */
+export async function pickOpenFiles(
+  acceptTypes?: FilePickerAcceptType[],
+  win?: FsAccessWindow,
+): Promise<PickedFile[] | null> {
+  const target = resolveWindow(win);
+
+  if (!target || typeof target.showOpenFilePicker !== 'function') {
+    return null;
+  }
+
+  try {
+    const handles = await target.showOpenFilePicker({
+      multiple: true,
+      excludeAcceptAllOption: false,
+      types: acceptTypes && acceptTypes.length > 0 ? acceptTypes : undefined,
+    });
+
+    const picked: PickedFile[] = [];
+
+    for (const handle of handles) {
+      picked.push({ file: await handle.getFile(), handle });
+    }
+
+    return picked;
+  } catch (error) {
+    if (isFsAccessAbort(error)) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
  * Open the native directory picker and resolve to the directory handle, or
  * `null` when unavailable OR cancelled. Non-cancel errors propagate.
  */
