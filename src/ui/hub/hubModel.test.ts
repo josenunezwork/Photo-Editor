@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import type { DocumentTabSummary } from '@/lib/documentTabs';
 
-import { HUB_SECTION_METAS, continueStripCards, initialHubSection, nextHubSection } from './hubModel';
+import {
+  HUB_SECTION_METAS,
+  continueStripCards,
+  initialHubSection,
+  nextHubSection,
+  showHubQuickActions,
+  showHubSearch,
+} from './hubModel';
 
 function makeTab(overrides: Partial<DocumentTabSummary> = {}): DocumentTabSummary {
   return {
@@ -67,6 +74,33 @@ describe('continueStripCards', () => {
   it('returns empty when every tab is an empty placeholder', () => {
     const empty = makeTab({ kind: 'empty' });
     expect(continueStripCards([empty])).toEqual([]);
+  });
+});
+
+describe('showHubQuickActions', () => {
+  it('hides the header quick actions on Start (its tiles already carry them)', () => {
+    expect(showHubQuickActions('start')).toBe(false);
+  });
+
+  it('shows the header quick actions on Projects and Recents', () => {
+    expect(showHubQuickActions('projects')).toBe(true);
+    expect(showHubQuickActions('recents')).toBe(true);
+  });
+});
+
+describe('showHubSearch', () => {
+  it('hides search when the library is provably empty', () => {
+    expect(showHubSearch(0, 0)).toBe(false);
+  });
+
+  it('shows search when there is at least one project', () => {
+    expect(showHubSearch(1, 0)).toBe(true);
+    expect(showHubSearch(9, 0)).toBe(true);
+  });
+
+  it('shows search when there is at least one recent entry, even with no projects', () => {
+    expect(showHubSearch(0, 1)).toBe(true);
+    expect(showHubSearch(0, 4)).toBe(true);
   });
 });
 

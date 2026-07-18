@@ -22,7 +22,14 @@ import { searchLibrary, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ContinueStrip } from './ContinueStrip';
 import { RecentsSection, type RecentsSectionProps } from './RecentsSection';
 import { StartSection, type StartSectionProps } from './StartSection';
-import { HUB_SECTION_METAS, type HubSection, initialHubSection, nextHubSection } from './hubModel';
+import {
+  HUB_SECTION_METAS,
+  type HubSection,
+  initialHubSection,
+  nextHubSection,
+  showHubQuickActions,
+  showHubSearch,
+} from './hubModel';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: Record<HubSection, typeof FolderKanban> = {
@@ -122,6 +129,12 @@ export function ProjectHub(props: ProjectHubProps) {
   const selectHubProject = useLibraryStore((state) => state.selectHubProject);
   const setHubSearchHit = useLibraryStore((state) => state.setHubSearchHit);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
+
+  // Header dedup + gating (IMP10): the quick actions duplicate Start's tiles, and
+  // the search surface is pointless against a provably-empty corpus. Both are pure
+  // predicates (hubModel) so the boot-gating rules are unit-tested, not eyeballed.
+  const quickActionsVisible = showHubQuickActions(hubSection);
+  const searchVisible = showHubSearch(projectCount, props.recentPreview.length);
 
   // Hub-wide search. `query` drives a pure re-scan of the in-memory project
   // corpus on every keystroke (searchLibrary builds no index — the PropertiesPanel
@@ -295,6 +308,12 @@ export function ProjectHub(props: ProjectHubProps) {
       if (event.key !== 'Escape') {
         return;
       }
+      // Yield to anything that already consumed this Esc — a Radix dialog layered
+      // above the hub (e.g. Delete Project) calls preventDefault to close itself;
+      // without this guard the same keystroke would also pop detail→grid (IMP10).
+      if (event.defaultPrevented) {
+        return;
+      }
       if (hubProjectId !== null) {
         event.preventDefault();
         selectHubProject(null);
@@ -371,11 +390,16 @@ export function ProjectHub(props: ProjectHubProps) {
       onPointerDown={(event) => event.stopPropagation()}
     >
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
-        <h1 className="min-w-0 truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
+        {/* min-w-[2.5rem] floors the title so it truncates gracefully but a sliver
+            always survives — it can never collapse to 0 width when the mobile
+            search field opens beside it (IMP10). */}
+        <h1 className="min-w-[2.5rem] truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
 
-        {/* Hub-wide search — visible on every section. Below sm it collapses to an
+        {/* Hub-wide search — gated on the library having content to search (empty
+            profiles show no search affordance). Below sm it collapses to an
             expanding icon field (matching the mobile segmented-row collapse); the
             field pops in when the icon is tapped and the dropdown anchors to it. */}
+        {searchVisible ? (
         <div className="relative ml-auto flex shrink-0 items-center">
           <button
             aria-expanded={mobileSearchOpen}
@@ -466,8 +490,13 @@ export function ProjectHub(props: ProjectHubProps) {
             ) : null}
           </div>
         </div>
+        ) : null}
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        {/* Header quick actions — hidden on Start, whose tiles already carry these
+            three actions (IMP10 dedup). `ml-auto` when the search field is absent
+            keeps them right-aligned in the header. */}
+        {quickActionsVisible ? (
+        <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
@@ -502,6 +531,7 @@ export function ProjectHub(props: ProjectHubProps) {
             </button>
           </Tooltip>
         </div>
+        ) : null}
       </header>
 
       {/* Below sm: the rail collapses to a horizontal segmented row (ToggleGroup idiom).
@@ -511,7 +541,6 @@ export function ProjectHub(props: ProjectHubProps) {
           aria-label="Project Hub sections"
           className="inline-flex overflow-hidden rounded border border-border bg-input"
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
-          role="tablist"
         >
           {HUB_SECTION_METAS.map((meta) => {
             const Icon = sectionIcons[meta.section];
@@ -519,8 +548,8 @@ export function ProjectHub(props: ProjectHubProps) {
 
             return (
               <button
+                aria-current={active ? 'page' : undefined}
                 aria-label={meta.label}
-                aria-selected={active}
                 className={clsx(
                   'focus-ring inline-flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 border-r border-border px-2.5 text-[12px] transition-colors duration-150 ease-pro last:border-r-0',
                   active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
@@ -530,7 +559,6 @@ export function ProjectHub(props: ProjectHubProps) {
                 ref={(node) => {
                   mobileRailRefs.current.set(meta.section, node);
                 }}
-                role="tab"
                 tabIndex={active ? 0 : -1}
                 type="button"
               >
