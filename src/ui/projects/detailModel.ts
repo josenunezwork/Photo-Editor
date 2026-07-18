@@ -12,6 +12,8 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
+import { documentFlag, documentRating } from './browserModel';
+
 /**
  * The notes counter appears only once the user is within this many characters of
  * the hard cap, matching the brief ("a counter near the cap"). Below the
@@ -52,6 +54,36 @@ export function documentSourceBadge(ref: LibraryDocumentRef): string {
       return 'Snapshot';
     case 'placeholder':
       return 'On another device';
+  }
+}
+
+/**
+ * The accessible star-rating label for a document tile (IMP9 culling). Reads the
+ * validated 1–5 rating via {@link documentRating}; unrated / invalid documents
+ * read "Unrated" and a single star reads "1 star". Pure display text — the tile's
+ * `data-project-doc-rating="0..5"` attribute is set from the raw value elsewhere.
+ */
+export function ratingLabel(ref: LibraryDocumentRef): string {
+  const rating = documentRating(ref);
+  if (rating === null) {
+    return 'Unrated';
+  }
+  return rating === 1 ? '1 star' : `${rating.toString()} stars`;
+}
+
+/**
+ * The pick/reject badge label for a document tile (IMP9 culling), or `null` when
+ * the document is unflagged so the tile renders no flag badge. Mirrors
+ * {@link documentSourceBadge} but stays optional because `flag` is optional.
+ */
+export function flagBadge(ref: LibraryDocumentRef): 'Pick' | 'Reject' | null {
+  switch (documentFlag(ref)) {
+    case 'pick':
+      return 'Pick';
+    case 'reject':
+      return 'Reject';
+    case null:
+      return null;
   }
 }
 
