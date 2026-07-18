@@ -68,12 +68,15 @@ async function expectResponsiveShellBounded(page: Page, mode: ShellMode): Promis
 
   if (mode === 'hub') {
     // Below `sm` (640px) the hub nav rail collapses to a horizontal segmented
-    // row (the ToggleGroup idiom) while the vertical rail is hidden. Assert the
-    // collapse so the narrow-width hub layout stays bounded and the wide rail is
-    // not what is on screen at phone widths.
+    // row while the vertical rail is hidden. Assert the collapse so the
+    // narrow-width hub layout stays bounded and the wide rail is not what is on
+    // screen at phone widths. IMP10 unified the rail to `aria-current` on both
+    // breakpoints and DROPPED `role="tablist"` on mobile, so the segmented row is
+    // now a plain labelled `div` (the wide rail stays the only `nav` with the
+    // label, keeping the two selectors unambiguous).
     const viewport = page.viewportSize();
     if (viewport && viewport.width < 640) {
-      const segmentedRail = page.getByRole('tablist', { name: 'Project Hub sections' });
+      const segmentedRail = page.locator('div[aria-label="Project Hub sections"]');
       await expectWithinViewport(page, segmentedRail, 'hub section rail (segmented)');
       await expect(
         page.locator('nav[aria-label="Project Hub sections"]'),
