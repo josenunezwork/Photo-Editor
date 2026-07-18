@@ -405,6 +405,17 @@ function isOptionalFiniteNumber(value: unknown): value is number | undefined {
   return value === undefined || (typeof value === 'number' && Number.isFinite(value));
 }
 
+/** Optional cull rating: absent, or an integer 1..5 when present. */
+function isOptionalRating(value: unknown): value is number | undefined {
+  return value === undefined
+    || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5);
+}
+
+/** Optional cull flag: absent, or exactly `'pick'`/`'reject'` when present. */
+function isOptionalFlag(value: unknown): value is 'pick' | 'reject' | undefined {
+  return value === undefined || value === 'pick' || value === 'reject';
+}
+
 function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource {
   if (!value || typeof value !== 'object') {
     return false;
@@ -452,7 +463,10 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && isOptionalFiniteNumber(ref.lastOpenedAt)
     && isOptionalFiniteNumber(ref.openCount)
     && isOptionalFiniteNumber(ref.revisionAtAdd)
-    && isOptionalFiniteNumber(ref.storageBytes);
+    && isOptionalFiniteNumber(ref.storageBytes)
+    // Optional IMP9 cull fields: rating is an integer 1..5, flag is pick/reject.
+    && isOptionalRating(ref.rating)
+    && isOptionalFlag(ref.flag);
 }
 
 /** Optional cloud-backup bookkeeping: absent, or a well-shaped meta object. */

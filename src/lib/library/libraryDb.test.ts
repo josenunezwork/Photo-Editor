@@ -281,6 +281,73 @@ describe('libraryDb projects', () => {
     expect(await loadProject('bad-color')).toBeNull();
   });
 
+  it('round-trips document cull rating and flag fields', async () => {
+    const project = makeProject({
+      id: 'cull',
+      documents: [
+        {
+          id: 'rated',
+          title: 'a.png',
+          width: 100,
+          height: 100,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'snapshot', tileDocumentId: 'library/rated' },
+          addedAt: 1,
+          rating: 5,
+          flag: 'pick',
+        },
+        {
+          id: 'rejected',
+          title: 'b.png',
+          width: 100,
+          height: 100,
+          layerCount: 1,
+          thumbnail: null,
+          source: { kind: 'snapshot', tileDocumentId: 'library/rejected' },
+          addedAt: 2,
+          rating: 1,
+          flag: 'reject',
+        },
+      ],
+    });
+    await saveProject(project);
+
+    const loaded = await loadProject('cull');
+    expect(loaded).toEqual(project);
+    expect(loaded?.documents[0]?.rating).toBe(5);
+    expect(loaded?.documents[0]?.flag).toBe('pick');
+    expect(loaded?.documents[1]?.flag).toBe('reject');
+  });
+
+  it('drops a record with an out-of-range or non-integer rating on load', async () => {
+    await putRaw('projects', {
+      ...makeProject({ id: 'bad-rating-high' }),
+      documents: [{ ...makeProject().documents[0], rating: 6 }],
+    });
+    expect(await loadProject('bad-rating-high')).toBeNull();
+
+    await putRaw('projects', {
+      ...makeProject({ id: 'bad-rating-frac' }),
+      documents: [{ ...makeProject().documents[0], rating: 2.5 }],
+    });
+    expect(await loadProject('bad-rating-frac')).toBeNull();
+
+    await putRaw('projects', {
+      ...makeProject({ id: 'bad-rating-zero' }),
+      documents: [{ ...makeProject().documents[0], rating: 0 }],
+    });
+    expect(await loadProject('bad-rating-zero')).toBeNull();
+  });
+
+  it('drops a record with an unknown flag value on load', async () => {
+    await putRaw('projects', {
+      ...makeProject({ id: 'bad-flag' }),
+      documents: [{ ...makeProject().documents[0], flag: 'maybe' }],
+    });
+    expect(await loadProject('bad-flag')).toBeNull();
+  });
+
   it('drops a project whose sync meta is malformed', async () => {
     await putRaw('projects', {
       ...makeProject({ id: 'bad-sync' }),

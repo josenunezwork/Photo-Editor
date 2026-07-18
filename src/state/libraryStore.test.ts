@@ -179,6 +179,120 @@ describe('useLibraryStore', () => {
     expect(await loadProjects()).toEqual([]);
   });
 
+  it('sets and clears a document cull rating, bumping updatedAt', async () => {
+    const project = await useLibraryStore.getState().createProject('Cull');
+    const ref = snapshotRef({ id: 'doc-r' });
+    await useLibraryStore.getState().addDocumentToProject(project.id, ref);
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    await useLibraryStore.getState().setDocumentRating(project.id, 'doc-r', 4);
+
+    const rated = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-r');
+    expect(rated?.rating).toBe(4);
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt)
+      .toBeGreaterThanOrEqual(before);
+
+    await useLibraryStore.getState().setDocumentRating(project.id, 'doc-r', null);
+    const cleared = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-r');
+    expect(cleared?.rating).toBeUndefined();
+    expect('rating' in (cleared ?? {})).toBe(false);
+  });
+
+  it('sets and clears a document cull flag', async () => {
+    const project = await useLibraryStore.getState().createProject('Flagged');
+    const ref = snapshotRef({ id: 'doc-f' });
+    await useLibraryStore.getState().addDocumentToProject(project.id, ref);
+
+    await useLibraryStore.getState().setDocumentFlag(project.id, 'doc-f', 'pick');
+    expect((await loadProject(project.id))?.documents.find((d) => d.id === 'doc-f')?.flag).toBe('pick');
+
+    await useLibraryStore.getState().setDocumentFlag(project.id, 'doc-f', 'reject');
+    expect((await loadProject(project.id))?.documents.find((d) => d.id === 'doc-f')?.flag).toBe('reject');
+
+    await useLibraryStore.getState().setDocumentFlag(project.id, 'doc-f', null);
+    const cleared = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-f');
+    expect(cleared?.flag).toBeUndefined();
+    expect('flag' in (cleared ?? {})).toBe(false);
+  });
+
+  it('setDocumentRating/Flag are no-ops for unknown project or ref ids', async () => {
+    const project = await useLibraryStore.getState().createProject('NoOp');
+    const before = useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt;
+
+    await useLibraryStore.getState().setDocumentRating('missing', 'x', 3);
+    await useLibraryStore.getState().setDocumentRating(project.id, 'no-such-ref', 3);
+    await useLibraryStore.getState().setDocumentFlag(project.id, 'no-such-ref', 'pick');
+
+    // updatedAt must not churn when nothing matched.
+    expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt).toBe(before);
+  });
+
+  it('duplicateProject clones metadata + refs, sharing sources without copying pixels', async () => {
+    const source = await useLibraryStore.getState().createProject('Shoot');
+    await useLibraryStore.getState().setProjectNotes(source.id, 'beach day');
+    await useLibraryStore.getState().setProjectColor(source.id, 'blue');
+    await useLibraryStore.getState().updateProjectSyncMeta(source.id, {
+      enabled: true,
+      syncedAt: 1,
+      remoteRev: 1,
+      lastError: null,
+      replacedRemoteAt: null,
+    });
+    const ref = snapshotRef({ id: 'orig-ref', source: { kind: 'snapshot', tileDocumentId: 'tile-dup' } });
+    await useLibraryStore.getState().addDocumentToProject(source.id, ref);
+
+    const dup = await useLibraryStore.getState().duplicateProject(source.id);
+
+    expect(dup).not.toBeNull();
+    expect(dup!.id).not.toBe(source.id);
+    expect(dup!.name).toBe('Shoot copy');
+    expect(dup!.notes).toBe('beach day');
+    expect(dup!.colorTag).toBe('blue');
+    // Sync meta is Local-only for duplicates — never copied.
+    expect(dup!.sync).toBeUndefined();
+    // Fresh ref id, but the SAME immutable snapshot source (no pixel copy).
+    expect(dup!.documents[0]?.id).not.toBe('orig-ref');
+    expect(dup!.documents[0]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-dup' });
+    // Persisted and cached.
+    expect((await loadProject(dup!.id))?.name).toBe('Shoot copy');
+    expect(useLibraryStore.getState().projects.some((p) => p.id === dup!.id)).toBe(true);
+  });
+
+  it('duplicateProject returns null for an unknown id', async () => {
+    expect(await useLibraryStore.getState().duplicateProject('missing')).toBeNull();
+  });
+
+  it('does not delete a shared tile while another project still references it', async () => {
+    const source = await useLibraryStore.getState().createProject('Original');
+    const ref = snapshotRef({ id: 'shared-ref', source: { kind: 'snapshot', tileDocumentId: 'tile-shared' } });
+    await useLibraryStore.getState().addDocumentToProject(source.id, ref);
+    const dup = await useLibraryStore.getState().duplicateProject(source.id);
+    deleteProjectDocumentSnapshot.mockClear();
+
+    // Deleting the source must NOT drop the tile — the duplicate still owns it.
+    await useLibraryStore.getState().deleteProject(source.id);
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+
+    // Deleting the last referrer finally reclaims the tile.
+    await useLibraryStore.getState().deleteProject(dup!.id);
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-shared');
+  });
+
+  it('removeDocumentFromProject skips a tile still shared by a duplicate', async () => {
+    const source = await useLibraryStore.getState().createProject('Original');
+    const ref = snapshotRef({ id: 'shared-ref', source: { kind: 'snapshot', tileDocumentId: 'tile-x' } });
+    await useLibraryStore.getState().addDocumentToProject(source.id, ref);
+    const dup = await useLibraryStore.getState().duplicateProject(source.id);
+    const dupRefId = dup!.documents[0]!.id;
+    deleteProjectDocumentSnapshot.mockClear();
+
+    await useLibraryStore.getState().removeDocumentFromProject(source.id, 'shared-ref');
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
+
+    await useLibraryStore.getState().removeDocumentFromProject(dup!.id, dupRefId);
+    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-x');
+  });
+
   it('round-trips a recent asset through putRecentAsset/getRecentAsset', async () => {
     const asset: RecentAsset = { id: 'image:shot.jpg', thumbnail: 'data:y', updatedAt: 9 };
 
