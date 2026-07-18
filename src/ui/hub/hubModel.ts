@@ -41,6 +41,26 @@ export function initialHubSection(projectCount: number): HubSection {
   return projectCount > 0 ? 'projects' : 'start';
 }
 
+/**
+ * Whether the hub header's quick actions (New/Open/Import) should render for the
+ * given section. Hidden on Start — the Start tiles *are* those three actions, so
+ * showing them in the header too would duplicate the CTAs (IMP10 dedup rule).
+ * Shown on Projects and Recents, where no such tiles exist.
+ */
+export function showHubQuickActions(section: HubSection): boolean {
+  return section !== 'start';
+}
+
+/**
+ * Whether the hub header search (both the sm+ field and the below-`sm` icon)
+ * should render at all. Gated on the library having *any* content to search — at
+ * least one durable project or one recent entry — so a fresh, empty profile shows
+ * no search affordance for a corpus that is provably empty.
+ */
+export function showHubSearch(projectCount: number, recentCount: number): boolean {
+  return projectCount > 0 || recentCount > 0;
+}
+
 /** Arrow/Home/End keys that move roving focus within the hub nav rail. */
 const RAIL_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
