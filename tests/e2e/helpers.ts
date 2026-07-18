@@ -53,14 +53,19 @@ export async function openFreshEditor(page: Page): Promise<void> {
   await expect(page.locator('#canvas-workspace')).toBeVisible();
   await expect.poll(() => page.evaluate(() => Boolean((window as AutomationWindow).gimpshopAutomation))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-experience', 'essentials');
+  // IMP8 PM-first shell: every boot lands on the Project Hub (`hubOpen` initial
+  // true), a full-bleed sibling layer inside the always-mounted #canvas-workspace.
+  // The shell root carries `data-hub-open` so tests can assert the mode directly.
+  await expectProjectHub(page);
+  await expect(page.locator('.app-chrome')).toHaveAttribute('data-hub-open', 'true');
 }
 
-export async function expectHomeDashboard(page: Page): Promise<void> {
-  // Home is the `!document` branch of the always-mounted #canvas-workspace, not a
-  // route: the workspace stays visible and the dashboard sits inside it. Both must
-  // be present whenever zero documents are open.
+export async function expectProjectHub(page: Page): Promise<void> {
+  // The hub is the landing surface of the always-mounted #canvas-workspace, not a
+  // route: the workspace stays visible and the hub renders as a full-bleed sibling
+  // of the WebGL canvas inside it. Both must be present whenever the hub is open.
   await expect(page.locator('#canvas-workspace')).toBeVisible();
-  await expect(page.locator('#home-dashboard')).toBeVisible();
+  await expect(page.locator('#project-hub')).toBeVisible();
 }
 
 export async function getStatus(page: Page): Promise<CanaryStatus> {
