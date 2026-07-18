@@ -381,6 +381,17 @@ async function readOpenRasterSnapshot(file: File): Promise<SnapshotDecode> {
   };
 }
 
+/**
+ * `true` when {@link ingestFilesToProject} recognizes this file name — the shared
+ * predicate for directory enumeration (`listOpenableFilesInDirectory`) so a
+ * folder scan collects exactly the files ingest can decode. Mirrors
+ * `isOpenableFileName` (CanvasView) but scoped to the ingest classifier so the
+ * two never drift.
+ */
+export function isIngestableFileName(name: string): boolean {
+  return classifyFileName(name) !== null;
+}
+
 function classifyFileName(name: string): IngestKind | null {
   const lower = name.toLowerCase();
 

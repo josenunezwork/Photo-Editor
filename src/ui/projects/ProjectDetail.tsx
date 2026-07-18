@@ -1,15 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ArrowLeft, Download, ExternalLink, HardDrive, ImageIcon, ImagePlus, Trash2, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
-import { downloadBlob } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/fsAccess';
+import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import {
+  ensureReadPermission,
+  listOpenableFilesInDirectory,
+  pickDirectory,
+  pickOpenFiles,
+  supportsDirectoryPicker,
+  supportsFileSystemAccess,
+  getHandleFromDataTransferItem,
+} from '@/lib/fsAccess';
+import type { IngestSource } from '@/lib/library/bulkIngest';
+import {
+  projectExportTone,
+  runProjectExport,
+  summarizeProjectExport,
+} from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentSnapshot, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
   editsSinceAdded,
   formatMegapixels,
   formatProjectBytes,
+  formatProjectRelativeTime,
   projectRollup,
 } from '@/lib/library/projectStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -18,23 +34,61 @@ import {
   storageMeterMeta,
   type BrowserStorageEstimate,
 } from '@/lib/library/storageUsage';
-import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import type {
+  LibraryDocumentRef,
+  LibraryDocumentVersion,
+  LibraryProject,
+  ProjectColorTag,
+} from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useHostedAccess } from '@/ui/hosted/HostedAccessGate';
-import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 
 import { addCurrentDocument } from './addCurrentDocument';
+import {
+  documentFlag,
+  documentRating,
+  filterDocumentsByCull,
+  sortDocuments,
+  type DocumentCullFilter,
+  type DocumentSortOrder,
+} from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { CloudBackupSection, PlaceholderDownloadButton } from './SyncControls';
-import { buildMetadataRows, documentSourceBadge, shouldShowNotesCounter } from './detailModel';
+import {
+  batchExportLabel,
+  buildMetadataRows,
+  CULL_FILTER_OPTIONS,
+  cullFilterEmptyMessage,
+  cycleDocumentFlag,
+  documentSourceBadge,
+  flagBadge,
+  nextRatingForStarClick,
+  ratingLabel,
+  shouldShowNotesCounter,
+} from './detailModel';
+
+/**
+ * The IMP9 keyboard-first cull overlay pulls in the composite-decode preview
+ * pipeline the grid never needs, so it defers behind its own `React.lazy` chunk
+ * — reached only when the user clicks "Cull". Mirrors {@link ProjectDetailLazy}.
+ */
+const CullModeLazy = lazy(() => import('./CullMode').then((module) => ({ default: module.CullMode })));
 
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
 const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 
 /** Debounce window for the notes autosave, per the brief (~600 ms). */
 const NOTES_SAVE_DELAY_MS = 600;
+
+/** Documents-grid sort options (`data-doc-sort`) in brief order (Added default). */
+const DOCUMENT_SORT_OPTIONS: { value: DocumentSortOrder; label: string }[] = [
+  { value: 'added', label: 'Added' },
+  { value: 'rating', label: 'Rating' },
+  { value: 'title', label: 'Title' },
+];
 
 interface ProjectDetailProps {
   project: LibraryProject;
@@ -66,6 +120,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const deleteProject = useLibraryStore((state) => state.deleteProject);
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
+  const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
+  const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+  const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
@@ -92,8 +149,39 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
 
+  // --- Ephemeral culling view state (never persisted) ---
+  const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
+  const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
+  const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+  // Whether the keyboard-first cull overlay is open. Ephemeral, reset on switch.
+  const [cullOpen, setCullOpen] = useState(false);
+  // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
+  // Non-null while a drop/pick/folder ingest is in flight, driving the
+  // `data-ingest-progress` "Adding K of N…" line. `dragActive` shows the dashed
+  // drop affordance; `exportBusy` disables Export project… during a build.
+  const [ingestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
+  // (no File System Access picker), routing plain File objects to the snapshot path.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // The version pending a Restore confirmation ({ref, version}), or null. Kept
+  // outside the popover so the ConfirmDialog survives the popover's own close.
+  const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
+
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
+
+  // Filtered + sorted documents for the grid; both pure engines run at render.
+  const visibleDocuments = useMemo(
+    () => sortDocuments(filterDocumentsByCull(project.documents, cullFilter), docSort),
+    [project.documents, cullFilter, docSort],
+  );
+  // Reject-flagged documents drive the "Remove rejects" batch action + its count.
+  const rejectDocuments = useMemo(
+    () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),
+    [project.documents],
+  );
 
   // --- Notes autosave (debounced, flushed on unmount / project switch / blur) ---
   const notesTimer = useRef<number | null>(null);
@@ -130,6 +218,16 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   useEffect(() => {
     setTitleDraft(project.name);
     setNotesDraft(project.notes ?? '');
+    // Culling view state is ephemeral and per-project: reset it so a stale filter
+    // never carries across into a different project's grid.
+    setCullFilter('all');
+    setDocSort('added');
+    setRemoveRejectsOpen(false);
+    setRestoreTarget(null);
+    setCullOpen(false);
+    setDragActive(false);
+    setExportBusy(false);
+    setIngestProgress(null);
     return () => {
       flushNotes();
     };
@@ -140,8 +238,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen);
-  }, [deleteOpen, removeTarget, cloudDialogOpen, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null);
+  }, [deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, restoreTarget, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -287,6 +385,51 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
   };
 
+  // Open a saved version as a NON-DESTRUCTIVE copy in a new tab. Reuses the exact
+  // rehydration path `handleOpenDocument` walks, but against a synthetic snapshot
+  // ref that points at the version's own tile copy — the real ref is never
+  // touched (no `touchProjectOpened`, no head swap). Respects the 8-tab cap with
+  // the same cap-aware messaging.
+  const handleOpenVersionCopy = async (ref: LibraryDocumentRef, version: LibraryDocumentVersion) => {
+    if (!actions || working) {
+      return;
+    }
+    if (!actions.canAddDocumentTab) {
+      actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+      return;
+    }
+    setWorking(true);
+    try {
+      const versionRef: LibraryDocumentRef = {
+        ...ref,
+        source: { kind: 'snapshot', tileDocumentId: version.tileDocumentId },
+      };
+      const file = await projectDocumentToFile(versionRef);
+      if (!file) {
+        actions.showToast('This version’s pixels are no longer available.', 'error');
+        return;
+      }
+      await actions.openFileByMode(file, 'open');
+      // Entering the editor with a live document: leave the hub (guarded on
+      // document !== null), matching the normal open path.
+      setHubOpen(false);
+    } catch (error) {
+      actions.showToast(error instanceof Error ? error.message : 'Could not open the version.', 'error');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Swap the confirmed version into the head (the outgoing head becomes a saved
+  // version — reversible, no pixels deleted). Fire-and-forget; the store persists.
+  const confirmRestoreVersion = () => {
+    if (!restoreTarget) {
+      return;
+    }
+    void restoreDocumentVersion(project.id, restoreTarget.ref.id, restoreTarget.version.id);
+    setRestoreTarget(null);
+  };
+
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
     if (!actions || working || ref.source.kind === 'placeholder') {
       return;
@@ -308,11 +451,246 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
   };
 
+  // Rating / flag mutators for a tile's compact culling controls. Fire-and-forget
+  // (the store persists + re-renders); guarded on `working` like the other actions.
+  const handleSetRating = (ref: LibraryDocumentRef, star: number) => {
+    if (working) {
+      return;
+    }
+    void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star));
+  };
+
+  const handleCycleFlag = (ref: LibraryDocumentRef) => {
+    if (working) {
+      return;
+    }
+    void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref)));
+  };
+
+  // Batch export of the currently-filtered set — `runProjectExport` verbatim with
+  // the same handle-aware resolver + download deps as the per-document export.
+  const handleBatchExport = async () => {
+    if (!actions || working || visibleDocuments.length === 0) {
+      return;
+    }
+    setWorking(true);
+    try {
+      const summary = await runProjectExport(visibleDocuments, {
+        resolveFile: resolveDocumentFile,
+        download: (file, fileName) => downloadBlob(file, fileName),
+      });
+      actions.showToast(summarizeProjectExport(summary), projectExportTone(summary));
+    } catch (error) {
+      actions.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Remove every reject-flagged document (behind a ConfirmDialog), looping the
+  // existing single-document remove mutator so snapshot cleanup runs per ref.
+  const confirmRemoveRejects = async () => {
+    setRemoveRejectsOpen(false);
+    for (const ref of rejectDocuments) {
+      await removeDocumentFromProject(project.id, ref.id);
+    }
+  };
+
+  // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
+  // Every entry point (pick, folder, drop, hidden-input fallback) funnels here so
+  // the progress line + "Added N · Skipped M" toast are rendered in one place, and
+  // the heavy `bulkIngest` module stays behind a dynamic import (own lazy chunk).
+  const runIngest = useCallback(
+    async (sources: IngestSource[]) => {
+      if (sources.length === 0 || ingestProgress !== null) {
+        return;
+      }
+      setIngestProgress({ done: 0, total: sources.length });
+      try {
+        const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+        const summary = await ingestFilesToProject(
+          sources,
+          project.id,
+          { addDocumentToProject },
+          { onProgress: (done, total) => setIngestProgress({ done, total }) },
+        );
+        actions?.showToast(
+          `Added ${summary.added.toString()} · Skipped ${summary.skipped.length.toString()}`,
+          summary.added > 0 ? 'success' : 'info',
+        );
+      } catch (error) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+      } finally {
+        setIngestProgress(null);
+      }
+    },
+    [actions, addDocumentToProject, ingestProgress, project.id],
+  );
+
+  // "Add files…": the File System Access multi-file picker (capturing a handle per
+  // file so Chromium stores cheap handle refs) with the hidden <input multiple>
+  // fallback for Safari/Firefox (snapshot path).
+  const handleAddFiles = useCallback(async () => {
+    if (ingestProgress !== null) {
+      return;
+    }
+    if (supportsFileSystemAccess()) {
+      try {
+        const picked = await pickOpenFiles();
+        if (picked && picked.length > 0) {
+          await runIngest(picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
+        }
+      } catch (error) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  }, [actions, ingestProgress, runIngest]);
+
+  // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
+  // elsewhere). Enumerates the picked directory with the ingest-name predicate,
+  // capped at depth 2 / 200 files, capturing each file's re-grantable handle.
+  const handleAddFolder = useCallback(async () => {
+    if (ingestProgress !== null || !supportsDirectoryPicker()) {
+      return;
+    }
+    try {
+      const directory = await pickDirectory();
+      if (!directory) {
+        return;
+      }
+      const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+      const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
+        maxDepth: 2,
+        maxFiles: 200,
+      });
+      if (entries.length === 0) {
+        actions?.showToast('No supported images found in that folder.', 'info');
+        return;
+      }
+      await runIngest(entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error');
+    }
+  }, [actions, ingestProgress, runIngest]);
+
+  // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
+  // DataTransfer is neutered once the handler returns), then ingest handle sources
+  // on Chromium or plain-File snapshot sources on Safari/Firefox.
+  const handleIngestDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setDragActive(false);
+      const files = Array.from(event.dataTransfer.files ?? []);
+      const handlePromises = Array.from(event.dataTransfer.items ?? [])
+        .filter((item) => item.kind === 'file')
+        .map((item) => getHandleFromDataTransferItem(item));
+      void resolveDropSources(files, handlePromises).then((sources) => runIngest(sources));
+    },
+    [runIngest],
+  );
+
+  // Hidden-input fallback change handler: no handles, so every file takes the
+  // durable snapshot path. Resets the input so re-picking the same file re-fires.
+  const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (files.length > 0) {
+      void runIngest(files.map((file) => ({ file })));
+    }
+  };
+
+  // --- IMP9 pillar 5: portable one-file .gimpshoproj export ---
+  // Dynamic-imports the codec, feeds it the snapshot loader + a handle resolver
+  // that returns null on denial (so the doc is excluded, not thrown), downloads
+  // the archive, and reports any placeholder documents skipped for living on
+  // another device.
+  const handleExportProject = useCallback(async () => {
+    if (exportBusy || project.documents.length === 0) {
+      return;
+    }
+    setExportBusy(true);
+    try {
+      const { buildProjectArchive } = await import('@/lib/project/projectArchive');
+      const bytes = await buildProjectArchive(project, {
+        loadSnapshot: (tileDocumentId) => loadProjectDocumentSnapshot(tileDocumentId),
+        resolveHandleFile: async (ref) => {
+          if (ref.source.kind !== 'handle') {
+            return null;
+          }
+          const granted = await ensureReadPermission(ref.source.handle);
+          return granted ? ref.source.handle.getFile() : null;
+        },
+      });
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'application/x-gimpshop-project' }),
+        `${sanitizeProjectFileName(project.name)}.gimpshoproj`,
+      );
+      const excludedCount = project.documents.filter((ref) => ref.source.kind === 'placeholder').length;
+      actions?.showToast(
+        excludedCount > 0
+          ? `Exported “${project.name}” · ${excludedCount.toString()} skipped (on another device)`
+          : `Exported “${project.name}”`,
+        'success',
+      );
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+    } finally {
+      setExportBusy(false);
+    }
+  }, [actions, exportBusy, project]);
+
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
+  const filterActive = cullFilter !== 'all';
+  const canPickFolder = supportsDirectoryPicker();
+  const ingestBusy = ingestProgress !== null;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail={project.id}>
+    <div
+      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      data-project-detail={project.id}
+      data-project-ingest-drop="true"
+      onDragLeave={(event) => {
+        if (event.currentTarget === event.target) {
+          setDragActive(false);
+        }
+      }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!dragActive) {
+          setDragActive(true);
+        }
+      }}
+      onDrop={handleIngestDrop}
+    >
+      {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
+      <input
+        accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
+        className="hidden"
+        multiple
+        onChange={handleFileInputChange}
+        ref={fileInputRef}
+        type="file"
+      />
+      {/* Whole-pane drop affordance — a non-interactive (pointer-events-none)
+          dashed accent overlay shown while dragging over the pane. It carries the
+          onPointerDown stopPropagation seal (a no-op while non-interactive, but it
+          keeps the #canvas-workspace overlay convention explicit). */}
+      {dragActive ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent/10"
+          data-project-ingest-affordance="true"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
+            <Upload aria-hidden="true" className="h-4 w-4 text-accent" />
+            Drop to add to {project.name}
+          </span>
+        </div>
+      ) : null}
       {/* Header: Back, inline title, color swatches, Delete */}
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -469,22 +847,168 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
       {/* Documents grid */}
-      <div className="mt-5 flex items-center justify-between gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
-        <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
-          <button
-            aria-label="Add current document"
-            className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            data-project-add-current="true"
-            disabled={!canAddCurrent}
-            onClick={() => void handleAddCurrent()}
-            type="button"
-          >
-            <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
-            Add current document
-          </button>
-        </Tooltip>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {project.documents.length > 0 ? (
+            <Tooltip content="Cull this project keyboard-first" side="left">
+              <button
+                aria-label="Cull documents"
+                className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                data-cull-open="true"
+                onClick={() => setCullOpen(true)}
+                type="button"
+              >
+                <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                Cull
+              </button>
+            </Tooltip>
+          ) : null}
+          {/* IMP9 pillar 1: bulk ingest without opening tabs. */}
+          <Tooltip content="Add image files to this project" side="left">
+            <button
+              aria-label="Add files"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-ingest-add-files="true"
+              disabled={ingestBusy}
+              onClick={() => void handleAddFiles()}
+              type="button"
+            >
+              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+              Add files…
+            </button>
+          </Tooltip>
+          <Tooltip content={canPickFolder ? 'Add every image in a folder' : 'Folder import needs a Chromium browser'} side="left">
+            <button
+              aria-label="Add folder"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-ingest-add-folder="true"
+              disabled={ingestBusy || !canPickFolder}
+              onClick={() => void handleAddFolder()}
+              type="button"
+            >
+              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+              Add folder…
+            </button>
+          </Tooltip>
+          {/* IMP9 pillar 5: one-file portable project export. */}
+          <Tooltip content="Export this project as a portable .gimpshoproj file" side="left">
+            <button
+              aria-label="Export project"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-export-archive="true"
+              disabled={exportBusy || project.documents.length === 0}
+              onClick={() => void handleExportProject()}
+              type="button"
+            >
+              <Package aria-hidden="true" className="h-3.5 w-3.5" />
+              {exportBusy ? 'Exporting…' : 'Export project…'}
+            </button>
+          </Tooltip>
+          <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
+            <button
+              aria-label="Add current document"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-add-current="true"
+              disabled={!canAddCurrent}
+              onClick={() => void handleAddCurrent()}
+              type="button"
+            >
+              <ImagePlus aria-hidden="true" className="h-3.5 w-3.5" />
+              Add current document
+            </button>
+          </Tooltip>
+        </div>
       </div>
+
+      {/* Ingest progress — one line while a drop/pick/folder batch is in flight. */}
+      {ingestProgress ? (
+        <p
+          className="mt-2 flex items-center gap-1.5 text-[11px] text-secondary"
+          data-ingest-progress="true"
+          role="status"
+        >
+          <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          Adding {ingestProgress.done.toString()} of {ingestProgress.total.toString()}…
+        </p>
+      ) : null}
+
+      {/* Cull filter row + sort — visible whenever the project has documents. */}
+      {project.documents.length > 0 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1" data-doc-cull-filter="true" role="group" aria-label="Filter documents">
+            {CULL_FILTER_OPTIONS.map((option) => {
+              const active = cullFilter === option.value;
+              return (
+                <button
+                  aria-label={`Show ${option.label}`}
+                  aria-pressed={active}
+                  className={
+                    'focus-ring inline-flex h-6 items-center rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro ' +
+                    (active
+                      ? 'border-accent bg-accent-muted text-primary'
+                      : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
+                  }
+                  data-doc-cull-filter-value={option.value.toString()}
+                  key={option.key}
+                  onClick={() => setCullFilter(option.value)}
+                  type="button"
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="ml-auto flex items-center gap-1.5" data-doc-sort="true">
+            <span className="text-[10px] uppercase tracking-wide text-muted">Sort</span>
+            <Select
+              className="h-6"
+              label="Sort documents"
+              onChange={(value) => setDocSort(value as DocumentSortOrder)}
+              options={DOCUMENT_SORT_OPTIONS}
+              value={docSort}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {/* Batch bar — only while a cull filter narrows the grid. */}
+      {filterActive ? (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-2 rounded border border-border bg-input px-2.5 py-1.5"
+          data-doc-batch-bar="true"
+        >
+          <span className="numeric text-[11px] text-muted" data-doc-batch-count="true">
+            {visibleDocuments.length === 1
+              ? '1 document shown'
+              : `${visibleDocuments.length.toString()} documents shown`}
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              aria-label={batchExportLabel(cullFilter)}
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-border bg-panel-raised px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-doc-batch-export="true"
+              disabled={working || visibleDocuments.length === 0}
+              onClick={() => void handleBatchExport()}
+              type="button"
+            >
+              <Download aria-hidden="true" className="h-3 w-3" />
+              {batchExportLabel(cullFilter)}
+            </button>
+            <button
+              aria-label="Remove rejects"
+              className="focus-ring inline-flex h-6 items-center gap-1.5 rounded border border-transparent px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
+              data-doc-batch-remove-rejects="true"
+              disabled={working || rejectDocuments.length === 0}
+              onClick={() => setRemoveRejectsOpen(true)}
+              type="button"
+            >
+              <Trash2 aria-hidden="true" className="h-3 w-3" />
+              Remove rejects
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {project.documents.length === 0 ? (
         <div
@@ -493,13 +1017,17 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         >
           No documents yet. Open a document, then use “Add current document”.
         </div>
+      ) : visibleDocuments.length === 0 ? (
+        <p className="mt-2 text-[12px] text-muted" data-doc-filter-empty="true">
+          {cullFilterEmptyMessage(cullFilter)}
+        </p>
       ) : (
         <div
           className="mt-2 grid gap-3"
           data-project-doc-grid="true"
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
         >
-          {project.documents.map((ref) => {
+          {visibleDocuments.map((ref) => {
             const isPlaceholder = ref.source.kind === 'placeholder';
             // Best-effort "edits since added": only derivable against a live open
             // document, matched conservatively by title + dimensions so an
@@ -511,11 +1039,20 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                 activeDocument.height === ref.height,
             );
             const edits = editsSinceAdded(ref, matchesActive ? activeDocument?.revision : undefined);
+            const rating = documentRating(ref);
+            const flag = documentFlag(ref);
+            const flagLabel = flagBadge(ref);
+            // Versions require a snapshot-backed head (handle/placeholder refs have
+            // no tile to copy). Rendered newest-first in the popover.
+            const isSnapshot = ref.source.kind === 'snapshot';
+            const versions = [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
 
             return (
               <div
                 className="flex flex-col overflow-hidden rounded border border-border bg-panel-raised"
                 data-project-doc-tile={ref.id}
+                data-project-doc-rating={(rating ?? 0).toString()}
+                data-project-doc-flag={flag ?? 'none'}
                 key={ref.id}
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-input">
@@ -537,6 +1074,27 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                   >
                     {documentSourceBadge(ref)}
                   </span>
+                  {flagLabel ? (
+                    <span
+                      aria-label={`Flagged ${flagLabel}`}
+                      className={
+                        'absolute right-1.5 top-1.5 rounded px-1.5 py-0.5 text-[9px] font-semibold text-white ' +
+                        (flag === 'pick' ? 'bg-accent' : 'bg-danger')
+                      }
+                      data-project-doc-flag-badge={flag ?? 'none'}
+                    >
+                      {flagLabel}
+                    </span>
+                  ) : null}
+                  {rating !== null ? (
+                    <span
+                      aria-label={ratingLabel(ref)}
+                      className="numeric absolute bottom-1.5 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[9px] font-medium text-amber-300"
+                      data-project-doc-rating-badge={rating.toString()}
+                    >
+                      {'★'.repeat(rating)}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5 p-2.5">
                   <span className="truncate text-[12px] font-medium text-primary" data-project-doc-title={ref.id}>
@@ -554,6 +1112,58 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                       {edits === 1 ? '1 edit since added' : `${edits.toString()} edits since added`}
                     </span>
                   ) : null}
+                  {/* Compact culling controls: five rating stars + a flag toggle.
+                      In normal flow (not absolutely positioned) so no pointer-capture
+                      seal is needed; real-click e2e lands in wave 3. */}
+                  <div
+                    aria-label={`Rate ${ref.title}`}
+                    className="mt-1.5 flex items-center gap-0.5"
+                    data-project-doc-cull-controls={ref.id}
+                    role="group"
+                  >
+                    {[1, 2, 3, 4, 5].map((star) => {
+                      const filled = rating !== null && star <= rating;
+                      return (
+                        <button
+                          aria-label={`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
+                          aria-pressed={filled}
+                          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                          data-project-doc-rating-star={star.toString()}
+                          disabled={working}
+                          key={star}
+                          onClick={() => handleSetRating(ref, star)}
+                          type="button"
+                        >
+                          <Star
+                            aria-hidden="true"
+                            className={'h-3.5 w-3.5 ' + (filled ? 'fill-amber-400 text-amber-400' : '')}
+                          />
+                        </button>
+                      );
+                    })}
+                    <Tooltip content="Flag as pick, reject, or none" side="top">
+                      <button
+                        aria-label={`Flag ${ref.title}: ${flag ?? 'none'}`}
+                        className={
+                          'focus-ring ml-auto inline-flex h-5 w-5 items-center justify-center rounded transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40 ' +
+                          (flag === 'pick'
+                            ? 'text-accent hover:text-accent-hover'
+                            : flag === 'reject'
+                              ? 'text-danger hover:brightness-110'
+                              : 'text-muted hover:text-primary')
+                        }
+                        data-project-doc-flag-toggle={ref.id}
+                        disabled={working}
+                        onClick={() => handleCycleFlag(ref)}
+                        type="button"
+                      >
+                        <Flag
+                          aria-hidden="true"
+                          className={'h-3.5 w-3.5 ' + (flag ? 'fill-current' : '')}
+                        />
+                      </button>
+                    </Tooltip>
+                  </div>
                   <div className="mt-1.5 flex items-center gap-1">
                     <Tooltip content={isPlaceholder ? 'This file lives on another device' : 'Open in a new tab'} side="top">
                       <button
@@ -583,6 +1193,92 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                           <Download aria-hidden="true" className="h-3 w-3" />
                         </button>
                       </Tooltip>
+                    ) : null}
+                    {isSnapshot ? (
+                      <Popover.Root>
+                        <Tooltip content="Version history" side="top">
+                          <Popover.Trigger asChild>
+                            <button
+                              aria-label={`Versions of ${ref.title} (${versions.length.toString()})`}
+                              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                              data-doc-versions={ref.id}
+                              disabled={working}
+                              type="button"
+                            >
+                              <History aria-hidden="true" className="h-3 w-3" />
+                              <span className="numeric text-[10px] font-medium">{versions.length.toString()}</span>
+                            </button>
+                          </Popover.Trigger>
+                        </Tooltip>
+                        <Popover.Portal>
+                          <Popover.Content
+                            align="end"
+                            className="z-50 w-[248px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                            data-doc-versions-popover={ref.id}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            sideOffset={6}
+                          >
+                            <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
+                              <History aria-hidden="true" className="h-3.5 w-3.5" />
+                              Versions
+                            </div>
+                            {versions.length === 0 ? (
+                              <p
+                                className="rounded border border-dashed border-border bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
+                                data-doc-versions-empty={ref.id}
+                              >
+                                No saved versions yet. Use “Save version” in the Project panel while this document is open.
+                              </p>
+                            ) : (
+                              <ul className="flex flex-col gap-1">
+                                {versions.map((version) => (
+                                  <li
+                                    className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1.5"
+                                    data-doc-version={version.id}
+                                    key={version.id}
+                                  >
+                                    <span className="flex min-w-0 flex-1 flex-col">
+                                      <span className="truncate text-[11px] text-primary">
+                                        {formatProjectRelativeTime(version.savedAt)}
+                                      </span>
+                                      <span className="numeric text-[10px] text-muted">
+                                        {formatProjectBytes(version.estimatedBytes)}
+                                      </span>
+                                    </span>
+                                    <Tooltip content="Open a copy in a new tab" side="top">
+                                      <button
+                                        aria-label={`Open a copy of the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                        data-doc-version-open={version.id}
+                                        disabled={working}
+                                        onClick={() => void handleOpenVersionCopy(ref, version)}
+                                        type="button"
+                                      >
+                                        <Copy aria-hidden="true" className="h-3 w-3" />
+                                      </button>
+                                    </Tooltip>
+                                    <Tooltip content="Restore this version" side="top">
+                                      <button
+                                        aria-label={`Restore the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                        data-doc-version-restore={version.id}
+                                        disabled={working}
+                                        onClick={() => setRestoreTarget({ ref, version })}
+                                        type="button"
+                                      >
+                                        <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                      </button>
+                                    </Tooltip>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <p className="mt-1.5 px-0.5 text-[10px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                              Versions are stored on this device only.
+                            </p>
+                          </Popover.Content>
+                        </Popover.Portal>
+                      </Popover.Root>
                     ) : null}
                     <Tooltip content="Remove from project" side="top">
                       <button
@@ -704,8 +1400,116 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         open={removeTarget !== null}
         title="Remove Document"
       />
+
+      <ConfirmDialog
+        body={
+          restoreTarget
+            ? 'Restore the ' +
+              formatProjectRelativeTime(restoreTarget.version.savedAt) +
+              ' version of “' +
+              restoreTarget.ref.title +
+              '”? Current version becomes a saved version.'
+            : ''
+        }
+        confirmLabel="Restore Version"
+        onConfirm={confirmRestoreVersion}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRestoreTarget(null);
+          }
+        }}
+        open={restoreTarget !== null}
+        title="Restore Version"
+      />
+
+      <ConfirmDialog
+        body={
+          'Remove ' +
+          (rejectDocuments.length === 1
+            ? 'the 1 rejected document'
+            : rejectDocuments.length.toString() + ' rejected documents') +
+          ' from ' +
+          project.name +
+          '? Snapshot documents have their stored pixels deleted; linked files stay on your device.'
+        }
+        confirmLabel="Remove Rejects"
+        onConfirm={confirmRemoveRejects}
+        onOpenChange={setRemoveRejectsOpen}
+        open={removeRejectsOpen}
+        title="Remove Rejects"
+      />
+
+      {/* Keyboard-first cull overlay — a full-pane sibling layer inside
+          #canvas-workspace (its own lazy chunk). Culls the whole project set in
+          stored order; rating / flag mutations persist through the store. */}
+      {cullOpen ? (
+        <Suspense fallback={null}>
+          <CullModeLazy
+            documents={project.documents}
+            onClose={() => setCullOpen(false)}
+            onFlag={(ref, flag) => void setDocumentFlag(project.id, ref.id, flag)}
+            onRate={(ref, rating) => void setDocumentRating(project.id, ref.id, rating)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
+}
+
+/**
+ * Turns dropped files + their (async) handle promises into ingest sources. On
+ * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
+ * from files and enumerate any dropped directories (depth 2 / 200 files cap). On
+ * Safari/Firefox every handle is null, so fall back to plain-File snapshot
+ * sources. Stale file handles are skipped rather than aborting the batch.
+ */
+async function resolveDropSources(
+  files: File[],
+  handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+): Promise<IngestSource[]> {
+  const handles = await Promise.all(handlePromises);
+  const fileHandles = handles.filter(
+    (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
+  );
+  const dirHandles = handles.filter(
+    (handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory',
+  );
+
+  if (fileHandles.length === 0 && dirHandles.length === 0) {
+    // No File System Access handles (Safari/Firefox) → snapshot path per file.
+    return files.map((file) => ({ file }));
+  }
+
+  const sources: IngestSource[] = [];
+
+  for (const handle of fileHandles) {
+    try {
+      sources.push({ file: await handle.getFile(), handle });
+    } catch {
+      // Handle went stale (moved/denied) — skip it, keep the rest of the batch.
+    }
+  }
+
+  if (dirHandles.length > 0) {
+    const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+    for (const dir of dirHandles) {
+      const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
+        maxDepth: 2,
+        maxFiles: 200,
+      });
+      for (const entry of entries) {
+        sources.push({ file: entry.file, handle: entry.handle });
+      }
+    }
+  }
+
+  return sources;
+}
+
+/** Local mirror of gimpshop's `sanitizeFileName` — avoids pulling the heavy parser into this chunk. */
+function sanitizeProjectFileName(name: string): string {
+  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
+  return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
 function AnalyticsTile({ label, value }: { label: string; value: string }) {
