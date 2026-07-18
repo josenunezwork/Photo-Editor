@@ -5,16 +5,20 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   buildMetadataRows,
   documentSourceBadge,
+  flagBadge,
   formatTimesOpened,
   notesCharsRemaining,
   NOTES_COUNTER_WINDOW,
+  ratingLabel,
   relativeAbsoluteTime,
   shouldShowNotesCounter,
 } from './detailModel';
 
 const CAP = 10_000;
 
-function makeRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
+function makeRef(
+  overrides: Partial<LibraryDocumentRef> & { rating?: number; flag?: 'pick' | 'reject' } = {},
+): LibraryDocumentRef {
   return {
     id: 'ref-1',
     title: 'Doc',
@@ -25,7 +29,7 @@ function makeRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRe
     source: { kind: 'snapshot', tileDocumentId: 'tile-1' },
     addedAt: 0,
     ...overrides,
-  };
+  } as LibraryDocumentRef;
 }
 
 function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
@@ -76,6 +80,24 @@ describe('documentSourceBadge', () => {
     expect(documentSourceBadge(makeRef({ source: { kind: 'placeholder', reason: 'remote-handle' } }))).toBe(
       'On another device',
     );
+  });
+});
+
+describe('ratingLabel', () => {
+  it('labels unrated / singular / plural star ratings', () => {
+    expect(ratingLabel(makeRef())).toBe('Unrated');
+    expect(ratingLabel(makeRef({ rating: 0 }))).toBe('Unrated');
+    expect(ratingLabel(makeRef({ rating: 1 }))).toBe('1 star');
+    expect(ratingLabel(makeRef({ rating: 4 }))).toBe('4 stars');
+    expect(ratingLabel(makeRef({ rating: Number.NaN }))).toBe('Unrated');
+  });
+});
+
+describe('flagBadge', () => {
+  it('maps pick / reject and returns null when unflagged', () => {
+    expect(flagBadge(makeRef({ flag: 'pick' }))).toBe('Pick');
+    expect(flagBadge(makeRef({ flag: 'reject' }))).toBe('Reject');
+    expect(flagBadge(makeRef())).toBeNull();
   });
 });
 
