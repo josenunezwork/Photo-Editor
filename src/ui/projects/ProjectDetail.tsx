@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
@@ -70,13 +70,6 @@ import {
   shouldShowNotesCounter,
 } from './detailModel';
 
-/**
- * The IMP9 keyboard-first cull overlay pulls in the composite-decode preview
- * pipeline the grid never needs, so it defers behind its own `React.lazy` chunk
- * — reached only when the user clicks "Cull". Mirrors {@link ProjectDetailLazy}.
- */
-const CullModeLazy = lazy(() => import('./CullMode').then((module) => ({ default: module.CullMode })));
-
 /** The eight fixed color-tag swatches in swatch-row order (keys of the hex map). */
 const PROJECT_COLOR_TAGS = Object.keys(PROJECT_COLOR_HEX) as ProjectColorTag[];
 
@@ -122,6 +115,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
   const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
   const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+  const openCull = useLibraryStore((state) => state.openCull);
+  const closeCull = useLibraryStore((state) => state.closeCull);
   const searchHitRefId = useLibraryStore((state) => state.hubSearchHitRefId);
 
   // Scroll the search-jumped tile into view while its flash is active (the hub
@@ -165,8 +160,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
   const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
-  // Whether the keyboard-first cull overlay is open. Ephemeral, reset on switch.
-  const [cullOpen, setCullOpen] = useState(false);
   // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
   // Non-null while a drop/pick/folder ingest is in flight, driving the
   // `data-ingest-progress` "Adding K of N…" line. `dragActive` shows the dashed
@@ -236,7 +229,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setDocSort('added');
     setRemoveRejectsOpen(false);
     setRestoreTarget(null);
-    setCullOpen(false);
+    // Cull is now global store state (a full-bleed sibling of the hub); close any
+    // open overlay so it never lingers when switching into a different project.
+    closeCull();
     setDragActive(false);
     setExportBusy(false);
     setIngestProgress(null);
@@ -871,7 +866,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                 aria-label="Cull documents"
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                 data-cull-open="true"
-                onClick={() => setCullOpen(true)}
+                onClick={() => openCull(project.id, 0)}
                 type="button"
               >
                 <Eye aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1460,19 +1455,6 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         title="Remove Rejects"
       />
 
-      {/* Keyboard-first cull overlay — a full-pane sibling layer inside
-          #canvas-workspace (its own lazy chunk). Culls the whole project set in
-          stored order; rating / flag mutations persist through the store. */}
-      {cullOpen ? (
-        <Suspense fallback={null}>
-          <CullModeLazy
-            documents={project.documents}
-            onClose={() => setCullOpen(false)}
-            onFlag={(ref, flag) => void setDocumentFlag(project.id, ref.id, flag)}
-            onRate={(ref, rating) => void setDocumentRating(project.id, ref.id, rating)}
-          />
-        </Suspense>
-      ) : null}
     </div>
   );
 }

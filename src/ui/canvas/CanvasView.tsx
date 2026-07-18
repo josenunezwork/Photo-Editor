@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -241,6 +241,12 @@ import {
   type RegionFillConfig,
   type RegionFillFn,
 } from './pixelOps/coverage';
+
+// The immersive cull lightbox is a full-bleed sibling of ProjectHub (gated on
+// `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
+// composite-decode preview pipeline the grid never needs, so it defers behind its
+// own `React.lazy` chunk — reached only when the user opens Cull from a project.
+const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) => ({ default: module.CullMode })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
 const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
@@ -1408,6 +1414,9 @@ export function CanvasView() {
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
+  // The immersive cull lightbox mounts as a full-bleed sibling of the hub when a
+  // project requests it (see CullModeLazy). Non-null ⇒ overlay is open.
+  const cullRequest = useLibraryStore((state) => state.cullRequest);
   // Drives the IMP8 Project Hub — the full-bleed landing surface rendered as a
   // sibling of the always-mounted canvas. `document === null ⇒ hubOpen === true`
   // (the store enforces the invariant); document-opening paths leave it and the
@@ -8630,6 +8639,14 @@ export function CanvasView() {
           sampleTourItems={sampleTourItems}
           showMoreStartOptions={showMoreStartOptions}
         />
+      ) : null}
+      {/* Immersive cull lightbox — a full-bleed sibling of ProjectHub inside the
+          always-mounted #canvas-workspace, gated on the same hub-open tier so it
+          fully covers the workspace. Propless; reads its target off the store. */}
+      {hubOpen && cullRequest ? (
+        <Suspense fallback={null}>
+          <CullModeLazy />
+        </Suspense>
       ) : null}
       {dragActive ? (
         <div

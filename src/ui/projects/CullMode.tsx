@@ -7,6 +7,7 @@ import { cullActionAdvances, cullKeyAction } from '@/lib/cullKeys';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useLibraryStore } from '@/state/libraryStore';
 
 import { documentFlag, documentRating } from './browserModel';
 import { documentSourceBadge } from './detailModel';
@@ -14,22 +15,8 @@ import { documentSourceBadge } from './detailModel';
 /** How many upcoming snapshot composites to warm in the background per move. */
 const PREFETCH_AHEAD = 2;
 
-interface CullModeProps {
-  /**
-   * The documents to cull, in the order they should appear in the filmstrip. The
-   * overlay never adds or removes items — it only rates / flags them in place — so
-   * the array stays a stable "N of M" set for the whole session.
-   */
-  documents: readonly LibraryDocumentRef[];
-  /** The filmstrip position to open on (clamped into range). */
-  initialIndex?: number;
-  /** Closes the overlay (Esc, the Close button, or an empty document set). */
-  onClose: () => void;
-  /** Sets / clears a document's star rating (fire-and-forget; the store persists). */
-  onRate: (ref: LibraryDocumentRef, rating: number | null) => void;
-  /** Sets / clears a document's pick/reject flag (fire-and-forget). */
-  onFlag: (ref: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => void;
-}
+/** Stable empty ref list so an absent project never churns the preview effect. */
+const EMPTY_DOCUMENTS: readonly LibraryDocumentRef[] = [];
 
 /** Decodes an image {@link File} to packed RGBA via an offscreen 2D canvas. */
 async function decodeFileToPixels(file: File): Promise<PixelBuffer | null> {
@@ -85,13 +72,19 @@ function PreviewCanvas({ pixels }: { pixels: PixelBuffer }) {
 }
 
 /**
- * `CullMode` — the IMP9 keyboard-first culling overlay. A full-pane sibling layer
- * inside the always-mounted `#canvas-workspace` (rendered from `ProjectDetail`,
- * NOT a Radix Dialog), following the {@link ProjectHub}'s `absolute inset-0` +
- * root `onPointerDown` stopPropagation pattern so real pointerdowns never reach
- * the canvas pointer-capture path and swallow button clicks. Split behind its own
- * `React.lazy` boundary in `ProjectDetail` (it pulls in the decode/tile preview
- * pipeline the grid never needs).
+ * `CullMode` — the IMP10 immersive keyboard-first culling lightbox. A full-bleed
+ * sibling of {@link ProjectHub} mounted directly under `#canvas-workspace` in
+ * `CanvasView` (gated on `hubOpen && cullRequest`), NOT a child of
+ * `ProjectDetail`'s scroll pane and NOT a Radix Dialog. It follows the hub's
+ * `absolute inset-0` + root `onPointerDown` stopPropagation pattern so real
+ * pointerdowns never reach the canvas pointer-capture path and swallow button
+ * clicks. Split behind its own `React.lazy` boundary in `CanvasView` (it pulls in
+ * the decode/tile preview pipeline the grid never needs).
+ *
+ * Propless (matching `ProjectsSection`'s convention): the overlay reads its target
+ * off `useLibraryStore.cullRequest` — the project + start index — and rates / flags
+ * straight through the store's `setDocumentRating`/`setDocumentFlag` mutators,
+ * closing itself via `closeCull`.
  *
  * The keyboard model lives entirely in the pure {@link cullKeyAction} mapper
  * (unit-tested); this component just applies the returned action and, per
@@ -100,10 +93,42 @@ function PreviewCanvas({ pixels }: { pixels: PixelBuffer }) {
  * buttons — all of which carry the seal and are exercised by wave-3 real-click
  * e2e.
  */
-export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag }: CullModeProps) {
+export function CullMode() {
+  const cullRequest = useLibraryStore((state) => state.cullRequest);
+  const closeCull = useLibraryStore((state) => state.closeCull);
+  const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
+  const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+
+  const projectId = cullRequest?.projectId ?? null;
+  const project = useLibraryStore((state) =>
+    projectId ? state.projects.find((candidate) => candidate.id === projectId) ?? null : null,
+  );
+  const documents = project?.documents ?? EMPTY_DOCUMENTS;
+  const initialIndex = cullRequest?.initialIndex ?? 0;
+
   const count = documents.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const filmRef = useRef<HTMLDivElement>(null);
+
+  // Close self (clear the request) on Esc, the Close button, or an empty set.
+  const onClose = closeCull;
+  // Rate / flag straight through the store; fire-and-forget, the store persists.
+  const onRate = useCallback(
+    (ref: LibraryDocumentRef, rating: number | null) => {
+      if (projectId) {
+        void setDocumentRating(projectId, ref.id, rating);
+      }
+    },
+    [projectId, setDocumentRating],
+  );
+  const onFlag = useCallback(
+    (ref: LibraryDocumentRef, flag: 'pick' | 'reject' | null) => {
+      if (projectId) {
+        void setDocumentFlag(projectId, ref.id, flag);
+      }
+    },
+    [projectId, setDocumentFlag],
+  );
 
   const [index, setIndex] = useState(() => {
     if (count === 0) {
@@ -348,12 +373,22 @@ export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag 
     }
   };
 
-  const readout = useMemo(() => {
-    if (!current) {
-      return '';
+  // The counter keeps its byte-identical "N of M" text (a wave-1 e2e contract);
+  // the project + document title and the rating/flag state read out beside it.
+  const counterLabel = useMemo(
+    () => (count === 0 ? '' : `${(safeIndex + 1).toString()} of ${count.toString()}`),
+    [safeIndex, count],
+  );
+  const ratingFlagReadout = useMemo(() => {
+    const parts: string[] = [];
+    parts.push(rating !== null ? '★'.repeat(rating) : 'Unrated');
+    if (flag === 'pick') {
+      parts.push('Pick');
+    } else if (flag === 'reject') {
+      parts.push('Reject');
     }
-    return `${(safeIndex + 1).toString()} of ${count.toString()} · ${current.title}`;
-  }, [current, safeIndex, count]);
+    return parts.join(' · ');
+  }, [rating, flag]);
 
   if (!current) {
     return null;
@@ -367,7 +402,9 @@ export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag 
     <div
       aria-label="Cull mode"
       aria-modal="true"
-      className="absolute inset-0 z-40 flex flex-col bg-app/98 backdrop-blur-sm"
+      // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
+      // it reads as a place, not an overlay — nothing may ghost through.
+      className="absolute inset-0 z-40 flex flex-col bg-app"
       data-cull-mode="true"
       // Seal: the overlay lives inside #canvas-workspace, whose pointer handlers
       // run while a document is live; without this, real pointerdowns reach the
@@ -378,13 +415,20 @@ export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag 
       role="dialog"
       tabIndex={-1}
     >
-      {/* Header: counter, live rating / flag readout, Close */}
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-panel px-4 py-2.5">
-        <span className="min-w-0 truncate text-[13px] font-semibold text-primary" data-cull-counter="true">
-          {readout}
-        </span>
+      {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
+        <div className="flex min-w-0 items-baseline gap-2">
+          {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
+          <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
+            {counterLabel}
+          </span>
+          <span className="min-w-0 truncate text-[12px] text-muted">{current.title}</span>
+          <span className="shrink-0 text-[12px] text-muted" data-cull-readout="true">
+            {ratingFlagReadout}
+          </span>
+        </div>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
@@ -443,7 +487,7 @@ export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag 
 
         <button
           aria-label="Close cull mode"
-          className="focus-ring ml-auto inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-cull-close="true"
           onClick={onClose}
           type="button"
@@ -453,8 +497,8 @@ export function CullMode({ documents, initialIndex = 0, onClose, onRate, onFlag 
         </button>
       </header>
 
-      {/* Centered preview */}
-      <div className="grid min-h-0 flex-1 place-items-center overflow-hidden p-4" data-cull-preview="true">
+      {/* Letterboxed preview — object-contain, centered against bg-canvas */}
+      <div className="grid min-h-0 flex-1 place-items-center overflow-hidden bg-canvas p-6" data-cull-preview="true">
         {previewPixels ? (
           <PreviewCanvas pixels={previewPixels} />
         ) : (
