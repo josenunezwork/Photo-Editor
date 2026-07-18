@@ -55,6 +55,14 @@ export interface RemoteDocumentMeta {
   kind: RemoteDocumentKind;
   archived: boolean;
   thumbnail: string | null;
+  /**
+   * Lightroom-style cull metadata that DOES sync (editorial, exactly like
+   * notes/colorTag): a star rating (integer 1–5) and a pick/reject flag. Both
+   * are optional — absent means unrated / unflagged. History-class `versions[]`
+   * deliberately never appears here (local-only per the upload contract).
+   */
+  rating?: number;
+  flag?: 'pick' | 'reject';
 }
 
 /** One row of `public.projects`, in client (camelCase) form. */
@@ -91,6 +99,10 @@ export interface SyncableProjectDocument {
   readonly thumbnail: string | null;
   readonly addedAt: number;
   readonly source: SyncableProjectDocumentSource;
+  /** Cull rating (integer 1–5) — editorial metadata that syncs. Absent = unrated. */
+  readonly rating?: number;
+  /** Cull flag — editorial metadata that syncs. Absent = unflagged. */
+  readonly flag?: 'pick' | 'reject';
 }
 
 export interface SyncableProject {
@@ -286,7 +298,7 @@ function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
   if (!isValidThumbnail(value.thumbnail)) {
     throw syncFailure('project_sync_invalid_response', 'A backed-up document thumbnail exceeds the size cap.');
   }
-  return {
+  const meta: RemoteDocumentMeta = {
     id: value.id,
     title: value.title,
     width: value.width,
@@ -297,6 +309,16 @@ function validateRemoteDocument(value: unknown): RemoteDocumentMeta {
     archived: value.archived,
     thumbnail: value.thumbnail,
   };
+  // Cull metadata is soft-validated: an invalid rating/flag is dropped rather
+  // than rejecting the whole document, so a bad editorial value never costs the
+  // user their pixels.
+  if (isBoundedInt(value.rating, 1, 5)) {
+    meta.rating = value.rating;
+  }
+  if (value.flag === 'pick' || value.flag === 'reject') {
+    meta.flag = value.flag;
+  }
+  return meta;
 }
 
 /**
@@ -388,7 +410,7 @@ export function remoteRowFromProject(
         0,
       );
     }
-    return {
+    const meta: RemoteDocumentMeta = {
       id: doc.id,
       title: doc.title,
       width: doc.width,
@@ -399,6 +421,16 @@ export function remoteRowFromProject(
       archived: priorArchived.get(doc.id) ?? false,
       thumbnail: thumbnail ?? null,
     };
+    // Cull metadata rides along (editorial, syncs). Only valid values are
+    // emitted; `versions[]`/analytics/handles remain structurally absent because
+    // this builder reads a fixed field set and never spreads the source record.
+    if (isBoundedInt(doc.rating, 1, 5)) {
+      meta.rating = doc.rating;
+    }
+    if (doc.flag === 'pick' || doc.flag === 'reject') {
+      meta.flag = doc.flag;
+    }
+    return meta;
   });
 
   return {

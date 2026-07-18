@@ -158,6 +158,10 @@ function toSyncableProject(project: LibraryProject): SyncableProject {
     thumbnail: doc.thumbnail,
     addedAt: doc.addedAt,
     source: syncableSource(doc.source),
+    // Editorial cull metadata rides to the outbound boundary; `remoteRowFromProject`
+    // drops absent/invalid values. `versions[]` is deliberately never forwarded.
+    ...(doc.rating !== undefined ? { rating: doc.rating } : {}),
+    ...(doc.flag !== undefined ? { flag: doc.flag } : {}),
   }));
   return {
     id: project.id,
@@ -176,8 +180,27 @@ function toSyncableProject(project: LibraryProject): SyncableProject {
  * (`remote-pending`); an un-archived one is the origin device's on-disk file
  * (`remote-handle`), only re-openable there.
  */
+/**
+ * REMOTE-WINS adoption of a document's editorial cull metadata (rating/flag).
+ * Absence on the remote clears the local value, so a culling decision made on
+ * another device (including clearing one) survives the pull. `versions[]` is
+ * local-only and never travels, so it is untouched here.
+ */
+function applyRemoteCullMetadata(ref: LibraryDocumentRef, doc: RemoteDocumentMeta): void {
+  if (doc.rating === undefined) {
+    delete ref.rating;
+  } else {
+    ref.rating = doc.rating;
+  }
+  if (doc.flag === undefined) {
+    delete ref.flag;
+  } else {
+    ref.flag = doc.flag;
+  }
+}
+
 function placeholderRefFromRemote(doc: RemoteDocumentMeta): LibraryDocumentRef {
-  return {
+  const ref: LibraryDocumentRef = {
     id: doc.id,
     title: doc.title,
     width: doc.width,
@@ -187,6 +210,8 @@ function placeholderRefFromRemote(doc: RemoteDocumentMeta): LibraryDocumentRef {
     addedAt: doc.addedAt,
     source: { kind: 'placeholder', reason: doc.archived ? 'remote-pending' : 'remote-handle' },
   };
+  applyRemoteCullMetadata(ref, doc);
+  return ref;
 }
 
 /** The first remote document carrying a thumbnail (the "In cloud" card cover). */
@@ -252,8 +277,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const documents: LibraryDocumentRef[] = row.documents.map((doc) => {
       const existing = localById.get(doc.id);
       if (existing) {
-        // Keep the local source + analytics; adopt only the remote title.
-        return { ...existing, title: doc.title };
+        // Keep the local source + analytics; adopt the remote title and the
+        // remote editorial cull metadata (rating/flag) under remote-wins.
+        const merged = { ...existing, title: doc.title };
+        applyRemoteCullMetadata(merged, doc);
+        return merged;
       }
       return placeholderRefFromRemote(doc);
     });
@@ -307,7 +335,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
       readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
     });
-    return {
+    const ref: LibraryDocumentRef = {
       id: doc.id,
       title: doc.title,
       width: doc.width,
@@ -318,6 +346,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
       storageBytes: saved.estimatedBytes,
     };
+    applyRemoteCullMetadata(ref, doc);
+    return ref;
   }
 
   /**
