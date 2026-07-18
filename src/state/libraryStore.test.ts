@@ -55,6 +55,7 @@ function resetStore(): void {
     recentAssets: {},
     hubSection: 'projects',
     hubProjectId: null,
+    cullRequest: null,
     hubSearchHitRefId: null,
     remoteProjects: [],
     syncBusy: {},
@@ -664,6 +665,18 @@ describe('useLibraryStore', () => {
 
     store.selectHubProject(null);
     expect(useLibraryStore.getState().hubProjectId).toBeNull();
+  });
+
+  it('opens and closes the cull overlay request', () => {
+    const store = useLibraryStore.getState();
+
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
+
+    store.openCull('proj-7', 3);
+    expect(useLibraryStore.getState().cullRequest).toEqual({ projectId: 'proj-7', initialIndex: 3 });
+
+    store.closeCull();
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
 
   it('sets and clears the transient hub-search hit ref id', () => {

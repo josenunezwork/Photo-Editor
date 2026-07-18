@@ -31,6 +31,13 @@ describe('cullKeyAction', () => {
     expect(cullKeyAction('u')).toEqual({ type: 'clear-flag' });
   });
 
+  it('consumes digits 6–9 so background-layer opacity can never mutate mid-cull', () => {
+    expect(cullKeyAction('6')).toEqual({ type: 'consume' });
+    expect(cullKeyAction('7')).toEqual({ type: 'consume' });
+    expect(cullKeyAction('8')).toEqual({ type: 'consume' });
+    expect(cullKeyAction('9')).toEqual({ type: 'consume' });
+  });
+
   it('matches letter keys case-insensitively (a stray Shift still works)', () => {
     expect(cullKeyAction('P')).toEqual({ type: 'flag', flag: 'pick' });
     expect(cullKeyAction('X')).toEqual({ type: 'flag', flag: 'reject' });
@@ -44,8 +51,6 @@ describe('cullKeyAction', () => {
   it('returns null for keys the overlay does not own', () => {
     expect(cullKeyAction('Enter')).toBeNull();
     expect(cullKeyAction('Tab')).toBeNull();
-    expect(cullKeyAction('6')).toBeNull();
-    expect(cullKeyAction('9')).toBeNull();
     expect(cullKeyAction('a')).toBeNull();
     expect(cullKeyAction('ArrowUp')).toBeNull();
     expect(cullKeyAction('ArrowDown')).toBeNull();
@@ -62,6 +67,7 @@ describe('cullActionAdvances', () => {
     const stay: CullAction[] = [
       { type: 'clear-rating' },
       { type: 'clear-flag' },
+      { type: 'consume' },
       { type: 'navigate', delta: 1 },
       { type: 'navigate', delta: -1 },
       { type: 'close' },
