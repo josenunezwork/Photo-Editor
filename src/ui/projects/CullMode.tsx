@@ -4,7 +4,7 @@ import { Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
 import { ensureReadPermission } from '@/lib/fsAccess';
 import { cullActionAdvances, cullKeyAction } from '@/lib/cullKeys';
-import { isEditableTarget } from '@/lib/keymap';
+import { isTextEntryTarget } from '@/lib/keymap';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -298,8 +298,11 @@ export function CullMode() {
       // Never swallow keys typed into an input / textarea / select / contenteditable
       // (a rename field, a notes box a Radix dialog floats above cull, …). The whole
       // cull key model is single-character shortcuts, none of which should fire while
-      // the user is typing.
-      if (isEditableTarget(event.target)) {
+      // the user is typing. Deliberately NOT the keymap's isEditableTarget: its
+      // shortcut-boundary selector counts [role="dialog"]/[role="listbox"] as
+      // editable — which matches cull's own self-focused root and filmstrip and
+      // would swallow every cull key.
+      if (isTextEntryTarget(event.target)) {
         return;
       }
       const action = cullKeyAction(event.key);
