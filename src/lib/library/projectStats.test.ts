@@ -5,6 +5,7 @@ import {
   editsSinceAdded,
   formatMegapixels,
   formatProjectBytes,
+  formatProjectRelativeTime,
   projectRollup,
 } from './projectStats';
 import type { LibraryDocumentRef, LibraryDocumentSource, LibraryProject } from './types';
@@ -134,5 +135,15 @@ describe('formatProjectBytes', () => {
     expect(formatProjectBytes(2048)).toBe('2.0 KB');
     expect(formatProjectBytes(20 * 1024)).toBe('20 KB');
     expect(formatProjectBytes(Number.NaN)).toBe('0 B');
+  });
+});
+
+describe('formatProjectRelativeTime', () => {
+  it('delegates to the shared relative-time formatter', () => {
+    const now = 1_000_000_000;
+    expect(formatProjectRelativeTime(now, now)).toBe('Just now');
+    expect(formatProjectRelativeTime(now - 5 * 60_000, now)).toBe('5 minutes ago');
+    expect(formatProjectRelativeTime(now - 3 * 3_600_000, now)).toBe('3 hours ago');
+    expect(formatProjectRelativeTime(Number.NaN, now)).toBe('—');
   });
 });

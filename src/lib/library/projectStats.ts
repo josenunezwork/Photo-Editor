@@ -10,6 +10,7 @@
 import { formatBytes } from '@/lib/documentStats';
 
 import { projectMetadataBytes } from './libraryDb';
+import { formatRecentRelativeTime } from './recentAssetView';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
 /**
@@ -110,4 +111,14 @@ export function formatMegapixels(totalPixels: number): string {
  */
 export function formatProjectBytes(bytes: number): string {
   return formatBytes(Number.isFinite(bytes) && bytes > 0 ? bytes : 0);
+}
+
+/**
+ * Relative "time since" label for a project timestamp (e.g. a saved version's
+ * `savedAt`). Delegates to {@link formatRecentRelativeTime} so the Projects hub
+ * reuses the single relative-time policy the Home recents grid already owns
+ * ("Just now", "5 minutes ago", …); non-finite input renders an em dash.
+ */
+export function formatProjectRelativeTime(timestamp: number, now: number = Date.now()): string {
+  return formatRecentRelativeTime(timestamp, now);
 }

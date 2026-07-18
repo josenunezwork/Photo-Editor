@@ -7,6 +7,7 @@ import {
   listOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFile,
+  pickOpenFiles,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
 } from './fsAccess';
@@ -116,6 +117,44 @@ describe('pickOpenFile', () => {
   it('propagates non-cancel errors', async () => {
     const showOpenFilePicker = vi.fn().mockRejectedValue(new Error('disk on fire'));
     await expect(pickOpenFile(undefined, { showOpenFilePicker })).rejects.toThrow(
+      'disk on fire',
+    );
+  });
+});
+
+// ---- pickOpenFiles -----------------------------------------------------------
+
+describe('pickOpenFiles', () => {
+  it('returns null when unsupported', async () => {
+    expect(await pickOpenFiles(undefined, {})).toBeNull();
+  });
+
+  it('resolves every picked file paired with its handle', async () => {
+    const handles = [fileHandle('a.png'), fileHandle('b.jpg')];
+    const showOpenFilePicker = vi.fn().mockResolvedValue(handles);
+    const result = await pickOpenFiles(undefined, { showOpenFilePicker });
+
+    expect(result?.map((picked) => picked.file.name)).toEqual(['a.png', 'b.jpg']);
+    expect(result?.[0]?.handle).toBe(handles[0]);
+  });
+
+  it('requests a multiple selection', async () => {
+    const showOpenFilePicker = vi.fn().mockResolvedValue([fileHandle('a.jpg')]);
+    await pickOpenFiles(undefined, { showOpenFilePicker });
+
+    expect(showOpenFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ multiple: true }),
+    );
+  });
+
+  it('returns null when the user cancels the picker', async () => {
+    const showOpenFilePicker = vi.fn().mockRejectedValue(abortError());
+    expect(await pickOpenFiles(undefined, { showOpenFilePicker })).toBeNull();
+  });
+
+  it('propagates non-cancel errors', async () => {
+    const showOpenFilePicker = vi.fn().mockRejectedValue(new Error('disk on fire'));
+    await expect(pickOpenFiles(undefined, { showOpenFilePicker })).rejects.toThrow(
       'disk on fire',
     );
   });
