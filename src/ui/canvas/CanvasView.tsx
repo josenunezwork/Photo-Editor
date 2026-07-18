@@ -8642,7 +8642,10 @@ export function CanvasView() {
           </Tooltip>
         </div>
       ) : null}
-      <div className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20">
+      <div
+        className="absolute bottom-3 right-3 z-20 flex max-w-[calc(100%-24px)] flex-wrap items-center justify-end gap-1 rounded border border-border bg-panel/90 p-1 shadow-xl shadow-black/20"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
         <TooltipIconButton disabled={!document} label={zoomOutMeta.label} onClick={() => stepViewportZoom('out')} side="top" size="sm" tooltip={zoomOutMeta.tooltip}>
           <ZoomOut aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton>
