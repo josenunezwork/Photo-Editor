@@ -1,7 +1,8 @@
-import { FilePlus2, X } from 'lucide-react';
+import { FilePlus2, Home, X } from 'lucide-react';
 import { useCallback, useRef } from 'react';
 
 import { documentTabStripKeyboardAction } from '@/lib/documentTabs';
+import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 export function DocumentTabStrip() {
@@ -45,6 +46,17 @@ export function DocumentTabStrip() {
       className="flex h-8 min-h-8 min-w-0 items-stretch border-b border-strong bg-app"
       data-document-tabs-busy={busy ? 'true' : 'false'}
     >
+      <div className="flex shrink-0 items-center border-r border-strong px-1">
+        <button
+          aria-label="Back to the Project Hub"
+          className="focus-ring grid h-6 w-7 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          onClick={() => useEditorStore.getState().setHubOpen(true)}
+          title="Back to the Project Hub"
+          type="button"
+        >
+          <Home aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
+      </div>
       <div
         aria-label="Open document tabs"
         aria-orientation="horizontal"
