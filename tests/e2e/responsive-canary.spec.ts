@@ -33,20 +33,53 @@ async function expectWithinViewport(page: Page, locator: Locator, label: string)
   ).toBeLessThanOrEqual(viewport.width + 1);
 }
 
-async function expectResponsiveShellBounded(page: Page): Promise<void> {
+// The shell renders two distinct bounded surfaces: the editor (Toolbar / tool
+// options / tool rail / status bar around the canvas) and the IMP8 Project Hub
+// (a full-bleed sibling of the WebGL canvas inside #canvas-workspace, with the
+// editor chrome hidden). Each has its own region list.
+type ShellMode = 'editor' | 'hub';
+
+async function expectResponsiveShellBounded(page: Page, mode: ShellMode): Promise<void> {
   await assertNoViewportOverflow(page);
 
-  const regions: Array<[string, Locator]> = [
-    ['app shell', page.locator('.app-chrome')],
-    ['tool options', page.locator('section[data-document-state]').first()],
-    ['main editor', page.locator('main')],
-    ['tool rail', page.locator('aside[aria-label="Editor tools"]')],
-    ['canvas workspace', page.locator('#canvas-workspace')],
-    ['status bar', page.locator('footer[aria-label="Editor status"]')],
-  ];
+  const regions: Array<[string, Locator]> =
+    mode === 'hub'
+      ? [
+          // Hub mode: Toolbar / ToolOptionsBar / StatusBar are intentionally
+          // hidden (AppShell hides them like zenMode), so only the persistent
+          // shell, main, workspace, and the hub layer itself are bounded.
+          ['app shell', page.locator('.app-chrome')],
+          ['main editor', page.locator('main')],
+          ['canvas workspace', page.locator('#canvas-workspace')],
+          ['project hub', page.locator('#project-hub')],
+        ]
+      : [
+          ['app shell', page.locator('.app-chrome')],
+          ['tool options', page.locator('section[data-document-state]').first()],
+          ['main editor', page.locator('main')],
+          ['tool rail', page.locator('aside[aria-label="Editor tools"]')],
+          ['canvas workspace', page.locator('#canvas-workspace')],
+          ['status bar', page.locator('footer[aria-label="Editor status"]')],
+        ];
 
   for (const [label, locator] of regions) {
     await expectWithinViewport(page, locator, label);
+  }
+
+  if (mode === 'hub') {
+    // Below `sm` (640px) the hub nav rail collapses to a horizontal segmented
+    // row (the ToggleGroup idiom) while the vertical rail is hidden. Assert the
+    // collapse so the narrow-width hub layout stays bounded and the wide rail is
+    // not what is on screen at phone widths.
+    const viewport = page.viewportSize();
+    if (viewport && viewport.width < 640) {
+      const segmentedRail = page.getByRole('tablist', { name: 'Project Hub sections' });
+      await expectWithinViewport(page, segmentedRail, 'hub section rail (segmented)');
+      await expect(
+        page.locator('nav[aria-label="Project Hub sections"]'),
+        'the wide hub nav rail should collapse below sm',
+      ).toBeHidden();
+    }
   }
 }
 
@@ -96,6 +129,9 @@ test('Inspector drawer is modal and restores focus after Escape at the narrow br
   const browserErrors = collectBrowserErrors(page);
   await page.setViewportSize({ width: 699, height: 900 });
   await openFreshEditor(page);
+  // The Inspector drawer trigger is editor chrome (hidden while the hub is open),
+  // so enter the editor with a document before the narrow-panel drawer exists.
+  await openLayeredSample(page);
 
   const trigger = page.getByRole('button', { name: 'Open Inspector drawer' });
   await expect(trigger).toBeVisible();
@@ -132,12 +168,13 @@ test('phone-width shells keep critical status inside the viewport in Essentials 
   const browserErrors = collectBrowserErrors(page);
 
   for (const width of PHONE_WIDTHS) {
-    await test.step(width.toString() + 'px Essentials empty workspace', async () => {
+    await test.step(width.toString() + 'px Project Hub landing', async () => {
+      // The no-document landing is now the Project Hub (closing the last tab
+      // returns here — an empty editor state no longer exists). Its intent is
+      // unchanged: the no-document surface must render bounded at phone widths.
       await page.setViewportSize({ width, height: 820 });
       await openFreshEditor(page);
-      await expect(page.locator('section[data-document-state="empty"]')).toBeVisible();
-      await expect(page.locator('footer[data-document-state="empty"]')).toContainText('No document');
-      await expectResponsiveShellBounded(page);
+      await expectResponsiveShellBounded(page, 'hub');
     });
 
     await test.step(width.toString() + 'px Essentials document workspace', async () => {
@@ -145,7 +182,7 @@ test('phone-width shells keep critical status inside the viewport in Essentials 
       const status = await getStatus(page);
 
       expect(status.document).not.toBeNull();
-      await expectResponsiveShellBounded(page);
+      await expectResponsiveShellBounded(page, 'editor');
       await expectCriticalStatusVisible(page, status.document?.name ?? '');
     });
 
@@ -163,7 +200,7 @@ test('phone-width shells keep critical status inside the viewport in Essentials 
       await settleRender(page);
       const status = await getStatus(page);
       expect(status.document).not.toBeNull();
-      await expectResponsiveShellBounded(page);
+      await expectResponsiveShellBounded(page, 'editor');
       await expectCriticalStatusVisible(page, status.document?.name ?? '');
     });
   }
