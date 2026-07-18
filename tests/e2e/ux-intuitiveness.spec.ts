@@ -60,7 +60,7 @@ test('editable text prioritizes its Inspector editing path in contextual actions
   await createQuickCanvas(page);
 
   await page.getByRole('button', { name: 'Layer', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Add Text Layer...' }).click();
+  await page.getByRole('menuitem', { name: 'Add Text Layer…' }).click();
 
   const textDialog = page.getByRole('dialog', { name: 'Add Text Layer' });
   await expect(textDialog).toBeVisible();

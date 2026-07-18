@@ -153,6 +153,21 @@ test('opens the cull overlay over a live document, closes it by real click, and 
   await expect(overlay).toBeVisible();
   await expect(page.locator('[data-cull-counter]')).toContainText('1 of 3');
 
+  // FULL-BLEED regression guard (IMP10): the overlay is now an `absolute inset-0`
+  // sibling of ProjectHub directly under #canvas-workspace, NOT a child of
+  // ProjectDetail's scroll pane. Assert its box covers the workspace on every edge
+  // — the old in-detail mount could never satisfy this.
+  const overlayBox = await overlay.boundingBox();
+  const workspaceBox = await page.locator('#canvas-workspace').boundingBox();
+  expect(overlayBox).not.toBeNull();
+  expect(workspaceBox).not.toBeNull();
+  if (overlayBox && workspaceBox) {
+    expect(overlayBox.x).toBeLessThanOrEqual(workspaceBox.x + 1);
+    expect(overlayBox.y).toBeLessThanOrEqual(workspaceBox.y + 1);
+    expect(overlayBox.x + overlayBox.width).toBeGreaterThanOrEqual(workspaceBox.x + workspaceBox.width - 1);
+    expect(overlayBox.y + overlayBox.height).toBeGreaterThanOrEqual(workspaceBox.y + workspaceBox.height - 1);
+  }
+
   // MANDATORY pointer-capture regression check: a REAL click on a button inside
   // the canvas section. If the seal regressed, the canvas would swallow this and
   // the overlay would stay open.
