@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type WheelEvent } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -94,11 +94,12 @@ import {
   emptyCanvasSampleTourItems,
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
-import { HomeDashboard } from '@/ui/home/HomeDashboard';
-// The IMP7 Projects browser is a lazily-loaded overlay: it pulls in the heavy
-// browser/detail UI + (in hosted builds) the sync surfaces, so it is kept out of
-// the eager main chunk behind Suspense, mirroring the ProjectPanel lazy precedent.
-const ProjectsBrowserLazy = lazy(() => import('@/ui/projects/ProjectsBrowser'));
+// The IMP8 Project Hub is the PM-first landing surface — a full-bleed sibling of
+// the always-mounted WebGL canvas. Shell + Start/Recents/Continue + the Projects
+// grid ride the eager entry chunk (HomeDashboard was already eager); only
+// ProjectDetail defers, inside ProjectsSection's own lazy() boundary.
+import { ProjectHub } from '@/ui/hub/ProjectHub';
+import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { useEditorStore, type AspectRatioPreset, type CursorPosition, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -1379,9 +1380,12 @@ export function CanvasView() {
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
   const putRecentAsset = useLibraryStore((state) => state.putRecentAsset);
-  // Drives the IMP7 Projects browser overlay mounted below the HomeDashboard
-  // branch. Ephemeral view state — the canvas/Home tree stays mounted underneath.
-  const browserOpen = useLibraryStore((state) => state.browserOpen);
+  // Drives the IMP8 Project Hub — the full-bleed landing surface rendered as a
+  // sibling of the always-mounted canvas. `document === null ⇒ hubOpen === true`
+  // (the store enforces the invariant); document-opening paths leave it and the
+  // last-tab close returns to it.
+  const hubOpen = useEditorStore((state) => state.hubOpen);
+  const setHubOpen = useEditorStore((state) => state.setHubOpen);
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
@@ -3687,6 +3691,12 @@ export function CanvasView() {
       }
 
       captureLiveDocumentTab(nextTabId);
+      // Every document-opening path funnels through here (file/project open,
+      // drag-drop, sample + tours, quick canvas, New Document, recents, bridge
+      // openProjectDocument, session recovery), so leaving the hub once on success
+      // covers them all. The guard in setHubOpen is satisfied now that a live
+      // document exists.
+      setHubOpen(false);
       return true;
     } catch (error) {
       if (addedTab) {
@@ -3714,7 +3724,7 @@ export function CanvasView() {
       tabOperationBusyRef.current = false;
       setDocumentTabsBusy(false);
     }
-  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, showToast]);
+  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, setHubOpen, showToast]);
 
   const openImageInDocumentTab = useCallback(async (
     file: File,
@@ -3839,6 +3849,9 @@ export function CanvasView() {
       const live = useEditorStore.getState().captureDocumentSession();
       useEditorStore.getState().disposeDocumentSession(live);
       setDocument(null);
+      // Closing the last tab drops back to the Project Hub (document === null now
+      // makes this unconditional, but set it explicitly to keep the intent local).
+      setHubOpen(true);
       const emptyTab = createEmptyDocumentTab(createId('document-tab'));
       void clearRecoverySession(tabId);
       commitDocumentTabState([emptyTab], emptyTab.id);
@@ -3871,7 +3884,7 @@ export function CanvasView() {
       tabOperationBusyRef.current = false;
       setDocumentTabsBusy(false);
     }
-  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, showToast, syncLiveDocumentTab]);
+  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, syncLiveDocumentTab]);
 
   const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const opened = await createSampleInTab();
@@ -8494,10 +8507,13 @@ export function CanvasView() {
         type="file"
       />
       {document && showRulers ? <RulerOverlay horizontalTicks={horizontalRulerTicks} verticalTicks={verticalRulerTicks} /> : null}
-      {!document ? (
-        <HomeDashboard
+      {hubOpen ? (
+        <ProjectHub
+          continueTabs={documentTabSummaries}
           experienceMode={experienceMode}
+          hasLiveDocument={document !== null}
           newMeta={emptyNewMeta}
+          onActivateTab={(tabId) => void switchDocumentTab(tabId)}
           onCreateNewDocument={(request) => void createNewDocumentInTab(request)}
           onCreateSample={() => void createSampleInTab()}
           onImportFolder={() => void openFolderPicker()}
@@ -8509,6 +8525,7 @@ export function CanvasView() {
           onToggleMoreStartOptions={() => setShowMoreStartOptions((visible) => !visible)}
           openMeta={emptyOpenMeta}
           pasteMeta={emptyPasteMeta}
+          projectsSlot={<ProjectsSection />}
           quickCanvasRequest={QUICK_CANVAS_REQUEST}
           recentAssets={recentAssets}
           recentPreview={recentPreview}
@@ -8516,11 +8533,6 @@ export function CanvasView() {
           sampleTourItems={sampleTourItems}
           showMoreStartOptions={showMoreStartOptions}
         />
-      ) : null}
-      {browserOpen ? (
-        <Suspense fallback={null}>
-          <ProjectsBrowserLazy />
-        </Suspense>
       ) : null}
       {dragActive ? (
         <div

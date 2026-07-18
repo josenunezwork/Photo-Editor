@@ -1,46 +1,55 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 
-import { Cloud, FolderKanban, FolderPlus, X } from 'lucide-react';
+import { Cloud, FolderKanban, FolderPlus } from 'lucide-react';
 
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog, DialogButtons } from '@/ui/primitives';
-
-import { ProjectCard, PROJECT_COLOR_HEX } from './ProjectCard';
-import { ProjectDetail } from './ProjectDetail';
-import { BrowserRefreshButton, RemoteProjectActions } from './SyncControls';
-import { filterProjects, sortProjects } from './browserModel';
+import { ProjectCard, PROJECT_COLOR_HEX } from '@/ui/projects/ProjectCard';
+import { BrowserRefreshButton, RemoteProjectActions } from '@/ui/projects/SyncControls';
+import { filterProjects, sortProjects } from '@/ui/projects/browserModel';
 
 /**
- * `ProjectsBrowser` — the IMP7 full-content Projects browser (free in both
- * editions). It is an absolutely-positioned overlay mounted inside the
- * always-mounted `#canvas-workspace` (see `CanvasView`), toggled by the
- * `browserOpen` flag in {@link useLibraryStore}; the canvas / Home tree stays
- * mounted underneath so the IMP6 e2e-safe contract holds. This lane lands the
- * grid, cards, create flow, and a detail-view placeholder (IMP7-09 replaces the
- * interior; IMP7-10 wires the remote-card actions and sync badges).
- *
- * Lazily imported from `CanvasView` — hence the default export — keeping the
- * browser/detail UI out of the eager main chunk (the ProjectPanel lazy precedent).
+ * `ProjectDetail` pulls in `SyncControls` + `detailModel` (and, when hosted, the
+ * sync backend seam) — none of which the landing grid needs. Split behind its own
+ * `lazy()` boundary so the eager hub entry chunk carries only the grid + cards
+ * (brief: ProjectsSection + ProjectCard eager, ProjectDetail lazy on card-open).
  */
-export default function ProjectsBrowser() {
+const ProjectDetailLazy = lazy(() =>
+  import('@/ui/projects/ProjectDetail').then((module) => ({ default: module.ProjectDetail })),
+);
+
+/**
+ * `ProjectsSection` — the Projects pane of the IMP8 Project Hub. It is the IMP7
+ * `ProjectsBrowser` body (card grid, filter, New project, refresh, remote-only
+ * "In cloud" cards, and the on-select detail view) lifted out of its old
+ * absolutely-positioned overlay: the hub shell now owns the full-bleed layout, the
+ * leave affordance, and Esc, so the overlay chrome (inset/z-40 wrapper, close
+ * button, own Esc handler, `#projects-browser` region) is gone. Every
+ * `data-project-*` attribute is preserved byte-identical for the e2e contract.
+ *
+ * Reads/writes the shared hub state on {@link useLibraryStore} (`hubProjectId` /
+ * `selectHubProject`); it is propless so it drops straight into the hub's
+ * `projectsSlot`. Eager on the landing path — the grid + cards ship in the entry
+ * chunk; only {@link ProjectDetailLazy} defers.
+ */
+export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);
   const projects = useLibraryStore((state) => state.projects);
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
-  const browserProjectId = useLibraryStore((state) => state.browserProjectId);
+  const hubProjectId = useLibraryStore((state) => state.hubProjectId);
   const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
   const createProject = useLibraryStore((state) => state.createProject);
-  const closeProjectsBrowser = useLibraryStore((state) => state.closeProjectsBrowser);
-  const selectBrowserProject = useLibraryStore((state) => state.selectBrowserProject);
+  const selectHubProject = useLibraryStore((state) => state.selectHubProject);
 
   const [filter, setFilter] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
-  // True while a confirm dialog owned by the detail view is open — the detail view
-  // reports it so this overlay's Esc handler stands down (the dialog owns its Esc).
-  const [detailDialogOpen, setDetailDialogOpen] = useState(false);
-  // Same coordination for a cloud dialog owned by a remote-card action (the
-  // "Delete from cloud" confirm) — its Esc must dismiss the dialog, not the overlay.
-  const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
+  // The inner dialogs (`ProjectDetail`'s delete/remove confirms, a remote card's
+  // cloud-delete) report their open state through these setters. The hub shell now
+  // owns Esc, so nothing local consumes the flags today; they are retained from the
+  // overlay era so a future hub-level Esc guard can stand down while a dialog shows.
+  const [, setDetailDialogOpen] = useState(false);
+  const [, setCloudDialogOpen] = useState(false);
 
   useEffect(() => {
     if (!hydrated) {
@@ -48,22 +57,9 @@ export default function ProjectsBrowser() {
     }
   }, [hydrated, hydrateLibrary]);
 
-  // Esc closes the browser — but only when no inner dialog is open, so the first
-  // Esc dismisses the Create dialog (Radix handles that) rather than the overlay.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !createOpen && !detailDialogOpen && !cloudDialogOpen) {
-        event.preventDefault();
-        closeProjectsBrowser();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [createOpen, detailDialogOpen, cloudDialogOpen, closeProjectsBrowser]);
-
   const visibleProjects = filterProjects(sortProjects(projects), filter);
-  const selectedProject = browserProjectId
-    ? projects.find((project) => project.id === browserProjectId) ?? null
+  const selectedProject = hubProjectId
+    ? projects.find((project) => project.id === hubProjectId) ?? null
     : null;
 
   const trimmedCreateName = createName.trim();
@@ -78,7 +74,7 @@ export default function ProjectsBrowser() {
       return;
     }
     void createProject(trimmedCreateName).then((project) => {
-      selectBrowserProject(project.id);
+      selectHubProject(project.id);
     });
     setCreateOpen(false);
   };
@@ -86,16 +82,8 @@ export default function ProjectsBrowser() {
   const hasNothing = projects.length === 0 && remoteProjects.length === 0;
 
   return (
-    <div
-      aria-label="Projects"
-      className="absolute inset-0 z-40 flex flex-col bg-app"
-      data-projects-browser="true"
-      id="projects-browser"
-      role="region"
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-center gap-3 border-b border-border bg-panel px-4 py-2.5">
-        <FolderKanban aria-hidden="true" className="h-4 w-4 shrink-0 text-secondary" />
-        <h2 className="text-[13px] font-semibold text-primary">Projects</h2>
         <span className="numeric text-[11px] text-muted" data-project-count>
           {projects.length === 1 ? '1 project' : projects.length.toString() + ' projects'}
         </span>
@@ -119,24 +107,17 @@ export default function ProjectsBrowser() {
             New project
           </button>
           <BrowserRefreshButton />
-          <button
-            aria-label="Close projects"
-            className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary"
-            data-project-close="true"
-            onClick={closeProjectsBrowser}
-            type="button"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
       {selectedProject ? (
-        <ProjectDetail
-          onBack={() => selectBrowserProject(null)}
-          onDialogOpenChange={setDetailDialogOpen}
-          project={selectedProject}
-        />
+        <Suspense fallback={<ProjectDetailSkeleton />}>
+          <ProjectDetailLazy
+            onBack={() => selectHubProject(null)}
+            onDialogOpenChange={setDetailDialogOpen}
+            project={selectedProject}
+          />
+        </Suspense>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           {hasNothing ? (
@@ -170,7 +151,7 @@ export default function ProjectsBrowser() {
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
-                    <ProjectCard key={project.id} onOpen={selectBrowserProject} project={project} />
+                    <ProjectCard key={project.id} onOpen={selectHubProject} project={project} />
                   ))}
                 </div>
               ) : projects.length > 0 ? (
@@ -261,6 +242,25 @@ export default function ProjectsBrowser() {
           <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => setCreateOpen(false)} />
         </form>
       </Dialog>
+    </div>
+  );
+}
+
+/** Lightweight fallback while the lazy detail chunk loads on card-open. */
+function ProjectDetailSkeleton() {
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail-skeleton="true">
+      <div className="h-7 w-40 animate-pulse rounded bg-panel-raised" />
+      <div className="mt-3 h-5 w-32 animate-pulse rounded bg-panel-raised" />
+      <div className="mt-4 h-[72px] w-full animate-pulse rounded bg-panel-raised" />
+      <div
+        className="mt-5 grid gap-3"
+        style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}
+      >
+        {[0, 1, 2].map((index) => (
+          <div className="aspect-[4/3] animate-pulse rounded bg-panel-raised" key={index} />
+        ))}
+      </div>
     </div>
   );
 }

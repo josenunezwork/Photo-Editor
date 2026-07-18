@@ -14,6 +14,10 @@ import type {
   RecentAsset,
 } from '@/lib/library/types';
 
+import { openProjectHub } from '@/lib/projectHub';
+import { createBlankDocument } from '@/model/Document';
+
+import { useEditorStore } from './editorStore';
 import {
   getProjectSyncBackend,
   registerProjectSyncBackend,
@@ -48,6 +52,8 @@ function resetStore(): void {
     hydrated: false,
     projects: [],
     recentAssets: {},
+    hubSection: 'projects',
+    hubProjectId: null,
     browserOpen: false,
     browserProjectId: null,
     remoteProjects: [],
@@ -61,6 +67,9 @@ describe('useLibraryStore', () => {
     deleteProjectDocumentSnapshot.mockClear();
     registerProjectSyncBackend(null);
     resetStore();
+    // The hub facade + shims touch the editor store; reset it to the boot state
+    // (no document ⇒ hub open) so each test starts from a known invariant.
+    useEditorStore.setState({ document: null, hubOpen: true });
   });
 
   it('hydrates projects and recent assets from IndexedDB', async () => {
@@ -318,22 +327,94 @@ describe('useLibraryStore', () => {
     expect((await loadProject('remote-1'))?.notes).toBe('restored');
   });
 
-  it('manages Projects-browser view state without persisting it', () => {
+  it('defaults the hub section to Projects', () => {
+    expect(useLibraryStore.getState().hubSection).toBe('projects');
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+  });
+
+  it('switches hub sections, mirroring the deprecated browserOpen flag', () => {
+    const store = useLibraryStore.getState();
+
+    store.setHubSection('start');
+    expect(useLibraryStore.getState().hubSection).toBe('start');
+    // browserOpen mirrors "Projects section active" for un-migrated consumers.
+    expect(useLibraryStore.getState().browserOpen).toBe(false);
+
+    store.setHubSection('projects');
+    expect(useLibraryStore.getState().hubSection).toBe('projects');
+    expect(useLibraryStore.getState().browserOpen).toBe(true);
+  });
+
+  it('selects a hub project, mirroring the deprecated browserProjectId', () => {
+    const store = useLibraryStore.getState();
+
+    store.selectHubProject('proj-9');
+    expect(useLibraryStore.getState().hubProjectId).toBe('proj-9');
+    expect(useLibraryStore.getState().browserProjectId).toBe('proj-9');
+
+    store.selectHubProject(null);
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect(useLibraryStore.getState().browserProjectId).toBeNull();
+  });
+
+  it('deprecated Projects-browser shims delegate to the hub state', () => {
     const store = useLibraryStore.getState();
     expect(store.browserOpen).toBe(false);
 
     store.openProjectsBrowser('proj-7');
+    expect(useLibraryStore.getState().hubSection).toBe('projects');
+    expect(useLibraryStore.getState().hubProjectId).toBe('proj-7');
     expect(useLibraryStore.getState().browserOpen).toBe(true);
     expect(useLibraryStore.getState().browserProjectId).toBe('proj-7');
+    // The facade also opens the hub on the editor store.
+    expect(useEditorStore.getState().hubOpen).toBe(true);
 
     store.selectBrowserProject(null);
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
     expect(useLibraryStore.getState().browserProjectId).toBeNull();
 
+    // No id resets the detail selection back to the grid.
     store.openProjectsBrowser();
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
     expect(useLibraryStore.getState().browserProjectId).toBeNull();
 
     store.closeProjectsBrowser();
     expect(useLibraryStore.getState().browserOpen).toBe(false);
+  });
+
+  it('setHubOpen(false) is a guarded no-op when no document exists', () => {
+    // Boot invariant: no document ⇒ hub open.
+    expect(useEditorStore.getState().document).toBeNull();
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    useEditorStore.getState().setHubOpen(false);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+
+    // With a live document, leaving the hub is allowed.
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Live'));
+    useEditorStore.getState().setHubOpen(false);
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+
+    useEditorStore.getState().setHubOpen(true);
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+  });
+
+  it('openProjectHub composes both stores', () => {
+    // Land a live document so the editor can leave the hub, then re-open via the facade.
+    useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Doc'));
+    useEditorStore.getState().setHubOpen(false);
+    expect(useEditorStore.getState().hubOpen).toBe(false);
+
+    openProjectHub({ section: 'recents', projectId: 'p-42' });
+
+    expect(useEditorStore.getState().hubOpen).toBe(true);
+    expect(useLibraryStore.getState().hubSection).toBe('recents');
+    expect(useLibraryStore.getState().hubProjectId).toBe('p-42');
+
+    // Omitted fields leave that slice untouched.
+    openProjectHub();
+    expect(useLibraryStore.getState().hubSection).toBe('recents');
+    expect(useLibraryStore.getState().hubProjectId).toBe('p-42');
   });
 
   it('sets remote projects and per-project sync busy labels', () => {

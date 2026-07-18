@@ -23,7 +23,7 @@ export const PROJECT_COLOR_HEX: Record<ProjectColorTag, string> = {
 
 interface ProjectCardProps {
   project: LibraryProject;
-  /** Selects this project's detail view (`selectBrowserProject`). */
+  /** Selects this project's detail view (`selectHubProject`). */
   onOpen: (id: string) => void;
 }
 

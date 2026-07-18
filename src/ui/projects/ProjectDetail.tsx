@@ -38,23 +38,23 @@ const NOTES_SAVE_DELAY_MS = 600;
 
 interface ProjectDetailProps {
   project: LibraryProject;
-  /** Returns to the browser grid (`selectBrowserProject(null)`). */
+  /** Returns to the projects grid (`selectHubProject(null)`). */
   onBack: () => void;
   /**
-   * Notifies the parent browser whether a confirm dialog owned by this view is
-   * open, so its Esc-to-close-overlay handler stands down while a dialog (which
-   * owns its own Esc) is showing.
+   * Notifies the parent section whether a confirm dialog owned by this view is
+   * open. Retained from the overlay era for API stability; the hub shell owns Esc
+   * now, so the flag is informational (each dialog owns its own Esc via Radix).
    */
   onDialogOpenChange: (open: boolean) => void;
 }
 
 /**
- * `ProjectDetail` — the interior of the IMP7 Projects browser shown when a
- * project is selected (`browserProjectId`). Free in both editions. It renders the
- * project header (inline title, color swatches, delete), an autosaved Notes
- * textarea, a Metadata row, an honest local Analytics strip, and the documents
- * grid with per-tile Open / Remove / Export. Rides the ProjectsBrowser lazy chunk
- * (no separate `lazy()` — it is imported directly by its already-lazy parent).
+ * `ProjectDetail` — the interior of the Projects hub section shown when a project
+ * is selected (`hubProjectId`). Free in both editions. It renders the project
+ * header (inline title, color swatches, delete), an autosaved Notes textarea, a
+ * Metadata row, an honest local Analytics strip, and the documents grid with
+ * per-tile Open / Remove / Export. Split behind its own `lazy()` boundary in
+ * {@link ProjectsSection} (it pulls in SyncControls + detailModel).
  *
  * All heavy state lives in {@link useLibraryStore}; snapshot capture and file
  * re-open reuse the pre-existing {@link CanvasActions} and library lib modules.
@@ -67,7 +67,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const addDocumentToProject = useLibraryStore((state) => state.addDocumentToProject);
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
-  const closeProjectsBrowser = useLibraryStore((state) => state.closeProjectsBrowser);
+  const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
@@ -277,7 +277,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       }
       await actions.openFileByMode(file, 'open');
       void touchProjectOpened(project.id, ref.id);
-      closeProjectsBrowser();
+      // Opening a document is an "enter the editor" path: leave the hub now that a
+      // live document exists (setHubOpen(false) is guarded on document !== null).
+      setHubOpen(false);
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not open the document.', 'error');
     } finally {
@@ -334,8 +336,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               event.preventDefault();
               event.currentTarget.blur();
             } else if (event.key === 'Escape') {
-              // Revert and swallow so the browser overlay's Esc handler does not
-              // also fire (which would close the whole browser).
+              // Revert and swallow so the hub's Esc handler does not also fire
+              // (which would drop back out of the detail view to the grid).
               event.stopPropagation();
               setTitleDraft(project.name);
               event.currentTarget.blur();

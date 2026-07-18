@@ -1,4 +1,4 @@
-import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderKanban, FolderOpen, Image as ImageIcon, Layers3, Maximize2, Sparkles, Type } from 'lucide-react';
+import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/documentPresets';
 import {
@@ -8,14 +8,6 @@ import {
   type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
 import type { ExperienceMode } from '@/lib/experienceMode';
-import {
-  formatRecentRelativeTime,
-  recentAssetHasHandle,
-  recentAssetThumbnail,
-} from '@/lib/library/recentAssetView';
-import type { RecentAsset } from '@/lib/library/types';
-import type { RecentFileEntry } from '@/lib/recent';
-import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '../canvas/CanvasActionsContext';
@@ -26,35 +18,18 @@ const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   handoff: Code2,
 };
 
-function recentKindLabel(kind: RecentFileEntry['kind']): string {
-  if (kind === 'project') {
-    return 'Project';
-  }
-
-  if (kind === 'export') {
-    return 'Export';
-  }
-
-  return 'Image';
-}
-
-export interface HomeDashboardProps {
+export interface StartSectionProps {
   experienceMode: ExperienceMode;
   newMeta: EmptyCanvasActionMeta;
   openMeta: EmptyCanvasActionMeta;
   pasteMeta: EmptyCanvasActionMeta;
   sampleMeta: EmptyCanvasActionMeta;
   sampleTourItems: EmptyCanvasSampleTourItem[];
-  recentPreview: RecentFileEntry[];
-  /** Library side-table (thumbnails + re-grantable handles), keyed by entry id. */
-  recentAssets: Record<string, RecentAsset>;
   showMoreStartOptions: boolean;
   quickCanvasRequest: NewDocumentRequest;
   onToggleMoreStartOptions: () => void;
   onOpenNewDocumentSetup: () => void;
   onOpenFilePicker: () => void;
-  /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
-  onOpenRecent: (entry: RecentFileEntry) => void;
   /** Import every supported image in a folder (multi-file picker fallback). */
   onImportFolder: () => void;
   onPasteImage: () => void;
@@ -64,53 +39,38 @@ export interface HomeDashboardProps {
 }
 
 /**
- * Home surface for the always-mounted `#canvas-workspace` section: renders whenever zero
- * documents are open (boot, or after closing the last tab). This is the `!document` branch of
- * CanvasView extracted verbatim — accessible names, ids, and layout are preserved exactly so the
- * Playwright canaries keep passing. New semantic hooks: `id="home-dashboard"` on the card and
- * `data-home-section` on the start/recent/import regions (no `data-testid`, per repo convention).
+ * Start pane of the Project Hub: the "how do I begin a document" surface ported
+ * from the old HomeDashboard — New/Open/Import tiles, the Pro Paste/Sample tiles,
+ * the Essentials quick row, the "More starting options" disclosure (sample tours
+ * + canvas presets), and the drop hint. Every accessible name is preserved
+ * verbatim (esp. `newMeta`/`openMeta`/`pasteMeta`/`sampleMeta` aria-labels,
+ * "Create a quick 1600 by 1000 pixel transparent canvas", "Open the layered
+ * sample document") so the Start-landing e2e contract survives. The old
+ * "Browse your projects" tile is intentionally dropped — the Projects hub section
+ * replaces it.
  */
-export function HomeDashboard({
+export function StartSection({
   experienceMode,
   newMeta,
   openMeta,
   pasteMeta,
   sampleMeta,
   sampleTourItems,
-  recentPreview,
-  recentAssets,
   showMoreStartOptions,
   quickCanvasRequest,
   onToggleMoreStartOptions,
   onOpenNewDocumentSetup,
   onOpenFilePicker,
-  onOpenRecent,
   onImportFolder,
   onPasteImage,
   onCreateSample,
   onCreateNewDocument,
   onOpenSampleTour,
-}: HomeDashboardProps) {
-  // Durable projects count for the "Projects" start tile. The library cache is hydrated once on
-  // mount by CanvasView (this surface's parent), so no local hydrate effect is needed here.
-  const projectCount = useLibraryStore((state) => state.projects.length);
-  const openProjectsBrowser = useLibraryStore((state) => state.openProjectsBrowser);
-
+}: StartSectionProps) {
   return (
-    <div className="relative z-20 flex h-full items-center justify-start p-4 sm:justify-center sm:p-8">
-      <div
-        className="max-h-full w-full max-w-[500px] animate-slide-up-fade overflow-y-auto rounded border border-border bg-panel/95 shadow-2xl shadow-black/35"
-        id="home-dashboard"
-        style={{ maxWidth: 'min(500px, calc(100vw - var(--toolbar-w) - 44px))' }}
-      >
-        <div className="flex items-center justify-between border-b border-border bg-panel-raised px-4 py-2.5">
-          <div>
-            <h1 className="text-[15px] font-semibold text-primary">Open an image to start</h1>
-            <p className="mt-1 text-[12px] text-muted">Create a blank document, open an image, or restore a layered .gimpshop / .ora / .psd document.</p>
-          </div>
-          <Maximize2 aria-hidden="true" className="h-4 w-4 text-muted" />
-        </div>
-        <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2" data-home-section="start">
+    <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="mx-auto w-full max-w-[720px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Tooltip content={newMeta.tooltip} side="top">
             <button
               aria-label={newMeta.ariaLabel}
@@ -147,18 +107,6 @@ export function HomeDashboard({
               <span className="mt-1 block text-[11px] text-muted">Open every image in a folder</span>
             </button>
           </Tooltip>
-          <Tooltip content="Browse every project and the files inside them" side="top">
-            <button
-              aria-label="Browse your projects"
-              className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
-              onClick={() => openProjectsBrowser()}
-              type="button"
-            >
-              <FolderKanban aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-              <span className="block text-[13px] font-medium text-primary">Projects</span>
-              <span className="numeric mt-1 block text-[11px] text-muted">{projectCount} saved {projectCount === 1 ? 'project' : 'projects'}</span>
-            </button>
-          </Tooltip>
           {experienceMode === 'pro' ? (
             <>
               <Tooltip content={pasteMeta.tooltip} side="top">
@@ -188,8 +136,9 @@ export function HomeDashboard({
             </>
           ) : null}
         </div>
+
         {experienceMode === 'essentials' ? (
-          <div className="grid grid-cols-1 gap-2 border-t border-border px-4 py-2.5 min-[420px]:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
             <button
               aria-label={pasteMeta.ariaLabel}
               className="focus-ring flex min-w-0 items-center gap-2 rounded border border-border bg-input px-2.5 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -222,7 +171,7 @@ export function HomeDashboard({
             </button>
           </div>
         ) : (
-          <div className="border-t border-border px-4 py-2.5">
+          <div className="mt-3">
             <button
               aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
               className="focus-ring flex w-full min-w-0 items-center justify-between gap-3 rounded border border-border bg-input px-3 py-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -237,11 +186,12 @@ export function HomeDashboard({
             </button>
           </div>
         )}
+
         {experienceMode === 'essentials' ? (
           <button
             aria-controls="empty-start-more-options"
             aria-expanded={showMoreStartOptions}
-            className="focus-ring flex w-full items-center justify-between border-t border-border px-4 py-2.5 text-left text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+            className="focus-ring mt-3 flex w-full items-center justify-between rounded border border-border bg-panel-raised px-4 py-2.5 text-left text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
             onClick={onToggleMoreStartOptions}
             type="button"
           >
@@ -250,10 +200,10 @@ export function HomeDashboard({
           </button>
         ) : null}
         <div
-          className={experienceMode === 'essentials' && !showMoreStartOptions ? 'hidden' : undefined}
+          className={experienceMode === 'essentials' && !showMoreStartOptions ? 'hidden' : 'mt-3'}
           id="empty-start-more-options"
         >
-          <div className="border-t border-border px-4 py-2.5">
+          <div className="rounded border border-border bg-panel-raised px-4 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Sample tour</div>
               <div className="text-[10px] text-muted">Opens editable</div>
@@ -290,7 +240,7 @@ export function HomeDashboard({
               ))}
             </div>
           </div>
-          <div className="border-t border-border px-4 py-2.5">
+          <div className="mt-3 rounded border border-border bg-panel-raised px-4 py-2.5">
             <div className="mb-2 flex items-center justify-between">
               <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Canvas presets</div>
               <div className="text-[10px] text-muted">Transparent, 72 DPI</div>
@@ -316,58 +266,8 @@ export function HomeDashboard({
             </div>
           </div>
         </div>
-        {recentPreview.length > 0 ? (
-          <div className="border-t border-border px-4 py-3" data-home-section="recent">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-medium uppercase tracking-normal text-muted">Recent activity</div>
-                <div className="mt-0.5 text-[11px] text-secondary">Reopen a recent file, or pick a new one.</div>
-              </div>
-              <button
-                className="focus-ring h-7 shrink-0 rounded border border-border bg-input px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                onClick={onOpenFilePicker}
-                type="button"
-              >
-                Pick file...
-              </button>
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3">
-              {recentPreview.map((entry) => {
-                const thumbnail = recentAssetThumbnail(recentAssets, entry);
-                const hasHandle = recentAssetHasHandle(recentAssets, entry);
 
-                return (
-                  <Tooltip content={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`} key={entry.id} side="top">
-                    <button
-                      aria-label={hasHandle ? `Reopen ${entry.name}` : `Pick ${entry.name} again`}
-                      className="group focus-ring overflow-hidden rounded border border-border bg-input text-left transition-colors duration-150 ease-pro hover:border-accent-muted hover:bg-hover"
-                      onClick={() => onOpenRecent(entry)}
-                      type="button"
-                    >
-                      <span className="block aspect-[4/3] w-full overflow-hidden border-b border-border bg-canvas">
-                        {thumbnail ? (
-                          <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnail} />
-                        ) : (
-                          <span className="grid h-full w-full place-items-center text-muted">
-                            <ImageIcon aria-hidden="true" className="h-6 w-6" />
-                          </span>
-                        )}
-                      </span>
-                      <span className="block px-2 py-1.5">
-                        <span className="block truncate text-[11px] font-medium text-primary">{entry.name}</span>
-                        <span className="mt-0.5 flex items-center justify-between gap-2 text-[9px] uppercase tracking-normal text-muted">
-                          <span>{recentKindLabel(entry.kind)}</span>
-                          <span className="numeric normal-case">{formatRecentRelativeTime(entry.timestamp)}</span>
-                        </span>
-                      </span>
-                    </button>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-        <div className="flex flex-col items-center gap-1.5 border-t border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary" data-home-section="import">
+        <div className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary">
           <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
           <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
             <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
