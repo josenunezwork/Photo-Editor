@@ -21,7 +21,12 @@ import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
 import { decodePngToPixels } from './syncArchive';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
-import { ingestFilesToProject, type IngestDeps, type IngestSource } from './bulkIngest';
+import {
+  ingestFilesToProject,
+  isIngestableFileName,
+  type IngestDeps,
+  type IngestSource,
+} from './bulkIngest';
 
 const openImageFileMock = vi.mocked(openImageFile);
 const parsePhotoshopBufferMock = vi.mocked(parsePhotoshopBuffer);
@@ -231,5 +236,28 @@ describe('sequencing and summary', () => {
     const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }], 'p1', deps);
 
     expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'storage budget' }] });
+  });
+});
+
+describe('isIngestableFileName', () => {
+  it('accepts every raster and project extension the classifier decodes', () => {
+    for (const name of [
+      'shot.png',
+      'shot.JPG',
+      'shot.jpeg',
+      'shot.webp',
+      'edit.psd',
+      'edit.PSB',
+      'work.gimpshop',
+      'paint.ora',
+    ]) {
+      expect(isIngestableFileName(name)).toBe(true);
+    }
+  });
+
+  it('rejects unsupported extensions', () => {
+    for (const name of ['notes.txt', 'clip.mp4', 'archive.zip', 'noext']) {
+      expect(isIngestableFileName(name)).toBe(false);
+    }
   });
 });

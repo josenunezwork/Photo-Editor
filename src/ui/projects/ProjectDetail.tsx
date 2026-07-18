@@ -1,17 +1,26 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, Copy, Download, ExternalLink, Eye, Flag, HardDrive, History, ImageIcon, ImagePlus, RotateCcw, Star, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Copy, Download, ExternalLink, Eye, FilePlus2, Flag, FolderPlus, HardDrive, History, ImageIcon, ImagePlus, Package, RotateCcw, Star, Trash2, Upload, X } from 'lucide-react';
 
-import { downloadBlob } from '@/lib/export/encode';
-import { ensureReadPermission } from '@/lib/fsAccess';
+import { downloadBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import {
+  ensureReadPermission,
+  listOpenableFilesInDirectory,
+  pickDirectory,
+  pickOpenFiles,
+  supportsDirectoryPicker,
+  supportsFileSystemAccess,
+  getHandleFromDataTransferItem,
+} from '@/lib/fsAccess';
+import type { IngestSource } from '@/lib/library/bulkIngest';
 import {
   projectExportTone,
   runProjectExport,
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
-import { projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentSnapshot, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import {
   editsSinceAdded,
   formatMegapixels,
@@ -146,6 +155,16 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
   // Whether the keyboard-first cull overlay is open. Ephemeral, reset on switch.
   const [cullOpen, setCullOpen] = useState(false);
+  // --- IMP9 bulk ingest (pillar 1) + portable export (pillar 5) ---
+  // Non-null while a drop/pick/folder ingest is in flight, driving the
+  // `data-ingest-progress` "Adding K of N…" line. `dragActive` shows the dashed
+  // drop affordance; `exportBusy` disables Export project… during a build.
+  const [ingestProgress, setIngestProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
+  // (no File System Access picker), routing plain File objects to the snapshot path.
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   // The version pending a Restore confirmation ({ref, version}), or null. Kept
   // outside the popover so the ConfirmDialog survives the popover's own close.
   const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
@@ -206,6 +225,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setRemoveRejectsOpen(false);
     setRestoreTarget(null);
     setCullOpen(false);
+    setDragActive(false);
+    setExportBusy(false);
+    setIngestProgress(null);
     return () => {
       flushNotes();
     };
@@ -474,12 +496,201 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     }
   };
 
+  // --- IMP9 pillar 1: CPU-only bulk ingest (no tabs, one aggregate toast) ---
+  // Every entry point (pick, folder, drop, hidden-input fallback) funnels here so
+  // the progress line + "Added N · Skipped M" toast are rendered in one place, and
+  // the heavy `bulkIngest` module stays behind a dynamic import (own lazy chunk).
+  const runIngest = useCallback(
+    async (sources: IngestSource[]) => {
+      if (sources.length === 0 || ingestProgress !== null) {
+        return;
+      }
+      setIngestProgress({ done: 0, total: sources.length });
+      try {
+        const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+        const summary = await ingestFilesToProject(
+          sources,
+          project.id,
+          { addDocumentToProject },
+          { onProgress: (done, total) => setIngestProgress({ done, total }) },
+        );
+        actions?.showToast(
+          `Added ${summary.added.toString()} · Skipped ${summary.skipped.length.toString()}`,
+          summary.added > 0 ? 'success' : 'info',
+        );
+      } catch (error) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+      } finally {
+        setIngestProgress(null);
+      }
+    },
+    [actions, addDocumentToProject, ingestProgress, project.id],
+  );
+
+  // "Add files…": the File System Access multi-file picker (capturing a handle per
+  // file so Chromium stores cheap handle refs) with the hidden <input multiple>
+  // fallback for Safari/Firefox (snapshot path).
+  const handleAddFiles = useCallback(async () => {
+    if (ingestProgress !== null) {
+      return;
+    }
+    if (supportsFileSystemAccess()) {
+      try {
+        const picked = await pickOpenFiles();
+        if (picked && picked.length > 0) {
+          await runIngest(picked.map((entry) => ({ file: entry.file, handle: entry.handle })));
+        }
+      } catch (error) {
+        actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
+      }
+      return;
+    }
+    fileInputRef.current?.click();
+  }, [actions, ingestProgress, runIngest]);
+
+  // "Add folder…": Chromium-only (the button is disabled with an honest tooltip
+  // elsewhere). Enumerates the picked directory with the ingest-name predicate,
+  // capped at depth 2 / 200 files, capturing each file's re-grantable handle.
+  const handleAddFolder = useCallback(async () => {
+    if (ingestProgress !== null || !supportsDirectoryPicker()) {
+      return;
+    }
+    try {
+      const directory = await pickDirectory();
+      if (!directory) {
+        return;
+      }
+      const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+      const entries = await listOpenableFilesInDirectory(directory, isIngestableFileName, {
+        maxDepth: 2,
+        maxFiles: 200,
+      });
+      if (entries.length === 0) {
+        actions?.showToast('No supported images found in that folder.', 'info');
+        return;
+      }
+      await runIngest(entries.map((entry) => ({ file: entry.file, handle: entry.handle })));
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not add the folder.', 'error');
+    }
+  }, [actions, ingestProgress, runIngest]);
+
+  // Whole-pane drop: resolve a re-grantable handle per item synchronously (the
+  // DataTransfer is neutered once the handler returns), then ingest handle sources
+  // on Chromium or plain-File snapshot sources on Safari/Firefox.
+  const handleIngestDrop = useCallback(
+    (event: React.DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setDragActive(false);
+      const files = Array.from(event.dataTransfer.files ?? []);
+      const handlePromises = Array.from(event.dataTransfer.items ?? [])
+        .filter((item) => item.kind === 'file')
+        .map((item) => getHandleFromDataTransferItem(item));
+      void resolveDropSources(files, handlePromises).then((sources) => runIngest(sources));
+    },
+    [runIngest],
+  );
+
+  // Hidden-input fallback change handler: no handles, so every file takes the
+  // durable snapshot path. Resets the input so re-picking the same file re-fires.
+  const handleFileInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = '';
+    if (files.length > 0) {
+      void runIngest(files.map((file) => ({ file })));
+    }
+  };
+
+  // --- IMP9 pillar 5: portable one-file .gimpshoproj export ---
+  // Dynamic-imports the codec, feeds it the snapshot loader + a handle resolver
+  // that returns null on denial (so the doc is excluded, not thrown), downloads
+  // the archive, and reports any placeholder documents skipped for living on
+  // another device.
+  const handleExportProject = useCallback(async () => {
+    if (exportBusy || project.documents.length === 0) {
+      return;
+    }
+    setExportBusy(true);
+    try {
+      const { buildProjectArchive } = await import('@/lib/project/projectArchive');
+      const bytes = await buildProjectArchive(project, {
+        loadSnapshot: (tileDocumentId) => loadProjectDocumentSnapshot(tileDocumentId),
+        resolveHandleFile: async (ref) => {
+          if (ref.source.kind !== 'handle') {
+            return null;
+          }
+          const granted = await ensureReadPermission(ref.source.handle);
+          return granted ? ref.source.handle.getFile() : null;
+        },
+      });
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'application/x-gimpshop-project' }),
+        `${sanitizeProjectFileName(project.name)}.gimpshoproj`,
+      );
+      const excludedCount = project.documents.filter((ref) => ref.source.kind === 'placeholder').length;
+      actions?.showToast(
+        excludedCount > 0
+          ? `Exported “${project.name}” · ${excludedCount.toString()} skipped (on another device)`
+          : `Exported “${project.name}”`,
+        'success',
+      );
+    } catch (error) {
+      actions?.showToast(error instanceof Error ? error.message : 'Export failed.', 'error');
+    } finally {
+      setExportBusy(false);
+    }
+  }, [actions, exportBusy, project]);
+
   const meter = storage ? storageMeterMeta(storage.usageBytes, storage.quotaBytes) : null;
   const notesLength = notesDraft.length;
   const filterActive = cullFilter !== 'all';
+  const canPickFolder = supportsDirectoryPicker();
+  const ingestBusy = ingestProgress !== null;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-project-detail={project.id}>
+    <div
+      className="relative min-h-0 flex-1 overflow-y-auto p-4"
+      data-project-detail={project.id}
+      data-project-ingest-drop="true"
+      onDragLeave={(event) => {
+        if (event.currentTarget === event.target) {
+          setDragActive(false);
+        }
+      }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!dragActive) {
+          setDragActive(true);
+        }
+      }}
+      onDrop={handleIngestDrop}
+    >
+      {/* Hidden multi-file input — Safari/Firefox fallback for "Add files…". */}
+      <input
+        accept=".png,.jpg,.jpeg,.webp,.psd,.psb,.ora,.gimpshop"
+        className="hidden"
+        multiple
+        onChange={handleFileInputChange}
+        ref={fileInputRef}
+        type="file"
+      />
+      {/* Whole-pane drop affordance — a non-interactive (pointer-events-none)
+          dashed accent overlay shown while dragging over the pane. It carries the
+          onPointerDown stopPropagation seal (a no-op while non-interactive, but it
+          keeps the #canvas-workspace overlay convention explicit). */}
+      {dragActive ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg border-2 border-dashed border-accent bg-accent/10"
+          data-project-ingest-affordance="true"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <span className="flex items-center gap-2 rounded bg-panel-raised px-3 py-1.5 text-[12px] font-medium text-primary shadow-lg">
+            <Upload aria-hidden="true" className="h-4 w-4 text-accent" />
+            Drop to add to {project.name}
+          </span>
+        </div>
+      ) : null}
       {/* Header: Back, inline title, color swatches, Delete */}
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -636,9 +847,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
       {/* Documents grid */}
-      <div className="mt-5 flex items-center justify-between gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-[12px] font-semibold text-primary">Documents</h3>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {project.documents.length > 0 ? (
             <Tooltip content="Cull this project keyboard-first" side="left">
               <button
@@ -653,6 +864,47 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
               </button>
             </Tooltip>
           ) : null}
+          {/* IMP9 pillar 1: bulk ingest without opening tabs. */}
+          <Tooltip content="Add image files to this project" side="left">
+            <button
+              aria-label="Add files"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-ingest-add-files="true"
+              disabled={ingestBusy}
+              onClick={() => void handleAddFiles()}
+              type="button"
+            >
+              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+              Add files…
+            </button>
+          </Tooltip>
+          <Tooltip content={canPickFolder ? 'Add every image in a folder' : 'Folder import needs a Chromium browser'} side="left">
+            <button
+              aria-label="Add folder"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-ingest-add-folder="true"
+              disabled={ingestBusy || !canPickFolder}
+              onClick={() => void handleAddFolder()}
+              type="button"
+            >
+              <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+              Add folder…
+            </button>
+          </Tooltip>
+          {/* IMP9 pillar 5: one-file portable project export. */}
+          <Tooltip content="Export this project as a portable .gimpshoproj file" side="left">
+            <button
+              aria-label="Export project"
+              className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+              data-project-export-archive="true"
+              disabled={exportBusy || project.documents.length === 0}
+              onClick={() => void handleExportProject()}
+              type="button"
+            >
+              <Package aria-hidden="true" className="h-3.5 w-3.5" />
+              {exportBusy ? 'Exporting…' : 'Export project…'}
+            </button>
+          </Tooltip>
           <Tooltip content={canAddCurrent ? 'Add the current document' : 'Open a document to add it'} side="left">
             <button
               aria-label="Add current document"
@@ -668,6 +920,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
           </Tooltip>
         </div>
       </div>
+
+      {/* Ingest progress — one line while a drop/pick/folder batch is in flight. */}
+      {ingestProgress ? (
+        <p
+          className="mt-2 flex items-center gap-1.5 text-[11px] text-secondary"
+          data-ingest-progress="true"
+          role="status"
+        >
+          <Upload aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
+          Adding {ingestProgress.done.toString()} of {ingestProgress.total.toString()}…
+        </p>
+      ) : null}
 
       {/* Cull filter row + sort — visible whenever the project has documents. */}
       {project.documents.length > 0 ? (
@@ -1190,6 +1454,62 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       ) : null}
     </div>
   );
+}
+
+/**
+ * Turns dropped files + their (async) handle promises into ingest sources. On
+ * Chromium at least one `getAsFileSystemHandle()` resolves: build handle sources
+ * from files and enumerate any dropped directories (depth 2 / 200 files cap). On
+ * Safari/Firefox every handle is null, so fall back to plain-File snapshot
+ * sources. Stale file handles are skipped rather than aborting the batch.
+ */
+async function resolveDropSources(
+  files: File[],
+  handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+): Promise<IngestSource[]> {
+  const handles = await Promise.all(handlePromises);
+  const fileHandles = handles.filter(
+    (handle): handle is FileSystemFileHandle => handle?.kind === 'file',
+  );
+  const dirHandles = handles.filter(
+    (handle): handle is FileSystemDirectoryHandle => handle?.kind === 'directory',
+  );
+
+  if (fileHandles.length === 0 && dirHandles.length === 0) {
+    // No File System Access handles (Safari/Firefox) → snapshot path per file.
+    return files.map((file) => ({ file }));
+  }
+
+  const sources: IngestSource[] = [];
+
+  for (const handle of fileHandles) {
+    try {
+      sources.push({ file: await handle.getFile(), handle });
+    } catch {
+      // Handle went stale (moved/denied) — skip it, keep the rest of the batch.
+    }
+  }
+
+  if (dirHandles.length > 0) {
+    const { isIngestableFileName } = await import('@/lib/library/bulkIngest');
+    for (const dir of dirHandles) {
+      const entries = await listOpenableFilesInDirectory(dir, isIngestableFileName, {
+        maxDepth: 2,
+        maxFiles: 200,
+      });
+      for (const entry of entries) {
+        sources.push({ file: entry.file, handle: entry.handle });
+      }
+    }
+  }
+
+  return sources;
+}
+
+/** Local mirror of gimpshop's `sanitizeFileName` — avoids pulling the heavy parser into this chunk. */
+function sanitizeProjectFileName(name: string): string {
+  const cleaned = name.trim().replace(/[^a-z0-9._ -]/gi, '_').replace(/\s+/g, ' ');
+  return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
 function AnalyticsTile({ label, value }: { label: string; value: string }) {
