@@ -83,6 +83,27 @@ export function syncBadgeLabel(
 }
 
 /**
+ * The badge's `title`/tooltip text. Keeps the terse visible LABEL ('Backup error')
+ * but, in the `error` state, surfaces the transport's persisted `lastError`
+ * VERBATIM on hover when one is recorded — so the honest failure detail is one
+ * mouseover away without lengthening the badge. Any other state falls back to the
+ * label itself. Pure.
+ */
+export function syncBadgeTitle(
+  state: SyncState,
+  project: Pick<LibraryProject, 'sync'>,
+  label: string,
+): string {
+  if (state === 'error') {
+    const lastError = project.sync?.lastError;
+    if (lastError && lastError.length > 0) {
+      return lastError;
+    }
+  }
+  return label;
+}
+
+/**
  * Count of a project's documents whose bytes are the user's own on-disk file
  * (`handle` source). These are never uploaded, so the detail view warns the user
  * that they must be snapshotted to be included in the backup.

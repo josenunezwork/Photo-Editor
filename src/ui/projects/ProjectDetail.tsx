@@ -294,7 +294,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       setTitleDraft(project.name);
       return;
     }
-    void renameProject(project.id, next);
+    void renameProject(project.id, next).catch((error) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not rename the project.', 'error');
+    });
   };
 
   // The delete dialog offers the cloud checkbox only for a backed-up project on a
@@ -339,7 +341,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     if (!removeTarget) {
       return;
     }
-    void removeDocumentFromProject(project.id, removeTarget.id);
+    void removeDocumentFromProject(project.id, removeTarget.id).catch((error) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not remove the document.', 'error');
+    });
     setRemoveTarget(null);
   };
 
@@ -440,7 +444,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     if (!restoreTarget) {
       return;
     }
-    void restoreDocumentVersion(project.id, restoreTarget.ref.id, restoreTarget.version.id);
+    void restoreDocumentVersion(project.id, restoreTarget.ref.id, restoreTarget.version.id).catch((error) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not restore the version.', 'error');
+    });
     setRestoreTarget(null);
   };
 
@@ -471,14 +477,18 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     if (working) {
       return;
     }
-    void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star));
+    void setDocumentRating(project.id, ref.id, nextRatingForStarClick(documentRating(ref), star)).catch((error) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not update the rating.', 'error');
+    });
   };
 
   const handleCycleFlag = (ref: LibraryDocumentRef) => {
     if (working) {
       return;
     }
-    void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref)));
+    void setDocumentFlag(project.id, ref.id, cycleDocumentFlag(documentFlag(ref))).catch((error) => {
+      actions?.showToast(error instanceof Error ? error.message : 'Could not update the flag.', 'error');
+    });
   };
 
   // Batch export of the currently-filtered set — `runProjectExport` verbatim with
@@ -521,17 +531,14 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
       }
       setIngestProgress({ done: 0, total: sources.length });
       try {
-        const { ingestFilesToProject } = await import('@/lib/library/bulkIngest');
+        const { ingestFilesToProject, ingestSummaryToast } = await import('@/lib/library/bulkIngest');
         const summary = await ingestFilesToProject(
           sources,
           project.id,
           { addDocumentToProject },
           { onProgress: (done, total) => setIngestProgress({ done, total }) },
         );
-        actions?.showToast(
-          `Added ${summary.added.toString()} · Skipped ${summary.skipped.length.toString()}`,
-          summary.added > 0 ? 'success' : 'info',
-        );
+        actions?.showToast(ingestSummaryToast(summary), summary.added > 0 ? 'success' : 'info');
       } catch (error) {
         actions?.showToast(error instanceof Error ? error.message : 'Could not add the files.', 'error');
       } finally {
