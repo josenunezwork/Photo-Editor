@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
-import { libraryApi } from './helpers';
+import { expectProjectHub, libraryApi } from './helpers';
 
 // IMP7-15 — the hosted Cloud-backup e2e coverage.
 //
@@ -25,7 +25,11 @@ const SUPABASE_ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
 const AUTH_STORAGE_KEY = 'sb-abcdefghijklmnopqrst-auth-token';
 const USER_ID = '3a36bfb8-3d92-46ad-a88e-1e48fbf052ca';
 
-const PROJECTS_BROWSER_COMMAND = 'editor.window.projects-browser';
+// IMP8 PM-first shell: the retired `#projects-browser` overlay is replaced by the
+// Projects section of the Project Hub. `editor.window.project-hub` maps to
+// `openProjectHub()` → `setHubOpen(true)` and is idempotent, so running it while
+// already on the hub keeps it open without disturbing the sticky section.
+const PROJECT_HUB_COMMAND = 'editor.window.project-hub';
 
 // --- Session seeding (verbatim from hosted-access.spec.ts) -------------------
 
@@ -223,18 +227,27 @@ async function bootHostedEditor(
   await expect
     .poll(() => page.evaluate(() => Boolean(window.gimpshopAutomation)))
     .toBe(true);
+  // Hosted boots land on the Project Hub like every other boot (`hubOpen` initial
+  // true); a fresh context has an empty library, so the adaptive landing is Start.
+  await expectProjectHub(page);
   return mocks;
 }
 
 async function openBrowserDetail(page: Page, projectId: string) {
+  // Post-boot we are already on the hub; enter its Projects section via the left
+  // nav rail (the retired #projects-browser overlay's replacement). Bridge-driven
+  // seeding happens after the adaptive landing was computed (empty → Start), so an
+  // explicit rail click is the deterministic path to the Projects grid.
   const api = libraryApi(page);
-  await api.runEditorCommand(PROJECTS_BROWSER_COMMAND);
-  const overlay = page.locator('#projects-browser');
-  await expect(overlay).toBeVisible();
-  await overlay.locator(`[data-project-card="${projectId}"]`).click();
-  const detail = overlay.locator(`[data-project-detail="${projectId}"]`);
+  await api.runEditorCommand(PROJECT_HUB_COMMAND);
+  await expectProjectHub(page);
+  await page.locator('[data-hub-nav="projects"]').click();
+  const projectsPane = page.locator('[data-hub-section="projects"]');
+  await expect(projectsPane).toBeVisible();
+  await projectsPane.locator(`[data-project-card="${projectId}"]`).click();
+  const detail = projectsPane.locator(`[data-project-detail="${projectId}"]`);
   await expect(detail).toBeVisible();
-  return { detail, overlay };
+  return { detail, projectsPane };
 }
 
 test('enabling Cloud backup pushes an upsert whose body carries no pixels, handles, or local analytics', async ({ page }) => {
@@ -339,12 +352,14 @@ test('a remote-only project renders a grayed "In cloud" card with Download and D
   });
 
   const api = libraryApi(page);
-  await api.runEditorCommand(PROJECTS_BROWSER_COMMAND);
-  const overlay = page.locator('#projects-browser');
-  await expect(overlay).toBeVisible();
+  await api.runEditorCommand(PROJECT_HUB_COMMAND);
+  await expectProjectHub(page);
+  await page.locator('[data-hub-nav="projects"]').click();
+  const projectsPane = page.locator('[data-hub-section="projects"]');
+  await expect(projectsPane).toBeVisible();
 
   // The refresh may still be in flight; poll the remote card into view.
-  const card = overlay.locator(`[data-remote-project-card="${remoteId}"]`);
+  const card = projectsPane.locator(`[data-remote-project-card="${remoteId}"]`);
   await expect(card).toBeVisible();
   await expect(card.locator('[data-remote-project-badge]')).toHaveText('In cloud');
 
