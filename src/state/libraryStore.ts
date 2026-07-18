@@ -21,6 +21,7 @@ import {
   deleteProject as deleteProjectRecord,
   loadProjects,
   loadRecentAssets,
+  MAX_DOCUMENT_VERSIONS,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   saveProject,
   saveRecentAsset,
@@ -28,6 +29,7 @@ import {
 import { deleteProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
   LibraryDocumentRef,
+  LibraryDocumentVersion,
   LibraryProject,
   LibraryProjectSyncMeta,
   ProjectColorTag,
@@ -127,12 +129,54 @@ interface LibraryState {
   createProject: (name: string) => Promise<LibraryProject>;
   /** Renames a project (bumps `updatedAt`) and persists it. No-op if missing. */
   renameProject: (id: string, name: string) => Promise<void>;
+  /**
+   * Duplicates a project: clones its name (+ " copy"), notes, color tag, and
+   * every document ref (fresh ref ids, but the SAME sources — snapshot refs
+   * share `tileDocumentId`, handle refs share the handle, so no pixels are
+   * copied). Sync meta is deliberately NOT cloned — duplicates are Local-only
+   * and must never double-consume the cloud project cap. Returns the new record,
+   * or `null` if the source project is missing.
+   */
+  duplicateProject: (projectId: string) => Promise<LibraryProject | null>;
   /** Deletes a project, cascading snapshot-backed document deletions. */
   deleteProject: (id: string) => Promise<void>;
   /** Appends a document ref to a project (bumps `updatedAt`) and persists it. */
   addDocumentToProject: (projectId: string, ref: LibraryDocumentRef) => Promise<void>;
   /** Removes a document ref, cascading its snapshot deletion when snapshot-backed. */
   removeDocumentFromProject: (projectId: string, documentId: string) => Promise<void>;
+  /**
+   * Sets (or, with `null`, clears) a document ref's Lightroom star rating (an
+   * integer 1–5), bumps `updatedAt`, and persists. No-op if the project or ref
+   * is missing.
+   */
+  setDocumentRating: (projectId: string, refId: string, rating: number | null) => Promise<void>;
+  /**
+   * Sets (or, with `null`, clears) a document ref's cull flag (`pick`/`reject`),
+   * bumps `updatedAt`, and persists. No-op if the project or ref is missing.
+   */
+  setDocumentFlag: (projectId: string, refId: string, flag: 'pick' | 'reject' | null) => Promise<void>;
+  /**
+   * Records a new saved version of a snapshot-backed document. The CALLER first
+   * persists the new head snapshot via `saveProjectDocumentSnapshotDetailed`
+   * (which surfaces `projectSnapshotBudgetError` on overflow — never swallow it)
+   * and passes the resulting `{ tileDocumentId, estimatedBytes }`. This mutator
+   * then archives the OUTGOING head into `versions[]`, repoints `source` to the
+   * new snapshot, bumps `updatedAt`, and prunes beyond `MAX_DOCUMENT_VERSIONS`
+   * (oldest `savedAt` first), cascading the evicted version tiles unless still
+   * shared by a duplicate. No-op unless the ref exists with a `snapshot` source.
+   */
+  pushDocumentVersion: (
+    projectId: string,
+    refId: string,
+    next: { tileDocumentId: string; estimatedBytes: number },
+  ) => Promise<void>;
+  /**
+   * Restores an archived version to head. Non-destructive: the outgoing head is
+   * archived into the slot the restored version vacated (a head↔version swap), so
+   * no tiles are deleted. Bumps `updatedAt`. No-op unless the ref exists with a
+   * `snapshot` source and `versionId` names one of its versions.
+   */
+  restoreDocumentVersion: (projectId: string, refId: string, versionId: string) => Promise<void>;
   /** Persists and caches a recent-asset side-table record under `id`. */
   putRecentAsset: (id: string, asset: RecentAsset) => Promise<void>;
   /** Synchronous cache read for a recent asset by id. */
@@ -194,11 +238,47 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
-/** Deletes every snapshot-backed document ref's durable tile snapshot. */
-async function cascadeSnapshotDeletions(documents: readonly LibraryDocumentRef[]): Promise<void> {
+/**
+ * Collects every durable tile id referenced by any of the given refs — both the
+ * live `snapshot` head AND each archived `versions[]` entry (version pixels live
+ * in the same durable tile database). Used to build the "must survive" set for
+ * the delete cascade so a duplicated project sharing a tile keeps its pixels.
+ */
+function collectSnapshotTileIds(documents: readonly LibraryDocumentRef[]): Set<string> {
+  const ids = new Set<string>();
   for (const document of documents) {
     if (document.source.kind === 'snapshot') {
+      ids.add(document.source.tileDocumentId);
+    }
+    for (const version of document.versions ?? []) {
+      ids.add(version.tileDocumentId);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Deletes each snapshot-backed document ref's durable tile snapshot — EXCEPT
+ * where its `tileDocumentId` is still referenced by a retained ref elsewhere.
+ * `duplicateProject` shares one tile across multiple refs (no pixel copy), so a
+ * blind delete would orphan the survivors' pixels; `retainedTileIds` is the set
+ * of tile ids that must survive, built by the caller from every project/ref that
+ * is NOT being deleted (an in-memory scan — cheap at library scale).
+ */
+async function cascadeSnapshotDeletions(
+  documents: readonly LibraryDocumentRef[],
+  retainedTileIds: ReadonlySet<string>,
+): Promise<void> {
+  for (const document of documents) {
+    if (document.source.kind === 'snapshot' && !retainedTileIds.has(document.source.tileDocumentId)) {
       await deleteProjectDocumentSnapshot(document.source.tileDocumentId);
+    }
+    // Version pixels are full tile copies in the same durable database; reclaim
+    // them too, or they orphan in `gimpshop-library-tiles` forever.
+    for (const version of document.versions ?? []) {
+      if (!retainedTileIds.has(version.tileDocumentId)) {
+        await deleteProjectDocumentSnapshot(version.tileDocumentId);
+      }
     }
   }
 }
@@ -245,10 +325,48 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set((state) => ({ projects: upsertProject(state.projects, next) }));
   },
 
+  duplicateProject: async (projectId) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return null;
+    }
+    const now = Date.now();
+    const duplicate: LibraryProject = {
+      id: createId('library-project'),
+      name: `${existing.name} copy`,
+      createdAt: now,
+      updatedAt: now,
+      // Fresh ref ids, SAME sources: snapshot refs share the immutable
+      // tileDocumentId and handle refs share the handle — no pixel copy.
+      documents: existing.documents.map((document) => ({
+        ...document,
+        id: createId('library-doc-ref'),
+      })),
+    };
+    if (existing.notes !== undefined) {
+      duplicate.notes = existing.notes;
+    }
+    if (existing.colorTag !== undefined) {
+      duplicate.colorTag = existing.colorTag;
+    }
+    // `sync` is deliberately NOT copied: the duplicate is Local-only so it never
+    // double-consumes the 100-project cloud cap.
+    await saveProject(duplicate);
+    set((state) => ({ projects: upsertProject(state.projects, duplicate) }));
+    return duplicate;
+  },
+
   deleteProject: async (id) => {
     const existing = get().projects.find((project) => project.id === id);
     if (existing) {
-      await cascadeSnapshotDeletions(existing.documents);
+      // Retained: every ref in every OTHER project — a duplicated project may
+      // share this one's tile ids, and those survivors must keep their pixels.
+      const retained = collectSnapshotTileIds(
+        get().projects
+          .filter((project) => project.id !== id)
+          .flatMap((project) => project.documents),
+      );
+      await cascadeSnapshotDeletions(existing.documents, retained);
     }
     await deleteProjectRecord(id);
     set((state) => ({ projects: state.projects.filter((project) => project.id !== id) }));
@@ -277,7 +395,16 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     if (!removed) {
       return;
     }
-    await cascadeSnapshotDeletions([removed]);
+    // Retained: every ref that survives this removal — sibling refs in this
+    // project plus all refs in every other project (duplicates may share tiles).
+    const retained = collectSnapshotTileIds(
+      get().projects.flatMap((project) =>
+        project.id === projectId
+          ? project.documents.filter((document) => document.id !== documentId)
+          : project.documents,
+      ),
+    );
+    await cascadeSnapshotDeletions([removed], retained);
     const next: LibraryProject = {
       ...existing,
       updatedAt: Date.now(),
@@ -285,6 +412,160 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     };
     await saveProject(next);
     set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  setDocumentRating: async (projectId, refId, rating) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    if (!existing.documents.some((document) => document.id === refId)) {
+      return;
+    }
+    const next: LibraryProject = {
+      ...existing,
+      updatedAt: Date.now(),
+      documents: existing.documents.map((document) => {
+        if (document.id !== refId) {
+          return document;
+        }
+        const updated: LibraryDocumentRef = { ...document };
+        if (rating === null) {
+          delete updated.rating;
+        } else {
+          updated.rating = rating;
+        }
+        return updated;
+      }),
+    };
+    await saveProject(next);
+    set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  setDocumentFlag: async (projectId, refId, flag) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    if (!existing.documents.some((document) => document.id === refId)) {
+      return;
+    }
+    const next: LibraryProject = {
+      ...existing,
+      updatedAt: Date.now(),
+      documents: existing.documents.map((document) => {
+        if (document.id !== refId) {
+          return document;
+        }
+        const updated: LibraryDocumentRef = { ...document };
+        if (flag === null) {
+          delete updated.flag;
+        } else {
+          updated.flag = flag;
+        }
+        return updated;
+      }),
+    };
+    await saveProject(next);
+    set((state) => ({ projects: upsertProject(state.projects, next) }));
+  },
+
+  pushDocumentVersion: async (projectId, refId, next) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    const ref = existing.documents.find((document) => document.id === refId);
+    // Only a snapshot-backed head can be archived — versions need a tile id.
+    if (!ref || ref.source.kind !== 'snapshot') {
+      return;
+    }
+
+    const now = Date.now();
+    const archivedHead: LibraryDocumentVersion = {
+      id: createId('library-doc-version'),
+      tileDocumentId: ref.source.tileDocumentId,
+      savedAt: now,
+      estimatedBytes: ref.storageBytes ?? 0,
+      revisionAtSave: ref.revisionAtAdd ?? 0,
+    };
+
+    // Keep only the newest MAX_DOCUMENT_VERSIONS by savedAt (oldest evicted
+    // first, ties broken on id for determinism — mirrors `saveRecentAsset`).
+    const combined = [...(ref.versions ?? []), archivedHead].sort(
+      (a, b) => (a.savedAt - b.savedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    const evicted = combined.slice(0, Math.max(0, combined.length - MAX_DOCUMENT_VERSIONS));
+    const retainedVersions = combined.slice(evicted.length);
+
+    const updatedRef: LibraryDocumentRef = {
+      ...ref,
+      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId },
+      storageBytes: next.estimatedBytes,
+      versions: retainedVersions,
+    };
+    const nextProject: LibraryProject = {
+      ...existing,
+      updatedAt: now,
+      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
+    };
+    await saveProject(nextProject);
+    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
+
+    // Reclaim the evicted version tiles — but never one still referenced by a
+    // surviving ref/version anywhere (a duplicated project may share it). The
+    // retained set is scanned AFTER the write, so it reflects the pruned state.
+    if (evicted.length > 0) {
+      const retained = collectSnapshotTileIds(get().projects.flatMap((project) => project.documents));
+      for (const version of evicted) {
+        if (!retained.has(version.tileDocumentId)) {
+          await deleteProjectDocumentSnapshot(version.tileDocumentId);
+        }
+      }
+    }
+  },
+
+  restoreDocumentVersion: async (projectId, refId, versionId) => {
+    const existing = get().projects.find((project) => project.id === projectId);
+    if (!existing) {
+      return;
+    }
+    const ref = existing.documents.find((document) => document.id === refId);
+    if (!ref || ref.source.kind !== 'snapshot') {
+      return;
+    }
+    const versions = ref.versions ?? [];
+    const target = versions.find((version) => version.id === versionId);
+    if (!target) {
+      return;
+    }
+
+    const now = Date.now();
+    // The outgoing head takes the restored version's slot, so the swap is
+    // reversible and no tiles are deleted (restore is non-destructive).
+    const archivedHead: LibraryDocumentVersion = {
+      id: createId('library-doc-version'),
+      tileDocumentId: ref.source.tileDocumentId,
+      savedAt: now,
+      estimatedBytes: ref.storageBytes ?? 0,
+      revisionAtSave: ref.revisionAtAdd ?? 0,
+    };
+    const nextVersions = versions.map((version) => (version.id === versionId ? archivedHead : version));
+
+    const updatedRef: LibraryDocumentRef = {
+      ...ref,
+      source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId },
+      storageBytes: target.estimatedBytes,
+      revisionAtAdd: target.revisionAtSave,
+      versions: nextVersions,
+    };
+    const nextProject: LibraryProject = {
+      ...existing,
+      updatedAt: now,
+      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
+    };
+    await saveProject(nextProject);
+    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
   },
 
   putRecentAsset: async (id, asset) => {

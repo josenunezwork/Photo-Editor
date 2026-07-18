@@ -51,6 +51,47 @@ export interface LibraryDocumentRef {
    * device" analytics figure. Undefined for handle/placeholder sources.
    */
   storageBytes?: number;
+  /**
+   * Lightroom-style star rating, an integer 1–5. Undefined means unrated. This
+   * is editorial metadata (like `notes`/`colorTag`) and DOES sync to the cloud.
+   * Invalid values (non-integer, out of range) drop the record on load.
+   */
+  rating?: number;
+  /**
+   * Lightroom-style cull flag. Named `flag` (not `picked`) because the
+   * AutomationPanel already owns the `picked` vocabulary. Undefined means
+   * unflagged. Editorial metadata that DOES sync to the cloud.
+   */
+  flag?: 'pick' | 'reject';
+  /**
+   * Per-document version history, oldest-first. Each entry points at a full tile
+   * copy in the durable `gimpshop-library-tiles` database; there is deliberately
+   * NO per-version thumbnail (a 48 KB preview × 5 versions × 10 docs would blow
+   * the 4 MiB `projectMetadataBytes` cap). Capped at `MAX_DOCUMENT_VERSIONS`,
+   * oldest-`savedAt` evicted first. LOCAL-ONLY: history-class data never leaves
+   * the device, so — unlike `rating`/`flag` — this is never uploaded to the cloud.
+   */
+  versions?: readonly LibraryDocumentVersion[];
+}
+
+/**
+ * A single archived head of a {@link LibraryDocumentRef}. Numbers and ids ONLY —
+ * the pixels live as a full tile copy in the durable `gimpshop-library-tiles`
+ * database keyed by {@link tileDocumentId}; this record just remembers where and
+ * how big. `revisionAtSave` is the owning `Document.revision` captured when this
+ * head was current (mirrors {@link LibraryDocumentRef.revisionAtAdd}).
+ */
+export interface LibraryDocumentVersion {
+  /** Stable id for this version entry within its ref. */
+  id: string;
+  /** Tile-store document id holding this version's full pixel copy. */
+  tileDocumentId: string;
+  /** Epoch ms this head was archived as a version (LRU eviction key). */
+  savedAt: number;
+  /** Tile store's `estimatedBytes` for this version's snapshot. */
+  estimatedBytes: number;
+  /** The `Document.revision` this version captured. */
+  revisionAtSave: number;
 }
 
 export type LibraryDocumentSource =

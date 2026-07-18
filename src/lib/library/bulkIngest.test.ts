@@ -1,0 +1,235 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PixelBuffer } from '@/lib/export/encode';
+
+import type { LibraryDocumentRef } from './types';
+
+// The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
+// handle-vs-snapshot strategy, sequencing, and summary counts — is exercised in a
+// DOM-less node env with no real canvas or IndexedDB.
+vi.mock('@/lib/image/open', () => ({ openImageFile: vi.fn() }));
+vi.mock('@/lib/project/photoshop', () => ({ parsePhotoshopBuffer: vi.fn() }));
+vi.mock('@/lib/project/gimpshop', () => ({ parseGimpshopProject: vi.fn() }));
+vi.mock('@/lib/project/openRaster', () => ({ parseOpenRasterArchive: vi.fn() }));
+vi.mock('./syncArchive', () => ({ decodePngToPixels: vi.fn() }));
+vi.mock('./projectDocuments', () => ({ saveProjectDocumentSnapshotDetailed: vi.fn() }));
+
+import { openImageFile } from '@/lib/image/open';
+import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
+import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { parseOpenRasterArchive } from '@/lib/project/openRaster';
+
+import { decodePngToPixels } from './syncArchive';
+import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
+import { ingestFilesToProject, type IngestDeps, type IngestSource } from './bulkIngest';
+
+const openImageFileMock = vi.mocked(openImageFile);
+const parsePhotoshopBufferMock = vi.mocked(parsePhotoshopBuffer);
+const parseGimpshopProjectMock = vi.mocked(parseGimpshopProject);
+const parseOpenRasterArchiveMock = vi.mocked(parseOpenRasterArchive);
+const decodePngToPixelsMock = vi.mocked(decodePngToPixels);
+const saveSnapshotMock = vi.mocked(saveProjectDocumentSnapshotDetailed);
+
+function makeFile(name: string): File {
+  return new File([new Uint8Array([1, 2, 3, 4])], name, { type: 'application/octet-stream' });
+}
+
+function pixels(width: number, height: number, seed = 0): PixelBuffer {
+  return { width, height, data: new Uint8Array(width * height * 4).fill(seed) };
+}
+
+function captureRefs(): { deps: IngestDeps; refs: LibraryDocumentRef[] } {
+  const refs: LibraryDocumentRef[] = [];
+  return {
+    refs,
+    deps: {
+      addDocumentToProject: vi.fn(async (_projectId: string, ref: LibraryDocumentRef) => {
+        refs.push(ref);
+      }),
+    },
+  };
+}
+
+const fakeHandle = {} as FileSystemFileHandle;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('ingestFilesToProject dispatch', () => {
+  it('skips an unsupported file type without decoding it', async () => {
+    const { deps } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('notes.txt') }], 'p1', deps);
+
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'notes.txt', reason: 'unsupported file type' }] });
+    expect(openImageFileMock).not.toHaveBeenCalled();
+    expect(deps.addDocumentToProject).not.toHaveBeenCalled();
+  });
+
+  it('routes each extension to its matching parser', async () => {
+    openImageFileMock.mockResolvedValue({ width: 100, height: 80, originalWidth: 100, originalHeight: 80 } as never);
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 10, height: 10 },
+      document: { layers: [] },
+      compositeAsset: null,
+    } as never);
+    parseGimpshopProjectMock.mockResolvedValue({ document: { width: 10, height: 10, layers: [] }, files: {}, compositeAsset: null } as never);
+    parseOpenRasterArchiveMock.mockReturnValue({ document: { width: 10, height: 10, layers: [] }, files: {} } as never);
+
+    const { deps } = captureRefs();
+    const sources: IngestSource[] = [
+      { file: makeFile('a.png'), handle: fakeHandle },
+      { file: makeFile('b.psd'), handle: fakeHandle },
+      { file: makeFile('c.gimpshop'), handle: fakeHandle },
+      { file: makeFile('d.ora'), handle: fakeHandle },
+    ];
+
+    const summary = await ingestFilesToProject(sources, 'p1', deps);
+
+    expect(summary.added).toBe(4);
+    expect(openImageFileMock).toHaveBeenCalledTimes(1);
+    expect(parsePhotoshopBufferMock).toHaveBeenCalledTimes(1);
+    expect(parseGimpshopProjectMock).toHaveBeenCalledTimes(1);
+    expect(parseOpenRasterArchiveMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('handle vs snapshot strategy', () => {
+  it('builds a handle ref with no tile-store write when a handle is present', async () => {
+    openImageFileMock.mockResolvedValue({ width: 192, height: 128, originalWidth: 1920, originalHeight: 1280 } as never);
+
+    const { deps, refs } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('shoot.jpg'), handle: fakeHandle }], 'p1', deps);
+
+    expect(summary.added).toBe(1);
+    expect(saveSnapshotMock).not.toHaveBeenCalled();
+    const ref = refs[0];
+    expect(ref.source).toEqual({ kind: 'handle', handle: fakeHandle });
+    expect(ref.title).toBe('shoot');
+    expect(ref.width).toBe(1920);
+    expect(ref.height).toBe(1280);
+    expect(ref.layerCount).toBe(1);
+    expect(ref.thumbnail).toBeNull();
+    expect(ref.storageBytes).toBeUndefined();
+    expect(ref.revisionAtAdd).toBeUndefined();
+    // Decoded at the thumbnail edge, not full-res.
+    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 192 });
+  });
+
+  it('persists a snapshot with real per-layer pixels when no handle exists', async () => {
+    const composite = pixels(8, 6, 9);
+    const layerAsset = { width: 8, height: 6, data: new Uint8Array(8 * 6 * 4).fill(3) };
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 8, height: 6 },
+      document: { width: 8, height: 6, name: 'shot', revision: 7, layers: [{ id: 'layer-1' }] },
+      compositeAsset: composite,
+      layerAssets: { 'layer-1': layerAsset },
+      maskAssets: {},
+    } as never);
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-42', estimatedBytes: 4096 });
+
+    const { deps, refs } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('shot.psd') }], 'p1', deps);
+
+    expect(summary.added).toBe(1);
+    expect(saveSnapshotMock).toHaveBeenCalledOnce();
+    const input = saveSnapshotMock.mock.calls[0][0];
+    expect(input.composite).toEqual({ width: 8, height: 6, data: composite.data });
+    // The reader is wired to the parsed per-layer assets (fidelity above composite-only).
+    expect(input.readLayerPixels({ id: 'layer-1' } as never)).toEqual({ width: 8, height: 6, data: layerAsset.data });
+    expect(input.readLayerPixels({ id: 'missing' } as never)).toBeNull();
+
+    const ref = refs[0];
+    expect(ref.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-42' });
+    expect(ref.storageBytes).toBe(4096);
+    expect(ref.revisionAtAdd).toBe(7);
+    expect(ref.width).toBe(8);
+    expect(ref.height).toBe(6);
+    expect(ref.layerCount).toBe(1);
+  });
+
+  it('decodes .gimpshop layer and composite PNGs for the snapshot fallback', async () => {
+    parseGimpshopProjectMock.mockResolvedValue({
+      document: { width: 4, height: 4, name: 'proj', revision: 2, layers: [{ id: 'l1' }] },
+      manifest: { layers: [{ id: 'l1', rasterAsset: 'layers/l1.png', maskAsset: 'masks/l1.png' }] },
+      files: { 'layers/l1.png': new Uint8Array([1]), 'masks/l1.png': new Uint8Array([2]), 'composite.png': new Uint8Array([3]) },
+      compositeAsset: 'composite.png',
+    } as never);
+    decodePngToPixelsMock.mockImplementation((bytes) => Promise.resolve(pixels(4, 4, bytes[0] ?? 0)));
+    saveSnapshotMock.mockResolvedValue({ tileDocumentId: 'tile-g', estimatedBytes: 256 });
+
+    const { deps, refs } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('proj.gimpshop') }], 'p1', deps);
+
+    expect(summary.added).toBe(1);
+    // One decode per layer raster, mask, and the composite.
+    expect(decodePngToPixelsMock).toHaveBeenCalledTimes(3);
+    const input = saveSnapshotMock.mock.calls[0][0];
+    expect(input.readLayerPixels({ id: 'l1' } as never)).toEqual(pixels(4, 4, 1));
+    expect(input.readMaskPixels?.({ id: 'l1' } as never)).toEqual(pixels(4, 4, 2));
+    expect(refs[0].source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-g' });
+  });
+
+  it('skips a snapshot-mode file that yields no composite preview', async () => {
+    parseGimpshopProjectMock.mockResolvedValue({
+      document: { width: 4, height: 4, name: 'proj', revision: 1, layers: [] },
+      manifest: { layers: [] },
+      files: {},
+      compositeAsset: null,
+    } as never);
+
+    const { deps } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('flat.gimpshop') }], 'p1', deps);
+
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'flat.gimpshop', reason: 'no composite preview' }] });
+    expect(saveSnapshotMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('sequencing and summary', () => {
+  it('isolates a per-file failure and continues the batch', async () => {
+    openImageFileMock.mockImplementation((file) => {
+      if ((file as File).name === 'bad.png') {
+        return Promise.reject(new Error('boom'));
+      }
+      return Promise.resolve({ width: 10, height: 10, originalWidth: 10, originalHeight: 10 } as never);
+    });
+
+    const { deps } = captureRefs();
+    const progress = vi.fn();
+    const sources: IngestSource[] = [
+      { file: makeFile('one.png'), handle: fakeHandle },
+      { file: makeFile('bad.png'), handle: fakeHandle },
+      { file: makeFile('three.png'), handle: fakeHandle },
+    ];
+
+    const summary = await ingestFilesToProject(sources, 'p1', deps, { onProgress: progress });
+
+    expect(summary.added).toBe(2);
+    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: 'boom' }]);
+    expect(summary.added + summary.skipped.length).toBe(sources.length);
+    expect(progress.mock.calls).toEqual([[1, 3], [2, 3], [3, 3]]);
+  });
+
+  it('reports a storage-budget breach as a clean skip', async () => {
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 8, height: 6 },
+      document: { width: 8, height: 6, name: 'shot', revision: 1, layers: [] },
+      compositeAsset: pixels(8, 6),
+      layerAssets: {},
+      maskAssets: {},
+    } as never);
+    saveSnapshotMock.mockRejectedValue(new Error('Project document snapshots exceed the aggregate storage budget.'));
+
+    const { deps } = captureRefs();
+
+    const summary = await ingestFilesToProject([{ file: makeFile('huge.psd') }], 'p1', deps);
+
+    expect(summary).toEqual({ added: 0, skipped: [{ name: 'huge.psd', reason: 'storage budget' }] });
+  });
+});
