@@ -63,6 +63,7 @@ import {
   essentialPanelDockPanelLabel,
   isAutomationPanelVisibilityEventDetail,
   isEssentialPanelDockPanelId,
+  isNarrowPanelDockWorkspace,
   loadAutomationPanelCollapsed,
   visiblePanelDockPanelIds,
 } from '@/lib/panelDock';
@@ -74,6 +75,7 @@ import {
   experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/experienceMode';
+import { isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { recentFilesClearSummary } from '@/lib/recent';
@@ -175,7 +177,25 @@ const visibleDialogCommandTitles = new Set([
 ]);
 
 function menuCommandTitle(item: DropdownItem): string {
-  return item.label.replace(/^✓\s*/, '').replace(/\.{3}$/, '');
+  return stripMenuCommandTitle(item.label);
+}
+
+// Mirrors AppShell's panel-dock breakpoint watcher so the contextual action bar
+// can drop its phantom panel offset below 700px, where the dock is a sheet and
+// no longer reserves inline width.
+function useNarrowPanelDockWorkspace(): boolean {
+  const [narrow, setNarrow] = useState(() => (
+    typeof window !== 'undefined' && isNarrowPanelDockWorkspace(window.innerWidth)
+  ));
+
+  useEffect(() => {
+    const update = () => setNarrow(isNarrowPanelDockWorkspace(window.innerWidth));
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  return narrow;
 }
 
 function mapDropdownItems(
@@ -305,6 +325,7 @@ export function MenuBar() {
   const snapToGuides = useEditorStore((state) => state.snapToGuides);
   const showPixelGrid = useEditorStore((state) => state.showPixelGrid);
   const showPanels = useEditorStore((state) => state.showPanels);
+  const narrowWorkspace = useNarrowPanelDockWorkspace();
   const showPerfHud = useEditorStore((state) => state.showPerfHud);
   const foregroundColor = useEditorStore((state) => state.foregroundColor);
   const backgroundColor = useEditorStore((state) => state.backgroundColor);
@@ -1404,7 +1425,7 @@ export function MenuBar() {
     const currentDocument = state.document;
 
     if (!currentDocument) {
-      actions?.showToast('Open a document before copying Navigator view summary', 'error');
+      actions?.showToast('Open or create a document before copying Navigator view summary', 'error');
       return;
     }
 
@@ -2011,13 +2032,13 @@ export function MenuBar() {
     {
       label: 'File',
       items: [
-        { label: 'New...', shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
-        { label: 'Open...', shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
-        { label: 'Place as Layer...', disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
+        { label: 'New…', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
+        { label: 'Open…', opensDialog: true, shortcut: SHORTCUTS.open, onSelect: () => actions?.openFilePicker() },
+        { label: 'Place as Layer…', opensDialog: true, disabled: !hasDocument, onSelect: () => actions?.placeFilePicker() },
         { label: 'Try Sample', onSelect: () => actions?.createSample() },
         ...sampleTourItems.map((item) => ({ label: item.commandTitle, onSelect: () => openSampleTourCommand(item) })),
-        { label: 'Open Recent...', onSelect: () => setRecentDialogOpen(true) },
-        { label: 'Open Folder...', commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
+        { label: 'Open Recent…', opensDialog: true, onSelect: () => setRecentDialogOpen(true) },
+        { label: 'Open Folder…', opensDialog: true, commandId: 'editor.file.open-folder', onSelect: () => actions?.openFolderPicker() },
         {
           label: 'Close Document',
           commandId: 'editor.file.close-document',
@@ -2031,7 +2052,7 @@ export function MenuBar() {
         },
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
-        { label: 'Save Project As...', disabled: !hasDocument, onSelect: openSaveAsDialog },
+        { label: 'Save Project As…', opensDialog: true, disabled: !hasDocument, onSelect: openSaveAsDialog },
         {
           label: 'Layered Interchange',
           children: [
@@ -2044,7 +2065,8 @@ export function MenuBar() {
         {
           commandAliasTitle: 'Export As',
           commandId: 'editor.file.export-as',
-          label: 'Export for Web...',
+          label: 'Export for Web…',
+          opensDialog: true,
           shortcut: SHORTCUTS.export,
           disabled: !hasDocument,
           onSelect: openExportDialog,
@@ -2055,7 +2077,7 @@ export function MenuBar() {
     {
       label: 'Edit',
       items: [
-        { label: 'Command Palette...', shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
+        { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => setCommandPaletteOpen(true) },
         { label: '-' },
         { label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: history.undoStack.length === 0, onSelect: undo },
         { label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: history.redoStack.length === 0, onSelect: redo },
@@ -2133,7 +2155,7 @@ export function MenuBar() {
         { label: '-' },
         { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
         { label: '-' },
-        { label: 'Preferences...', onSelect: () => setPreferencesDialogOpen(true) },
+        { label: 'Preferences…', opensDialog: true, onSelect: () => setPreferencesDialogOpen(true) },
       ],
     },
     {
@@ -2167,9 +2189,9 @@ export function MenuBar() {
         { label: 'Pixel Art', disabled: !canCutPixels, onSelect: () => actions?.pixelArtImage() },
         { label: 'Equalize', disabled: !canCutPixels, onSelect: () => actions?.equalizeImage() },
         { label: '-' },
-        { label: 'Image Size...', disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
-        { label: 'Content-Aware Scale...', disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
-        { label: 'Canvas Size...', disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
+        { label: 'Image Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setScaleDialogOpen(true) },
+        { label: 'Content-Aware Scale…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCasDialogOpen(true) },
+        { label: 'Canvas Size…', opensDialog: true, disabled: !hasDocument, onSelect: () => setCanvasDialogOpen(true) },
         { label: 'Flip Horizontal', disabled: !hasDocument, onSelect: () => flipDocument('horizontal') },
         { label: 'Flip Vertical', disabled: !hasDocument, onSelect: () => flipDocument('vertical') },
         { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => rotateDocument(true) },
@@ -2183,9 +2205,9 @@ export function MenuBar() {
     {
       label: 'Layer',
       items: [
-        { label: 'New Layer...', shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
-        { label: 'New Group...', disabled: !hasDocument, onSelect: openNewGroupDialog },
-        { label: 'Add Text Layer...', disabled: !hasDocument, onSelect: openTextLayerDialog },
+        { label: 'New Layer…', opensDialog: true, shortcut: SHORTCUTS.newLayer, disabled: !hasDocument, onSelect: openNewLayerDialog },
+        { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
+        { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
         {
           label: 'New Adjustment Layer',
           children: [
@@ -2194,9 +2216,9 @@ export function MenuBar() {
           ],
         },
         { label: '-' },
-        { label: 'Duplicate Layer...', disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
+        { label: 'Duplicate Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerDialog },
         { label: 'Delete Layer', disabled: !hasActiveLayer, onSelect: openDeleteLayerDialog },
-        { label: 'Rename Layer...', disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
+        { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },
         {
           label: activeLayer?.visible === false ? 'Show Layer' : 'Hide Layer',
           disabled: !hasActiveLayer,
@@ -2517,10 +2539,10 @@ export function MenuBar() {
         { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
         { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !hasDocument, onSelect: invertSelection },
         { label: '-' },
-        { label: 'Feather...', disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
-        { label: 'Grow...', disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
-        { label: 'Shrink...', disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
-        { label: 'Border...', disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
+        { label: 'Feather…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('feather') },
+        { label: 'Grow…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('grow') },
+        { label: 'Shrink…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('shrink') },
+        { label: 'Border…', opensDialog: true, disabled: !hasSelection, onSelect: () => openSelectionAdjustDialog('border') },
       ],
     },
     {
@@ -2534,7 +2556,7 @@ export function MenuBar() {
         { label: 'Zoom Out', shortcut: SHORTCUTS.zoomOut, disabled: !hasDocument, onSelect: () => useEditorStore.getState().zoomTo(nextZoomPercent(viewport.zoom, 'out') / 100) },
         { label: 'Fit on Screen', shortcut: SHORTCUTS.fit, disabled: !hasDocument, onSelect: () => actions?.fitToWindow() },
         { label: 'Actual Size', shortcut: SHORTCUTS.actualSize, disabled: !hasDocument, onSelect: () => actions?.actualSize() },
-        { label: 'Copy Navigator View Summary', disabled: !hasDocument, disabledReason: 'Open a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
+        { label: 'Copy Navigator View Summary', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
         {
           label: 'Fit Selection',
           disabled: !canFitViewToSelection,
@@ -2551,7 +2573,7 @@ export function MenuBar() {
         { label: showRulers ? 'Hide Rulers' : 'Show Rulers', shortcut: SHORTCUTS.showRulers, onSelect: toggleRulers },
         { label: showGuides ? 'Hide Guides' : 'Show Guides', shortcut: SHORTCUTS.showGuides, disabled: !hasDocument, onSelect: toggleGuides },
         { label: snapToGuides ? 'Disable Snap to Guides' : 'Enable Snap to Guides', disabled: !hasDocument, onSelect: toggleGuideSnapping },
-        { label: 'New Guide...', disabled: !hasDocument, onSelect: openNewGuideDialog },
+        { label: 'New Guide…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGuideDialog },
         {
           label: 'Clear Guides',
           disabled: !document || document.guides.length === 0,
@@ -2666,11 +2688,20 @@ export function MenuBar() {
 
   // In hub mode only File and Help stay visible — the other menus are
   // document-scoped and would re-assert editor framing on the PM-first landing
-  // surface. Only the RENDERED triggers are filtered: paletteCommands below is
-  // built from the full array, so every command (palette, bridge, shortcuts)
-  // stays registered while the hub is open.
+  // surface. The File menu is further trimmed to its four library-relevant items
+  // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
+  // group, Quick Export, Export for Web, and Place as Layer all drop out.
+  // Only the RENDERED triggers are filtered: paletteCommands below is built from
+  // the full array, so every command (palette, bridge, shortcuts) stays
+  // registered while the hub is open.
   const visibleMenus = hubOpen
-    ? menusWithDisabledReasons.filter((menu) => menu.label === 'File' || menu.label === 'Help')
+    ? menusWithDisabledReasons
+        .filter((menu) => menu.label === 'File' || menu.label === 'Help')
+        .map((menu) => (
+          menu.label === 'File'
+            ? { ...menu, items: menu.items.filter((item) => isHubFileMenuCommandTitle(menuCommandTitle(item))) }
+            : menu
+        ))
     : menusWithDisabledReasons;
 
   const paletteCommands: PaletteCommand[] = [];
@@ -2687,7 +2718,7 @@ export function MenuBar() {
 
       const automation = editorCommandAutomationMeta(menu.label, title, {
         id: item.commandId,
-        requiresInput: item.label.trim().endsWith('...') || visibleDialogCommandTitles.has(title),
+        requiresInput: menuItemRequiresInput(item.opensDialog, title, visibleDialogCommandTitles),
       });
 
       paletteCommands.push({
@@ -2778,7 +2809,10 @@ export function MenuBar() {
     suggestionCount: contextualSuggestions.length,
     zenMode,
   }).visible;
-  const contextualActionBarPanelOffset = showPanels ? panelWidth + 16 : 12;
+  // Below the panel-dock breakpoint the dock is a slide-over sheet, so it no
+  // longer reserves inline width — reserving panelWidth here would push the
+  // suggestion strip off ~300px of phantom space at narrow widths.
+  const contextualActionBarPanelOffset = showPanels && !narrowWorkspace ? panelWidth + 16 : 12;
 
   const runContextualAction = (suggestion: (typeof contextualSuggestions)[number]) => {
     runContextualActionBarSuggestion(suggestion);
