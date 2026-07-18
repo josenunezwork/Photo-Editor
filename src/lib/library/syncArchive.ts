@@ -44,6 +44,14 @@ const DEFAULT_SYNC_VIEWPORT = { zoom: 1, panX: 0, panY: 0 } as const;
 export interface SnapshotToSyncArchiveOptions {
   /** Test/host seam; browser callers rely on the default PNG encoder. */
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
+  /**
+   * Per-object size ceiling. Defaults to {@link MAX_SYNC_OBJECT_BYTES}, the
+   * cloud Storage bucket's `file_size_limit`. The portable `.gimpshoproj` export
+   * (IMP9 pillar 5) is a purely local file with no cloud cap, so it passes
+   * `Number.POSITIVE_INFINITY` to disable the ceiling — the 50 MiB cap is
+   * cloud-only and must never gate a local export.
+   */
+  maxObjectBytes?: number;
 }
 
 /** Decode seam (defaults to {@link decodePngToPixels}). */
@@ -101,7 +109,9 @@ export async function snapshotToSyncArchive(
     ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
   });
 
-  if (archive.byteLength > MAX_SYNC_OBJECT_BYTES) {
+  const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;
+
+  if (archive.byteLength > maxObjectBytes) {
     throw new Error(
       `This document is too large to back up (${archive.byteLength.toString()} bytes; the cloud backup cap is ${MAX_SYNC_OBJECT_BYTES.toString()} bytes per document).`,
     );
