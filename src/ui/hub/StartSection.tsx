@@ -272,6 +272,9 @@ export function StartSection({
           data-hub-drop-hint="true"
         >
           <span>Drop an image, .gimpshop, .ora, or .psd document anywhere on the canvas</span>
+          <span className="text-[11px] text-muted">
+            Drop files or a folder onto a project to add them, or a .gimpshoproj archive to import a whole project
+          </span>
           <span className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-muted">
             <kbd className="numeric rounded border border-border bg-input px-1.5 py-0.5 text-[10px] leading-none text-secondary">⌘K</kbd>
             <span>command palette</span>
