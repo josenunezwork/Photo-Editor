@@ -109,7 +109,7 @@ export function NotificationCenter({ active, history, onClearHistory, onDismiss 
       ) : null}
 
       {history.length > 0 ? (
-        <div className="absolute bottom-3 right-3 z-30">
+        <div className="absolute bottom-14 right-3 z-30">
           {open ? (
             <div
               aria-label="Recent notifications"

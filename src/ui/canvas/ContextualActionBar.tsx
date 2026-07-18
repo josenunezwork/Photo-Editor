@@ -101,7 +101,10 @@ export function ContextualActionBar({
             <button
               aria-label={action.ariaLabel}
               className={clsx(
-                'focus-ring group min-w-0 rounded-md border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
+                // Truncation floor: min-w keeps a chip from collapsing below a legible
+                // width, so two suggestions degrade evenly (both truncate) instead of
+                // one shrinking mid-word.
+                'focus-ring group min-w-[96px] rounded-md border px-2.5 py-1.5 text-left transition-[background,border-color,transform] duration-150 ease-pro hover:-translate-y-0.5',
                 action.emphasis === 'primary'
                   ? 'flex flex-[1.35] border-accent-muted bg-accent-muted/25 text-primary hover:bg-accent-muted/40'
                   : 'hidden flex-1 border-border bg-input text-secondary hover:border-accent-muted hover:bg-hover hover:text-primary md:flex',
