@@ -5163,6 +5163,75 @@ Pro dock panel into the hub; unified Card component this round (cross-lane coupl
 status banner.
 
 ---
+## IMP9 — PM as the moat: ingest, culling, versions, search, portability (2026-07-18)  ✅
+
+Eighth fleet round, on the owner's direction that project management should be THE selling point over
+Photoshop (needs Bridge/Lightroom) and GIMP (has nothing). Six pillars, one workflow: drop a shoot on
+a project → cull it keyboard-first → edit the picks. 18 items / 11 lanes / 3 waves. The discovery pass
+**overturned IMP7's bulk-import rejection** with evidence: `openImageFile()` is pure decode and the
+PSD/.ora/.gimpshop parsers are GL-free, so ingest never needs a tab or the compositor.
+
+- **Foundations (wave 1):** `rating` (1–5) + `flag` ('pick'|'reject') + LOCAL-ONLY `versions[]` on
+  LibraryDocumentRef (all optional, drop-on-load guards, NO DB_VERSION bump per the v2 precedent;
+  `MAX_DOCUMENT_VERSIONS` 5 with oldest-savedAt LRU eviction); store mutators (setDocumentRating/Flag,
+  pushDocumentVersion archives the outgoing head + repoints, restoreDocumentVersion swaps
+  non-destructively, duplicateProject ref-shares sources with sync meta stripped); **shared-tile
+  refcount fix** — cascadeSnapshotDeletions now skips tiles a surviving ref (incl. versions and
+  duplicates) still references; `bulkIngest.ts` (CPU-only file→ref: handle refs get thumbnail-only
+  ingest that scales to hundreds of files, snapshot fallback carries REAL per-layer pixels for
+  PSD/.ora/.gimpshop, sequential with per-file try/catch); `hubSearch.ts` (fuzzy, ranked
+  name>title>notes with snippets); `projectArchive.ts` (.gimpshoproj zip: manifest + full-fidelity
+  .gimpshop archives + original bytes for handle docs; versions deliberately excluded); pure
+  sort/filter helpers.
+- **Surfaces (wave 2):** ProjectDetail documents grid gains star/flag badges + interactive controls,
+  cull filter row (All/Picks/Rejects/★1–5), Added/Rating/Title sort, batch bar (Export picks / Remove
+  rejects); **CullMode** overlay (own lazy chunk, keyboard-first: arrows/Space advance, 1–5 rate,
+  0 clear, P/X/U flags, Esc; sealed against canvas pointer capture); Versions popover per snapshot tile
+  (Open copy → new tab, Restore behind confirm, "stored on this device only"); Add files…/Add folder…
+  + whole-pane drop ingest; Export project…; hub header search (combobox, grouped results, <mark>
+  highlighting, Enter jumps + tile flash); Projects grid sort Select + color-tag filter chips +
+  Duplicate project (card kebab menu); drag-drop onto project cards (per-card affordance + progress);
+  .gimpshoproj routed through the editor open path into a Library import (never a tab, jumps hub to
+  the imported project); Pro ProjectPanel "Save version" for project-linked documents; rating/flag
+  ADDED to the cloud-backup allowlist (editorial metadata like notes — culling decisions survive
+  device moves; AGENTS.md amended in the same commit) while versions stay local-only.
+- **Verification + docs (wave 3):** `projects-culling.home-library.spec.ts` — 6 journeys (culling with
+  real clicks + reload persistence; cull overlay REAL-click close over a live document — the mandated
+  pointer-capture check; versions save/open-copy/restore; search with notes snippet; real-PNG drop
+  ingest asserting no tab opens; portable export→reimport with preserved rating). Docs: USER_GUIDE
+  Project Hub subsections (ingest, culling keyboard table, versions, search, portable archives),
+  ARCHITECTURE module boundaries + version storage model, CHANGELOG, README count true-up
+  (2113→2798 badge) + an honest "Why GIMPshop for project work" positioning section.
+
+**Fixes found by verification (orchestrator, on main):** (1) `39fcd15` — both ingest drop zones called
+preventDefault but not stopPropagation, so drops bubbled to the canvas section's onDrop and ALSO
+opened every file as a tab while closing the hub (found in the orchestrator browser pass; the e2e lane
+independently found and fixed the same bug in its worktree — the two fixes merged as the round's only
+conflict, resolved ours). (2) `6c9947f` — ProjectHub set hubSearchHitRefId but no consumer rendered
+it; the target tile now flashes an accent ring + scrolls into view (gap found by the e2e lane).
+
+**State after IMP9:** 212 test files / 2,798 unit tests green; typecheck/build clean; bundle
+395.35 / 710.48 kB gzip (vs 420/720 — total headroom now ~9.5 kB; next round adding runtime code
+should expect to confront the total budget, an owner decision); hosted:check + docs:check green;
+Playwright **29/29** (23 prior + 6 new). Orchestrator browser pass verified: rating/flag + filters +
+batch bar, notes-aware search + Enter jump + flash, post-fix drop ingest (hub stays open, zero tabs),
+keyboard cull overlay, Duplicate project via card menu, versions button on snapshot tiles.
+
+**Verify learnings:** hidden Browser-pane tabs clamp setTimeout to ~1s — sample-loop timing labels lie
+(the search-flash "cleared early" was a measurement artifact); hub search results activate on
+onMouseDown/Enter, not synthetic .click(); synthetic DataTransfer + DragEvent drops DO exercise React
+onDrop handlers end-to-end (incl. the real ingest pipeline) in Chromium.
+
+**Judge-rejected (recorded reasons, not started):** palette omnisearch (duplicative with hub search);
+cloud share-links via signed URLs (no single-artifact object; new server surface); syncing versions
+(history-class data stays local); per-version thumbnails (blows the 4 MiB metadata cap); snapshot-by-
+default bulk ingest (512 MiB tile budget ≈ 5 full-res photos); pre-import contact sheet (superseded by
+ingest+cull); move/copy doc between projects (cheap but below the line — good future S item); grid
+multi-select (cull filters already give set-based batch); pinned/archive/list-view (out of owner
+scope); search MRU; grid virtualization dep; RAW ingest (needs WASM toolchain — future owner
+decision); re-affirmed: 8-tab cap, 720 kB budget raise (owner call).
+
+---
 ---
 ### Algorithm portfolio (PT7–PT39 summary)
 **Twenty-six** famous image algorithms/techniques implemented from scratch this phase, each pure / deterministic /
