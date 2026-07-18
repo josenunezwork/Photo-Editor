@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ArrowLeft, Download, ExternalLink, Flag, HardDrive, ImageIcon, ImagePlus, Star, Trash2, X } from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import { ArrowLeft, Copy, Download, ExternalLink, Flag, HardDrive, History, ImageIcon, ImagePlus, RotateCcw, Star, Trash2, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/fsAccess';
@@ -15,6 +16,7 @@ import {
   editsSinceAdded,
   formatMegapixels,
   formatProjectBytes,
+  formatProjectRelativeTime,
   projectRollup,
 } from '@/lib/library/projectStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -23,7 +25,12 @@ import {
   storageMeterMeta,
   type BrowserStorageEstimate,
 } from '@/lib/library/storageUsage';
-import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import type {
+  LibraryDocumentRef,
+  LibraryDocumentVersion,
+  LibraryProject,
+  ProjectColorTag,
+} from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { getProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -99,6 +106,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const removeDocumentFromProject = useLibraryStore((state) => state.removeDocumentFromProject);
   const setDocumentRating = useLibraryStore((state) => state.setDocumentRating);
   const setDocumentFlag = useLibraryStore((state) => state.setDocumentFlag);
+  const restoreDocumentVersion = useLibraryStore((state) => state.restoreDocumentVersion);
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
   const setHubOpen = useEditorStore((state) => state.setHubOpen);
 
@@ -129,6 +137,9 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const [cullFilter, setCullFilter] = useState<DocumentCullFilter>('all');
   const [docSort, setDocSort] = useState<DocumentSortOrder>('added');
   const [removeRejectsOpen, setRemoveRejectsOpen] = useState(false);
+  // The version pending a Restore confirmation ({ref, version}), or null. Kept
+  // outside the popover so the ConfirmDialog survives the popover's own close.
+  const [restoreTarget, setRestoreTarget] = useState<{ ref: LibraryDocumentRef; version: LibraryDocumentVersion } | null>(null);
 
   const rollup = useMemo(() => projectRollup(project), [project]);
   const metadataRows = useMemo(() => buildMetadataRows(project), [project]);
@@ -184,6 +195,7 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     setCullFilter('all');
     setDocSort('added');
     setRemoveRejectsOpen(false);
+    setRestoreTarget(null);
     return () => {
       flushNotes();
     };
@@ -194,8 +206,8 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
 
   // Notify the parent when any dialog owned by this view is open (Esc-guard coord).
   useEffect(() => {
-    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen);
-  }, [deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, onDialogOpenChange]);
+    onDialogOpenChange(deleteOpen || removeTarget !== null || cloudDialogOpen || removeRejectsOpen || restoreTarget !== null);
+  }, [deleteOpen, removeTarget, cloudDialogOpen, removeRejectsOpen, restoreTarget, onDialogOpenChange]);
   useEffect(() => () => onDialogOpenChange(false), [onDialogOpenChange]);
 
   // --- Analytics: "Size on this device" (async) + device-storage meter ---
@@ -339,6 +351,51 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
     } finally {
       setWorking(false);
     }
+  };
+
+  // Open a saved version as a NON-DESTRUCTIVE copy in a new tab. Reuses the exact
+  // rehydration path `handleOpenDocument` walks, but against a synthetic snapshot
+  // ref that points at the version's own tile copy — the real ref is never
+  // touched (no `touchProjectOpened`, no head swap). Respects the 8-tab cap with
+  // the same cap-aware messaging.
+  const handleOpenVersionCopy = async (ref: LibraryDocumentRef, version: LibraryDocumentVersion) => {
+    if (!actions || working) {
+      return;
+    }
+    if (!actions.canAddDocumentTab) {
+      actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+      return;
+    }
+    setWorking(true);
+    try {
+      const versionRef: LibraryDocumentRef = {
+        ...ref,
+        source: { kind: 'snapshot', tileDocumentId: version.tileDocumentId },
+      };
+      const file = await projectDocumentToFile(versionRef);
+      if (!file) {
+        actions.showToast('This version’s pixels are no longer available.', 'error');
+        return;
+      }
+      await actions.openFileByMode(file, 'open');
+      // Entering the editor with a live document: leave the hub (guarded on
+      // document !== null), matching the normal open path.
+      setHubOpen(false);
+    } catch (error) {
+      actions.showToast(error instanceof Error ? error.message : 'Could not open the version.', 'error');
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  // Swap the confirmed version into the head (the outgoing head becomes a saved
+  // version — reversible, no pixels deleted). Fire-and-forget; the store persists.
+  const confirmRestoreVersion = () => {
+    if (!restoreTarget) {
+      return;
+    }
+    void restoreDocumentVersion(project.id, restoreTarget.ref.id, restoreTarget.version.id);
+    setRestoreTarget(null);
   };
 
   const handleExportDocument = async (ref: LibraryDocumentRef) => {
@@ -695,6 +752,10 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
             const rating = documentRating(ref);
             const flag = documentFlag(ref);
             const flagLabel = flagBadge(ref);
+            // Versions require a snapshot-backed head (handle/placeholder refs have
+            // no tile to copy). Rendered newest-first in the popover.
+            const isSnapshot = ref.source.kind === 'snapshot';
+            const versions = [...(ref.versions ?? [])].sort((a, b) => b.savedAt - a.savedAt);
 
             return (
               <div
@@ -843,6 +904,92 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
                         </button>
                       </Tooltip>
                     ) : null}
+                    {isSnapshot ? (
+                      <Popover.Root>
+                        <Tooltip content="Version history" side="top">
+                          <Popover.Trigger asChild>
+                            <button
+                              aria-label={`Versions of ${ref.title} (${versions.length.toString()})`}
+                              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-transparent px-1.5 text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                              data-doc-versions={ref.id}
+                              disabled={working}
+                              type="button"
+                            >
+                              <History aria-hidden="true" className="h-3 w-3" />
+                              <span className="numeric text-[10px] font-medium">{versions.length.toString()}</span>
+                            </button>
+                          </Popover.Trigger>
+                        </Tooltip>
+                        <Popover.Portal>
+                          <Popover.Content
+                            align="end"
+                            className="z-50 w-[248px] rounded border border-border bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+                            data-doc-versions-popover={ref.id}
+                            onPointerDown={(event) => event.stopPropagation()}
+                            sideOffset={6}
+                          >
+                            <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold text-secondary">
+                              <History aria-hidden="true" className="h-3.5 w-3.5" />
+                              Versions
+                            </div>
+                            {versions.length === 0 ? (
+                              <p
+                                className="rounded border border-dashed border-border bg-input px-2 py-2.5 text-[11px] leading-4 text-muted"
+                                data-doc-versions-empty={ref.id}
+                              >
+                                No saved versions yet. Use “Save version” in the Project panel while this document is open.
+                              </p>
+                            ) : (
+                              <ul className="flex flex-col gap-1">
+                                {versions.map((version) => (
+                                  <li
+                                    className="flex items-center gap-2 rounded border border-border bg-input px-2 py-1.5"
+                                    data-doc-version={version.id}
+                                    key={version.id}
+                                  >
+                                    <span className="flex min-w-0 flex-1 flex-col">
+                                      <span className="truncate text-[11px] text-primary">
+                                        {formatProjectRelativeTime(version.savedAt)}
+                                      </span>
+                                      <span className="numeric text-[10px] text-muted">
+                                        {formatProjectBytes(version.estimatedBytes)}
+                                      </span>
+                                    </span>
+                                    <Tooltip content="Open a copy in a new tab" side="top">
+                                      <button
+                                        aria-label={`Open a copy of the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                        data-doc-version-open={version.id}
+                                        disabled={working}
+                                        onClick={() => void handleOpenVersionCopy(ref, version)}
+                                        type="button"
+                                      >
+                                        <Copy aria-hidden="true" className="h-3 w-3" />
+                                      </button>
+                                    </Tooltip>
+                                    <Tooltip content="Restore this version" side="top">
+                                      <button
+                                        aria-label={`Restore the ${formatProjectRelativeTime(version.savedAt)} version`}
+                                        className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                                        data-doc-version-restore={version.id}
+                                        disabled={working}
+                                        onClick={() => setRestoreTarget({ ref, version })}
+                                        type="button"
+                                      >
+                                        <RotateCcw aria-hidden="true" className="h-3 w-3" />
+                                      </button>
+                                    </Tooltip>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            <p className="mt-1.5 px-0.5 text-[10px] leading-4 text-muted" data-doc-versions-footer={ref.id}>
+                              Versions are stored on this device only.
+                            </p>
+                          </Popover.Content>
+                        </Popover.Portal>
+                      </Popover.Root>
+                    ) : null}
                     <Tooltip content="Remove from project" side="top">
                       <button
                         aria-label={`Remove ${ref.title} from project`}
@@ -962,6 +1109,27 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
         }}
         open={removeTarget !== null}
         title="Remove Document"
+      />
+
+      <ConfirmDialog
+        body={
+          restoreTarget
+            ? 'Restore the ' +
+              formatProjectRelativeTime(restoreTarget.version.savedAt) +
+              ' version of “' +
+              restoreTarget.ref.title +
+              '”? Current version becomes a saved version.'
+            : ''
+        }
+        confirmLabel="Restore Version"
+        onConfirm={confirmRestoreVersion}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRestoreTarget(null);
+          }
+        }}
+        open={restoreTarget !== null}
+        title="Restore Version"
       />
 
       <ConfirmDialog
