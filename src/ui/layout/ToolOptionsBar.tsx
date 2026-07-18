@@ -836,7 +836,7 @@ function GradientRampEditor({
       <Popover.Portal>
         <Popover.Content
           align="start"
-          className="z-50 w-[330px] rounded-md border border-border bg-panel p-3 shadow-2xl shadow-black/40"
+          className="z-50 w-[330px] rounded border border-border bg-panel p-3 shadow-2xl shadow-black/40"
           sideOffset={6}
         >
           <div className="mb-2 flex items-center justify-between gap-2">

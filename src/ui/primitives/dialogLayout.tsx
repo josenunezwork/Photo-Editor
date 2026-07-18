@@ -1,5 +1,20 @@
-export const DIALOG_SURFACE_CLASS =
-  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] w-[min(420px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50';
+// Everything except the width so wide dialogs (e.g. Export for Web) can supply
+// their own `widthClass` via `dialogSurfaceClass` while sharing canon chrome.
+const DIALOG_SURFACE_BASE =
+  'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded border border-border bg-panel text-primary shadow-2xl shadow-black/50';
+
+export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
+
+export const DIALOG_SURFACE_CLASS = `${DIALOG_SURFACE_BASE} ${DIALOG_SURFACE_WIDTH_CLASS}`;
+
+/**
+ * Builds the shared dialog surface class, letting callers override the default
+ * width (`widthClass`) or append extra utilities (`className`). Keeps the
+ * overlay/shadow/radius canon in one place so wide dialogs stay in sync.
+ */
+export function dialogSurfaceClass({ widthClass, className }: { widthClass?: string; className?: string } = {}): string {
+  return [DIALOG_SURFACE_BASE, widthClass ?? DIALOG_SURFACE_WIDTH_CLASS, className].filter(Boolean).join(' ');
+}
 
 export const DIALOG_HEADER_CLASS = 'flex h-10 shrink-0 items-center justify-between border-b border-border bg-panel-raised px-3';
 
