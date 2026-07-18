@@ -581,6 +581,11 @@ export function ProjectDetail({ project, onBack, onDialogOpenChange }: ProjectDe
   const handleIngestDrop = useCallback(
     (event: React.DragEvent<HTMLDivElement>) => {
       event.preventDefault();
+      // Seal the drop: this pane lives inside #canvas-workspace, whose own onDrop
+      // opens dropped files as document tabs. Without stopPropagation the drop
+      // bubbles there too, so an ingest would ALSO open tabs and close the hub —
+      // defeating pillar 1's "add to a project without ever opening a tab" promise.
+      event.stopPropagation();
       setDragActive(false);
       const files = Array.from(event.dataTransfer.files ?? []);
       const handlePromises = Array.from(event.dataTransfer.items ?? [])
