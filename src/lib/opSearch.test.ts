@@ -99,14 +99,14 @@ describe('op search helpers', () => {
     expect(opSearchEmptyState('   ')).toBeNull();
     expect(opSearchEmptyState('posterize')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No filters or adjustments match "posterize". Clear search to show the full operation catalog.',
+      body: 'No filters or adjustments match “posterize”. Clear search to show the full operation catalog.',
       title: 'No matching operations',
     });
   });
 
   it('trims the operation query in empty-state copy', () => {
     expect(opSearchEmptyState('  neon glow  ')?.body).toBe(
-      'No filters or adjustments match "neon glow". Clear search to show the full operation catalog.',
+      'No filters or adjustments match “neon glow”. Clear search to show the full operation catalog.',
     );
   });
 });

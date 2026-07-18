@@ -966,7 +966,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               label="Search look presets"
               onChange={setLookPresetSearch}
               onClear={() => setLookPresetSearch('')}
-              placeholder="Search looks..."
+              placeholder="Search looks…"
               value={lookPresetSearch}
             />
           </div>
@@ -2229,7 +2229,7 @@ function TextEditorSection({
             label="Search Type Styles"
             onChange={setTextStyleSearch}
             onClear={() => setTextStyleSearch('')}
-            placeholder="Search Type Styles..."
+            placeholder="Search type styles…"
             value={textStyleSearch}
           />
         </div>
@@ -2893,7 +2893,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
                         submitActiveStyle();
                       }
                     }}
-                    placeholder="Search layer styles..."
+                    placeholder="Search layer styles…"
                     ref={styleSearchInputRef}
                     value={styleSearch}
                   />
@@ -2976,7 +2976,7 @@ function LayerStylesSection({ layer }: { layer: Layer }) {
         label="Search layer style presets"
         onChange={setStylePresetSearch}
         onClear={() => setStylePresetSearch('')}
-        placeholder="Search style presets..."
+        placeholder="Search style presets…"
         value={stylePresetSearch}
       />
 

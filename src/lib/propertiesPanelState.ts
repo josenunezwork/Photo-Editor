@@ -23,8 +23,8 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
   if (!hasDocument) {
     return {
       actions: [
-        { kind: 'open-file', label: 'Open image' },
-        { kind: 'try-sample', label: 'Try sample' },
+        { kind: 'open-file', label: 'Open File' },
+        { kind: 'try-sample', label: 'Try Sample' },
       ],
       body: 'Open an image or sample project to inspect layers, effects, masks, and text.',
       kind: 'open-document',

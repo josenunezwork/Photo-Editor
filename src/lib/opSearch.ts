@@ -309,7 +309,7 @@ export function opSearchEmptyState(query: string): OpSearchEmptyState | null {
 
   return {
     actionLabel: 'Clear search',
-    body: 'No filters or adjustments match "' + trimmed + '". Clear search to show the full operation catalog.',
+    body: 'No filters or adjustments match “' + trimmed + '”. Clear search to show the full operation catalog.',
     title: 'No matching operations',
   };
 }

@@ -141,7 +141,7 @@ describe('filterEffectPresets', () => {
     expect(effectPresetSearchEmptyState('   ')).toBeNull();
     expect(effectPresetSearchEmptyState('  infrared  ')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No look presets match "infrared". Clear search to show every look preset.',
+      body: 'No look presets match “infrared”. Clear search to show every look preset.',
       title: 'No matching looks',
     });
   });
