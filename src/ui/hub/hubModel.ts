@@ -61,6 +61,17 @@ export function showHubSearch(projectCount: number, recentCount: number): boolea
   return projectCount > 0 || recentCount > 0;
 }
 
+/**
+ * Whether Start should surface its empty-library Projects call-to-action — a
+ * one-line footer card that points a projectless user at the Projects section
+ * (whose own empty state carries the full pitch and create flow). Shown only when
+ * the user has no durable projects; a negative count is treated defensively as
+ * none. Pure so the boundary is exercised by node vitest rather than the browser.
+ */
+export function showStartProjectsCta(projectCount: number): boolean {
+  return projectCount <= 0;
+}
+
 /** Arrow/Home/End keys that move roving focus within the hub nav rail. */
 const RAIL_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
 

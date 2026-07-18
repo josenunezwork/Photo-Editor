@@ -39,6 +39,14 @@ const DEFAULT_HEIGHT = 1000;
 const DEFAULT_DPI = 72;
 const DEFAULT_FILL: DocumentSetupFill = 'transparent';
 
+/**
+ * Visible label for the Essentials quick-row sample button. Kept here — the same
+ * module that owns the sample action copy — so the button's label and its
+ * `emptyCanvasActionMeta('sample')` aria-label read from one definition and stay
+ * honest about the plain-open behavior (no guided tour, just open the sample).
+ */
+export const SAMPLE_QUICK_OPEN_LABEL = 'Open the sample document';
+
 const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
   {
     actionLabel: 'Open layered sample and focus editable text controls',

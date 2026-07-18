@@ -3,6 +3,7 @@ import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Spa
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/documentPresets';
 import {
   emptyCanvasPresetMeta,
+  SAMPLE_QUICK_OPEN_LABEL,
   type EmptyCanvasActionMeta,
   type EmptyCanvasSampleTourId,
   type EmptyCanvasSampleTourItem,
@@ -11,6 +12,7 @@ import type { ExperienceMode } from '@/lib/experienceMode';
 import { Tooltip } from '@/ui/primitives';
 
 import type { NewDocumentRequest } from '../canvas/CanvasActionsContext';
+import { showStartProjectsCta } from './hubModel';
 
 const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   'editable-type': Type,
@@ -27,6 +29,8 @@ export interface StartSectionProps {
   sampleTourItems: EmptyCanvasSampleTourItem[];
   showMoreStartOptions: boolean;
   quickCanvasRequest: NewDocumentRequest;
+  /** Durable project count — drives the empty-library Projects CTA (S4). */
+  projectCount: number;
   onToggleMoreStartOptions: () => void;
   onOpenNewDocumentSetup: () => void;
   onOpenFilePicker: () => void;
@@ -36,6 +40,8 @@ export interface StartSectionProps {
   onCreateSample: () => void;
   onCreateNewDocument: (request: NewDocumentRequest) => void;
   onOpenSampleTour: (item: EmptyCanvasSampleTourItem) => void;
+  /** Jump to the Projects section (its empty state carries the create flow). */
+  onOpenProjects: () => void;
 }
 
 /**
@@ -58,6 +64,7 @@ export function StartSection({
   sampleTourItems,
   showMoreStartOptions,
   quickCanvasRequest,
+  projectCount,
   onToggleMoreStartOptions,
   onOpenNewDocumentSetup,
   onOpenFilePicker,
@@ -66,11 +73,12 @@ export function StartSection({
   onCreateSample,
   onCreateNewDocument,
   onOpenSampleTour,
+  onOpenProjects,
 }: StartSectionProps) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto w-full max-w-[720px]">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Tooltip content={newMeta.tooltip} side="top">
             <button
               aria-label={newMeta.ariaLabel}
@@ -146,7 +154,7 @@ export function StartSection({
               type="button"
             >
               <ClipboardPaste aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="truncate">Paste from clipboard</span>
+              <span className="leading-tight">Paste from clipboard</span>
             </button>
             <button
               aria-label={sampleMeta.ariaLabel}
@@ -155,7 +163,7 @@ export function StartSection({
               type="button"
             >
               <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="truncate">Explore the guided sample</span>
+              <span className="leading-tight">{SAMPLE_QUICK_OPEN_LABEL}</span>
             </button>
             <button
               aria-label="Create a quick 1600 by 1000 pixel transparent canvas"
@@ -266,6 +274,22 @@ export function StartSection({
             </div>
           </div>
         </div>
+
+        {showStartProjectsCta(projectCount) ? (
+          <div
+            className="mt-4 flex flex-col items-center gap-2 rounded border border-border bg-panel-raised px-4 py-3 text-center text-[12px] text-secondary sm:flex-row sm:justify-between sm:text-left"
+            data-start-projects-cta="true"
+          >
+            <span>Projects keep your work organized on this device.</span>
+            <button
+              className="focus-ring inline-flex h-7 shrink-0 items-center rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+              onClick={onOpenProjects}
+              type="button"
+            >
+              Create a project
+            </button>
+          </div>
+        ) : null}
 
         <div
           className="mt-4 flex flex-col items-center gap-1.5 rounded border border-border bg-canvas/70 px-4 py-2.5 text-center text-[12px] text-secondary"
