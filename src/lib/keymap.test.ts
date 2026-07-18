@@ -5,6 +5,7 @@ import {
   TOOL_SHORTCUTS,
   ariaKeyShortcut,
   countShortcutRows,
+  editorKeymapAllowedInHub,
   filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
@@ -13,7 +14,9 @@ import {
   shortcutDisplayLabel,
   shortcutPlatform,
   shortcutSearchEmptyState,
+  type HubKeymapEvent,
 } from './keymap';
+import { CULL_SHORTCUT_HINTS } from './cullKeys';
 
 // The full ToolId union, per src/state/editorStore.ts. TOOL_SHORTCUTS is typed as
 // Record<ToolId, string>, so every one of these must have an entry.
@@ -171,6 +174,55 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
       expect(new Set(section.rows.map((row) => row.action)).size).toBe(section.rows.length);
     }
   });
+
+  it('documents the Project Hub navigation keys', () => {
+    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Project Hub');
+
+    expect(hub).toBeDefined();
+    expect(hub?.rows).toContainEqual({ action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub });
+    expect(hub?.rows.some((row) => row.action === 'Open search result' && row.shortcut === 'Enter')).toBe(true);
+  });
+
+  it('sources the Cull Mode section from the cull key hints', () => {
+    const cull = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Cull Mode');
+
+    expect(cull).toBeDefined();
+    expect(cull?.rows).toEqual([...CULL_SHORTCUT_HINTS]);
+    // Fresh row objects, not shared references with the source constant.
+    expect(cull?.rows[0]).not.toBe(CULL_SHORTCUT_HINTS[0]);
+  });
+});
+
+describe('editorKeymapAllowedInHub', () => {
+  const base: HubKeymapEvent = { key: '', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+  const evt = (over: Partial<HubKeymapEvent>): HubKeymapEvent => ({ ...base, ...over });
+
+  it('allows the palette, new document, hub toggle, and shortcuts help', () => {
+    expect(editorKeymapAllowedInHub(evt({ key: 'k', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'k', ctrlKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'n', metaKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'p', metaKey: true, shiftKey: true }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: '?' }))).toBe(true);
+    expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);
+  });
+
+  it('blocks editor mutations that would fire behind the hub', () => {
+    // Zen toggle, color swap/reset, tool picks, and layer-opacity digits.
+    expect(editorKeymapAllowedInHub(evt({ key: 'f' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 'x' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 'd' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 'v' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: '5' }))).toBe(false);
+  });
+
+  it('keeps New Layer (Cmd+Shift+N) gated out — it needs a live document', () => {
+    expect(editorKeymapAllowedInHub(evt({ key: 'n', metaKey: true, shiftKey: true }))).toBe(false);
+  });
+
+  it('requires the command modifier for the palette and hub toggle', () => {
+    expect(editorKeymapAllowedInHub(evt({ key: 'k' }))).toBe(false);
+    expect(editorKeymapAllowedInHub(evt({ key: 'p', shiftKey: true }))).toBe(false);
+  });
 });
 
 describe('shortcut search helpers', () => {
@@ -228,14 +280,14 @@ describe('shortcut search helpers', () => {
     expect(shortcutSearchEmptyState('   ')).toBeNull();
     expect(shortcutSearchEmptyState('vanish')).toEqual({
       actionLabel: 'Clear search',
-      body: 'No shortcut actions or key chords match "vanish". Clear search to show the full shortcut map.',
+      body: 'No shortcut actions or key chords match “vanish”. Clear search to show the full shortcut map.',
       title: 'No matching shortcuts',
     });
   });
 
   it('trims the search query in the empty-state copy', () => {
     expect(shortcutSearchEmptyState('  no-match  ')?.body).toBe(
-      'No shortcut actions or key chords match "no-match". Clear search to show the full shortcut map.',
+      'No shortcut actions or key chords match “no-match”. Clear search to show the full shortcut map.',
     );
   });
 });
