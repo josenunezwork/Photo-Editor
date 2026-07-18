@@ -89,3 +89,21 @@ export function cullKeyAction(key: string): CullAction | null {
 export function cullActionAdvances(action: CullAction): boolean {
   return action.type === 'rate' || action.type === 'flag';
 }
+
+/**
+ * Human-readable legend for the cull key model above, the single source of truth
+ * for the keyboard-shortcuts cheat-sheet's "Cull Mode" section (see
+ * `KEYBOARD_SHORTCUT_SECTIONS` in `keymap.ts`) and the wave-2 in-overlay legend.
+ * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
+ * the overlay actually honors can never drift.
+ */
+export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
+  { action: 'Previous or next photo', shortcut: '← →' },
+  { action: 'Keep going to next photo', shortcut: 'Space' },
+  { action: 'Set star rating', shortcut: '1–5' },
+  { action: 'Clear rating', shortcut: '0' },
+  { action: 'Flag as pick', shortcut: 'P' },
+  { action: 'Flag as reject', shortcut: 'X' },
+  { action: 'Clear flag', shortcut: 'U' },
+  { action: 'Close cull mode', shortcut: 'Esc' },
+];
