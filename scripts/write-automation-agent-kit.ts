@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
 import { automationAgentKit } from '../src/lib/automation/agentKit';
@@ -7,6 +7,16 @@ interface ParsedArgs {
   help: boolean;
   outDir?: string;
 }
+
+/** Retired browser-provider artifacts from the pre-v2 kit. Removing these
+ * exact known paths prevents a regenerated folder from retaining unsafe,
+ * no-longer-advertised snippets beside the v2 manifest. */
+const RETIRED_AGENT_KIT_FILES = [
+  'browser/openai-edit-preflight.js',
+  'browser/openai-live-ai-edit-smoke.js',
+  'browser/openai-run-ai-edit.js',
+  'examples/openai-edit-agent-command.json',
+] as const;
 
 function usage(): string {
   return [
@@ -57,6 +67,9 @@ function writeAgentKit(outDir: string | undefined): void {
   const root = resolve(process.cwd(), outDir ?? './automation-agent-kit');
 
   mkdirSync(root, { recursive: true });
+  for (const retiredPath of RETIRED_AGENT_KIT_FILES) {
+    rmSync(resolveInside(root, retiredPath), { force: true });
+  }
   kit.files.forEach((file) => {
     const filePath = resolveInside(root, file.path);
 

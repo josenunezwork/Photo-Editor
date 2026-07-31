@@ -1,49 +1,56 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 
 import { runOpenAiAutomationEditPlan } from '../src/lib/automation/openaiEditPlan';
-import type { AutomationRunOpenAiEditPayload } from '../src/lib/automation/commands';
-import type { OpenAiAutomationImageContext } from '../src/lib/automation/openaiHarness';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/geminiNodeTransport';
+import { openAiNodeResponder } from '../src/lib/automation/openaiNodeTransport';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/providerDefaults';
+import { assertProviderModelMatch } from '../src/lib/automation/providerModelSelection';
+import type { OpenAiAutomationImageContext, OpenAiAutomationImageRole } from '../src/lib/automation/openaiHarness';
 import {
   openAiAutomationEditQueueFromUnknown,
   type OpenAiAutomationEditQueue,
   type OpenAiAutomationEditQueueJob,
 } from '../src/lib/automation/openaiEditQueue';
-import { mockOpenAiAutomationEditFetcher } from '../src/lib/automation/openaiSmoke';
-import { imageContextFromPath } from './openai-automation-image';
+import { mockOpenAiAutomationEditFetcher, mockOpenAiAutomationResponder } from '../src/lib/automation/openaiSmoke';
+import { createProviderImageDecoder, type ProviderImageDecoder } from './openai-automation-image';
+import { createProviderDeadline } from './provider-deadline';
 
 interface ParsedArgs {
-  browserCommandOutPath?: string;
   commandOutPath?: string;
   help: boolean;
-  imagePath?: string;
+  imageContexts: Array<{ path: string; role: OpenAiAutomationImageRole }>;
   instruction?: string;
   instructionFilePath?: string;
   maxRounds?: number;
+  allowRemoteContent: boolean;
+  live: boolean;
   mock: boolean;
   model?: string;
   outPath?: string;
   outDir?: string;
+  provider?: 'gemini' | 'openai';
   queuePath?: string;
 }
 
 function usage(): string {
   return [
     'Usage:',
-    '  npm run automation:openai-edit -- --mock --instruction "Denoise this image" --out ./mock-openai-edit-report.json',
-    '  OPENAI_API_KEY=... npm run automation:openai-edit -- --instruction "Denoise this image"',
-    '  OPENAI_API_KEY=... npm run automation:openai-edit -- --instruction-file ./edit-instructions.txt --image ./sample.png',
-    '  OPENAI_API_KEY=... npm run automation:openai-edit -- --image ./sample.png --instruction "Denoise and add a handoff note" --out ./agent-command-report.json',
-    '  OPENAI_API_KEY=... npm run automation:openai-edit -- --image ./sample.png --instruction "Denoise this image" --command-out ./agent-command.json',
-    '  npm run automation:openai-edit -- --image ./sample.png --instruction "Denoise this image" --browser-command-out ./browser-openai-edit-command.json',
-    '  npm run automation:openai-edit -- --mock --queue ./openai-edit-queue.json --out-dir ./openai-edit-runs',
+    '  npm run automation:ai-edit -- --mock --instruction "Denoise this image" --out ./mock-ai-edit-report.json',
+    '  ~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --instruction "Denoise this image"',
+    '  ~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --instruction-file ./edit-instructions.txt --image ./sample.png',
+    '  npm run automation:ai-edit -- --mock --before ./example-before.png --desired-after ./example-after.png --target ./target-a.png --target ./target-b.png --instruction "Transfer the example treatment"',
+    '  OPENAI_API_KEY=... npm run automation:ai-edit -- --live --provider openai --allow-remote-content --instruction "Denoise this image"',
+    '  npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs',
     '',
-    'Calls OpenAI with the GIMPshop automation tool manifest and prints validated Agent Command JSON.',
-    '--mock uses a deterministic local Responses payload, chooses a photo action from instruction keywords, and does not require OPENAI_API_KEY.',
+    'Runs either a local mock or an explicit Node-side Gemini-first handoff with the GIMPshop automation tool manifest and prints validated Agent Command JSON.',
+    '--live defaults to Gemini (GEMINI_API_KEY, then GOOGLE_API_KEY) and model ' + GEMINI_AUTOMATION_DEFAULT_MODEL + '. Missing Gemini credentials fail closed; use --provider openai to select OpenAI explicitly.',
+    '--mock uses a deterministic local payload, chooses a photo action from instruction keywords, and does not require a provider key.',
     'Use the returned agentCommandJsons in the visible Agent Command inbox or browser automation bridge.',
-    '--command-out writes the first validated Agent Command JSON to a standalone file.',
-    '--browser-command-out writes a browser-run command that embeds the image when provided, adds a blank document fallback when not, and calls OpenAI from the app session.',
-    '--image attaches a local PNG, JPEG, or WebP file as Responses image context.',
+    '--command-out writes the terminal validated executable Agent Command JSON to a standalone file.',
+    'Live plans are produced in Node; use --command-out to write the validated browser-ready Agent Command returned by the provider.',
+    '--before, --desired-after, --target, and --reference are repeatable ordered image inputs. --image remains a compatible alias for --reference.',
+    'Each --before input requires a corresponding --desired-after input; target paths must be distinct.',
     '--instruction-file reads the edit instruction from a UTF-8 text file and is mutually exclusive with --instruction.',
     '--queue reads { jobs: [{ id?, instruction|instructionFile, image?, model?, maxRounds? }] } and writes one report folder per job.',
   ].join('\n');
@@ -70,7 +77,7 @@ function positiveInteger(value: string, label: string): number {
 }
 
 function parseArgs(argv: string[]): ParsedArgs {
-  const parsed: ParsedArgs = { help: false, mock: false };
+  const parsed: ParsedArgs = { allowRemoteContent: false, help: false, imageContexts: [], live: false, mock: true };
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -79,20 +86,38 @@ function parseArgs(argv: string[]): ParsedArgs {
       parsed.help = true;
     } else if (arg === '--mock') {
       parsed.mock = true;
+      parsed.live = false;
+    } else if (arg === '--live') {
+      parsed.live = true;
+      parsed.mock = false;
+    } else if (arg === '--allow-remote-content') {
+      parsed.allowRemoteContent = true;
     } else if (arg === '--instruction') {
       parsed.instruction = nextValue(argv, index, '--instruction');
       index += 1;
     } else if (arg === '--instruction-file') {
       parsed.instructionFilePath = nextValue(argv, index, '--instruction-file');
       index += 1;
-    } else if (arg === '--image') {
-      parsed.imagePath = nextValue(argv, index, '--image');
+    } else if (arg === '--image' || arg === '--reference' || arg === '--before' || arg === '--desired-after' || arg === '--target') {
+      const role: OpenAiAutomationImageRole = arg === '--before'
+        ? 'before'
+        : arg === '--desired-after'
+          ? 'desired-after'
+          : arg === '--target'
+            ? 'target'
+            : 'reference';
+      parsed.imageContexts.push({ path: nextValue(argv, index, arg), role });
       index += 1;
     } else if (arg === '--max-rounds') {
       parsed.maxRounds = positiveInteger(nextValue(argv, index, '--max-rounds'), '--max-rounds');
       index += 1;
     } else if (arg === '--model') {
       parsed.model = nextValue(argv, index, '--model');
+      index += 1;
+    } else if (arg === '--provider') {
+      const provider = nextValue(argv, index, '--provider');
+      if (provider !== 'gemini' && provider !== 'openai') throw new Error('--provider must be gemini or openai.');
+      parsed.provider = provider;
       index += 1;
     } else if (arg === '--out') {
       parsed.outPath = nextValue(argv, index, '--out');
@@ -104,8 +129,7 @@ function parseArgs(argv: string[]): ParsedArgs {
       parsed.commandOutPath = nextValue(argv, index, '--command-out');
       index += 1;
     } else if (arg === '--browser-command-out') {
-      parsed.browserCommandOutPath = nextValue(argv, index, '--browser-command-out');
-      index += 1;
+      throw new Error('--browser-command-out was removed because the browser no longer calls providers. Use --live --allow-remote-content with --command-out.');
     } else if (arg === '--queue') {
       parsed.queuePath = nextValue(argv, index, '--queue');
       index += 1;
@@ -115,6 +139,23 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   return parsed;
+}
+
+function selectedProvider(args: ParsedArgs): 'gemini' | 'openai' {
+  return args.provider ?? 'gemini';
+}
+
+function selectedModel(args: ParsedArgs, provider: 'gemini' | 'openai', candidate?: string): string | undefined {
+  const requested = candidate?.trim() || args.model?.trim();
+
+  assertProviderModelMatch(provider, requested);
+  return requested || (provider === 'gemini' ? GEMINI_AUTOMATION_DEFAULT_MODEL : undefined);
+}
+
+function liveResponder(provider: 'gemini' | 'openai', signal?: AbortSignal) {
+  return provider === 'gemini'
+    ? geminiNodeResponder({ apiKey: resolveGeminiApiKey(process.env), signal })
+    : openAiNodeResponder({ apiKey: process.env.OPENAI_API_KEY, signal });
 }
 
 function instructionFromArgs(args: ParsedArgs): string {
@@ -131,6 +172,23 @@ function instructionFromArgs(args: ParsedArgs): string {
   return args.instruction?.trim() ?? '';
 }
 
+function validateVisualInputs(imageContexts: ParsedArgs['imageContexts']): void {
+  const beforeCount = imageContexts.filter((context) => context.role === 'before').length;
+  const desiredAfterCount = imageContexts.filter((context) => context.role === 'desired-after').length;
+
+  if (beforeCount !== desiredAfterCount) {
+    throw new Error('--before and --desired-after must be supplied as matching example pairs.');
+  }
+
+  const targets = imageContexts
+    .filter((context) => context.role === 'target')
+    .map((context) => resolve(process.cwd(), context.path));
+
+  if (new Set(targets).size !== targets.length) {
+    throw new Error('--target paths must be distinct.');
+  }
+}
+
 function writeReport(text: string, outPath: string | undefined): void {
   if (!outPath) {
     console.log(text);
@@ -144,25 +202,20 @@ function writeReport(text: string, outPath: string | undefined): void {
   console.log(JSON.stringify({ ok: true, outPath: resolvedPath }, null, 2));
 }
 
-function writeAgentCommand(commandJsons: string[], outPath: string | undefined): void {
-  if (!outPath || commandJsons.length === 0) {
+function writeAgentCommand(commandJson: string | null, outPath: string | undefined): void {
+  if (!outPath) {
     return;
+  }
+
+  if (!commandJson) {
+    throw new Error('--command-out requires a terminal validated executable automation handoff.');
   }
 
   const resolvedPath = resolve(process.cwd(), outPath);
 
   mkdirSync(dirname(resolvedPath), { recursive: true });
-  writeFileSync(resolvedPath, commandJsons[0].trim() + '\n', 'utf8');
+  writeFileSync(resolvedPath, commandJson.trim() + '\n', 'utf8');
   console.log(JSON.stringify({ agentCommandPath: resolvedPath, ok: true }, null, 2));
-}
-
-function writeStandaloneText(text: string, outPath: string): string {
-  const resolvedPath = resolve(process.cwd(), outPath);
-
-  mkdirSync(dirname(resolvedPath), { recursive: true });
-  writeFileSync(resolvedPath, text.trim() + '\n', 'utf8');
-
-  return resolvedPath;
 }
 
 function readJsonFile(path: string, label: string): unknown {
@@ -210,8 +263,8 @@ function queueJobInstruction(job: OpenAiAutomationEditQueueJob): string {
   return '';
 }
 
-function queueJobImageContext(job: OpenAiAutomationEditQueueJob): OpenAiAutomationImageContext | null {
-  return job.imagePath ? imageContextFromPath(job.imagePath) : null;
+async function queueJobImageContext(job: OpenAiAutomationEditQueueJob, decoder: ProviderImageDecoder | null): Promise<OpenAiAutomationImageContext | null> {
+  return job.imagePath && decoder ? decoder.imageContextFromPath(job.imagePath, 'reference') : null;
 }
 
 interface QueueJobSummary {
@@ -229,93 +282,88 @@ async function runOpenAiEditQueue(args: ParsedArgs): Promise<{ exitCode: number 
   const queue = readOpenAiEditQueue(args.queuePath);
   const root = resolve(process.cwd(), args.outDir ?? queue.outputDir ?? './openai-edit-queue-runs');
   const useMock = args.mock || queue.mock;
+  const provider = selectedProvider(args);
+  if (!useMock && provider === 'gemini' && !resolveGeminiApiKey(process.env)) {
+    throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY is required for live Gemini automation. Use --provider openai to choose OpenAI explicitly.');
+  }
   const summaries: QueueJobSummary[] = [];
+  const decoder = queue.jobs.some((job) => job.imagePath) ? await createProviderImageDecoder() : null;
 
-  mkdirSync(root, { recursive: true });
+  try {
+    mkdirSync(root, { recursive: true });
 
-  for (const job of queue.jobs) {
-    const instruction = queueJobInstruction(job);
-    const imageContext = queueJobImageContext(job);
-    const sourceImageName = job.imagePath ? basename(resolve(process.cwd(), job.imagePath)) : '';
-    const report = await runOpenAiAutomationEditPlan({
-      apiKey: useMock ? 'sk-openai-edit-queue-mock' : process.env.OPENAI_API_KEY,
-      fetcher: useMock ? mockOpenAiAutomationEditFetcher(instruction) : undefined,
-      imageContext,
-      instruction,
-      maxRounds: job.maxRounds ?? args.maxRounds ?? queue.maxRounds,
-      model: job.model ?? args.model ?? queue.model,
-      sourceImageName,
-    });
+    for (const job of queue.jobs) {
     const jobRoot = resolveInside(root, job.id);
     const reportPath = resolveInside(jobRoot, 'report.json');
     const agentCommandPath = resolveInside(jobRoot, 'agent-command.json');
 
+    // A handoff proves only this attempt's terminal validated plan. Clear a
+    // previous attempt before any work that might fail, so a reused job id can
+    // never expose an executable command from an earlier run.
     mkdirSync(jobRoot, { recursive: true });
-    writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+    rmSync(agentCommandPath, { force: true });
 
-    if (report.agentCommandJsons.length > 0) {
-      writeFileSync(agentCommandPath, report.agentCommandJsons[0].trim() + '\n', 'utf8');
+    const instruction = queueJobInstruction(job);
+    const imageContext = await queueJobImageContext(job, decoder);
+    const sourceImageName = job.imagePath ? basename(resolve(process.cwd(), job.imagePath)) : '';
+    const deadline = useMock ? null : createProviderDeadline();
+    // Gemini carries opaque continuation bindings in the responder. Create it
+    // once for the complete job, not once per provider round.
+    let providerResponder: ReturnType<typeof liveResponder> | null = null;
+    // Each queue job receives a new controller and wall-clock budget so a
+    // stalled provider call becomes that job's closed failure only.
+    try {
+      providerResponder = useMock ? null : liveResponder(provider, deadline!.signal);
+      const report = await runOpenAiAutomationEditPlan({
+        imageContexts: imageContext ? [imageContext] : [],
+        instruction,
+        maxRounds: job.maxRounds ?? args.maxRounds ?? queue.maxRounds,
+        model: selectedModel(args, provider, job.model ?? queue.model),
+        responder: useMock
+          ? mockOpenAiAutomationResponder(mockOpenAiAutomationEditFetcher(instruction))
+          : (request) => deadline!.race(providerResponder!(request)),
+        sourceImageName,
+      });
+      writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n', 'utf8');
+
+      if (report.terminalAgentCommandJson) {
+        writeFileSync(agentCommandPath, report.terminalAgentCommandJson.trim() + '\n', 'utf8');
+      }
+
+      summaries.push({
+        agentCommandPath: report.terminalAgentCommandJson ? agentCommandPath : '',
+        appliedMutationCount: report.appliedMutationCount,
+        id: job.id,
+        imageContextIncluded: report.imageContextIncluded,
+        ok: report.ok,
+        reportPath,
+        sourceImageName,
+        toolCallCount: report.toolCallCount,
+      });
+    } finally {
+      deadline?.clear();
+      if (provider === 'gemini' && providerResponder) disposeGeminiNodeResponder(providerResponder);
+    }
     }
 
-    summaries.push({
-      agentCommandPath: report.agentCommandJsons.length > 0 ? agentCommandPath : '',
-      appliedMutationCount: report.appliedMutationCount,
-      id: job.id,
-      imageContextIncluded: report.imageContextIncluded,
-      ok: report.ok,
-      reportPath,
-      sourceImageName,
-      toolCallCount: report.toolCallCount,
-    });
-  }
+    const ok = summaries.every((summary) => summary.ok);
+    const summaryPath = resolveInside(root, 'queue-summary.json');
 
-  const ok = summaries.every((summary) => summary.ok);
-  const summaryPath = resolveInside(root, 'queue-summary.json');
-
-  writeFileSync(summaryPath, JSON.stringify({
+    writeFileSync(summaryPath, JSON.stringify({
     jobCount: summaries.length,
     jobs: summaries,
-    mode: useMock ? 'mock' : 'live',
+    mode: useMock ? 'mock' : 'live-' + provider,
     ok,
   }, null, 2) + '\n', 'utf8');
-  console.log(JSON.stringify({
+    console.log(JSON.stringify({
     directory: root,
     jobCount: summaries.length,
     ok,
     summaryPath,
   }, null, 2));
 
-  return { exitCode: ok ? 0 : 1 };
-}
-
-function browserEditAgentCommandJson(args: ParsedArgs, imageContext: OpenAiAutomationImageContext | null, instruction: string): string {
-  if (instruction.length === 0) {
-    throw new Error('--instruction or --instruction-file is required.');
-  }
-
-  const payload: AutomationRunOpenAiEditPayload = {
-    ...(imageContext
-      ? {}
-      : { document: { dpi: 72, height: 1080, name: 'OpenAI instructed edit', width: 1080 } }),
-    includeImageContext: true,
-    instruction,
-    ...(args.maxRounds === undefined ? {} : { maxRounds: args.maxRounds }),
-    ...(args.model === undefined ? {} : { model: args.model }),
-    ...(imageContext
-      ? {
-        sourceImage: {
-          dataUrl: imageContext.imageUrl,
-          mode: 'open',
-          name: args.imagePath ? basename(resolve(process.cwd(), args.imagePath)) : imageContext.label,
-        },
-      }
-      : {}),
-  };
-
-  return JSON.stringify({
-    command: 'run-openai-edit',
-    payload,
-  }, null, 2);
+    return { exitCode: ok ? 0 : 1 };
+  } finally { await decoder?.close(); }
 }
 
 async function run(): Promise<{ exitCode: number }> {
@@ -326,55 +374,62 @@ async function run(): Promise<{ exitCode: number }> {
     return { exitCode: 0 };
   }
 
+  if (args.live && !args.allowRemoteContent) {
+    throw new Error('--live requires --allow-remote-content because instructions and optional image context leave this device.');
+  }
+
   if (args.queuePath) {
     if (args.instruction !== undefined
       || args.instructionFilePath !== undefined
-      || args.imagePath !== undefined
+      || args.imageContexts.length > 0
       || args.outPath !== undefined
-      || args.commandOutPath !== undefined
-      || args.browserCommandOutPath !== undefined) {
-      throw new Error('--queue cannot be combined with --instruction, --instruction-file, --image, --out, --command-out, or --browser-command-out.');
+      || args.commandOutPath !== undefined) {
+      throw new Error('--queue cannot be combined with --instruction, --instruction-file, visual image inputs, --out, or --command-out.');
     }
 
     return runOpenAiEditQueue(args);
   }
 
-  const imageContext = args.imagePath ? imageContextFromPath(args.imagePath) : null;
-  const sourceImageName = args.imagePath ? basename(resolve(process.cwd(), args.imagePath)) : '';
+  validateVisualInputs(args.imageContexts);
+  const decoder = args.imageContexts.length > 0 ? await createProviderImageDecoder() : null;
+  const roleOrdinals: Record<OpenAiAutomationImageRole, number> = { before: 0, 'desired-after': 0, reference: 0, target: 0 };
+  let imageContexts: OpenAiAutomationImageContext[];
+  try { imageContexts = []; for (const { path, role } of args.imageContexts) { roleOrdinals[role] += 1; imageContexts.push(await decoder!.imageContextFromPath(path, role, roleOrdinals[role])); } }
+  finally { await decoder?.close(); }
+  const provider = selectedProvider(args);
+  if (args.live && provider === 'gemini' && !resolveGeminiApiKey(process.env)) {
+    throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY is required for live Gemini automation. Use --provider openai to choose OpenAI explicitly.');
+  }
+  const sourceImageName = args.imageContexts.find((context) => context.role === 'target')?.path
+    ?? args.imageContexts[0]?.path
+    ?? '';
   const instruction = instructionFromArgs(args);
 
-  if (args.browserCommandOutPath) {
-    const browserCommandPath = writeStandaloneText(
-      browserEditAgentCommandJson(args, imageContext, instruction),
-      args.browserCommandOutPath,
-    );
+  const deadline = args.live ? createProviderDeadline() : null;
+  // The responder owns Gemini continuation state, so keep one instance for
+  // every planning run and release it after every terminal outcome.
+  let providerResponder: ReturnType<typeof liveResponder> | null = null;
+  try {
+    providerResponder = args.live ? liveResponder(provider, deadline!.signal) : null;
+    const report = await runOpenAiAutomationEditPlan({
+      imageContexts,
+      instruction,
+      maxRounds: args.maxRounds,
+      model: selectedModel(args, provider),
+      responder: args.live
+        ? (request) => deadline!.race(providerResponder!(request))
+        : mockOpenAiAutomationResponder(mockOpenAiAutomationEditFetcher(instruction)),
+      sourceImageName: sourceImageName ? basename(resolve(process.cwd(), sourceImageName)) : '',
+    });
 
-    console.log(JSON.stringify({
-      browserCommandPath,
-      imageEmbedded: imageContext !== null,
-      ok: true,
-      requiresBrowserOpenAiApiKey: true,
-    }, null, 2));
+    writeAgentCommand(report.terminalAgentCommandJson, args.commandOutPath);
+    writeReport(JSON.stringify(report, null, 2), args.outPath);
 
-    if (!args.commandOutPath && !args.outPath) {
-      return { exitCode: 0 };
-    }
+    return { exitCode: report.ok ? 0 : 1 };
+  } finally {
+    deadline?.clear();
+    if (provider === 'gemini' && providerResponder) disposeGeminiNodeResponder(providerResponder);
   }
-
-  const report = await runOpenAiAutomationEditPlan({
-    apiKey: args.mock ? 'sk-openai-edit-mock' : process.env.OPENAI_API_KEY,
-    fetcher: args.mock ? mockOpenAiAutomationEditFetcher(instruction) : undefined,
-    imageContext,
-    instruction,
-    maxRounds: args.maxRounds,
-    model: args.model,
-    sourceImageName,
-  });
-
-  writeAgentCommand(report.agentCommandJsons, args.commandOutPath);
-  writeReport(JSON.stringify(report, null, 2), args.outPath);
-
-  return { exitCode: report.ok ? 0 : 1 };
 }
 
 try {
