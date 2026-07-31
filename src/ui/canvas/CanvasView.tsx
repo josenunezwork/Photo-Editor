@@ -263,6 +263,7 @@ import {
   validateRegionalGaussianBlurMask,
   type SpatialRegionalGaussianBlurRequest,
 } from './spatialRegionalGaussianBlur';
+import { consumeApprovedMaskCapabilityV1 } from '@/lib/automation/approvedMaskAuthority';
 import {
   commitWholeLayerPixelOpTransaction,
   WholeLayerPixelOpIntegrityError,
@@ -6002,7 +6003,6 @@ export function CanvasView() {
     const revisionBefore = initialDocument?.revision ?? null;
     const driftReason = 'The active document or layer changed before Content-Aware Fill could run.';
 
-    // Validate all target and byte limits before copying caller-owned alpha8.
     const snapshotResult = snapshotSpatialContentAwareFillRequest(request, {
       documentId: initialDocument?.id ?? '',
       revision: initialDocument?.revision ?? -1,
@@ -6295,6 +6295,7 @@ export function CanvasView() {
 
   const regionalGaussianBlurReviewedMask = useCallback(async (
     request: SpatialRegionalGaussianBlurRequest,
+    approvedMaskAuthority?: import('./spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedAuthorityV1,
   ): Promise<CanvasActionOutcome> => {
     const initialState = useEditorStore.getState();
     const initialDocument = initialState.document;
@@ -6321,6 +6322,19 @@ export function CanvasView() {
     if (!compositor || !resourceBridge || !copyLayerChecked || !restoreLayerChecked || !layer
       || layer.id !== snapshot.activeRasterLayerId || hasActiveRasterEditSession(layer.id)) {
       return canvasActionNoOp('Select an unlocked raster layer to blur.', revisionBefore);
+    }
+    if (approvedMaskAuthority) {
+      const approved = approvedMaskAuthority;
+      const consumed = await consumeApprovedMaskCapabilityV1(approved.capability, {
+        ...approved.context,
+        alpha8: snapshot.alpha8,
+        width: snapshot.width,
+        height: snapshot.height,
+        family: 'regional-gaussian-blur',
+        stdDev: 8,
+        hashMask: approved.hashMask,
+      });
+      if (!consumed) return canvasActionNoOp('The approved Regional Blur mask is no longer current.', revisionBefore);
     }
 
     let noOpReason: string | null = null;
@@ -6408,6 +6422,17 @@ export function CanvasView() {
     }
     return canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision);
   }, [commitCompletedResourceCommand, deferHeavyWork]);
+
+  const regionalGaussianBlurApprovedMask = useCallback(async (
+    request: import('./spatialRegionalGaussianBlur').SpatialRegionalGaussianBlurApprovedRequest,
+  ): Promise<CanvasActionOutcome> => {
+    const parsed = (await import('./spatialRegionalGaussianBlur')).parseSpatialRegionalGaussianBlurApprovedRequest(request);
+    if (!parsed) {
+      const revision = useEditorStore.getState().document?.revision ?? null;
+      return canvasActionNoOp('An approved Regional Blur capability is required.', revision);
+    }
+    return regionalGaussianBlurReviewedMask(parsed.request, parsed.approvedMaskAuthority);
+  }, [regionalGaussianBlurReviewedMask]);
 
   const smoothFill = useCallback(() => {
     return runSelectionFill(
@@ -7683,6 +7708,7 @@ export function CanvasView() {
       contentAwareFillReviewedMask,
       opaqueCoverReviewedMask,
       regionalGaussianBlurReviewedMask,
+      regionalGaussianBlurApprovedMask,
       smoothFill,
       adaptiveEqualize,
       dehazeImage,
@@ -7733,6 +7759,7 @@ export function CanvasView() {
     contentAwareFillReviewedMask,
     opaqueCoverReviewedMask,
     regionalGaussianBlurReviewedMask,
+    regionalGaussianBlurApprovedMask,
     smoothFill,
     adaptiveEqualize,
     dehazeImage,
