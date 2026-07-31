@@ -28,7 +28,7 @@ Recipes can also declare parameters and use `{{parameterId}}` placeholders in st
 
 ## Recipe Contract
 
-The TypeScript source of truth is src/lib/automation/recipes.ts.
+The TypeScript source of truth is `src/lib/automation/recipe/recipes.ts`.
 
 Supported step types:
 
@@ -297,15 +297,16 @@ reasoning, and credentials. It is not a durable job, provider attestation,
 billing record, or proof that a browser download persisted.
 
 **Reviewed Procedure** is the second tab in local-development **Agent Run**. A
-person pastes or chooses either a literal `agent-procedure-v1` or
-`agent-procedure-v2` JSON file; local version dispatch chooses exactly that
-format and never upgrades or cross-binds one into the other. The app normalizes
+person pastes or chooses one literal `agent-procedure-v1`, `agent-procedure-v2`,
+or `agent-procedure-v3` JSON file; local version dispatch chooses exactly that
+format and never upgrades or cross-binds one into another. The app normalizes
 the closed procedure into a local audit before anything can run. The shipped
 workspace admits at most four mutations, even though the reusable parser has
 wider structural limits (32 steps / 16 mutations). V1 retains its active-layer
 rebinding behavior. V2 adds explicit symbolic layer roles and initially admits
 only `gimpshop.get_status`, bounded `gimpshop.inspect_image`, and role-targeted
-`gimpshop.set_layer_properties`.
+`gimpshop.set_layer_properties`; V3 keeps its separate closed audit and
+milestone rules described below.
 
 For V2, choose each role's opaque `candidate-N` layer choice yourself, then use
 **Confirm Role Bindings**. Candidate labels help a person distinguish local
@@ -316,7 +317,7 @@ symbolic role. A changed document, revision, object epoch, deleted/replaced
 layer, or history restoration makes the binding stale: choose **Rebind Layer
 Roles**, make every selection again, and prepare a new exact preview.
 
-For either version, the person prepares an exact local preview and checks the
+For V1 and V2, the person prepares an exact local preview and checks the
 acknowledgement before **Run Until Next Review** is available.
 
 Each mutation runs through the same closed local executor used by Agent Run. V1

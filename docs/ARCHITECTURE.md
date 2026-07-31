@@ -340,6 +340,114 @@ When adding a new mutating feature:
 4. Invalidate effect caches or thumbnails when the result can affect rendering.
 5. Mark the document dirty when the change affects saved output.
 
+## Automation Architecture
+
+Automation is a set of closed, local contracts layered under the React surface;
+it is not a second editor or a generic command interpreter. The current
+directory boundary is deliberate:
+
+```text
+src/
+  app/                         composition and durable UI coordinators
+  ui/automation/               review, consent, previews, and operator controls
+  ui/canvas/hooks/             canvas-host gateway assembly and document IO hooks
+  lib/automation/
+    agent/                     bounded observations and checked local commands
+    core/                      canonical data, parsers, digests, budgets, witnesses
+    procedure/                 reviewed Procedure V1/V2/V3 contracts
+    project/                   planning/treatment contracts and jobs/
+    provider/                  response protocol plus Node/loopback transports
+    recipe/                    closed recipes, tool catalog, runtime, execution gate
+    spatial/                   local region review, authority fences, receipts
+```
+
+`src/ui/automation` owns presentation: it makes an operator review previews,
+grant consent, acknowledge recovery, and choose a local region. `src/app`
+composes that UI with the long-lived job and same-tab run coordinators. The
+domain modules under `lib/automation` stay UI-neutral and accept dependencies
+at their boundary; they do not import UI components to obtain authority.
+`agent/canvasPort.ts` is the injected contract to the canvas host. The canvas
+implements GPU access, browser IO, transient documents, checked snapshots,
+inspection, and exact resource commands; automation asks only for the typed
+capabilities declared by that port.
+
+### Execution and authority flow
+
+An automation request follows a one-way, reviewable path:
+
+```text
+UI review / consent
+  → app coordinator
+  → closed recipe, agent, procedure, project, or spatial contract
+  → execution gate + exact current document/revision checks
+  → canvas port or native editor command
+  → history/revision/resource witness
+  → UI receipt, next review, or recovery
+```
+
+Recipes and Agent Run proposals use typed, discoverable command definitions;
+there is no generic command-string, shell, browser, filesystem, or script
+authority. Exact document mutations are admitted through the checked execution
+path and must produce the expected local revision/history evidence. Raster
+operations that need GPU resources take the separate resource-backed route:
+their concrete texture/readback/restore work remains canvas-owned and is
+accepted only with the checked resource result, rather than being treated as an
+ordinary metadata command.
+
+Shared hostile-input parsing, canonical JSON, digesting, source witnesses, and
+budgets live in `core`, so each domain does not reimplement a weaker boundary.
+`recipe` holds the closed catalog, validation, runtime, and execution gate;
+`agent` holds bounded observations and exact local command protocols;
+`spatial` holds local-region drafts and approval/provenance fences. A provider
+may make a bounded suggestion, but it never selects a treatment, region,
+resource, or local target by itself.
+
+### Documents, canvas, and history
+
+Canvas hooks assemble a stable agent gateway while `CanvasView` remains the
+owner of rendering and browser-facing operations. The document-tab store keeps
+the authoritative in-memory tab timeline and exact savepoint document objects;
+ordinary tab switches preserve live document state and history rather than
+serializing through an image. A completed save clears dirty only when it still
+names that exact document object. Raster brush history uses changed, coalesced
+tiles where possible, and tile capture/restore validates texture geometry and
+storage before it changes GPU state. Framebuffer-pool and resource cleanup are
+similarly explicit so an edit/undo path does not retain a stale GPU lease.
+
+### Procedures, Jobs, and recovery
+
+Reviewed Procedure V1/V2/V3 uses a closed parser and local review path. The V3
+workspace is same-tab: its coordinator retains a settling run through an
+unmount and does not let a remount acquire a second run while a proven native
+publication is resolving. A successful exact recovery/revert can release that
+generation; uncertainty enters recovery-required or quarantine instead of
+silently resuming. Procedure V3 is local execution policy, not durable
+project-scale automation, a provider executor, or spatial authority.
+
+Durable project work belongs under `project/jobs/`. Its IndexedDB ledger,
+coordinator, and checked submission/batch contracts carry reviewed metadata and
+receipts, not source/output pixels or provider credentials. Jobs use local
+execution coordination and explicit pause/resume/cancel/review states; a stale
+or uncertain result requires operator recovery rather than automatic replay.
+
+### Provider, static, and hosted boundaries
+
+`provider/responsesProtocol.ts` supplies the OpenAI Responses-compatible
+protocol types and bounded instruction runner without granting editor authority.
+Provider credentials and transports remain Node-side or same-device loopback
+concerns. Provider-dependent routes require their own disclosed transfer and
+consent path; their local contract coverage is not a claim of provider quality,
+availability, cost, or deployment behavior.
+
+The normal editor, Library, history, handles, and local recovery remain local.
+Standalone/static builds have no upload path and no browser provider credential
+or direct provider transport. The only Cloud backup exception is explicit,
+per-project backup by a signed-in hosted user, limited to the metadata and
+snapshot-source archives described in [ADR 0002](./adr/0002-hosted-project-backup.md).
+Outside that opt-in exception, the hosted control plane is limited to identity,
+admission, billing, audit, and runtime configuration; it is not an editor-pixel
+or Library/history service.
+
 ## Rendering Pipeline
 
 The compositor and WebGL helpers live under src/engine/.

@@ -99,21 +99,21 @@ the no-provider, no-Jobs, no-spatial, no-file, and no-generic-script boundaries.
 
 ## References
 
-- `src/lib/automation/projectVisualAnalysis.ts` — local bounded sampling,
+- `src/lib/automation/project/projectVisualAnalysis.ts` — local bounded sampling,
   contact-sheet/detail rendering, and bundle validation.
-- `src/lib/automation/projectVisualAnalysisPlanning.ts` — opaque-token,
+- `src/lib/automation/project/projectVisualAnalysisPlanning.ts` — opaque-token,
   read-only provider contract.
-- `src/lib/automation/projectAnalysisCompanion.ts` — two-stage companion
+- `src/lib/automation/provider/projectAnalysisCompanion.ts` — two-stage companion
   request validation and stateless request boundary.
 - `src/ui/automation/FullProjectRequestWorkspace.tsx` — exact-sheet review,
   fresh reviewed-details consent, and planning-only UI.
-- `src/lib/automation/agentProcedureV3.ts` — V3 parser/compiler and V2
+- `src/lib/automation/procedure/agentProcedureV3.ts` — V3 parser/compiler and V2
   primitive revalidation.
-- `src/lib/automation/agentProcedureExecutionContractV3.ts` — digest-bound V3
+- `src/lib/automation/procedure/agentProcedureExecutionContractV3.ts` — digest-bound V3
   review plan, activation witness, and milestone permit contract.
-- `src/lib/automation/agentProcedureInterpreterV3.ts` — V3 control-flow and
+- `src/lib/automation/procedure/agentProcedureInterpreterV3.ts` — V3 control-flow and
   checkpoint interpreter.
-- `src/lib/automation/agentProcedureWorkspacePolicyV3.ts` — local V3 workspace
+- `src/lib/automation/procedure/agentProcedureWorkspacePolicyV3.ts` — local V3 workspace
   admission and Procedure M schedule policy.
 - `src/ui/automation/ReviewedProcedureWorkspaceV3.tsx` — in-tab V3 review,
   activation, milestone, and recovery UI.

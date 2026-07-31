@@ -227,12 +227,12 @@ the explicit role-binding and checkpoint/review rules.
 - [ADR 0004: Bounded Local Agent Runs](0004-agent-runs.md)
 - [ADR 0005: Reviewed Agent Procedures](0005-reviewed-agent-procedures.md)
 - [Project guardrails](../../AGENTS.md)
-- `src/lib/automation/agentProcedureV2.ts` — closed V2 symbolic IR, digest,
+- `src/lib/automation/procedure/agentProcedureV2.ts` — closed V2 symbolic IR, digest,
   checkpoint, witness, and receipt contracts.
-- `src/lib/automation/agentProcedureWorkspacePolicyV2.ts` and
-  `agentProcedureVersionedWorkspacePolicy.ts` — local V2 admission and literal
+- `src/lib/automation/procedure/agentProcedureWorkspacePolicyV2.ts` and
+  `src/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy.ts` — local V2 admission and literal
   version dispatch.
-- `src/lib/automation/agentProcedureRoleBindingV2.ts` — private local binding,
+- `src/lib/automation/procedure/agentProcedureRoleBindingV2.ts` — private local binding,
   role resolution, revocation, and successor seam.
-- `src/lib/automation/agentProcedureDocumentEpochV2.ts` — exact-object epoch
+- `src/lib/automation/procedure/agentProcedureDocumentEpochV2.ts` — exact-object epoch
   tracker.
