@@ -5297,6 +5297,12 @@ use isTextEntryTarget; real-keyboard e2e caught this where synthetic window-disp
 (third instance of the synthetic-input blind spot: pointer capture, drop bubble-through, now
 focused-element key targeting).
 
+**Automation provider boundary (post-IMP10):** Browser automation is now deterministic and provider-free: it never
+accepts provider credentials or sends pixels, projects, or image context to a provider. Live OpenAI planning runs only
+through the external Node CLI after explicit `--live --allow-remote-content` consent, and returns validated Agent
+Command JSON for local review. Standalone CSP permits only same-origin connections; hosted CSP adds only the hosted
+control-plane endpoints. Build privacy inspection and generated-artifact parity are CI gates.
+
 **Judge-rejected (recorded reasons, not started):** dirty-close save-to-project option (save-flow
 redesign); roving arrows for all hub grids (L, new interaction model); panel-primitive consolidation
 (out of scope); mechanical shadow sweep (legit per-context variance); ingest skip-details dialog
