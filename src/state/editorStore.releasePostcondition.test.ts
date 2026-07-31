@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+
+import { useEditorStore } from './editorStore';
+
+describe('document isolation release postconditions', () => {
+  it('tracks official tokenless permissive mutations by exact object', () => {
+    const source = createBlankDocument(20, 20, 'Permissive ownership source');
+    useEditorStore.getState().setDocument(source);
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id, { mode: 'permissive' });
+
+    const officialMutation = { ...source, name: 'Official permissive preview' };
+    useEditorStore.getState().previewDocument(officialMutation);
+    expect(useEditorStore.getState().isolationOwnsDocument(token, officialMutation)).toBe(true);
+
+    const layerId = officialMutation.activeLayerId;
+    if (!layerId) throw new Error('Expected a permissive ownership layer.');
+    useEditorStore.getState().setActiveLayer(layerId);
+    useEditorStore.getState().previewLayerOpacity(layerId, 0.6);
+    const opacityPreview = useEditorStore.getState().document;
+    expect(opacityPreview).not.toBeNull();
+    expect(useEditorStore.getState().isolationOwnsDocument(token, opacityPreview!)).toBe(true);
+
+    useEditorStore.getState().addEffectToActiveLayer('brightness-contrast');
+    const effect = useEditorStore.getState().document?.layers.find((layer) => layer.id === layerId)?.effects[0];
+    if (!effect) throw new Error('Expected a permissive ownership effect.');
+    useEditorStore.getState().previewEffectOpacity(layerId, effect.id, 0.6);
+    const effectOpacityPreview = useEditorStore.getState().document;
+    expect(effectOpacityPreview).not.toBeNull();
+    expect(useEditorStore.getState().isolationOwnsDocument(token, effectOpacityPreview!)).toBe(true);
+    useEditorStore.getState().beginEffectParamChange(layerId, effect.id);
+    useEditorStore.getState().previewEffectParam(layerId, effect.id, 'brightness', 0.1);
+    const effectParamPreview = useEditorStore.getState().document;
+    expect(effectParamPreview).not.toBeNull();
+    expect(useEditorStore.getState().isolationOwnsDocument(token, effectParamPreview!)).toBe(true);
+    useEditorStore.getState().commitEffectParamChange(layerId, effect.id);
+    const settledPreview = useEditorStore.getState().document;
+    expect(settledPreview).not.toBeNull();
+    expect(useEditorStore.getState().isolationOwnsDocument(token, settledPreview!)).toBe(true);
+
+    const finalize = vi.fn();
+    expect(() => useEditorStore.getState().releaseDocumentIsolation(token, () => {
+      return useEditorStore.getState().document === settledPreview;
+    }, finalize)).not.toThrow();
+    expect(finalize).toHaveBeenCalledOnce();
+  });
+
+  it('quarantines when a raw same-id clone is injected during the public release falling edge', () => {
+    const source = createBlankDocument(20, 20, 'Release postcondition source');
+    useEditorStore.getState().setDocument(source);
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+
+    let tampered = false;
+    const unsubscribe = useEditorStore.subscribe((state, previousState) => {
+      if (!tampered && previousState.automationDocumentIsolationActive && !state.automationDocumentIsolationActive) {
+        tampered = true;
+        useEditorStore.setState({ document: { ...source, layers: [...source.layers] } });
+      }
+    });
+
+    expect(() => useEditorStore.getState().releaseDocumentIsolation(token, () => {
+      const current = useEditorStore.getState().captureDocumentSession();
+      return current.document === sourceSession.document && current.viewport === sourceSession.viewport;
+    })).toThrow('postcondition failed');
+    unsubscribe();
+
+    const quarantined = useEditorStore.getState();
+    expect(tampered).toBe(true);
+    expect(quarantined.automationDocumentIsolationActive).toBe(true);
+    expect(quarantined.automationIsolationQuarantine).toEqual({
+      documentId: source.id,
+      reason: 'restore-integrity-failed',
+    });
+    expect(() => quarantined.releaseDocumentIsolation(token, () => true)).toThrow('recovery is required');
+    expect(() => quarantined.restoreDocumentSession(sourceSession, token)).toThrow('recovery is required');
+  });
+
+});

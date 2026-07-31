@@ -38,9 +38,9 @@ import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { parseOpenRasterArchive } from '@/lib/project/openRaster';
 
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 import { saveProjectDocumentSnapshotDetailed } from './projectDocuments';
 import { decodePngToPixels } from './syncArchive';
+import { firstFittingLibraryThumbnail } from './thumbnailSizing';
 import type { LibraryDocumentRef } from './types';
 
 /** One file to ingest, optionally paired with its re-grantable handle. */
@@ -502,18 +502,13 @@ function coverageToRgba(width: number, height: number, coverage: Float32Array): 
 }
 
 /**
- * Downscales preview pixels to a ≤192px data URL for the stored thumbnail,
- * dropping it to `null` when the encode is unavailable (DOM-less) or the result
- * would exceed the thumbnail byte cap (mirrors the addCurrentDocument guard).
+ * Downscales preview pixels through the shared bounded edge policy. A detailed
+ * 192px PNG gets smaller retries before this fails closed to `null`.
  */
 function pixelsToThumbnail(pixels: PixelBuffer | null): string | null {
   if (!pixels || typeof document === 'undefined') {
     return null;
   }
-
-  const scale = Math.min(1, THUMBNAIL_MAX_EDGE / Math.max(pixels.width, pixels.height));
-  const width = Math.max(1, Math.round(pixels.width * scale));
-  const height = Math.max(1, Math.round(pixels.height * scale));
 
   const source = document.createElement('canvas');
   source.width = pixels.width;
@@ -526,18 +521,22 @@ function pixelsToThumbnail(pixels: PixelBuffer | null): string | null {
 
   sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
 
-  const scaled = document.createElement('canvas');
-  scaled.width = width;
-  scaled.height = height;
-  const scaledContext = scaled.getContext('2d');
+  return firstFittingLibraryThumbnail((maxEdge) => {
+    const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
+    const width = Math.max(1, Math.round(pixels.width * scale));
+    const height = Math.max(1, Math.round(pixels.height * scale));
+    const scaled = document.createElement('canvas');
+    scaled.width = width;
+    scaled.height = height;
+    const scaledContext = scaled.getContext('2d');
 
-  if (!scaledContext) {
-    return null;
-  }
+    if (!scaledContext) {
+      return null;
+    }
 
-  scaledContext.drawImage(source, 0, 0, width, height);
-  const dataUrl = scaled.toDataURL('image/png');
-  return dataUrl.length <= MAX_LIBRARY_THUMBNAIL_BYTES ? dataUrl : null;
+    scaledContext.drawImage(source, 0, 0, width, height);
+    return scaled.toDataURL('image/png');
+  });
 }
 
 function classifyError(error: unknown): string {

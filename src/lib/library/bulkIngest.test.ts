@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PixelBuffer } from '@/lib/export/encode';
 
 import type { LibraryDocumentRef } from './types';
+import { MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 // The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
 // handle-vs-snapshot strategy, sequencing, and summary counts — is exercised in a
@@ -123,6 +124,48 @@ describe('handle vs snapshot strategy', () => {
     expect(ref.revisionAtAdd).toBeUndefined();
     // Decoded at the thumbnail edge, not full-res.
     expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), { maxTextureSize: 192 });
+  });
+
+  it('retains a smaller bounded PNG thumbnail when the initial project preview is detailed', async () => {
+    parsePhotoshopBufferMock.mockReturnValue({
+      header: { width: 192, height: 128 },
+      document: { layers: [] },
+      compositeAsset: pixels(192, 128, 22),
+    } as never);
+    const createdWidths: number[] = [];
+    vi.stubGlobal('ImageData', class {
+      data: Uint8ClampedArray;
+      constructor(data: Uint8ClampedArray) {
+        this.data = data;
+      }
+    });
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage: vi.fn(), putImageData: vi.fn() }),
+          toDataURL: () => {
+            createdWidths.push(canvas.width);
+            return canvas.width === 192
+              ? 'x'.repeat(MAX_LIBRARY_THUMBNAIL_BYTES + 1)
+              : 'data:image/png;base64,smaller-bounded-preview';
+          },
+        };
+        return canvas;
+      },
+    });
+
+    try {
+      const { deps, refs } = captureRefs();
+      const summary = await ingestFilesToProject([{ file: makeFile('detailed.psd'), handle: fakeHandle }], 'p1', deps);
+
+      expect(summary.added).toBe(1);
+      expect(refs[0].thumbnail).toBe('data:image/png;base64,smaller-bounded-preview');
+      expect(createdWidths).toEqual([192, 160]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('persists a snapshot with real per-layer pixels when no handle exists', async () => {

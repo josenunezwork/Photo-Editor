@@ -18,22 +18,30 @@ import { create } from 'zustand';
 
 import { createId } from '@/model/Layer';
 import {
-  deleteProject as deleteProjectRecord,
-  loadProjects,
-  loadRecentAssets,
-  MAX_DOCUMENT_VERSIONS,
+  appendProjectDocument,
+  deleteProjectWithTileIntegrity,
+  duplicateProjectWithTileIntegrity,
+  loadProjectsStrict,
+  loadRecentAssetsStrict,
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  materializeRemotePendingProjectDocument,
+  mutateProject,
+  pushProjectDocumentVersion,
+  restoreProjectDocumentVersion,
+  removeProjectDocument,
+  replaceProjectWithTileIntegrity,
   saveProject,
   saveRecentAsset,
+  type ProjectMutationResult,
 } from '@/lib/library/libraryDb';
-import { deleteProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import { reconcileProjectDocumentTileIntegrity } from '@/lib/library/projectDocuments';
 import type {
   LibraryDocumentRef,
-  LibraryDocumentVersion,
   LibraryProject,
   LibraryProjectSyncMeta,
   ProjectColorTag,
   RecentAsset,
+  SnapshotFidelity,
 } from '@/lib/library/types';
 
 /**
@@ -97,6 +105,8 @@ export function getProjectSyncBackend(): ProjectSyncBackend | null {
 interface LibraryState {
   /** True once {@link hydrateLibrary} has populated the cache from IndexedDB. */
   hydrated: boolean;
+  /** Durable-cache boot state for surfaces that need an actionable failure path. */
+  hydrationStatus: 'loading' | 'ready' | 'error';
   /** Durable projects, newest-updated first (mirrors `loadProjects`). */
   projects: LibraryProject[];
   /** Recent-asset side-table records keyed by their deterministic id. */
@@ -111,6 +121,11 @@ interface LibraryState {
    */
   hubSection: 'projects' | 'recents' | 'start';
   hubProjectId: string | null;
+  /**
+   * Ephemeral project-first automation workspace route. The modal is mounted at
+   * AppShell level so it survives the transient document tabs used by a batch.
+   */
+  projectAutomationProjectId: string | null;
   /**
    * Ephemeral cull-overlay request: the project + filmstrip position the
    * immersive {@link import('@/ui/projects/CullMode').CullMode} lightbox opens on,
@@ -184,7 +199,16 @@ interface LibraryState {
   pushDocumentVersion: (
     projectId: string,
     refId: string,
-    next: { tileDocumentId: string; estimatedBytes: number },
+    next: {
+      tileDocumentId: string;
+      estimatedBytes: number;
+      fidelity?: SnapshotFidelity;
+      title?: string;
+      width?: number;
+      height?: number;
+      layerCount?: number;
+      revision?: number;
+    },
   ) => Promise<void>;
   /**
    * Restores an archived version to head. Non-destructive: the outgoing head is
@@ -228,6 +252,12 @@ interface LibraryState {
    * other mutators this trusts the caller's `updatedAt` (last-write-wins arbiter).
    */
   applyRemoteProjectMetadata: (project: LibraryProject) => Promise<void>;
+  /** Atomically materializes one still-pending cloud document from a fresh durable project row. */
+  materializeRemotePendingDocument: (
+    projectId: string,
+    documentId: string,
+    saved: { tileDocumentId: string; estimatedBytes: number; fidelity?: SnapshotFidelity },
+  ) => Promise<ProjectMutationResult>;
 
   /** Switches the active hub nav-rail section. */
   setHubSection: (section: 'projects' | 'recents' | 'start') => void;
@@ -236,6 +266,10 @@ interface LibraryState {
    * grid).
    */
   selectHubProject: (id: string | null) => void;
+  /** Opens the project-first automation workspace for a Library project. */
+  openProjectAutomation: (projectId: string) => void;
+  /** Closes the project-first automation workspace. */
+  closeProjectAutomation: () => void;
   /** Opens the immersive cull overlay on `projectId`, starting at `initialIndex`. */
   openCull: (projectId: string, initialIndex: number) => void;
   /** Closes the cull overlay (clears `cullRequest`). */
@@ -264,69 +298,69 @@ function upsertProject(projects: LibraryProject[], next: LibraryProject): Librar
   return sortByUpdatedDesc([...without, next]);
 }
 
-/**
- * Collects every durable tile id referenced by any of the given refs — both the
- * live `snapshot` head AND each archived `versions[]` entry (version pixels live
- * in the same durable tile database). Used to build the "must survive" set for
- * the delete cascade so a duplicated project sharing a tile keeps its pixels.
- */
-function collectSnapshotTileIds(documents: readonly LibraryDocumentRef[]): Set<string> {
-  const ids = new Set<string>();
-  for (const document of documents) {
-    if (document.source.kind === 'snapshot') {
-      ids.add(document.source.tileDocumentId);
-    }
-    for (const version of document.versions ?? []) {
-      ids.add(version.tileDocumentId);
-    }
-  }
-  return ids;
+/** Keeps edit ordering monotonic even when rapid callers captured the same clock tick. */
+function bumpedUpdatedAt(project: LibraryProject, now: number): number {
+  return Math.max(now, project.updatedAt + 1);
 }
 
-/**
- * Deletes each snapshot-backed document ref's durable tile snapshot — EXCEPT
- * where its `tileDocumentId` is still referenced by a retained ref elsewhere.
- * `duplicateProject` shares one tile across multiple refs (no pixel copy), so a
- * blind delete would orphan the survivors' pixels; `retainedTileIds` is the set
- * of tile ids that must survive, built by the caller from every project/ref that
- * is NOT being deleted (an in-memory scan — cheap at library scale).
- */
-async function cascadeSnapshotDeletions(
-  documents: readonly LibraryDocumentRef[],
-  retainedTileIds: ReadonlySet<string>,
-): Promise<void> {
-  for (const document of documents) {
-    if (document.source.kind === 'snapshot' && !retainedTileIds.has(document.source.tileDocumentId)) {
-      await deleteProjectDocumentSnapshot(document.source.tileDocumentId);
-    }
-    // Version pixels are full tile copies in the same durable database; reclaim
-    // them too, or they orphan in `gimpshop-library-tiles` forever.
-    for (const version of document.versions ?? []) {
-      if (!retainedTileIds.has(version.tileDocumentId)) {
-        await deleteProjectDocumentSnapshot(version.tileDocumentId);
-      }
-    }
+/** Mirrors the durable result of `mutateProject` into the hydrated cache. */
+function applyProjectMutation(
+  projects: LibraryProject[],
+  projectId: string,
+  result: ProjectMutationResult,
+  reorder: boolean,
+): LibraryProject[] {
+  if (result.status === 'missing') {
+    return projects.filter((project) => project.id !== projectId);
   }
+  if (reorder) {
+    return upsertProject(projects, result.project);
+  }
+  return projects.some((project) => project.id === result.project.id)
+    ? projects.map((project) => (project.id === result.project.id ? result.project : project))
+    : [...projects, result.project];
 }
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrated: false,
+  hydrationStatus: 'loading',
   projects: [],
   recentAssets: {},
   hubSection: 'projects',
   hubProjectId: null,
+  projectAutomationProjectId: null,
   cullRequest: null,
   hubSearchHitRefId: null,
   remoteProjects: [],
   syncBusy: {},
 
   hydrateLibrary: async () => {
-    const [projects, recentAssets] = await Promise.all([loadProjects(), loadRecentAssets()]);
-    const byId: Record<string, RecentAsset> = {};
-    for (const asset of recentAssets) {
-      byId[asset.id] = asset;
+    set({ hydrationStatus: 'loading' });
+    try {
+      const [projects, recentAssets] = await Promise.all([loadProjectsStrict(), loadRecentAssetsStrict()]);
+      const byId: Record<string, RecentAsset> = {};
+      for (const asset of recentAssets) {
+        byId[asset.id] = asset;
+      }
+      set({
+        hydrated: true,
+        hydrationStatus: 'ready',
+        projects: sortByUpdatedDesc(projects),
+        recentAssets: byId,
+      });
+      // Tile DB unavailability must not turn successful metadata hydration into
+      // a false Library error. Maintenance is deliberately nonblocking.
+      if (typeof reconcileProjectDocumentTileIntegrity === 'function') {
+        void reconcileProjectDocumentTileIntegrity().catch((error: unknown) => {
+          console.warn('Project snapshot integrity maintenance was deferred.', error);
+        });
+      }
+    } catch {
+      // IndexedDB can be unavailable (private browsing, a corrupt browser
+      // profile, quota recovery). Keep the hub usable and let the caller offer a
+      // deliberate retry instead of leaving a permanent blank pane.
+      set({ hydrated: false, hydrationStatus: 'error' });
     }
-    set({ hydrated: true, projects: sortByUpdatedDesc(projects), recentAssets: byId });
   },
 
   createProject: async (name) => {
@@ -344,256 +378,121 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   renameProject: async (id, name) => {
-    const existing = get().projects.find((project) => project.id === id);
-    if (!existing) {
-      return;
-    }
-    const next: LibraryProject = { ...existing, name, updatedAt: Date.now() };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await mutateProject(id, (project) => ({
+      ...project,
+      name,
+      updatedAt: bumpedUpdatedAt(project, now),
+    }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, id, result, true) }));
   },
 
   duplicateProject: async (projectId) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return null;
-    }
     const now = Date.now();
-    const duplicate: LibraryProject = {
-      id: createId('library-project'),
-      name: `${existing.name} copy`,
-      createdAt: now,
-      updatedAt: now,
-      // Fresh ref ids, SAME sources: snapshot refs share the immutable
-      // tileDocumentId and handle refs share the handle — no pixel copy.
-      documents: existing.documents.map((document) => ({
-        ...document,
-        id: createId('library-doc-ref'),
-      })),
-    };
-    if (existing.notes !== undefined) {
-      duplicate.notes = existing.notes;
-    }
-    if (existing.colorTag !== undefined) {
-      duplicate.colorTag = existing.colorTag;
-    }
-    // `sync` is deliberately NOT copied: the duplicate is Local-only so it never
-    // double-consumes the 100-project cloud cap.
-    await saveProject(duplicate);
+    const duplicate = await duplicateProjectWithTileIntegrity(projectId, (existing) => {
+      const next: LibraryProject = {
+        id: createId('library-project'),
+        name: `${existing.name} copy`,
+        createdAt: now,
+        updatedAt: now,
+        documents: existing.documents.map((document) => ({ ...document, id: createId('library-doc-ref') })),
+      };
+      if (existing.notes !== undefined) next.notes = existing.notes;
+      if (existing.colorTag !== undefined) next.colorTag = existing.colorTag;
+      return next;
+    }, now);
+    if (!duplicate) return null;
     set((state) => ({ projects: upsertProject(state.projects, duplicate) }));
     return duplicate;
   },
 
   deleteProject: async (id) => {
-    const existing = get().projects.find((project) => project.id === id);
-    if (existing) {
-      // Retained: every ref in every OTHER project — a duplicated project may
-      // share this one's tile ids, and those survivors must keep their pixels.
-      const retained = collectSnapshotTileIds(
-        get().projects
-          .filter((project) => project.id !== id)
-          .flatMap((project) => project.documents),
-      );
-      await cascadeSnapshotDeletions(existing.documents, retained);
-    }
-    await deleteProjectRecord(id);
-    set((state) => ({ projects: state.projects.filter((project) => project.id !== id) }));
+    await deleteProjectWithTileIntegrity(id);
+    set((state) => ({
+      projects: state.projects.filter((project) => project.id !== id),
+      hubProjectId: state.hubProjectId === id ? null : state.hubProjectId,
+      projectAutomationProjectId: state.projectAutomationProjectId === id
+        ? null
+        : state.projectAutomationProjectId,
+    }));
   },
 
   addDocumentToProject: async (projectId, ref) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const next: LibraryProject = {
-      ...existing,
-      updatedAt: Date.now(),
-      documents: [...existing.documents, ref],
-    };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await appendProjectDocument(projectId, ref, now);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   removeDocumentFromProject: async (projectId, documentId) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const removed = existing.documents.find((document) => document.id === documentId);
-    if (!removed) {
-      return;
-    }
-    // Retained: every ref that survives this removal — sibling refs in this
-    // project plus all refs in every other project (duplicates may share tiles).
-    const retained = collectSnapshotTileIds(
-      get().projects.flatMap((project) =>
-        project.id === projectId
-          ? project.documents.filter((document) => document.id !== documentId)
-          : project.documents,
-      ),
-    );
-    await cascadeSnapshotDeletions([removed], retained);
-    const next: LibraryProject = {
-      ...existing,
-      updatedAt: Date.now(),
-      documents: existing.documents.filter((document) => document.id !== documentId),
-    };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await removeProjectDocument(projectId, documentId, now, now);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   setDocumentRating: async (projectId, refId, rating) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    if (!existing.documents.some((document) => document.id === refId)) {
-      return;
-    }
-    const next: LibraryProject = {
-      ...existing,
-      updatedAt: Date.now(),
-      documents: existing.documents.map((document) => {
-        if (document.id !== refId) {
-          return document;
-        }
-        const updated: LibraryDocumentRef = { ...document };
-        if (rating === null) {
-          delete updated.rating;
-        } else {
-          updated.rating = rating;
-        }
-        return updated;
-      }),
-    };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      if (!project.documents.some((document) => document.id === refId)) {
+        return null;
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (document.id !== refId) {
+            return document;
+          }
+          const updated: LibraryDocumentRef = { ...document };
+          if (rating === null) {
+            delete updated.rating;
+          } else {
+            updated.rating = rating;
+          }
+          return updated;
+        }),
+      };
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   setDocumentFlag: async (projectId, refId, flag) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    if (!existing.documents.some((document) => document.id === refId)) {
-      return;
-    }
-    const next: LibraryProject = {
-      ...existing,
-      updatedAt: Date.now(),
-      documents: existing.documents.map((document) => {
-        if (document.id !== refId) {
-          return document;
-        }
-        const updated: LibraryDocumentRef = { ...document };
-        if (flag === null) {
-          delete updated.flag;
-        } else {
-          updated.flag = flag;
-        }
-        return updated;
-      }),
-    };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      if (!project.documents.some((document) => document.id === refId)) {
+        return null;
+      }
+      return {
+        ...project,
+        updatedAt: bumpedUpdatedAt(project, now),
+        documents: project.documents.map((document) => {
+          if (document.id !== refId) {
+            return document;
+          }
+          const updated: LibraryDocumentRef = { ...document };
+          if (flag === null) {
+            delete updated.flag;
+          } else {
+            updated.flag = flag;
+          }
+          return updated;
+        }),
+      };
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   pushDocumentVersion: async (projectId, refId, next) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const ref = existing.documents.find((document) => document.id === refId);
-    // Only a snapshot-backed head can be archived — versions need a tile id.
-    if (!ref || ref.source.kind !== 'snapshot') {
-      return;
-    }
-
     const now = Date.now();
-    const archivedHead: LibraryDocumentVersion = {
-      id: createId('library-doc-version'),
-      tileDocumentId: ref.source.tileDocumentId,
-      savedAt: now,
-      estimatedBytes: ref.storageBytes ?? 0,
-      revisionAtSave: ref.revisionAtAdd ?? 0,
-    };
-
-    // Keep only the newest MAX_DOCUMENT_VERSIONS by savedAt (oldest evicted
-    // first, ties broken on id for determinism — mirrors `saveRecentAsset`).
-    const combined = [...(ref.versions ?? []), archivedHead].sort(
-      (a, b) => (a.savedAt - b.savedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-    );
-    const evicted = combined.slice(0, Math.max(0, combined.length - MAX_DOCUMENT_VERSIONS));
-    const retainedVersions = combined.slice(evicted.length);
-
-    const updatedRef: LibraryDocumentRef = {
-      ...ref,
-      source: { kind: 'snapshot', tileDocumentId: next.tileDocumentId },
-      storageBytes: next.estimatedBytes,
-      versions: retainedVersions,
-    };
-    const nextProject: LibraryProject = {
-      ...existing,
-      updatedAt: now,
-      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
-    };
-    await saveProject(nextProject);
-    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
-
-    // Reclaim the evicted version tiles — but never one still referenced by a
-    // surviving ref/version anywhere (a duplicated project may share it). The
-    // retained set is scanned AFTER the write, so it reflects the pruned state.
-    if (evicted.length > 0) {
-      const retained = collectSnapshotTileIds(get().projects.flatMap((project) => project.documents));
-      for (const version of evicted) {
-        if (!retained.has(version.tileDocumentId)) {
-          await deleteProjectDocumentSnapshot(version.tileDocumentId);
-        }
-      }
-    }
+    const versionId = createId('library-doc-version');
+    const result = await pushProjectDocumentVersion(projectId, refId, next, versionId, now);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   restoreDocumentVersion: async (projectId, refId, versionId) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const ref = existing.documents.find((document) => document.id === refId);
-    if (!ref || ref.source.kind !== 'snapshot') {
-      return;
-    }
-    const versions = ref.versions ?? [];
-    const target = versions.find((version) => version.id === versionId);
-    if (!target) {
-      return;
-    }
-
     const now = Date.now();
-    // The outgoing head takes the restored version's slot, so the swap is
-    // reversible and no tiles are deleted (restore is non-destructive).
-    const archivedHead: LibraryDocumentVersion = {
-      id: createId('library-doc-version'),
-      tileDocumentId: ref.source.tileDocumentId,
-      savedAt: now,
-      estimatedBytes: ref.storageBytes ?? 0,
-      revisionAtSave: ref.revisionAtAdd ?? 0,
-    };
-    const nextVersions = versions.map((version) => (version.id === versionId ? archivedHead : version));
-
-    const updatedRef: LibraryDocumentRef = {
-      ...ref,
-      source: { kind: 'snapshot', tileDocumentId: target.tileDocumentId },
-      storageBytes: target.estimatedBytes,
-      revisionAtAdd: target.revisionAtSave,
-      versions: nextVersions,
-    };
-    const nextProject: LibraryProject = {
-      ...existing,
-      updatedAt: now,
-      documents: existing.documents.map((document) => (document.id === refId ? updatedRef : document)),
-    };
-    await saveProject(nextProject);
-    set((state) => ({ projects: upsertProject(state.projects, nextProject) }));
+    const archivedHeadId = createId('library-doc-version');
+    const result = await restoreProjectDocumentVersion(projectId, refId, versionId, archivedHeadId, now);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   putRecentAsset: async (id, asset) => {
@@ -605,84 +504,75 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   getRecentAsset: (id) => get().recentAssets[id],
 
   setProjectNotes: async (projectId, notes) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const next: LibraryProject = {
-      ...existing,
-      notes: notes.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS),
-      updatedAt: Date.now(),
-    };
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const boundedNotes = notes.slice(0, MAX_LIBRARY_PROJECT_NOTES_CHARS);
+    const result = await mutateProject(projectId, (project) => ({
+      ...project,
+      notes: boundedNotes,
+      updatedAt: bumpedUpdatedAt(project, now),
+    }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   setProjectColor: async (projectId, colorTag) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const next: LibraryProject = { ...existing, updatedAt: Date.now() };
-    if (colorTag === null) {
-      delete next.colorTag;
-    } else {
-      next.colorTag = colorTag;
-    }
-    await saveProject(next);
-    set((state) => ({ projects: upsertProject(state.projects, next) }));
+    const now = Date.now();
+    const result = await mutateProject(projectId, (project) => {
+      const next: LibraryProject = { ...project, updatedAt: bumpedUpdatedAt(project, now) };
+      if (colorTag === null) {
+        delete next.colorTag;
+      } else {
+        next.colorTag = colorTag;
+      }
+      return next;
+    });
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, true) }));
   },
 
   touchProjectOpened: async (projectId, documentId) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
     const now = Date.now();
-    const next: LibraryProject = {
-      ...existing,
-      lastOpenedAt: now,
-      openCount: (existing.openCount ?? 0) + 1,
-      documents: existing.documents.map((document) =>
-        document.id === documentId
-          ? { ...document, lastOpenedAt: now, openCount: (document.openCount ?? 0) + 1 }
-          : document,
-      ),
-    };
-    // Mirror in place: no re-sort (updatedAt is unchanged, so list order must not
-    // churn just because a document was opened).
-    set((state) => ({
-      projects: state.projects.map((project) => (project.id === projectId ? next : project)),
-    }));
     // Best-effort persist: an analytics write must never make opening a doc fail.
     try {
-      await saveProject(next);
+      const result = await mutateProject(projectId, (project) => ({
+        ...project,
+        lastOpenedAt: now,
+        openCount: (project.openCount ?? 0) + 1,
+        documents: project.documents.map((document) =>
+          document.id === documentId
+            ? { ...document, lastOpenedAt: now, openCount: (document.openCount ?? 0) + 1 }
+            : document,
+        ),
+      }));
+      // Mirror in place: no re-sort (updatedAt is unchanged, so list order must
+      // not churn just because a document was opened).
+      set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
     } catch (error) {
       console.warn('Failed to persist project open-tracking analytics.', error);
     }
   },
 
   updateProjectSyncMeta: async (projectId, sync) => {
-    const existing = get().projects.find((project) => project.id === projectId);
-    if (!existing) {
-      return;
-    }
-    const next: LibraryProject = { ...existing };
-    if (sync === undefined) {
-      delete next.sync;
-    } else {
-      next.sync = sync;
-    }
-    await saveProject(next);
+    const result = await mutateProject(projectId, (project) => {
+      const next: LibraryProject = { ...project };
+      if (sync === undefined) {
+        delete next.sync;
+      } else {
+        next.sync = sync;
+      }
+      return next;
+    });
     // No re-sort: updatedAt is unchanged, so preserve the list order in place.
-    set((state) => ({
-      projects: state.projects.map((project) => (project.id === projectId ? next : project)),
-    }));
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
   },
 
   applyRemoteProjectMetadata: async (project) => {
-    await saveProject(project);
+    await replaceProjectWithTileIntegrity(project, 'project-replace');
     set((state) => ({ projects: upsertProject(state.projects, project) }));
+  },
+
+  materializeRemotePendingDocument: async (projectId, documentId, saved) => {
+    const result = await materializeRemotePendingProjectDocument(projectId, documentId, saved);
+    set((state) => ({ projects: applyProjectMutation(state.projects, projectId, result, false) }));
+    return result;
   },
 
   setHubSection: (section) => {
@@ -691,6 +581,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   selectHubProject: (id) => {
     set({ hubProjectId: id });
+  },
+
+  openProjectAutomation: (projectId) => {
+    set({ projectAutomationProjectId: projectId });
+  },
+
+  closeProjectAutomation: () => {
+    set({ projectAutomationProjectId: null });
   },
 
   openCull: (projectId, initialIndex) => {

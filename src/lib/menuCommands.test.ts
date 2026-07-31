@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HUB_FILE_MENU_COMMAND_TITLES,
+  HUB_COMMAND_DISABLED_REASON,
+  HUB_VIEW_MENU_COMMAND_TITLES,
+  HUB_WINDOW_MENU_COMMAND_TITLES,
+  hubPaletteCommandAvailability,
   isHubFileMenuCommandTitle,
   menuItemRequiresInput,
   stripMenuCommandTitle,
@@ -46,6 +50,53 @@ describe('isHubFileMenuCommandTitle', () => {
     ]) {
       expect(isHubFileMenuCommandTitle(title)).toBe(false);
     }
+  });
+});
+
+describe('hubPaletteCommandAvailability', () => {
+  it('keeps visible Hub actions and the idempotent Hub route available', () => {
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'File', title: 'Open' }, true)).toEqual({ enabled: true });
+    expect(hubPaletteCommandAvailability({ enabled: true, group: 'Help', title: 'Keyboard Shortcuts' }, true)).toEqual({ enabled: true });
+    for (const title of HUB_VIEW_MENU_COMMAND_TITLES) {
+      expect(hubPaletteCommandAvailability({ enabled: true, group: 'View', title }, true)).toEqual({ enabled: true });
+    }
+    for (const title of HUB_WINDOW_MENU_COMMAND_TITLES) {
+      expect(hubPaletteCommandAvailability({ enabled: true, group: 'Window', title }, true)).toEqual({ enabled: true });
+    }
+  });
+
+  it('preserves a normal precondition reason for an otherwise Hub-safe action', () => {
+    expect(hubPaletteCommandAvailability({
+      disabledReason: 'No recent files',
+      enabled: false,
+      group: 'File',
+      title: 'Open Recent',
+    }, true)).toEqual({ disabledReason: 'No recent files', enabled: false });
+  });
+
+  it('holds editor commands without changing their stable identity or silently running them', () => {
+    for (const command of [
+      { enabled: true, group: 'Edit', title: 'Undo' },
+      { enabled: true, group: 'Window', title: 'Focus Layers Panel' },
+      { enabled: true, group: 'Tools', title: 'Brush' },
+      { enabled: true, group: 'Tool Options', title: 'Color Picker: Point Sample' },
+      { enabled: true, group: 'Presets', title: 'Vivid' },
+      { enabled: true, group: 'File', title: 'Close Document' },
+    ]) {
+      expect(hubPaletteCommandAvailability(command, true)).toEqual({
+        disabledReason: HUB_COMMAND_DISABLED_REASON,
+        enabled: false,
+      });
+    }
+  });
+
+  it('leaves every command unchanged when the editor is visible', () => {
+    expect(hubPaletteCommandAvailability({
+      disabledReason: 'Select a layer first',
+      enabled: false,
+      group: 'Layer',
+      title: 'Delete Layer',
+    }, false)).toEqual({ disabledReason: 'Select a layer first', enabled: false });
   });
 });
 

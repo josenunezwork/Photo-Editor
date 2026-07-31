@@ -8,6 +8,9 @@
 
 import type { RecentFileKind } from '@/lib/recent';
 
+/** Whether a Library snapshot can restore its editor structure or only its rendered pixels. */
+export type SnapshotFidelity = 'editable' | 'flattened';
+
 /**
  * A document referenced from a persistent Library project. Its pixels are never
  * stored here; `source` records how to re-open them — either a re-grantable
@@ -92,6 +95,13 @@ export interface LibraryDocumentVersion {
   estimatedBytes: number;
   /** The `Document.revision` this version captured. */
   revisionAtSave: number;
+  /** Authoritative snapshot fidelity. Undefined on versions written before editable snapshots. */
+  fidelity?: SnapshotFidelity;
+  /** Document metadata captured with this version. Optional for legacy version rows. */
+  title?: string;
+  width?: number;
+  height?: number;
+  layerCount?: number;
 }
 
 export type LibraryDocumentSource =
@@ -109,6 +119,8 @@ export interface LibraryDocumentHandleSource {
 export interface LibraryDocumentSnapshotSource {
   kind: 'snapshot';
   tileDocumentId: string;
+  /** Authoritative snapshot fidelity. Undefined on legacy Library references. */
+  fidelity?: SnapshotFidelity;
 }
 
 /**

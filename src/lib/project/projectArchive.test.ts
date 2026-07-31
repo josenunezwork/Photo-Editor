@@ -18,8 +18,10 @@ import type {
 
 import {
   buildProjectArchive,
+  buildProjectArchiveWithManifest,
   importProjectArchive,
   isProjectArchiveFile,
+  MAX_PROJECT_ARCHIVE_DOCUMENTS,
   parseProjectArchive,
   type BuildProjectArchiveDeps,
   type ImportProjectArchiveDeps,
@@ -30,19 +32,24 @@ import {
  * `syncArchive.test.ts` uses so the round-trip runs in node without a canvas.
  */
 function fakeEncode(pixels: ReadbackPixels): Promise<Uint8Array> {
-  const out = new Uint8Array(8 + pixels.data.byteLength);
+  const out = new Uint8Array(29 + pixels.data.byteLength);
   const view = new DataView(out.buffer);
-  view.setUint32(0, pixels.width);
-  view.setUint32(4, pixels.height);
-  out.set(pixels.data, 8);
+  out.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  view.setUint32(8, 13);
+  out.set([73, 72, 68, 82], 12);
+  view.setUint32(16, pixels.width);
+  view.setUint32(20, pixels.height);
+  out[24] = 8;
+  out[25] = 6;
+  out.set(pixels.data, 29);
   return Promise.resolve(out);
 }
 
 function fakeDecode(bytes: Uint8Array): Promise<PixelBuffer> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = view.getUint32(0);
-  const height = view.getUint32(4);
-  return Promise.resolve({ width, height, data: bytes.slice(8) });
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return Promise.resolve({ width, height, data: bytes.slice(29) });
 }
 
 function solidBuffer(width: number, height: number, seed: number): PixelBuffer {
@@ -123,6 +130,12 @@ function readManifestJson(archive: Uint8Array): string {
 }
 
 describe('buildProjectArchive → parseProjectArchive round-trip', () => {
+  it('returns the exact manifest written during the archive build without reparsing', async () => {
+    const result = await buildProjectArchiveWithManifest(makeProject({ documents: [snapshotRef()] }), buildDeps());
+
+    expect(JSON.parse(readManifestJson(result.bytes))).toEqual(result.manifest);
+  });
+
   it('preserves project + document manifest fields including rating and flag', async () => {
     const project = makeProject({
       notes: 'shoot notes',
@@ -193,6 +206,22 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
     expect(files['files/ref-ghost/Elsewhere.png']).toBeUndefined();
   });
 
+  it('returns a valid all-excluded archive and reports every exclusion', async () => {
+    const result = await buildProjectArchiveWithManifest(
+      makeProject({
+        documents: [
+          snapshotRef({ source: { kind: 'snapshot', tileDocumentId: 'missing' } }),
+          { ...handleRef(), source: { kind: 'placeholder', reason: 'remote-pending' } },
+        ],
+      }),
+      buildDeps(),
+    );
+
+    expect(result.manifest.documents).toEqual([]);
+    expect(result.manifest.excluded.map((item) => item.title)).toEqual(['Sunset', 'Portrait']);
+    expect(parseProjectArchive(result.bytes).manifest).toEqual(result.manifest);
+  });
+
   it('never serializes versions or device-local analytics', async () => {
     const versions: LibraryDocumentVersion[] = [
       { id: 'v1', tileDocumentId: 'tile-v1', savedAt: 10, estimatedBytes: 99, revisionAtSave: 2 },
@@ -221,6 +250,108 @@ describe('buildProjectArchive → parseProjectArchive round-trip', () => {
   });
 });
 
+describe('buildProjectArchive archive-limit invariant', () => {
+  it('does not emit a portable archive that exceeds the manifest document cap', async () => {
+    const documents = Array.from({ length: MAX_PROJECT_ARCHIVE_DOCUMENTS + 1 }, (_, index) =>
+      handleRef({ id: `handle-${index.toString()}`, title: `Handle ${index.toString()}` }),
+    );
+
+    await expect(buildProjectArchive(makeProject({ documents }), buildDeps())).rejects.toThrow(
+      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toString()} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
+    );
+  });
+
+  it('builds bytes that parse under the exact same injected limits', async () => {
+    const project = makeProject({
+      documents: [
+        handleRef({ id: 'handle-a', title: 'A' }),
+        handleRef({ id: 'handle-b', title: 'B' }),
+      ],
+    });
+    const archive = await buildProjectArchive(project, buildDeps(new Uint8Array([4, 5, 6, 7])));
+    const expanded = unzipSync(archive);
+    const expandedSizes = Object.values(expanded).map((bytes) => bytes.byteLength);
+    const limits = {
+      maxCompressedBytes: archive.byteLength,
+      maxEntries: Object.keys(expanded).length,
+      maxEntryExpandedBytes: Math.max(...expandedSizes),
+      maxTotalExpandedBytes: expandedSizes.reduce((total, size) => total + size, 0),
+    };
+    let zipCalls = 0;
+
+    const rebuilt = await buildProjectArchive(project, buildDeps(new Uint8Array([4, 5, 6, 7])), {
+      limits,
+      zip: (entries) => {
+        zipCalls += 1;
+        return zipSync(entries, { level: 6 });
+      },
+    });
+
+    expect(zipCalls).toBe(1);
+    expect(() => parseProjectArchive(rebuilt, limits)).not.toThrow();
+  });
+
+  it('accepts exact per-entry and total-expanded boundaries', async () => {
+    const project = makeProject({ documents: [handleRef({ title: 'Exact' })] });
+    const source = new Uint8Array([1, 2, 3]);
+    const archive = await buildProjectArchive(project, buildDeps(source));
+    const files = unzipSync(archive);
+    const sizes = Object.values(files).map((bytes) => bytes.byteLength);
+
+    await expect(buildProjectArchive(project, buildDeps(source), {
+      limits: {
+        maxCompressedBytes: archive.byteLength,
+        maxEntries: Object.keys(files).length,
+        maxEntryExpandedBytes: Math.max(...sizes),
+        maxTotalExpandedBytes: sizes.reduce((total, size) => total + size, 0),
+      },
+    })).resolves.toBeInstanceOf(Uint8Array);
+  });
+
+  it('fails the export instead of silently excluding a readable document at the entry budget', async () => {
+    const project = makeProject({ documents: [handleRef()] });
+
+    await expect(buildProjectArchive(project, buildDeps(), {
+      limits: { maxEntries: 1 },
+    })).rejects.toMatchObject({
+      code: 'entry-count-limit',
+      actual: 2,
+      limit: 1,
+    });
+  });
+
+  it('rejects per-entry and cumulative expanded-byte overflow before zipping', async () => {
+    const project = makeProject({ documents: [handleRef()] });
+
+    await expect(buildProjectArchive(project, buildDeps(new Uint8Array([1, 2, 3, 4])), {
+      limits: { maxEntryExpandedBytes: 3 },
+    })).rejects.toMatchObject({
+      code: 'entry-expanded-limit',
+      entryName: 'files/ref-handle/Portrait.png',
+    });
+
+    await expect(buildProjectArchive(project, buildDeps(new Uint8Array([1, 2, 3, 4])), {
+      limits: { maxTotalExpandedBytes: 3 },
+    })).rejects.toMatchObject({
+      code: 'total-expanded-limit',
+      entryName: 'files/ref-handle/Portrait.png',
+    });
+  });
+
+  it('checks the compressed output cap after the ZIP seam returns bytes', async () => {
+    const project = makeProject({ documents: [handleRef()] });
+
+    await expect(buildProjectArchive(project, buildDeps(), {
+      limits: { maxCompressedBytes: 10 },
+      zip: () => new Uint8Array(11),
+    })).rejects.toMatchObject({
+      code: 'compressed-file-limit',
+      actual: 11,
+      limit: 10,
+    });
+  });
+});
+
 describe('parseProjectArchive rejection', () => {
   it('throws on a junk / foreign manifest', () => {
     const archive = zipSync({ 'manifest.json': strToU8(JSON.stringify({ format: 'nope', version: 9 })) });
@@ -242,6 +373,41 @@ describe('parseProjectArchive rejection', () => {
     };
     const archive = zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) });
     expect(() => parseProjectArchive(archive)).toThrow(/unknown document source kind/i);
+  });
+
+  it('rejects duplicate document ids and ZIP entry paths before import work starts', () => {
+    const base = {
+      id: 'doc-a', title: 'One', width: 1, height: 1, layerCount: 1, addedAt: 0, sourceKind: 'handle', entry: 'files/doc-a/one.png',
+    };
+    const manifest = {
+      format: 'gimpshop-project', version: 1,
+      project: { name: 'x', createdAt: 1, updatedAt: 2 }, excluded: [], documents: [base, { ...base, title: 'Two' }],
+    };
+    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(/duplicate document id/i);
+
+    manifest.documents[1] = { ...base, id: 'doc-b', title: 'Two' };
+    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(/duplicate document entry path/i);
+  });
+
+  it('caps manifest documents independently from the ZIP entry limit', () => {
+    const documents = Array.from({ length: MAX_PROJECT_ARCHIVE_DOCUMENTS + 1 }, (_, index) => ({
+      id: `doc-${index.toString()}`,
+      title: `Document ${index.toString()}`,
+      width: 1,
+      height: 1,
+      layerCount: 1,
+      addedAt: index,
+      sourceKind: 'handle',
+      entry: `files/doc-${index.toString()}/source.png`,
+    }));
+    const manifest = {
+      format: 'gimpshop-project', version: 1,
+      project: { name: 'x', createdAt: 1, updatedAt: 2 }, excluded: [], documents,
+    };
+
+    expect(() => parseProjectArchive(zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)) }))).toThrow(
+      new RegExp(`${(MAX_PROJECT_ARCHIVE_DOCUMENTS + 1).toString()} documents.*${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit`, 'i'),
+    );
   });
 });
 

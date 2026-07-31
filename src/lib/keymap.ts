@@ -372,6 +372,24 @@ interface KeymapDialogs {
 const LOCAL_SHORTCUT_BOUNDARY_SELECTOR = '[role="listbox"], [role="option"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
 const EDITABLE_SHORTCUT_BOUNDARY_SELECTOR = '[role="combobox"], ' + LOCAL_SHORTCUT_BOUNDARY_SELECTOR;
 
+/**
+ * The automation workspace owns its own dialogs and native form navigation.
+ * It is intentionally recognized before the editor's global keymap so an
+ * automation-control shortcut can never mutate the active editor document.
+ */
+export const AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE = 'data-automation-workspace-host';
+
+export function isAutomationWorkspaceTarget(target: EventTarget | null): boolean {
+  return typeof HTMLElement !== 'undefined'
+    && target instanceof HTMLElement
+    && target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`) !== null;
+}
+
+/** Whether the editor's global keymap must yield the complete event to automation UI. */
+export function shouldIgnoreGlobalEditorKeymapEvent(event: Pick<KeyboardEvent, 'target'>): boolean {
+  return isAutomationWorkspaceTarget(event.target);
+}
+
 export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -478,6 +496,12 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
 export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDialogs): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Automation owns its host and portaled dialog surfaces. In particular,
+      // Cmd/Ctrl+Z here must not undo the currently isolated editor document.
+      if (shouldIgnoreGlobalEditorKeymapEvent(event)) {
+        return;
+      }
+
       // Editable controls own their text-editing chords. The palette stays global
       // everywhere else without stealing Cmd/Ctrl+K from inputs or rich editors.
       if (isCommandPaletteShortcut(event)) {

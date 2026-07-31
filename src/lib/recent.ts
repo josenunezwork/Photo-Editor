@@ -92,7 +92,15 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   };
   const deduped = loadRecentFiles().filter((candidate) => candidate.name !== entry.name || candidate.kind !== entry.kind);
   const next = [nextEntry, ...deduped].slice(0, MAX_RECENT_FILES);
-  window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+  // MRU persistence is only a convenience. In particular, callers may invoke
+  // this after a browser download has already been initiated; quota/privacy
+  // failures must not turn that irreversible side effect into a thrown error.
+  try {
+    window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+  } catch {
+    // Keep the freshly computed list for the current session even when the
+    // browser refuses persistent storage.
+  }
   return next;
 }
 

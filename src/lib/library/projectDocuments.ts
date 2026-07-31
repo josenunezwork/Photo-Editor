@@ -1,9 +1,8 @@
 /**
- * Durable project document snapshots (IMP6 Home & Library). A snapshot captures
- * a full editor {@link Document} — its flattened composite plus every raster
- * layer's source (and mask) pixels — into the dedicated `gimpshop-library-tiles`
- * IndexedDB database so a Pro project can re-open a document that is not backed
- * by a re-grantable file handle.
+ * Durable project document snapshots (IMP6 Home & Library). Every snapshot
+ * stores a flattened composite; editable snapshots additionally store every
+ * raster layer source and declared mask in the dedicated
+ * `gimpshop-library-tiles` IndexedDB database.
  *
  * This reuses the content-addressed {@link IndexedDbTileStore} primitive that
  * `sessionRecovery.ts` uses for crash checkpoints, pointed at a second database
@@ -17,7 +16,7 @@
  */
 
 import type { Document } from '@/model/Document';
-import { createId, layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 
 import {
@@ -30,7 +29,15 @@ import {
   type TileDocumentResourceSave,
 } from '@/lib/tileStore';
 
-import type { LibraryDocumentRef } from './types';
+import type { LibraryDocumentRef, SnapshotFidelity } from './types';
+import {
+  claimTileDeletion,
+  completeTileDeletion,
+  failTileDeletion,
+  reconcileTileIntegrity,
+  reserveTileProvisioning,
+  type TileIntegrityReconcileReport,
+} from './libraryDb';
 
 /** The second, durable tile database — never purged by crash recovery. */
 export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
@@ -38,9 +45,11 @@ export const PROJECT_SNAPSHOT_TILE_DATABASE = 'gimpshop-library-tiles';
 /** Copied from `sessionRecovery.ts`: per-snapshot and aggregate pixel budgets. */
 export const MAX_PROJECT_SNAPSHOT_RECORD_BYTES = 256 * 1024 * 1024;
 export const MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES = 512 * 1024 * 1024;
+/** Conservative in-memory capture ceiling for editable snapshots. */
+export const MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES = 128 * 1024 * 1024;
 
 /** Reserved resource id for the flattened full-document raster. */
-const COMPOSITE_RESOURCE_ID = '__composite__';
+export const PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID = '__composite__';
 
 const snapshotStore = new IndexedDbTileStore({ databaseName: PROJECT_SNAPSHOT_TILE_DATABASE });
 
@@ -56,11 +65,11 @@ function idbAvailable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
-function layerSourceResourceId(layerId: string): string {
+export function projectSnapshotLayerSourceResourceId(layerId: string): string {
   return `layer:${layerId}:source`;
 }
 
-function layerMaskResourceId(layerId: string): string {
+export function projectSnapshotLayerMaskResourceId(layerId: string): string {
   return `layer:${layerId}:mask`;
 }
 
@@ -73,10 +82,18 @@ function layerMaskResourceId(layerId: string): string {
 export interface ProjectDocumentSnapshotPayload {
   version: 1;
   document: Document;
+  /** Undefined only on snapshots written before fidelity classification existed. */
+  fidelity?: SnapshotFidelity;
 }
 
 export interface ProjectDocumentSnapshotInput {
   document: Document;
+  /**
+   * Requested fidelity. When omitted, compatibility writers are classified from
+   * the resources they actually provide. Explicit `editable` saves fail closed
+   * if any required raster source or mask is missing.
+   */
+  fidelity?: SnapshotFidelity;
   /**
    * Flattened full-document RGBA, `document.width × document.height × 4` bytes.
    * Used to export the snapshot to a file and to preview it without rehydrating
@@ -85,7 +102,7 @@ export interface ProjectDocumentSnapshotInput {
   composite: PixelBuffer;
   /**
    * Reads a raster layer's source pixels at its canonical source size. Return
-   * `null` to persist the layer as metadata only (e.g. groups / adjustments).
+   * `null` when a compatibility writer can only provide a flattened snapshot.
    */
   readLayerPixels: (layer: Layer) => PixelBuffer | null;
   /** Reads a layer mask's pixels (source size) when the layer carries one. */
@@ -93,12 +110,29 @@ export interface ProjectDocumentSnapshotInput {
 }
 
 export interface LoadedProjectDocumentSnapshot {
+  /** Undefined only on compatibility test doubles/callers; storage loads always populate it. */
+  fidelity?: SnapshotFidelity;
   document: Document;
   composite: PixelBuffer;
   /** Rehydrated source pixels keyed by layer id (absent for metadata-only layers). */
   layerPixels: Map<string, PixelBuffer>;
   /** Rehydrated mask pixels keyed by layer id. */
   maskPixels: Map<string, PixelBuffer>;
+}
+
+export type AuthoritativeLoadedProjectDocumentSnapshot = LoadedProjectDocumentSnapshot & {
+  fidelity: SnapshotFidelity;
+};
+
+/** Metadata-only snapshot read used before allocating any full raster buffer. */
+export interface ProjectDocumentSnapshotHeader {
+  fidelity: SnapshotFidelity;
+  document: Document;
+  resourceIds: readonly string[];
+  /** Layer id -> tile resource id. Flattened heads point here at `__composite__`. */
+  layerSourceResourceIds: ReadonlyMap<string, string>;
+  /** Layer id -> mask resource id (editable heads only). */
+  layerMaskResourceIds: ReadonlyMap<string, string>;
 }
 
 /**
@@ -162,6 +196,69 @@ function metadataBytes(document: Document): number {
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
+function rgbaBytes(width: number, height: number): number {
+  return width * height * 4;
+}
+
+/**
+ * Estimates durable snapshot residency without reading or allocating pixels.
+ * Both fidelities include the flattened composite and structured-cloned
+ * document metadata. Editable captures additionally include every raster
+ * source and every declared layer mask at canonical source dimensions.
+ */
+export function estimateProjectSnapshotBytes(document: Document, fidelity: SnapshotFidelity): number {
+  let bytes = rgbaBytes(document.width, document.height) + metadataBytes(document);
+
+  if (fidelity === 'editable') {
+    for (const layer of document.layers) {
+      const sourceSize = layerSourceSize(layer);
+      if (layer.type === 'raster') {
+        bytes += rgbaBytes(sourceSize.w, sourceSize.h);
+      }
+      if (layer.hasMask) {
+        bytes += rgbaBytes(sourceSize.w, sourceSize.h);
+      }
+    }
+  }
+
+  return bytes;
+}
+
+function requiredEditableResourceIds(document: Document): string[] {
+  const required = [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID];
+  for (const layer of document.layers) {
+    if (layer.type === 'raster') {
+      required.push(projectSnapshotLayerSourceResourceId(layer.id));
+    }
+    if (layer.hasMask) {
+      required.push(projectSnapshotLayerMaskResourceId(layer.id));
+    }
+  }
+  return required;
+}
+
+function hasCompleteEditableResources(document: Document, resourceIds: ReadonlySet<string>): boolean {
+  return requiredEditableResourceIds(document).every((resourceId) => resourceIds.has(resourceId));
+}
+
+function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
+  return value === 'editable' || value === 'flattened';
+}
+
+function normalizedFlattenedDocument(document: Document): Document {
+  const layer = createRasterLayer({
+    id: `${document.id}:flattened-snapshot`,
+    name: document.name,
+    width: document.width,
+    height: document.height,
+  });
+  return {
+    ...document,
+    layers: [layer],
+    activeLayerId: layer.id,
+  };
+}
+
 /**
  * Pure byte-budget gate. Returns an error message when a snapshot of
  * `estimatedBytes`, added to the current `aggregateBytes` already stored, would
@@ -192,6 +289,90 @@ async function aggregateSnapshotBytes(excludeId: string): Promise<number> {
   }, 0);
 }
 
+export interface ProjectSnapshotFidelityCapacity {
+  fidelity: SnapshotFidelity;
+  estimatedBytes: number;
+  transientLimitExceeded: boolean;
+  recordLimitExceeded: boolean;
+  aggregateLimitExceeded: boolean;
+  canSave: boolean;
+}
+
+/**
+ * Capacity decision returned to UI callers. `offer-flattened` is deliberately
+ * not an automatic downgrade: the UI must ask the user before saving flattened.
+ */
+export interface ProjectSnapshotCapacityAssessment {
+  decision: 'save-requested' | 'offer-flattened' | 'blocked' | 'storage-unavailable';
+  aggregateBytes: number | null;
+  requested: ProjectSnapshotFidelityCapacity;
+  flattenedAlternative: ProjectSnapshotFidelityCapacity | null;
+}
+
+function assessFidelityCapacity(
+  document: Document,
+  fidelity: SnapshotFidelity,
+  aggregateBytes: number,
+): ProjectSnapshotFidelityCapacity {
+  const estimatedBytes = estimateProjectSnapshotBytes(document, fidelity);
+  const transientLimitExceeded = fidelity === 'editable' && estimatedBytes > MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES;
+  const recordLimitExceeded = !Number.isSafeInteger(estimatedBytes)
+    || estimatedBytes < 0
+    || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES;
+  const aggregateLimitExceeded = !recordLimitExceeded
+    && aggregateBytes + estimatedBytes > MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES;
+  return {
+    fidelity,
+    estimatedBytes,
+    transientLimitExceeded,
+    recordLimitExceeded,
+    aggregateLimitExceeded,
+    canSave: !transientLimitExceeded && !recordLimitExceeded && !aggregateLimitExceeded,
+  };
+}
+
+/** Reads aggregate tile residency and returns an explicit save/offer/block decision. */
+export async function assessProjectSnapshotCapacity(
+  document: Document,
+  fidelity: SnapshotFidelity,
+): Promise<ProjectSnapshotCapacityAssessment> {
+  const unavailableRequested = assessFidelityCapacity(document, fidelity, 0);
+  const unavailableAlternative = fidelity === 'editable'
+    ? assessFidelityCapacity(document, 'flattened', 0)
+    : null;
+  if (!idbAvailable()) {
+    return {
+      decision: 'storage-unavailable',
+      aggregateBytes: null,
+      requested: { ...unavailableRequested, canSave: false },
+      flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
+    };
+  }
+
+  let aggregateBytes: number;
+  try {
+    await snapshotMutationQueue;
+    aggregateBytes = await aggregateSnapshotBytes('');
+  } catch {
+    return {
+      decision: 'storage-unavailable',
+      aggregateBytes: null,
+      requested: { ...unavailableRequested, canSave: false },
+      flattenedAlternative: unavailableAlternative ? { ...unavailableAlternative, canSave: false } : null,
+    };
+  }
+  const requested = assessFidelityCapacity(document, fidelity, aggregateBytes);
+  const flattenedAlternative = fidelity === 'editable'
+    ? assessFidelityCapacity(document, 'flattened', aggregateBytes)
+    : null;
+  const decision = requested.canSave
+    ? 'save-requested'
+    : flattenedAlternative?.canSave
+      ? 'offer-flattened'
+      : 'blocked';
+  return { decision, aggregateBytes, requested, flattenedAlternative };
+}
+
 /**
  * Result of a detailed snapshot save: the generated tile document id plus the
  * `estimatedBytes` the tile store recorded for it. IMP7 callers persist the
@@ -201,7 +382,13 @@ async function aggregateSnapshotBytes(excludeId: string): Promise<number> {
 export interface SavedProjectDocumentSnapshot {
   tileDocumentId: string;
   estimatedBytes: number;
+  /** Undefined only on compatibility test doubles/callers; storage saves always populate it. */
+  fidelity?: SnapshotFidelity;
 }
+
+export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnapshot & {
+  fidelity: SnapshotFidelity;
+};
 
 /**
  * Persists a document snapshot into the durable library tile database and
@@ -223,27 +410,48 @@ export async function saveProjectDocumentSnapshotDetailed(
   const tileDocumentId = createId('library-doc');
   const savedAt = Date.now();
   const resources: TileDocumentResourceSave[] = [
-    createResourceSave(tileDocumentId, COMPOSITE_RESOURCE_ID, document.revision, savedAt, composite),
+    createResourceSave(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, document.revision, savedAt, composite),
   ];
 
-  for (const layer of document.layers) {
-    const sourceSize = layerSourceSize(layer);
-    const sourcePixels = readLayerPixels(layer);
+  if (input.fidelity !== 'flattened') {
+    for (const layer of document.layers) {
+      const sourceSize = layerSourceSize(layer);
+      const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
 
-    if (sourcePixels) {
-      assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
-      resources.push(createResourceSave(tileDocumentId, layerSourceResourceId(layer.id), document.revision, savedAt, sourcePixels));
-    }
+      if (sourcePixels) {
+        assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+        resources.push(createResourceSave(
+          tileDocumentId,
+          projectSnapshotLayerSourceResourceId(layer.id),
+          document.revision,
+          savedAt,
+          sourcePixels,
+        ));
+      }
 
-    if (layer.hasMask && readMaskPixels) {
-      const maskPixels = readMaskPixels(layer);
+      if (layer.hasMask && readMaskPixels) {
+        const maskPixels = readMaskPixels(layer);
 
-      if (maskPixels) {
-        assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-        resources.push(createResourceSave(tileDocumentId, layerMaskResourceId(layer.id), document.revision, savedAt, maskPixels));
+        if (maskPixels) {
+          assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+          resources.push(createResourceSave(
+            tileDocumentId,
+            projectSnapshotLayerMaskResourceId(layer.id),
+            document.revision,
+            savedAt,
+            maskPixels,
+          ));
+        }
       }
     }
   }
+
+  const resourceIds = new Set(resources.map((resource) => resource.checkpoint.layerId));
+  const completeEditable = hasCompleteEditableResources(document, resourceIds);
+  if (input.fidelity === 'editable' && !completeEditable) {
+    throw new Error('Editable project snapshot capture is incomplete; every raster source and declared mask is required.');
+  }
+  const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
 
   const pixelBytes = resources.reduce((total, resource) => total + resourcePixelBytes(resource), 0);
   const estimatedBytes = pixelBytes + metadataBytes(document);
@@ -252,6 +460,12 @@ export async function saveProjectDocumentSnapshotDetailed(
   if (recordError) {
     throw new Error(recordError);
   }
+
+  // Cross-database write-ahead reservation: if the browser crashes after the
+  // tile write but before a project ref is attached, repair can reclaim the
+  // leaked tile after the provisioning grace. Attaching the ref clears this row
+  // atomically with metadata via the integrity-aware libraryDb operations.
+  await reserveTileProvisioning(tileDocumentId, savedAt);
 
   return enqueueSnapshotMutation(async () => {
     const aggregate = await aggregateSnapshotBytes(tileDocumentId);
@@ -264,7 +478,7 @@ export async function saveProjectDocumentSnapshotDetailed(
     const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
       documentId: tileDocumentId,
       estimatedBytes,
-      payload: { version: 1, document },
+      payload: { version: 1, document, fidelity },
       resourceIds: resources.map((resource) => resource.checkpoint.layerId),
       savedAt,
       sessionKey: tileDocumentId,
@@ -272,7 +486,7 @@ export async function saveProjectDocumentSnapshotDetailed(
     };
 
     await snapshotStore.saveDocument(record, resources);
-    return { tileDocumentId, estimatedBytes };
+    return { tileDocumentId, estimatedBytes, fidelity };
   });
 }
 
@@ -346,54 +560,141 @@ async function loadResourceBuffer(tileDocumentId: string, resourceId: string): P
 }
 
 /**
- * Rehydrates a stored snapshot: the document metadata plus the composite and
- * every persisted layer/mask pixel buffer. Returns `null` when the snapshot is
- * missing or its composite raster cannot be reconstructed.
+ * Loads exactly one named snapshot resource. This avoids allocating unrelated
+ * layer buffers and is the primitive future Canvas reopen code should use after
+ * {@link loadProjectDocumentSnapshotHeader}.
  */
-export async function loadProjectDocumentSnapshot(tileDocumentId: string): Promise<LoadedProjectDocumentSnapshot | null> {
-  if (!idbAvailable()) {
-    return null;
-  }
+export async function loadProjectDocumentSnapshotResource(
+  tileDocumentId: string,
+  resourceId: string,
+): Promise<PixelBuffer | null> {
+  if (!idbAvailable()) return null;
+  await snapshotMutationQueue;
+  return loadResourceBuffer(tileDocumentId, resourceId);
+}
 
+/**
+ * Reads and classifies snapshot metadata without allocating pixel buffers.
+ * Legacy payloads are editable only when their resource-id inventory is
+ * complete; otherwise they normalize to one flattened raster. Explicit modern
+ * editable payloads fail closed instead of silently discarding structure.
+ */
+export async function loadProjectDocumentSnapshotHeader(
+  tileDocumentId: string,
+): Promise<ProjectDocumentSnapshotHeader | null> {
+  if (!idbAvailable()) return null;
   await snapshotMutationQueue;
   const record = await snapshotStore.loadDocument<ProjectDocumentSnapshotPayload>(tileDocumentId);
   const payload = record?.payload;
-
-  if (!payload || payload.version !== 1 || !payload.document) {
+  if (!record || !payload || payload.version !== 1 || !payload.document || !Array.isArray(record.resourceIds)) {
     return null;
   }
 
-  const composite = await loadResourceBuffer(tileDocumentId, COMPOSITE_RESOURCE_ID);
-
-  if (!composite) {
-    return null;
+  if (payload.fidelity !== undefined && !isSnapshotFidelity(payload.fidelity)) {
+    throw new Error(`Project snapshot "${tileDocumentId}" has an invalid fidelity marker.`);
   }
 
-  const layerPixels = new Map<string, PixelBuffer>();
-  const maskPixels = new Map<string, PixelBuffer>();
-
-  for (const layer of payload.document.layers) {
-    const source = await loadResourceBuffer(tileDocumentId, layerSourceResourceId(layer.id));
-
-    if (source) {
-      layerPixels.set(layer.id, source);
+  const resourceIds = new Set(record.resourceIds);
+  const hasComposite = resourceIds.has(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  if (!hasComposite) {
+    if (payload.fidelity !== undefined) {
+      throw new Error(`Project snapshot "${tileDocumentId}" is corrupt: its composite resource is missing.`);
     }
+    return null;
+  }
 
-    if (layer.hasMask) {
-      const mask = await loadResourceBuffer(tileDocumentId, layerMaskResourceId(layer.id));
+  const completeEditable = hasCompleteEditableResources(payload.document, resourceIds);
+  if (payload.fidelity === 'editable' && !completeEditable) {
+    throw new Error(`Editable project snapshot "${tileDocumentId}" is corrupt: required layer resources are missing.`);
+  }
 
-      if (mask) {
-        maskPixels.set(layer.id, mask);
+  const fidelity: SnapshotFidelity = payload.fidelity ?? (completeEditable ? 'editable' : 'flattened');
+  const document = fidelity === 'flattened'
+    ? normalizedFlattenedDocument(payload.document)
+    : payload.document;
+  const layerSourceResourceIds = new Map<string, string>();
+  const layerMaskResourceIds = new Map<string, string>();
+
+  if (fidelity === 'flattened') {
+    const flatLayer = document.layers[0];
+    if (flatLayer) layerSourceResourceIds.set(flatLayer.id, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  } else {
+    for (const layer of document.layers) {
+      if (layer.type === 'raster') {
+        layerSourceResourceIds.set(layer.id, projectSnapshotLayerSourceResourceId(layer.id));
+      }
+      if (layer.hasMask) {
+        layerMaskResourceIds.set(layer.id, projectSnapshotLayerMaskResourceId(layer.id));
       }
     }
   }
 
-  return { document: payload.document, composite, layerPixels, maskPixels };
+  return {
+    fidelity,
+    document,
+    resourceIds: [...record.resourceIds],
+    layerSourceResourceIds,
+    layerMaskResourceIds,
+  };
+}
+
+/**
+ * Rehydrates a stored snapshot: the document metadata plus the composite and
+ * every persisted layer/mask pixel buffer. Returns `null` when the snapshot is
+ * missing or its composite raster cannot be reconstructed.
+ */
+export async function loadProjectDocumentSnapshot(
+  tileDocumentId: string,
+): Promise<AuthoritativeLoadedProjectDocumentSnapshot | null> {
+  const header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+  if (!header) return null;
+
+  const cache = new Map<string, PixelBuffer>();
+  const loadRequiredResource = async (resourceId: string): Promise<PixelBuffer> => {
+    const cached = cache.get(resourceId);
+    if (cached) return cached;
+    const pixels = await loadResourceBuffer(tileDocumentId, resourceId);
+    if (!pixels) {
+      throw new Error(`Project snapshot "${tileDocumentId}" is corrupt: resource "${resourceId}" cannot be read.`);
+    }
+    cache.set(resourceId, pixels);
+    return pixels;
+  };
+  const composite = await loadRequiredResource(PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
+  assertPixelBuffer(composite, header.document.width, header.document.height, 'composite');
+
+  const layerPixels = new Map<string, PixelBuffer>();
+  const maskPixels = new Map<string, PixelBuffer>();
+
+  for (const layer of header.document.layers) {
+    const sourceResourceId = header.layerSourceResourceIds.get(layer.id);
+    if (sourceResourceId) {
+      const source = await loadRequiredResource(sourceResourceId);
+      const sourceSize = layerSourceSize(layer);
+      assertPixelBuffer(source, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      layerPixels.set(layer.id, source);
+    }
+    const maskResourceId = header.layerMaskResourceIds.get(layer.id);
+    if (maskResourceId) {
+      const mask = await loadRequiredResource(maskResourceId);
+      const sourceSize = layerSourceSize(layer);
+      assertPixelBuffer(mask, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
+      maskPixels.set(layer.id, mask);
+    }
+  }
+
+  return {
+    fidelity: header.fidelity,
+    document: header.document,
+    composite,
+    layerPixels,
+    maskPixels,
+  };
 }
 
 /**
  * Loads just the flattened composite raster of a stored snapshot (the reserved
- * {@link COMPOSITE_RESOURCE_ID} resource), skipping every per-layer rehydration.
+ * {@link PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID} resource), skipping every per-layer rehydration.
  * This is the sanctioned GL-free preview path for the IMP9 cull overlay: the
  * caller draws the returned buffer via `putImageData` (decode/display IO, not GL
  * compositing). Returns `null` when IndexedDB is unavailable or the composite
@@ -406,23 +707,69 @@ export async function loadProjectDocumentComposite(tileDocumentId: string): Prom
 
   try {
     await snapshotMutationQueue;
-    return await loadResourceBuffer(tileDocumentId, COMPOSITE_RESOURCE_ID);
+    return await loadResourceBuffer(tileDocumentId, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID);
   } catch {
     return null;
   }
 }
 
-/** Deletes a snapshot and cascades its manifests + tiles from the tile database. */
+/** Strict physical delete used only after a fenced metadata-store claim. */
+export async function deleteProjectDocumentSnapshotStrict(tileDocumentId: string): Promise<void> {
+  if (!idbAvailable()) {
+    throw new Error('IndexedDB is unavailable; cannot delete a project document snapshot.');
+  }
+  await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(tileDocumentId));
+}
+
+/** Legacy best-effort wrapper. Integrity maintenance uses the strict variant. */
 export async function deleteProjectDocumentSnapshot(tileDocumentId: string): Promise<void> {
   if (!idbAvailable()) {
     return;
   }
 
   try {
-    await enqueueSnapshotMutation(() => snapshotStore.deleteDocument(tileDocumentId));
+    await deleteProjectDocumentSnapshotStrict(tileDocumentId);
   } catch {
     /* best-effort cleanup */
   }
+}
+
+export interface ProjectDocumentTileIntegrityResult {
+  report: TileIntegrityReconcileReport;
+  deletedTileIds: string[];
+}
+
+/**
+ * Inventories the tile DB, repairs legacy orphan state, and drains every due
+ * fenced deletion. A physical delete failure is recorded with backoff and then
+ * propagated so callers never mistake a failed cleanup for success.
+ */
+export async function reconcileProjectDocumentTileIntegrity(
+  now = Date.now(),
+): Promise<ProjectDocumentTileIntegrityResult> {
+  if (!idbAvailable()) {
+    throw new Error('IndexedDB is unavailable; cannot reconcile project document snapshots.');
+  }
+  await snapshotMutationQueue;
+  const records = await snapshotStore.loadDocuments();
+  const report = await reconcileTileIntegrity(records.map((record) => record.documentId), now);
+  const leaseOwner = createId('tile-integrity-worker');
+  const deletedTileIds: string[] = [];
+  // Bound a pathological/corrupt inventory while still draining ordinary
+  // libraries fully. Further hydration/maintenance passes resume the FIFO.
+  for (let index = 0; index < 1_000; index += 1) {
+    const claim = await claimTileDeletion(leaseOwner, Date.now());
+    if (!claim) break;
+    try {
+      await deleteProjectDocumentSnapshotStrict(claim.tileDocumentId);
+      await completeTileDeletion(claim.tileDocumentId, claim.fence);
+      deletedTileIds.push(claim.tileDocumentId);
+    } catch (error) {
+      await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
+      throw error;
+    }
+  }
+  return { report, deletedTileIds };
 }
 
 function snapshotFileName(title: string): string {
@@ -431,8 +778,9 @@ function snapshotFileName(title: string): string {
 }
 
 /**
- * Reconstructs the flattened composite of a snapshot-backed document ref and
- * encodes it to a PNG {@link File}. Browser-only: PNG encoding goes through an
+ * Flattened export/materialization only: reconstructs the rendered composite of
+ * a snapshot-backed document ref and encodes it to a PNG {@link File}. It does
+ * not preserve editable layers. Browser-only: PNG encoding goes through an
  * `OffscreenCanvas`/`<canvas>` (verified by build + e2e, not the node suite).
  * Returns `null` for non-snapshot refs (file-handle re-open is handled
  * elsewhere) or when the snapshot cannot be reconstructed.
@@ -442,7 +790,10 @@ export async function projectDocumentToFile(ref: LibraryDocumentRef): Promise<Fi
     return null;
   }
 
-  const composite = await loadResourceBuffer(ref.source.tileDocumentId, COMPOSITE_RESOURCE_ID);
+  const composite = await loadResourceBuffer(
+    ref.source.tileDocumentId,
+    PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
+  );
 
   if (!composite) {
     return null;

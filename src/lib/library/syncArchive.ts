@@ -16,6 +16,8 @@
 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
+import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+import { checkedRgba8BufferByteLength, formatBytes } from '@/lib/dimensions';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import {
@@ -23,6 +25,7 @@ import {
   parseGimpshopProject,
   type ParsedGimpshopProject,
 } from '@/lib/project/gimpshop';
+import { readOpenRasterPngInfo } from '@/lib/project/openRaster';
 
 import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
 
@@ -32,6 +35,13 @@ import type { LoadedProjectDocumentSnapshot } from './projectDocuments';
  * rather than uploaded.
  */
 export const MAX_SYNC_OBJECT_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Selection restore needs one decoded RGBA buffer and one Float32 coverage
+ * mask. Keep that transient working set well below the broader image limit so
+ * a tiny, highly-compressible PNG cannot exhaust a tab during archive import.
+ */
+export const MAX_SYNC_SELECTION_WORKING_BYTES = 64 * 1024 * 1024;
 
 /**
  * Neutral fit-to-window viewport stamped into the artifact. A backup restores a
@@ -157,7 +167,14 @@ export async function syncArchiveToSnapshot(
     }
   }
 
-  return { document: parsed.document, composite, layerPixels, maskPixels };
+  const selection = await decodeSelection(parsed, decode);
+
+  return {
+    document: { ...parsed.document, selection },
+    composite,
+    layerPixels,
+    maskPixels,
+  };
 }
 
 async function decodeRequiredComposite(
@@ -172,6 +189,80 @@ async function decodeRequiredComposite(
   }
 
   return decode(compositeBytes);
+}
+
+/**
+ * Restores the optional document selection from its grayscale RGBA PNG asset.
+ * The project parser deliberately leaves selections detached from the model
+ * because normal project opening has a different image-decode path; cloud
+ * snapshots must instead rehydrate it here before handing the document back to
+ * the tile store. Treat any inconsistent asset as a corrupt archive rather
+ * than returning a document that appears to have preserved its selection.
+ */
+async function decodeSelection(
+  parsed: ParsedGimpshopProject,
+  decode: (bytes: Uint8Array) => Promise<PixelBuffer>,
+): Promise<Selection | null> {
+  const manifestSelection = parsed.manifest.document.selection;
+
+  if (!manifestSelection) {
+    return null;
+  }
+
+  const { width, height, feather, asset } = manifestSelection;
+  const { document } = parsed;
+
+  if (width !== document.width || height !== document.height) {
+    throw new Error('Selection manifest dimensions do not match the document dimensions.');
+  }
+
+  const assetBytes = parsed.files[asset];
+
+  if (!assetBytes) {
+    throw new Error(`Selection asset "${asset}" is missing.`);
+  }
+
+  const png = readOpenRasterPngInfo(assetBytes, 'Selection asset');
+  const expectedByteLength = checkedSelectionWorkingSet(png.width, png.height);
+
+  if (png.width !== width || png.height !== height) {
+    throw new Error('Selection asset dimensions do not match the selection manifest and document.');
+  }
+
+  const pixels = await decode(assetBytes);
+
+  if (
+    pixels.width !== width
+    || pixels.height !== height
+    || pixels.width !== document.width
+    || pixels.height !== document.height
+    || pixels.data.byteLength !== expectedByteLength
+  ) {
+    throw new Error('Selection asset dimensions do not match the selection manifest and document.');
+  }
+
+  const mask = new Float32Array(width * height);
+
+  for (let index = 0; index < mask.length; index += 1) {
+    mask[index] = (pixels.data[index * 4] ?? 0) / 255;
+  }
+
+  return createSelectionFromNormalizedMask(width, height, mask, feather);
+}
+
+function checkedSelectionWorkingSet(width: number, height: number): number {
+  const rgbaBytes = checkedRgba8BufferByteLength(width, height, 'Selection asset');
+  const maskBytes = rgbaBytes;
+  const workingBytes = rgbaBytes + maskBytes;
+
+  if (!Number.isSafeInteger(workingBytes) || workingBytes > MAX_SYNC_SELECTION_WORKING_BYTES) {
+    throw new Error(
+      `Selection asset dimensions (${width.toString()}x${height.toString()}) require ${formatBytes(workingBytes)} `
+      + `of decoded selection memory. Maximum supported is ${formatBytes(MAX_SYNC_SELECTION_WORKING_BYTES)}.`,
+    );
+  }
+
+  return rgbaBytes;
 }
 
 /**

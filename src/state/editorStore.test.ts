@@ -8,7 +8,15 @@ import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextC
 import { createSelectionFromMask } from '@/model/Selection';
 import { isTransientRenderRevision } from '@/lib/layerBlendPreview';
 
-import { initializeBlankDocumentResources, useEditorStore, type LayerResourceBridge } from './editorStore';
+import { commandPublishedForDocument, editorDocumentSessionsEqual, initializeBlankDocumentResources, useEditorStore, type EditorDocumentSession, type LayerResourceBridge } from './editorStore';
+import { createHistoryState } from './history';
+
+const EDITOR_DOCUMENT_SESSION_KEYS = [
+  'document', 'dirty', 'savedProjectName', 'viewport', 'activeLayerId', 'history', 'layerThumbnails',
+  'pendingInitialFit', 'opacityDraft', 'effectDraft', 'selectedEffectId', 'activeEditTarget',
+  'lastPickedColor', 'lastPickedColorContext', 'compareEffectsEnabled', 'compareEffectsSplit',
+  'compareEffectsPeek', 'effectSoloTarget', 'documentStartContext',
+] as const satisfies readonly (keyof EditorDocumentSession)[];
 
 beforeEach(() => {
   useEditorStore.setState({
@@ -25,11 +33,826 @@ beforeEach(() => {
     pinnedColorSamplers: [],
     recentColors: [],
     resourceBridge: null,
+    automationIsolationQuarantine: null,
     savedColors: [],
   });
 });
 
 describe('editorStore live document sessions', () => {
+  it('publishes a completed document and its new command before a retired redo disposer frees then throws', () => {
+    const before = createBlankDocument(20, 20, 'Two phase before');
+    const after = { ...before, name: 'Two phase after' };
+    const retiredDispose = vi.fn(() => { throw new Error('freed then failed'); });
+    const retiredUndo = vi.fn();
+    const history = createHistoryState();
+    const retained = { label: 'Older command', do: () => undefined, undo: () => undefined };
+    const retired = { label: 'Retired redo', do: () => undefined, undo: retiredUndo, dispose: retiredDispose };
+    useEditorStore.getState().setDocument(before);
+    useEditorStore.setState({ history: { ...history, undoStack: [retained], redoStack: [retired] } });
+
+    const witness = useEditorStore.getState().commitDocumentChange('Publish new document', before, after);
+    const published = useEditorStore.getState();
+    const publishedDocument = published.document;
+
+    expect(witness).not.toBeNull();
+    expect(publishedDocument?.name).toBe('Two phase after');
+    expect(published.history.undoStack.map((command) => command.label)).toEqual(['Older command', 'Publish new document']);
+    expect(published.history.redoStack).toEqual([]);
+    expect(published.history.undoStack).not.toContain(retired);
+    expect(retiredDispose).toHaveBeenCalledOnce();
+    expect(published.historyMemoryWarning?.message).toContain('latest edit is still saved');
+    expect(commandPublishedForDocument(publishedDocument)).toBe(published.history.undoStack[1]);
+
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(retiredUndo).not.toHaveBeenCalled();
+  });
+
+  it('keeps a published completed command after subscriber and retired-cleanup failures', () => {
+    const before = createBlankDocument(20, 20, 'Subscriber two phase before');
+    const after = { ...before, name: 'Subscriber two phase after' };
+    const dispose = vi.fn(() => { throw new Error('freed then failed'); });
+    const history = createHistoryState();
+    useEditorStore.getState().setDocument(before);
+    useEditorStore.setState({ history: { ...history, redoStack: [{ label: 'Retired', do: () => undefined, undo: () => undefined, dispose }] } });
+    let threw = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!threw && state.history !== previous.history && state.history.undoStack[state.history.undoStack.length - 1]?.label === 'Subscriber published') {
+        threw = true;
+        throw new Error('subscriber failed after publication');
+      }
+    });
+
+    const witness = useEditorStore.getState().commitDocumentChange('Subscriber published', before, after);
+    unsubscribe();
+
+    expect(witness).not.toBeNull();
+    expect(useEditorStore.getState().document?.name).toBe('Subscriber two phase after');
+    expect(useEditorStore.getState().history.undoStack[useEditorStore.getState().history.undoStack.length - 1]?.label).toBe('Subscriber published');
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('retains an outer command and releases its detached redo exactly once when a subscriber follows up then throws', () => {
+    const source = createBlankDocument(20, 20, 'Reentrant ownership source');
+    const retiredDispose = vi.fn();
+    const disposeBackup = vi.fn();
+    const history = createHistoryState();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({
+      history: {
+        ...history,
+        redoStack: [{ label: 'Detached redo', do: () => undefined, undo: () => undefined, dispose: retiredDispose }],
+      },
+    });
+    let reentered = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!reentered && state.history !== previous.history && state.history.undoStack[state.history.undoStack.length - 1]?.label === 'Outer retained') {
+        reentered = true;
+        useEditorStore.getState().commitCompletedResourceCommand(
+          'Subscriber follow-up',
+          () => undefined,
+          () => undefined,
+        );
+        throw new Error('subscriber failed after follow-up');
+      }
+    });
+
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      'Outer retained',
+      () => undefined,
+      () => undefined,
+      ['outer-backup'],
+    );
+    unsubscribe();
+
+    expect(witness).not.toBeNull();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual([
+      'Outer retained',
+    ]);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(retiredDispose).toHaveBeenCalledOnce();
+    expect(disposeBackup).not.toHaveBeenCalled();
+
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual([
+      'Outer retained',
+    ]);
+
+    useEditorStore.getState().clearHistory();
+    expect(retiredDispose).toHaveBeenCalledOnce();
+    expect(disposeBackup).toHaveBeenCalledWith('outer-backup');
+    expect(disposeBackup).toHaveBeenCalledOnce();
+  });
+
+  it('does not dispose a retired command a reentrant subscriber makes reachable again', () => {
+    const source = createBlankDocument(20, 20, 'Reattached retired source');
+    const retiredDispose = vi.fn();
+    const retired = { label: 'Reattached redo', do: () => undefined, undo: () => undefined, dispose: retiredDispose };
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ history: { ...createHistoryState(), redoStack: [retired] } });
+    let reentered = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!reentered && state.history !== previous.history && state.history.undoStack[state.history.undoStack.length - 1]?.label === 'Outer command') {
+        reentered = true;
+        useEditorStore.setState({ history: { ...state.history, redoStack: [retired] } });
+        throw new Error('subscriber reattached retired command');
+      }
+    });
+
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      'Outer command',
+      () => undefined,
+      () => undefined,
+    );
+    unsubscribe();
+
+    expect(witness).not.toBeNull();
+    expect(useEditorStore.getState().history.redoStack).toEqual([retired]);
+    expect(retiredDispose).not.toHaveBeenCalled();
+    useEditorStore.getState().clearHistory();
+    expect(retiredDispose).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks reachability between retired disposers when an earlier disposer reattaches a later command', () => {
+    const source = createBlankDocument(20, 20, 'Per-disposer reachability source');
+    const disposeLater = vi.fn();
+    const later = { label: 'Later retired', do: () => undefined, undo: () => undefined, dispose: disposeLater };
+    const disposeFirst = vi.fn(() => {
+      useEditorStore.setState((state) => ({ history: { ...state.history, redoStack: [later] } }));
+    });
+    const first = { label: 'First retired', do: () => undefined, undo: () => undefined, dispose: disposeFirst };
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ history: { ...createHistoryState(), redoStack: [first, later] } });
+
+    useEditorStore.getState().commitCompletedResourceCommand('Outer command', () => undefined, () => undefined);
+
+    expect(disposeFirst).toHaveBeenCalledOnce();
+    expect(disposeLater).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.redoStack).toEqual([later]);
+    useEditorStore.getState().clearHistory();
+    expect(disposeLater).toHaveBeenCalledOnce();
+  });
+
+  it('removes a command that reattaches itself from inside its disposer', () => {
+    const redo = vi.fn();
+    const undo = vi.fn();
+    const selfDispose = vi.fn(() => {
+      useEditorStore.setState((state) => ({ history: { ...state.history, redoStack: [self] } }));
+    });
+    const self = { label: 'Self-reattaching retired', do: redo, undo, dispose: selfDispose };
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Self-reattach clear'));
+    useEditorStore.setState({ history: { ...createHistoryState(), undoStack: [self] } });
+
+    useEditorStore.getState().clearHistory();
+    expect(selfDispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    // Even a hostile subscriber that reattaches after every sanitation publish
+    // cannot make the freed command executable.
+    let reinserting = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!reinserting && state.history !== previous.history) {
+        reinserting = true;
+        useEditorStore.setState((current) => ({ history: { ...current.history, redoStack: [self] } }));
+        reinserting = false;
+      }
+    });
+    useEditorStore.setState((state) => ({ history: { ...state.history, redoStack: [self] } }));
+    useEditorStore.getState().redo();
+    unsubscribe();
+    expect(redo).not.toHaveBeenCalled();
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it('removes a self-reattaching retired redo during a planned push cleanup', () => {
+    const selfDispose = vi.fn(() => {
+      useEditorStore.setState((state) => ({ history: { ...state.history, redoStack: [self] } }));
+    });
+    const self = { label: 'Self-reattaching redo', do: () => undefined, undo: () => undefined, dispose: selfDispose };
+    const source = createBlankDocument(20, 20, 'Self-reattach push');
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.setState({ history: { ...createHistoryState(), redoStack: [self] } });
+
+    useEditorStore.getState().commitCompletedResourceCommand('New command', () => undefined, () => undefined);
+    expect(selfDispose).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['New command']);
+  });
+
+  it('sweeps an earlier freed command a later disposer reattaches', () => {
+    const disposeFirst = vi.fn();
+    const first = { label: 'First freed', do: () => undefined, undo: () => undefined, dispose: disposeFirst };
+    const disposeLater = vi.fn(() => {
+      useEditorStore.setState((state) => ({ history: { ...state.history, redoStack: [first] } }));
+    });
+    const later = { label: 'Later retired', do: () => undefined, undo: () => undefined, dispose: disposeLater };
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Later reattach clear'));
+    useEditorStore.setState({ history: { ...createHistoryState(), undoStack: [first, later] } });
+
+    useEditorStore.getState().clearHistory();
+    expect(disposeFirst).toHaveBeenCalledOnce();
+    expect(disposeLater).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+  });
+
+  it('resolves only the exact current document published by its completed command', () => {
+    const before = createBlankDocument(20, 20, 'Resolver before');
+    const after = { ...before, name: 'Resolver after' };
+    useEditorStore.getState().setDocument(before);
+    useEditorStore.getState().commitDocumentChange('Resolver command', before, after);
+    const exact = useEditorStore.getState().document;
+    const latestHistory = useEditorStore.getState().history.undoStack;
+    const exactCommand = latestHistory[latestHistory.length - 1] ?? null;
+
+    expect(commandPublishedForDocument(exact)).toBe(exactCommand);
+    expect(commandPublishedForDocument(exact ? { ...exact } : null)).toBeNull();
+
+    let replaced = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!replaced && state.document !== previous.document && state.document?.name === 'Reentrant replacement') {
+        replaced = true;
+        useEditorStore.setState({ document: { ...state.document } });
+      }
+    });
+    const current = useEditorStore.getState().document;
+    if (!current) throw new Error('Expected resolver document.');
+    useEditorStore.getState().commitDocumentChange('Reentrant command', current, { ...current, name: 'Reentrant replacement' });
+    unsubscribe();
+
+    expect(commandPublishedForDocument(useEditorStore.getState().document)).toBeNull();
+  });
+
+  it('moves completed resource commands exactly once across undo and redo when document subscribers throw after publication', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Resource undo witness'));
+    const redo = vi.fn();
+    const inverse = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand('Pixel resource command', redo, inverse);
+    let phase: 'undo' | 'redo' | null = 'undo';
+    let threwUndo = false;
+    let threwRedo = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.document === previous.document) {
+        return;
+      }
+      if (phase === 'undo' && !threwUndo) {
+        threwUndo = true;
+        throw new Error('undo subscriber failed');
+      }
+      if (phase === 'redo' && !threwRedo) {
+        threwRedo = true;
+        throw new Error('redo subscriber failed');
+      }
+    });
+
+    expect(() => useEditorStore.getState().undo()).not.toThrow();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Pixel resource command']);
+    useEditorStore.getState().undo();
+    expect(inverse).toHaveBeenCalledOnce();
+
+    phase = 'redo';
+    expect(() => useEditorStore.getState().redo()).not.toThrow();
+    unsubscribe();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Pixel resource command']);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    useEditorStore.getState().redo();
+    expect(redo).toHaveBeenCalledOnce();
+  });
+
+  it('reconciles an already-inverted resource command below a subscriber follow-up without applying its inverse twice', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Undo follow-up source'));
+    const inverse = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, inverse);
+    let fired = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!fired && state.document !== previous.document) {
+        fired = true;
+        useEditorStore.getState().commitCompletedResourceCommand('Follow-up', () => undefined, () => undefined);
+        throw new Error('undo follow-up subscriber failed');
+      }
+    });
+
+    expect(() => useEditorStore.getState().undo()).not.toThrow();
+    unsubscribe();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(inverse).toHaveBeenCalledOnce();
+  });
+
+  it('reconciles an already-redone resource command before a subscriber follow-up without losing its backup', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Redo follow-up source'));
+    const redo = vi.fn();
+    const inverse = vi.fn();
+    const disposeBackup = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', redo, inverse, ['outer-backup']);
+    useEditorStore.getState().undo();
+    expect(inverse).toHaveBeenCalledOnce();
+    let fired = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!fired && state.document !== previous.document) {
+        fired = true;
+        useEditorStore.getState().commitCompletedResourceCommand('Follow-up', () => undefined, () => undefined);
+        throw new Error('redo follow-up subscriber failed');
+      }
+    });
+
+    expect(() => useEditorStore.getState().redo()).not.toThrow();
+    unsubscribe();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(disposeBackup).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(inverse).toHaveBeenCalledTimes(2);
+    useEditorStore.getState().clearHistory();
+    expect(disposeBackup).toHaveBeenCalledWith('outer-backup');
+  });
+
+  it('preserves a non-throwing subscriber follow-up across resource undo and redo', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Silent follow-up source'));
+    const redo = vi.fn();
+    const inverse = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', redo, inverse);
+    let phase: 'undo' | 'redo' | null = 'undo';
+    let undoFollowed = false;
+    let redoFollowed = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (state.document === previous.document) {
+        return;
+      }
+      if (phase === 'undo' && !undoFollowed) {
+        undoFollowed = true;
+        useEditorStore.getState().commitCompletedResourceCommand('Undo follow-up', () => undefined, () => undefined);
+      }
+      if (phase === 'redo' && !redoFollowed) {
+        redoFollowed = true;
+        useEditorStore.getState().commitCompletedResourceCommand('Redo follow-up', () => undefined, () => undefined);
+      }
+    });
+
+    useEditorStore.getState().undo();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+
+    // Restore the outer command to redo deterministically, then exercise a
+    // normal-returning follow-up during redo.
+    phase = null;
+    useEditorStore.getState().undo();
+    useEditorStore.getState().redo();
+    phase = 'redo';
+    useEditorStore.getState().redo();
+    unsubscribe();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual([
+      'Outer pixel',
+    ]);
+  });
+
+  it('uses the same reconciled step boundary when jumping through history', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Jump follow-up source'));
+    const inverse = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, inverse);
+    let followed = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!followed && state.document !== previous.document) {
+        followed = true;
+        useEditorStore.getState().commitCompletedResourceCommand('Jump follow-up', () => undefined, () => undefined);
+      }
+    });
+
+    useEditorStore.getState().jumpToHistory(-1);
+    unsubscribe();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual([
+      'Outer pixel',
+    ]);
+  });
+
+  it('preserves a non-resource document-command follow-up when undo publishes normally', () => {
+    const before = createBlankDocument(20, 20, 'Document follow-up before');
+    const after = { ...before, name: 'Document outer after' };
+    useEditorStore.getState().setDocument(before);
+    useEditorStore.getState().commitDocumentChange('Document outer', before, after);
+    let followed = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!followed && state.document !== previous.document) {
+        followed = true;
+        const current = state.document;
+        if (current) {
+          useEditorStore.getState().commitDocumentChange('Document follow-up', current, { ...current, name: 'Document follow-up after' });
+        }
+      }
+    });
+
+    useEditorStore.getState().undo();
+    unsubscribe();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Document outer']);
+  });
+
+  it('honors clear-history reentry during resource undo and releases the detached backup once', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Clear during undo'));
+    const inverse = vi.fn();
+    const disposeBackup = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, inverse, ['clear-undo-backup']);
+    let cleared = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!cleared && state.document !== previous.document) {
+        cleared = true;
+        useEditorStore.getState().clearHistory();
+      }
+    });
+
+    useEditorStore.getState().undo();
+    unsubscribe();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    expect(disposeBackup).not.toHaveBeenCalled();
+  });
+
+  it('honors clear-history reentry during resource redo and releases the detached backup once', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Clear during redo'));
+    const redo = vi.fn();
+    const disposeBackup = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', redo, () => undefined, ['clear-redo-backup']);
+    useEditorStore.getState().undo();
+    let cleared = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!cleared && state.document !== previous.document) {
+        cleared = true;
+        useEditorStore.getState().clearHistory();
+      }
+    });
+
+    useEditorStore.getState().redo();
+    unsubscribe();
+    expect(redo).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(disposeBackup).not.toHaveBeenCalled();
+  });
+
+  it('honors a document replacement during resource undo rather than resurrecting its old command', () => {
+    const source = createBlankDocument(20, 20, 'Replacement source');
+    const replacement = { ...source, name: 'Same-id replacement target' };
+    const disposeBackup = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(source);
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, () => undefined, ['replacement-backup']);
+    let replaced = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!replaced && state.document !== previous.document) {
+        replaced = true;
+        useEditorStore.getState().setDocument(replacement);
+        useEditorStore.getState().commitCompletedResourceCommand('Replacement follow-up', () => undefined, () => undefined);
+      }
+    });
+
+    useEditorStore.getState().undo();
+    unsubscribe();
+    expect(useEditorStore.getState().document?.id).toBe(replacement.id);
+    expect(useEditorStore.getState().document?.name).toBe(source.name);
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    expect(disposeBackup).not.toHaveBeenCalled();
+  });
+
+  it('rejects recursive undo from a synchronous subscriber so the inverse runs once', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Recursive undo source'));
+    const inverse = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, inverse);
+    let attempted = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!attempted && state.document !== previous.document) {
+        attempted = true;
+        expect(() => useEditorStore.getState().undo()).toThrow('already running');
+      }
+    });
+
+    useEditorStore.getState().undo();
+    unsubscribe();
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+  });
+
+  it('does not reuse a stale resource publication witness after a pre-bump inverse failure', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Witness reset source'));
+    let failInverse = false;
+    const inverse = vi.fn(() => {
+      if (failInverse) throw new Error('inverse failed before publication');
+    });
+    useEditorStore.getState().commitCompletedResourceCommand('Outer pixel', () => undefined, inverse);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().redo();
+    failInverse = true;
+
+    expect(() => useEditorStore.getState().undo()).toThrow('inverse failed before publication');
+    expect(inverse).toHaveBeenCalledTimes(2);
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Outer pixel']);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+  });
+
+  it('keeps the exact-session comparator audited against every session field', () => {
+    const session = useEditorStore.getState().captureDocumentSession();
+    expect(EDITOR_DOCUMENT_SESSION_KEYS).toHaveLength(Object.keys(session).length);
+    for (const key of EDITOR_DOCUMENT_SESSION_KEYS) {
+      expect(key in session).toBe(true);
+    }
+  });
+  it('returns the exact completed-command revision even when a subscriber immediately commits again', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Witness source'));
+    const revisionBefore = useEditorStore.getState().document?.revision;
+    if (revisionBefore === undefined) {
+      throw new Error('Expected a witness source document.');
+    }
+    let reentered = false;
+    const unsubscribe = useEditorStore.subscribe((state, previousState) => {
+      if (!reentered && state.document?.revision === (previousState.document?.revision ?? -1) + 1) {
+        reentered = true;
+        useEditorStore.getState().commitCompletedResourceCommand(
+          'Subscriber follow-up',
+          () => undefined,
+          () => undefined,
+        );
+      }
+    });
+
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      'Witnessed pixel change',
+      () => undefined,
+      () => undefined,
+    );
+    unsubscribe();
+
+    expect(witness).toEqual({
+      documentId: useEditorStore.getState().document?.id,
+      revision: revisionBefore + 1,
+    });
+    expect(Object.isFrozen(witness)).toBe(true);
+    expect(useEditorStore.getState().document?.revision).toBe(revisionBefore + 1);
+  });
+
+  it('requires the exact document-isolation capability for replacement, restore, and completed commits', () => {
+    const source = createBlankDocument(20, 20, 'Isolated source');
+    useEditorStore.getState().setDocument(source);
+    const session = useEditorStore.getState().captureDocumentSession();
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(true);
+    expect(() => useEditorStore.getState().acquireDocumentIsolation(source.id)).toThrow('Another automation variant');
+    const foreignToken = Object.freeze({}) as typeof token;
+    expect(() => useEditorStore.getState().assertDocumentIsolation(foreignToken)).toThrow('not active');
+    expect(() => useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Foreign replacement'))).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().setDocument(
+      createBlankDocument(10, 10, 'Token replacement'),
+      { isolationToken: token },
+    )).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().restoreDocumentSession(session)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().commitCompletedResourceCommand('Foreign mutation', () => undefined, () => undefined)).toThrow('Automation owns');
+
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      'Authorized mutation',
+      () => undefined,
+      () => undefined,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    expect(witness?.documentId).toBe(source.id);
+    expect(witness?.revision).toBe(source.revision + 1);
+
+    const authorizedCommand = useEditorStore.getState().history.undoStack[useEditorStore.getState().history.undoStack.length - 1];
+    if (!authorizedCommand) throw new Error('Expected authorized history command.');
+    expect(() => authorizedCommand.undo()).not.toThrow();
+    expect(() => authorizedCommand.do()).not.toThrow();
+
+    useEditorStore.getState().restoreDocumentSession(session, token);
+    useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === source);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+    expect(() => useEditorStore.getState().assertDocumentIsolation(token)).toThrow('not active');
+    expect(() => useEditorStore.getState().commitCompletedResourceCommand(
+      'Released capability',
+      () => undefined,
+      () => undefined,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    )).toThrow('not active');
+    expect(() => authorizedCommand.undo()).toThrow('not active');
+  });
+
+  it('proves ownership by token-bound document object identity, not a forgeable document id', () => {
+    const source = createBlankDocument(20, 20, 'Provenance source');
+    useEditorStore.getState().setDocument(source);
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+
+    expect(useEditorStore.getState().isolationOwnsDocument(token, source)).toBe(true);
+    const sameIdForeign = { ...source, layers: [...source.layers] };
+    expect(useEditorStore.getState().isolationOwnsDocument(token, sameIdForeign)).toBe(false);
+
+    const witness = useEditorStore.getState().commitCompletedResourceCommand(
+      'Authorized provenance update',
+      () => undefined,
+      () => undefined,
+      undefined,
+      undefined,
+      { isolationToken: token },
+    );
+    const ownedAfterCommit = useEditorStore.getState().document;
+    expect(witness).not.toBeNull();
+    expect(ownedAfterCommit).not.toBeNull();
+    expect(useEditorStore.getState().isolationOwnsDocument(token, ownedAfterCommit!)).toBe(true);
+    expect(useEditorStore.getState().isolationOwnsDocument(token, { ...ownedAfterCommit! })).toBe(false);
+
+    useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === ownedAfterCommit);
+  });
+
+  it('blocks supported session/workspace actions from a synchronous public release subscriber', () => {
+    const source = createBlankDocument(20, 20, 'Release subscriber source');
+    useEditorStore.getState().setDocument(source);
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+    const blocked: string[] = [];
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (!state.automationDocumentIsolationActive) {
+        const actions: readonly [string, () => void][] = [
+          ['viewport', () => useEditorStore.getState().setViewport({ zoom: 2 })],
+          ['foreground', () => useEditorStore.getState().setForegroundColor('#123456')],
+          ['swap-colors', () => useEditorStore.getState().swapColors()],
+          ['reset-colors', () => useEditorStore.getState().resetColors()],
+          ['picked', () => useEditorStore.getState().recordPickedColor({ hex: '#123456', target: 'foreground', source: 'merged', sampleSize: 1, x: 0, y: 0 })],
+          ['hub', () => useEditorStore.getState().setHubOpen(true)],
+          ['compare', () => useEditorStore.getState().setCompareEffectsEnabled(false)],
+          ['command', () => useEditorStore.getState().commitCompletedResourceCommand('late', () => undefined, () => undefined)],
+          ['replacement', () => useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'late'))],
+        ];
+        for (const [name, action] of actions) {
+          try { action(); } catch { blocked.push(name); }
+        }
+      }
+    });
+
+    useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === source);
+    unsubscribe();
+    expect(blocked).toEqual(['viewport', 'foreground', 'swap-colors', 'reset-colors', 'picked', 'hub', 'compare', 'command', 'replacement']);
+  });
+
+  it('detects a reentrant restore listener changing a session field before an exact-session check', () => {
+    const source = createBlankDocument(20, 20, 'Restore integrity source');
+    useEditorStore.getState().setDocument(source);
+    const session = useEditorStore.getState().captureDocumentSession();
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+    let tampered = false;
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (!tampered && state.document === source) {
+        tampered = true;
+        useEditorStore.setState({ viewport: { zoom: 2, panX: 4, panY: 5 } });
+      }
+    });
+
+    useEditorStore.getState().restoreDocumentSession(session, token);
+    expect(useEditorStore.getState().viewport).not.toBe(session.viewport);
+    expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(false);
+
+    // This direct store probe cleans up after proving the reentrant condition;
+    // the product path turns the same failed exact-session check into quarantine.
+    unsubscribe();
+    useEditorStore.getState().restoreDocumentSession(session, token);
+    useEditorStore.getState().releaseDocumentIsolation(token, () => editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session));
+  });
+
+  it('gates ordinary strict-isolation mutation entry points but keeps permissive variant branches compatible', async () => {
+    const source = createBlankDocument(20, 20, 'Strict source');
+    useEditorStore.getState().setDocument(source);
+    const token = useEditorStore.getState().acquireDocumentIsolation(source.id);
+    const activeLayerId = source.activeLayerId;
+    if (!activeLayerId) throw new Error('Expected an active layer.');
+
+    expect(() => useEditorStore.getState().addLayer({ name: 'Blocked layer' })).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().previewDocument({ ...source, name: 'Blocked preview' })).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().setActiveLayer(activeLayerId)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().setActiveEditTarget({ kind: 'layer', layerId: activeLayerId })).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().beginLayerOpacityChange(activeLayerId)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().previewLayerOpacity(activeLayerId, 0.5)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().commitLayerOpacityChange(activeLayerId)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().markDocumentDirty()).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().undo()).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().redo()).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().jumpToHistory(0)).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().clearHistory()).toThrow('Automation owns');
+    expect(() => useEditorStore.getState().newDocument(10, 10, 'transparent')).toThrow('Automation owns');
+    const revisionBeforeAuthorizedResize = useEditorStore.getState().document?.revision;
+    expect(() => useEditorStore.getState().resizeCanvas(24, 24)).toThrow('Automation owns');
+    expect(useEditorStore.getState().document?.revision).toBe(revisionBeforeAuthorizedResize);
+    useEditorStore.getState().resizeCanvas(24, 24, 'top-left', { isolationToken: token });
+    expect(useEditorStore.getState().document?.width).toBe(24);
+
+    useEditorStore.getState().restoreDocumentSession({ ...useEditorStore.getState().captureDocumentSession(), document: source }, token);
+    useEditorStore.getState().releaseDocumentIsolation(token, () => useEditorStore.getState().document === source);
+
+    await useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().addLayer({ name: 'Permissive variant layer' });
+      useEditorStore.getState().previewDocument({ ...useEditorStore.getState().document!, name: 'Variant preview' });
+      useEditorStore.getState().undo();
+      useEditorStore.getState().redo();
+    });
+
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it('restores and releases when disposable variant-history installation throws', async () => {
+    const source = createBlankDocument(20, 20, 'Variant setup source');
+    useEditorStore.getState().setDocument(source);
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+    const unsubscribe = useEditorStore.subscribe((state) => {
+      if (state.automationDocumentIsolationActive && state.history !== sourceSession.history) {
+        throw new Error('history install subscriber failed');
+      }
+    });
+
+    try {
+      await expect(useEditorStore.getState().withRevertedDocumentState(async () => undefined))
+        .rejects.toThrow('Automation variant failed and cleanup was incomplete.');
+    } finally {
+      unsubscribe();
+    }
+
+    expect(useEditorStore.getState().document).toBe(sourceSession.document);
+    expect(useEditorStore.getState().history).toBe(sourceSession.history);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
+  it('restores and releases after successful variant inverses even when backup disposal reports a leak', async () => {
+    const source = createBlankDocument(20, 20, 'Variant disposal source');
+    const undo = vi.fn();
+    const disposeBackup = vi.fn(() => { throw new Error('backup release failed'); });
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(source);
+
+    await expect(useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Disposable variant command',
+        () => undefined,
+        undo,
+        ['variant-backup'],
+      );
+    })).rejects.toThrow('Automation variant cleanup was incomplete.');
+
+    expect(undo).toHaveBeenCalledOnce();
+    expect(disposeBackup).toHaveBeenCalledWith('variant-backup');
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
+  it('detaches the public variant timeline before backup disposal can reenter undo', async () => {
+    const source = createBlankDocument(20, 20, 'Variant reentrant disposal source');
+    const inverse = vi.fn();
+    const disposeBackup = vi.fn(() => useEditorStore.getState().undo());
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(source);
+
+    await useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Variant command',
+        () => undefined,
+        inverse,
+        ['variant-backup'],
+      );
+    });
+
+    expect(inverse).toHaveBeenCalledOnce();
+    expect(disposeBackup).toHaveBeenCalledWith('variant-backup');
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+  });
+
+  it('binds completed document commands to the installed after-document revision', () => {
+    const before = createBlankDocument(20, 20, 'Before');
+    const after = { ...before, name: 'After' };
+    useEditorStore.getState().setDocument(before);
+
+    const witness = useEditorStore.getState().commitDocumentChange('Rename document', before, after);
+
+    expect(useEditorStore.getState().document?.name).toBe('After');
+    expect(useEditorStore.getState().document?.revision).toBe(after.revision + 1);
+    expect(witness).toEqual({ documentId: after.id, revision: after.revision + 1 });
+  });
+
   it('restores the exact document, viewport, undo and redo timeline without serialization', () => {
     useEditorStore.getState().setDocument(createBlankDocument(100, 50, 'First'), { dirty: true, savedProjectName: 'first.gimpshop' });
     useEditorStore.getState().addLayer({ name: 'Retained layer' });
@@ -52,6 +875,78 @@ describe('editorStore live document sessions', () => {
     expect(useEditorStore.getState().document?.layers).toHaveLength(2);
   });
 
+  it('reverts an automation variant branch without consuming the source redo or leaking created layers', async () => {
+    const disposeLayer = vi.fn();
+    const createLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ createLayer, disposeLayer }));
+    useEditorStore.getState().setDocument(createBlankDocument(100, 50, 'Variant source'), { dirty: false });
+    useEditorStore.getState().addLayer({ name: 'Redo source' });
+    useEditorStore.getState().undo();
+    useEditorStore.getState().setViewport({ zoom: 1.7, panX: 15, panY: -4 });
+    useEditorStore.getState().setForegroundColor('#123456');
+    useEditorStore.getState().setBackgroundColor('#abcdef');
+    const source = useEditorStore.getState().captureDocumentSession();
+    const sourceRecentColors = useEditorStore.getState().recentColors;
+
+    await expect(useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().addLayer({ name: 'Variant-only layer' });
+      useEditorStore.getState().setForegroundColor('#ff0000');
+      throw new Error('variant failed');
+    })).rejects.toThrow('variant failed');
+
+    const restored = useEditorStore.getState();
+    expect(restored.document).toBe(source.document);
+    expect(restored.history).toBe(source.history);
+    expect(restored.history.redoStack).toHaveLength(1);
+    expect(restored.dirty).toBe(source.dirty);
+    expect(restored.viewport).toEqual({ zoom: 1.7, panX: 15, panY: -4 });
+    expect(restored.foregroundColor).toBe('#123456');
+    expect(restored.backgroundColor).toBe('#abcdef');
+    expect(restored.recentColors).toEqual(sourceRecentColors);
+    expect(restored.document?.layers.map((layer) => layer.name)).not.toContain('Variant-only layer');
+    expect(createLayer).toHaveBeenCalledTimes(2);
+    // One disposal belongs to the pre-existing source undo; the second is the
+    // variant-only layer, proving it did not remain resident after rollback.
+    expect(disposeLayer).toHaveBeenCalledTimes(2);
+  });
+
+  it('blocks document replacement while an automation variant branch is active', async () => {
+    const source = createBlankDocument(32, 32, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+
+    await useEditorStore.getState().withRevertedDocumentState(async () => {
+      expect(() => useEditorStore.getState().setDocument(
+        createBlankDocument(16, 16, 'Unexpected replacement'),
+      )).toThrow('Automation owns the active document until the variant is restored.');
+    });
+
+    expect(useEditorStore.getState().document).toBe(source);
+  });
+
+  it('exposes the isolation lease for the global UI guard until a slow variant restores the source', async () => {
+    const source = createBlankDocument(32, 32, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    let continueVariant!: () => void;
+    const slowVariant = new Promise<void>((resolve) => {
+      continueVariant = resolve;
+    });
+
+    const run = useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().addLayer({ name: 'Variant-only layer' });
+      await slowVariant;
+    });
+
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(true);
+    // The app shell makes this lease inert, so a manual menu/shortcut mutation
+    // cannot be dispatched while this branch owns the active document.
+    continueVariant();
+    await run;
+
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(false);
+    expect(useEditorStore.getState().document).toBe(source);
+    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
+  });
+
   it('disposes the closed session layer and history resources', () => {
     const document = createBlankDocument(10, 10, 'Close me');
     const disposeLayer = vi.fn();
@@ -66,6 +961,85 @@ describe('editorStore live document sessions', () => {
 
     expect(disposeLayer).toHaveBeenCalledWith(document.activeLayerId);
     expect(disposeHistory).toHaveBeenCalledOnce();
+  });
+
+  it('attempts every session resource cleanup and reports failures after the attempt', () => {
+    const document = createBlankDocument(10, 10, 'Failing close');
+    const first = document.layers[0]?.id;
+    const second = createRasterLayer({ name: 'Second', width: 10, height: 10 });
+    const twoLayer = { ...document, layers: [...document.layers, second] };
+    const disposeLayer = vi.fn((id: string) => {
+      if (id === first) throw new Error('first layer failed');
+    });
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeLayer }));
+    useEditorStore.getState().setDocument(twoLayer);
+    const session = useEditorStore.getState().captureDocumentSession();
+    session.history.undoStack.push({ label: 'bad history', do: () => undefined, undo: () => undefined, dispose: () => { throw new Error('history failed'); } });
+
+    expect(() => useEditorStore.getState().disposeDocumentSession(session)).toThrow('Could not dispose');
+    expect(disposeLayer).toHaveBeenCalledWith(first);
+    expect(disposeLayer).toHaveBeenCalledWith(second.id);
+  });
+
+  it('attempts every completed-command backup disposer when one backup fails', () => {
+    const disposeBackup = vi.fn((id: string) => {
+      if (id === 'first-backup') throw new Error('first backup failed');
+    });
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Backup disposal'));
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Owned backups',
+      () => undefined,
+      () => undefined,
+      ['first-backup', 'second-backup'],
+    );
+
+    expect(() => useEditorStore.getState().clearHistory()).toThrow('Could not dispose');
+    expect(disposeBackup).toHaveBeenCalledWith('first-backup');
+    expect(disposeBackup).toHaveBeenCalledWith('second-backup');
+  });
+
+  it('detaches history before a failing explicit clear so later undo and redo cannot touch disposed commands', () => {
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const dispose = vi.fn(() => { throw new Error('backup disposal failed'); });
+    useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Safe explicit clear'));
+    const history = useEditorStore.getState().history;
+    history.undoStack.push({ label: 'Disposed command', do: redo, undo, dispose });
+    useEditorStore.setState({ history });
+
+    expect(() => useEditorStore.getState().clearHistory()).toThrow('Could not dispose');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().redo();
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+  });
+
+  it('still disposes detached history when a clear-history subscriber throws after publication', () => {
+    const dispose = vi.fn();
+    const history = createHistoryState();
+    useEditorStore.getState().setDocument(createBlankDocument(10, 10, 'Clear subscriber failure'));
+    useEditorStore.setState({
+      history: {
+        ...history,
+        undoStack: [{ label: 'Detached command', do: () => undefined, undo: () => undefined, dispose }],
+      },
+    });
+    let threw = false;
+    const unsubscribe = useEditorStore.subscribe((state, previous) => {
+      if (!threw && state.history !== previous.history && state.history.undoStack.length === 0) {
+        threw = true;
+        throw new Error('clear subscriber failed');
+      }
+    });
+
+    expect(() => useEditorStore.getState().clearHistory()).toThrow('clear subscriber failed');
+    unsubscribe();
+    expect(useEditorStore.getState().history.undoStack).toEqual([]);
+    expect(useEditorStore.getState().history.redoStack).toEqual([]);
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it('disposes masked group and adjustment backing resources with their session', () => {
@@ -499,6 +1473,18 @@ describe('editorStore.applyPreset', () => {
 
     expect(activeLayer().effects).toEqual(expected);
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
+  });
+
+  it('applies a captured definition without consulting mutable custom presets', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    const captured = { id: 'queued-look', label: 'Queued Look', nodes: [{ type: 'brightness-contrast' as const, params: { contrast: 0.31 } }] };
+    // Simulate deletion or replacement after a durable job was reviewed.
+    useEditorStore.setState({ customPresets: [{ ...captured, label: 'Mutated Look', nodes: [{ type: 'vibrance', params: { vibrance: 0.8 } }] }] });
+
+    useEditorStore.getState().applyPresetDefinition(captured);
+
+    expect(activeLayer().effects).toMatchObject([{ type: 'brightness-contrast', params: { contrast: 0.31 } }]);
+    expect(useEditorStore.getState().history.undoStack[0]?.label).toBe('Apply Queued Look');
   });
 });
 
@@ -3381,6 +4367,76 @@ describe('editorStore.moveActiveLayerToBoundary', () => {
 });
 
 describe('editorStore.addTextLayer', () => {
+  it('owns text layer GPU resources across add, undo, and redo', () => {
+    withCanvasDocumentStub(() => {
+      const created: string[] = [];
+      const rendered: string[] = [];
+      const disposed: string[] = [];
+      useEditorStore.getState().newDocument(100, 50, 'transparent');
+      const before = useEditorStore.getState().document;
+      useEditorStore.getState().setResourceBridge(createResourceBridgeMock({
+        applyImage: (layerId) => rendered.push(layerId),
+        createLayer: (layer) => created.push(layer.id),
+        disposeLayer: (layerId) => disposed.push(layerId),
+      }));
+
+      useEditorStore.getState().addTextLayer({ content: 'Lifecycle' });
+      const layerId = useEditorStore.getState().document?.activeLayerId;
+
+      expect(layerId).toEqual(expect.any(String));
+      expect(created).toEqual([layerId]);
+      expect(rendered).toEqual([layerId]);
+      expect(useEditorStore.getState().activeLayerId).toBe(layerId);
+
+      useEditorStore.getState().undo();
+      expect(disposed).toEqual([layerId]);
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().activeLayerId).toBe(before?.activeLayerId);
+
+      useEditorStore.getState().redo();
+      expect(created).toEqual([layerId, layerId]);
+      expect(rendered).toEqual([layerId, layerId]);
+      expect(useEditorStore.getState().document?.activeLayerId).toBe(layerId);
+      expect(useEditorStore.getState().activeLayerId).toBe(layerId);
+
+      useEditorStore.getState().undo();
+      expect(disposed).toEqual([layerId, layerId]);
+    });
+  });
+
+  it.each([
+    ['creation', 'createLayer'],
+    ['rendering', 'applyImage'],
+  ] as const)('cleans up a text layer when %s fails before history publication', (_stage, failingMethod) => {
+    withCanvasDocumentStub(() => {
+      const disposeLayer = vi.fn();
+      const createLayer = vi.fn<LayerResourceBridge['createLayer']>();
+      const applyImage = vi.fn<LayerResourceBridge['applyImage']>();
+      const error = new Error('simulated text resource failure');
+      createLayer.mockImplementation(() => {
+        if (failingMethod === 'createLayer') {
+          throw error;
+        }
+      });
+      applyImage.mockImplementation(() => {
+        if (failingMethod === 'applyImage') {
+          throw error;
+        }
+      });
+      useEditorStore.getState().newDocument(100, 50, 'transparent');
+      const before = useEditorStore.getState().document;
+      useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ applyImage, createLayer, disposeLayer }));
+
+      expect(() => useEditorStore.getState().addTextLayer({ content: 'Will fail' })).toThrow(error);
+
+      const attemptedLayerId = createLayer.mock.calls[0]?.[0].id;
+      expect(disposeLayer).toHaveBeenCalledWith(attemptedLayerId);
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().activeLayerId).toBe(before?.activeLayerId);
+    });
+  });
+
   it('uses requested text layer name and content', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
 
@@ -3426,6 +4482,22 @@ describe('editorStore.addTextLayer', () => {
     useEditorStore.getState().addTextLayer({ content: '   ' });
 
     expect(activeLayer().text?.content).toBe('New text');
+  });
+
+  it('preserves exact nonblank content and name strings while retaining whitespace-only fallbacks', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+
+    const content = '  Title  \r\nSecond line\r\n';
+    const name = '  Headline\r\nVariant  ';
+    useEditorStore.getState().addTextLayer({ content, name });
+
+    expect(activeLayer().text?.content).toBe(content);
+    expect(activeLayer().name).toBe(name);
+
+    useEditorStore.getState().addTextLayer({ content: '\r\n \t', name: '  \r\n\t' });
+
+    expect(activeLayer().text?.content).toBe('New text');
+    expect(activeLayer().name).toMatch(/^Text \d+$/);
   });
 
   it('keeps point-based text placement compatibility', () => {
@@ -4087,5 +5159,43 @@ describe('editorStore clipping masks and adjustment scope', () => {
     useEditorStore.getState().undo();
     expect(layerNames()).toEqual(['Base', 'Color']);
     expect(layerByName('Color').clipToBelow).toBe(true);
+  });
+
+  it('quarantines a failed variant rollback instead of falsely restoring or releasing the source', async () => {
+    const source = createBlankDocument(10, 10, 'Rollback source');
+    const olderUndo = vi.fn();
+    const newerUndo = vi.fn();
+    const disposeBackup = vi.fn();
+    useEditorStore.getState().setResourceBridge(createResourceBridgeMock({ disposeBackup }));
+    useEditorStore.getState().setDocument(source);
+
+    await expect(useEditorStore.getState().withRevertedDocumentState(async () => {
+      useEditorStore.getState().commitCompletedResourceCommand('Earlier inverse', () => undefined, olderUndo);
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Failing inverse',
+        () => undefined,
+        () => { throw new Error('GPU inverse failed'); },
+      );
+      useEditorStore.getState().commitCompletedResourceCommand(
+        'Newer inverse',
+        () => undefined,
+        newerUndo,
+        ['newer-backup'],
+      );
+    })).rejects.toThrow('Automation variant cleanup was incomplete.');
+
+    // Only inverses newer than the failed command may have run. The failed
+    // command remains on undo with all older dependencies, while the successful
+    // newer inverse moves to redo and keeps its backup resident for recovery.
+    expect(newerUndo).toHaveBeenCalledOnce();
+    expect(olderUndo).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual([
+      'Earlier inverse',
+      'Failing inverse',
+    ]);
+    expect(useEditorStore.getState().history.redoStack.map((command) => command.label)).toEqual(['Newer inverse']);
+    expect(disposeBackup).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document).not.toBe(source);
+    expect(useEditorStore.getState().automationDocumentIsolationActive).toBe(true);
   });
 });

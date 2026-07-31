@@ -188,7 +188,8 @@ function resolvedEntryLimit(
   return Math.min(archiveLimit, positiveSafeLimit(requested, archiveLimit, `Expanded limit for ${entryName}`));
 }
 
-function resolveArchiveLimits(overrides: Partial<ArchiveLimits>): ArchiveLimits {
+/** Resolves and validates overrides for producers that must honor parser limits. */
+export function resolveArchiveLimits(overrides: Partial<ArchiveLimits> = {}): ArchiveLimits {
   return {
     maxCompressedBytes: positiveSafeLimit(
       overrides.maxCompressedBytes,

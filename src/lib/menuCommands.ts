@@ -20,9 +20,55 @@ export function stripMenuCommandTitle(label: string): string {
  * command stays registered in the palette/bridge.
  */
 export const HUB_FILE_MENU_COMMAND_TITLES: readonly string[] = ['New', 'Open', 'Open Recent', 'Open Folder'];
+export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace'];
+export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub'];
 
 export function isHubFileMenuCommandTitle(title: string): boolean {
   return HUB_FILE_MENU_COMMAND_TITLES.includes(title);
+}
+
+/** The explanatory copy used when the Project Hub intentionally holds editor commands. */
+export const HUB_COMMAND_DISABLED_REASON = 'Continue editing before using this command';
+
+export interface HubPaletteCommandAvailabilityInput {
+  readonly disabledReason?: string;
+  readonly enabled: boolean;
+  readonly group: string;
+  readonly title: string;
+}
+
+export interface HubPaletteCommandAvailability {
+  readonly disabledReason?: string;
+  readonly enabled: boolean;
+}
+
+/**
+ * Keep the palette aligned with the Project Hub's visible surface. While the
+ * Hub covers the editor, only its visible File/Help actions, the visible
+ * workspace switch, and the idempotent Project Hub route remain live; every
+ * editor mutation, tool, preset, or hidden panel action is retained for
+ * discoverability but cannot target an obscured document.
+ */
+export function hubPaletteCommandAvailability(
+  command: HubPaletteCommandAvailabilityInput,
+  hubOpen: boolean,
+): HubPaletteCommandAvailability {
+  const isHubSafe = command.group === 'Help'
+    || (command.group === 'File' && isHubFileMenuCommandTitle(command.title))
+    || (command.group === 'View' && HUB_VIEW_MENU_COMMAND_TITLES.includes(command.title))
+    || (command.group === 'Window' && HUB_WINDOW_MENU_COMMAND_TITLES.includes(command.title));
+
+  if (!hubOpen || isHubSafe) {
+    return {
+      enabled: command.enabled,
+      ...(command.disabledReason ? { disabledReason: command.disabledReason } : {}),
+    };
+  }
+
+  return {
+    enabled: false,
+    disabledReason: HUB_COMMAND_DISABLED_REASON,
+  };
 }
 
 /**

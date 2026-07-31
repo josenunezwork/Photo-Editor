@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearRecentFiles,
@@ -96,6 +96,21 @@ describe('recent-file persistence', () => {
 
     expect(clearRecentFiles()).toEqual([]);
     expect(loadRecentFiles()).toEqual([]);
+  });
+
+  it('keeps the in-memory MRU result when persistent storage rejects the write', () => {
+    const setItem = vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('Storage quota exceeded');
+    });
+
+    try {
+      expect(rememberRecentFile({ name: 'export.png', kind: 'export' })).toMatchObject([
+        { id: 'export:export.png', name: 'export.png', kind: 'export' },
+      ]);
+      expect(setItem).toHaveBeenCalledWith(RECENT_FILES_KEY, expect.any(String));
+    } finally {
+      setItem.mockRestore();
+    }
   });
 });
 
