@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useRef, type ReactNode } from 'react';
 
-import type { EditorCommandSource } from '@/lib/automation/editorCommands';
+import type { EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
 
 interface EditorCommandRegistryValue {
   clearCommands: (commands: readonly EditorCommandSource[]) => void;

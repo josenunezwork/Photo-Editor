@@ -1,6 +1,6 @@
 /**
  * Pure, serializable summary mappers for the automation Library surface. Extracted
- * from {@link import('./AutomationBridge').AutomationBridge} so the mapping logic is
+ * from {@link import('@/app/AutomationBridge').AutomationBridge} so the mapping logic is
  * node-env unit-testable without importing React or the automation bridge (which
  * pulls in the whole editor runtime). The bridge re-exports these types and calls
  * these functions.

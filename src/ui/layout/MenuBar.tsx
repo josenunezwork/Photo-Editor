@@ -5,8 +5,8 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, Box, Check, ClipboardList, Download, FileDown, LoaderCircle, Plus, Save, Search, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipes';
-import { editorCommandAutomationMeta } from '@/lib/automation/editorCommands';
+import { AUTOMATION_LLM_TOOL_MANIFEST, BUILT_IN_AUTOMATION_RECIPES, automationLlmPrompt, loadCustomAutomationRecipes } from '@/lib/automation/recipe/recipes';
+import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { errorMessage } from '@/lib/errors';
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboardText';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
@@ -109,7 +109,8 @@ import { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 import { NewGuideDialog } from '@/ui/dialogs/NewGuideDialog';
 import { RecentFilesDialog } from '@/ui/dialogs/RecentFilesDialog';
 import { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
-import { useEditorStore, type CanvasAnchor, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type LayerFill, type MaskFill, type NewDocumentFill, type PanelId, type ToolId } from '@/state/editorStore';
+import { useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
+import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/projectHub';
 
 const panelLabels: Record<PanelId, string> = {

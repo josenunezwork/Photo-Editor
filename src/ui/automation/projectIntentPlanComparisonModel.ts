@@ -1,4 +1,4 @@
-import { parseProjectIntentPlanV1, type ProjectIntentPlanV1 } from '@/lib/automation/projectIntentPlan';
+import { parseProjectIntentPlanV1, type ProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 
 /** A local comparison is descriptive only. It cannot approve, dispatch, or retain a plan. */
 export type ProjectIntentPlanComparisonOrigin = { kind: 'generated-locally'; requestedOutcome: string } | { kind: 'imported-plan' };

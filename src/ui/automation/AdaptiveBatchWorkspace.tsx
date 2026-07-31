@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { AutomationRuntime } from '@/lib/automation/runtime';
-import { automationRecipeStats, type AutomationRecipe } from '@/lib/automation/recipes';
+import type { AutomationRuntime } from '@/lib/automation/recipe/runtime';
+import { automationRecipeStats, type AutomationRecipe } from '@/lib/automation/recipe/recipes';
 import {
   createAdaptiveOpacityEnvelope,
   inspectAdaptiveCanary,
   runAdaptiveCanary,
   type AdaptiveCanaryResult,
-} from '@/lib/automation/jobs/adaptiveCanary';
-import type { AdaptiveGoalEnvelopeV1 } from '@/lib/automation/jobs/goalEnvelope';
+} from '@/lib/automation/project/jobs/adaptiveCanary';
+import type { AdaptiveGoalEnvelopeV1 } from '@/lib/automation/project/jobs/goalEnvelope';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectAutomationPlan, ProjectAutomationSubmission } from './projectAutomationModel';
 import { projectAutomationAdaptiveSubmission, projectAutomationInvocationId } from './projectAutomationModel';

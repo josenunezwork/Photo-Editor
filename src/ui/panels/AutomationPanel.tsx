@@ -26,46 +26,46 @@ import {
   type AutomationRecipe,
   type AutomationRecipeVariables,
   type AutomationDesignerLoopTaskPack,
-} from '@/lib/automation/recipes';
+} from '@/lib/automation/recipe/recipes';
 import {
   automationCreativeBriefExample,
-} from '@/lib/automation/briefs';
-import { automationCommandExample, parseAutomationCommandJson, type AutomationCreateBlankDocumentPayload } from '@/lib/automation/commands';
+} from '@/lib/automation/recipe/briefs';
+import { automationCommandExample, parseAutomationCommandJson, type AutomationCreateBlankDocumentPayload } from '@/lib/automation/recipe/commands';
 import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   openAiAutomationRunVerificationState,
   openAiAutomationRunSummaryText,
-} from '@/lib/automation/openaiHarness';
+} from '@/lib/automation/provider/responsesProtocol';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
   isOpenAiAutomationBrowserRunEventDetail,
   runOpenAiAutomationBrowserMockEdit,
   runOpenAiAutomationBrowserMockSmoke,
   type OpenAiAutomationBrowserRunEventDetail,
-} from '@/lib/automation/openaiBrowser';
+} from '@/lib/automation/provider/openaiBrowser';
 import {
   openAiAutomationMockSourceImagePayload,
   openAiAutomationSmokeInstruction,
-} from '@/lib/automation/openaiSmoke';
+} from '@/lib/automation/provider/openaiSmoke';
 import {
   automationCreativeBriefAgentPlanFromUnknown,
   type AutomationCreativeBriefAgentPlan,
-} from '@/lib/automation/creativeBriefPlan';
-import { automationSourceImageFileFromDataUrl } from '@/lib/automation/sourceImage';
-import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/status';
-import { automationExecutionGate } from '@/lib/automation/executionGate';
+} from '@/lib/automation/recipe/creativeBriefPlan';
+import { automationSourceImageFileFromDataUrl } from '@/lib/automation/recipe/sourceImage';
+import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/recipe/status';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { errorMessage } from '@/lib/errors';
 import {
   findAutomationEditorCommand,
   listAutomationEditorCommands,
-} from '@/lib/automation/editorCommands';
+} from '@/lib/automation/recipe/editorCommands';
 import {
   AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_EVENT_COMMANDS,
   AUTOMATION_REPORT_EVENT,
   automationBridgeHealth,
-} from '@/lib/automation/bridge';
+} from '@/lib/automation/recipe/bridge';
 import {
   aiTreatmentPlanReplayReportMarkdown,
   automationReportEventDetailFromUnknown,
@@ -76,13 +76,13 @@ import {
   type OpenAiAutomationPanelReportMetadata,
   type OpenAiAutomationReportSource,
   type OpenAiAutomationVerificationState,
-} from '@/lib/automation/reports';
+} from '@/lib/automation/recipe/reports';
 import {
   automationBatchReportMarkdown,
   automationRunReportMarkdown,
   automationVariantReportMarkdown,
   runAutomationBatch,
-} from '@/lib/automation/runtime';
+} from '@/lib/automation/recipe/runtime';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { saveTextFile } from '@/lib/export/encode';
 import { createBlankDocument } from '@/model/Document';
@@ -90,8 +90,8 @@ import { initializeBlankDocumentResources, useEditorStore } from '@/state/editor
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { useAutomationRuntime } from '@/ui/automation/useAutomationRuntime';
-import { useAutomationJobCoordinator } from '@/ui/automation/AutomationJobCoordinatorProvider';
+import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';

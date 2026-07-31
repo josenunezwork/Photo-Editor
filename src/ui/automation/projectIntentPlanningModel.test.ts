@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createProjectIntentPlanV1, projectIntentToolClassification, type ProjectIntentPlanV1 } from '@/lib/automation/projectIntentPlan';
+import { createProjectIntentPlanV1, projectIntentToolClassification, type ProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import {

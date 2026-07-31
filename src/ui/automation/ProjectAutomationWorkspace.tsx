@@ -17,18 +17,18 @@ import {
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
   loadCustomAutomationRecipes,
   type AutomationRecipe,
-} from "@/lib/automation/recipes";
+} from "@/lib/automation/recipe/recipes";
 import { useLibraryStore } from "@/state/libraryStore";
-import { automationExecutionGate } from "@/lib/automation/executionGate";
-import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from "@/lib/automation/status";
+import { automationExecutionGate } from "@/lib/automation/recipe/executionGate";
+import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from "@/lib/automation/recipe/status";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
-import type { AiTreatmentCanaryResult } from "@/lib/automation/aiTreatmentCanary";
-import type { AiTreatmentPlanArtifact } from "@/lib/automation/aiTreatmentPlan";
-import type { ProjectMissionScopeV1 } from "@/lib/automation/projectMissionScope";
+import type { AiTreatmentCanaryResult } from "@/lib/automation/project/aiTreatmentCanary";
+import type { AiTreatmentPlanArtifact } from "@/lib/automation/project/aiTreatmentPlan";
+import type { ProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
 import {
   consumeAgentLocalRegionHandoffV1,
   peekAgentLocalRegionHandoffV1,
-} from "@/lib/automation/agentLocalRegionHandoff";
+} from "@/lib/automation/agent/agentLocalRegionHandoff";
 
 import {
   AiTreatmentWorkspace,
@@ -38,7 +38,7 @@ import type { LocalRegionCleanupWorkspaceState } from "./LocalRegionCleanupWorks
 import { FullProjectRequestWorkspace } from "./FullProjectRequestWorkspace";
 import { AutomationCurrentRun } from "./AutomationCurrentRun";
 import { AdaptiveBatchWorkspace } from "./AdaptiveBatchWorkspace";
-import { useAutomationRuntime } from "./useAutomationRuntime";
+import { useAutomationRuntime } from "@/app/useAutomationRuntime";
 
 import {
   projectAutomationDefaultVariables,

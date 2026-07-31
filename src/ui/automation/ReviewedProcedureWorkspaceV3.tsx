@@ -4,15 +4,15 @@ import { Play, Square, Undo2 } from "lucide-react";
 import type {
   AgentProcedureV3,
   AgentProcedureV3Ir,
-} from "@/lib/automation/agentProcedureV3";
-import { compileAgentProcedureV3 } from "@/lib/automation/agentProcedureV3";
-import type { AgentProcedureWorkspaceAuditV3 } from "@/lib/automation/agentProcedureWorkspacePolicyV3";
+} from "@/lib/automation/procedure/agentProcedureV3";
+import { compileAgentProcedureV3 } from "@/lib/automation/procedure/agentProcedureV3";
+import type { AgentProcedureWorkspaceAuditV3 } from "@/lib/automation/procedure/agentProcedureWorkspacePolicyV3";
 import {
   createInitialAgentProcedureInterpreterStateV3,
   runAgentProcedureInterpreterV3,
   validateAgentProcedureInterpreterStateV3,
   type AgentProcedureInterpreterStateV3,
-} from "@/lib/automation/agentProcedureInterpreterV3";
+} from "@/lib/automation/procedure/agentProcedureInterpreterV3";
 import {
   confirmAgentProcedureRoleBindingV3,
   createAgentProcedureRoleCandidateSessionV3,
@@ -22,8 +22,8 @@ import {
   revokeAgentProcedureRoleCandidateSessionV3,
   type AgentProcedureRoleAuthorityV3,
   type AgentProcedureRoleCandidateSessionV3,
-} from "@/lib/automation/agentProcedureRoleBindingV3";
-import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/agentProcedureDocumentEpochV2";
+} from "@/lib/automation/procedure/agentProcedureRoleBindingV3";
+import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/procedure/agentProcedureDocumentEpochV2";
 import {
   AGENT_PROCEDURE_REVIEW_PLAN_V3,
   AGENT_PROCEDURE_REVIEW_WITNESS_V3,
@@ -36,7 +36,7 @@ import {
   type AgentProcedureReviewActivationCapabilityV3,
   type AgentProcedureReviewPlanV3,
   type AgentProcedureReviewWitnessTrustedStateV3,
-} from "@/lib/automation/agentProcedureExecutionContractV3";
+} from "@/lib/automation/procedure/agentProcedureExecutionContractV3";
 import type { Document as EditorDocument } from "@/model/Document";
 import {
   commandPublishedForDocument,
@@ -44,11 +44,15 @@ import {
 } from "@/state/editorStore";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
+import { reviewedProcedureV3RunCoordinator } from "@/app/reviewedProcedureV3RunCoordinator";
 
 interface ExecutionLease {
   readonly generation: number;
   isActive(): boolean;
   release(): void;
+  onExactPublication?(): void;
+  detach?(): void;
+  settle?(outcome: "idle" | "recovery-required" | "quarantined"): void;
 }
 
 interface ReviewedProcedureWorkspaceV3Props {
@@ -300,6 +304,9 @@ export function ReviewedProcedureWorkspaceV3({
   const revertWitnessRef = useRef<RevertSpanWitness | null>(null);
   const pendingRevertRef = useRef<Omit<RevertWitness, "state"> | null>(null);
   const activeRunRef = useRef<ActiveRun | null>(null);
+  const mountedRef = useRef(true);
+  const exactPublicationRef = useRef(false);
+  const detachedCleanupRef = useRef<(() => void) | null>(null);
   const ownedDocumentRef = useRef<EditorDocument | null>(null);
   const operationRef = useRef(0);
   const busyRef = useRef(false);
@@ -344,6 +351,21 @@ export function ReviewedProcedureWorkspaceV3({
     if (activeRunRef.current !== run) return;
     activeRunRef.current = null;
     run.lease.release();
+  }, []);
+
+  const finishDetachedResources = useCallback(() => {
+    const cleanup = detachedCleanupRef.current;
+    detachedCleanupRef.current = null;
+    cleanup?.();
+  }, []);
+  const revokeDetachedCapabilities = useCallback(() => {
+    const authority = authorityRef.current;
+    authorityRef.current = null;
+    if (authority) revokeAgentProcedureRoleAuthorityV3(authority);
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    sessionDocumentRef.current = null;
+    if (session) revokeAgentProcedureRoleCandidateSessionV3(session);
   }, []);
 
   const revokeLocalAuthority = useCallback(() => {
@@ -409,14 +431,27 @@ export function ReviewedProcedureWorkspaceV3({
     const tracker = createAgentProcedureDocumentEpochTracker(useEditorStore);
     trackerRef.current = tracker;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
-      if (state.document !== previous.document)
+      if (mountedRef.current && state.document !== previous.document)
         setPublicationVersion((value) => value + 1);
     });
     setTrackerReady(true);
     return () => {
+      mountedRef.current = false;
       operationRef.current += 1;
+      activeRunRef.current?.lease.detach?.();
       activeRunRef.current?.controller.abort();
-      activeRunRef.current?.lease.release();
+      // A detached run keeps its private exact recovery witness through its
+      // unconditional async settlement. Do not revoke/release here.
+      if (activeRunRef.current) {
+        // Retain the private tracker only until the async run transfers its
+        // exact recovery record. It must not remain subscribed to React.
+        detachedCleanupRef.current = () => {
+          unsubscribe();
+          tracker.dispose();
+          trackerRef.current = null;
+        };
+        return;
+      }
       activeRunRef.current = null;
       unsubscribe();
       revokeLocalAuthority();
@@ -425,6 +460,10 @@ export function ReviewedProcedureWorkspaceV3({
       setTrackerReady(false);
     };
   }, [revokeLocalAuthority]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -969,6 +1008,60 @@ export function ReviewedProcedureWorkspaceV3({
     [actions, authorityIsCurrent],
   );
 
+  /**
+   * Retained only by the local same-tab coordinator after unmount. It receives
+   * no React setters, canvas actions, role authority, or document references
+   * from a remount; it validates the private exact History witness and either
+   * performs the complete inverse span or quarantines.
+   */
+  const revertDetachedRecovery = useCallback(async (): Promise<"reverted" | "quarantined"> => {
+    const span = revertWitnessRef.current;
+    const witness = span ? last(span.entries) : null;
+    if (!span || !witness) return "quarantined";
+    let store = useEditorStore.getState();
+    if (
+      store.document !== witness.afterDocument ||
+      store.history !== witness.afterHistory ||
+      store.history.maxDepth !== witness.maxDepth ||
+      last(store.history.undoStack) !== witness.command ||
+      !sameCommands(store.history.undoStack, witness.undoStack) ||
+      !sameCommands(store.history.redoStack, witness.redoStack) ||
+      commandPublishedForDocument(store.document) !== witness.command
+    ) return "quarantined";
+    let expectedUndo = witness.undoStack;
+    let expectedRedo = witness.redoStack;
+    for (let index = span.entries.length - 1; index >= 0; index -= 1) {
+      const entry = span.entries[index]!;
+      store = useEditorStore.getState();
+      if (
+        store.document !== entry.afterDocument ||
+        last(store.history.undoStack) !== entry.command ||
+        !sameCommands(store.history.undoStack, expectedUndo) ||
+        !sameCommands(store.history.redoStack, expectedRedo)
+      ) return "quarantined";
+      try { useEditorStore.getState().undo(); } catch { return "quarantined"; }
+      const after = useEditorStore.getState();
+      if (
+        after.document !== entry.beforeDocument ||
+        after.document?.revision !== entry.beforeDocument.revision ||
+        after.history.undoStack.length !== store.history.undoStack.length - 1 ||
+        last(after.history.redoStack) !== entry.command ||
+        !sameCommands(after.history.undoStack, expectedUndo.slice(0, expectedUndo.length - 1)) ||
+        !sameCommands(after.history.redoStack, [...expectedRedo, entry.command])
+      ) return "quarantined";
+      expectedUndo = after.history.undoStack;
+      expectedRedo = after.history.redoStack;
+    }
+    const final = useEditorStore.getState();
+    if (
+      final.document !== span.baselineDocument ||
+      !sameCommands(final.history.undoStack, span.baselineUndoStack)
+    ) return "quarantined";
+    revertWitnessRef.current = null;
+    pendingRevertRef.current = null;
+    return "reverted";
+  }, []);
+
   const run = useCallback(async () => {
     const tracker = trackerRef.current;
     const compiled = irRef.current;
@@ -1004,7 +1097,8 @@ export function ReviewedProcedureWorkspaceV3({
         ...(allowInitial ? { allowInitialCursor: allowInitial } : {}),
       },
     );
-    if (!valid || !activationIsCurrent(record)) {
+    if (!valid || !mountedRef.current || !activationIsCurrent(record)) {
+      if (!mountedRef.current) return;
       invalidateActivation();
       setStatus("attention-required");
       setMessage(
@@ -1035,6 +1129,22 @@ export function ReviewedProcedureWorkspaceV3({
       );
       return;
     }
+    // Install an abortable pending run before the permit await. Unmount can
+    // otherwise strand a same-tab lease between acquisition and interpreter
+    // ownership, then let a late permit continuation start against disposed
+    // authority.
+    const operation = ++operationRef.current;
+    const controller = new AbortController();
+    const runIdentity: ActiveRun = Object.freeze({ controller, lease, operation });
+    activeRunRef.current = runIdentity;
+    const abandonPendingRun = (): void => {
+      if (activeRunRef.current === runIdentity) releaseRun(runIdentity);
+      if (!mountedRef.current) {
+        lease.settle?.("idle");
+        revokeDetachedCapabilities();
+        finishDetachedResources();
+      }
+    };
     // Test-only local fault injection. It is intentionally unavailable from
     // production builds and consumed once at the start of a local run.
     devFaultRef.current = import.meta.env.DEV
@@ -1048,8 +1158,17 @@ export function ReviewedProcedureWorkspaceV3({
       record.plan,
       compiled,
     );
+    if (
+      !mountedRef.current ||
+      activeRunRef.current !== runIdentity ||
+      operationRef.current !== operation ||
+      !lease.isActive()
+    ) {
+      abandonPendingRun();
+      return;
+    }
     if (!milestonePermit) {
-      lease.release();
+      abandonPendingRun();
       invalidateActivation();
       setStatus("ready");
       setMessage("The one-use preview approval could not be consumed. Prepare it again.");
@@ -1070,14 +1189,7 @@ export function ReviewedProcedureWorkspaceV3({
     });
     partialRevertRef.current = null;
     pendingRevertRef.current = null;
-    const operation = ++operationRef.current;
-    const controller = new AbortController();
-    const runIdentity: ActiveRun = Object.freeze({
-      controller,
-      lease,
-      operation,
-    });
-    activeRunRef.current = runIdentity;
+    exactPublicationRef.current = false;
     stopRequestedRef.current = false;
     documentDriftRef.current = false;
     setBusyState(true);
@@ -1176,6 +1288,35 @@ export function ReviewedProcedureWorkspaceV3({
                   ))
                 );
               },
+              onExactPublication: (publication) => {
+                // This hook is synchronous with the exact store witness. It
+                // must run before successor/digest settlement can fail.
+                lease.onExactPublication?.();
+                exactPublicationRef.current = true;
+                const published = publication.published;
+                const publishedSnapshot = tracker.snapshot();
+                const publishedCommand = commandPublishedForDocument(published);
+                if (
+                  publishedSnapshot.document === published &&
+                  publishedSnapshot.epoch === before.epoch + 1 &&
+                  published.revision === before.document.revision + 1 &&
+                  publishedCommand &&
+                  publishedCommand === last(publication.historyAfter.undoStack)
+                ) {
+                  pendingRevertRef.current = Object.freeze({
+                    beforeDocument: before.document, beforeEpoch: before.epoch,
+                    afterDocument: published, afterEpoch: publishedSnapshot.epoch,
+                    afterHistory: publication.historyAfter, command: publishedCommand,
+                    undoStack: copyCommands(publication.historyAfter.undoStack),
+                    redoStack: copyCommands(publication.historyAfter.redoStack),
+                    maxDepth: publication.historyAfter.maxDepth,
+                  });
+                } else {
+                  // The coordinator knows an exact publication occurred, but
+                  // this run could not transfer a complete local revert proof.
+                  documentDriftRef.current = true;
+                }
+              },
             },
           );
           const after = tracker.snapshot();
@@ -1201,6 +1342,9 @@ export function ReviewedProcedureWorkspaceV3({
             redoStack: copyCommands(storeAfter.history.redoStack),
             maxDepth: storeAfter.history.maxDepth,
           });
+          if (pendingRevertRef.current && outcome?.successor && postPublicationFault !== "no-successor") {
+            pendingRevertRef.current = Object.freeze({ ...pendingRevertRef.current, afterAuthority: outcome.successor });
+          }
           if (
             !outcome ||
             !outcome.successor ||
@@ -1231,7 +1375,7 @@ export function ReviewedProcedureWorkspaceV3({
           if (postPublicationFault === "no-successor") return null;
           authorityRef.current = outcome.successor;
           ownedDocumentRef.current = after.document;
-          setAuthority(outcome.successor);
+          if (mountedRef.current) setAuthority(outcome.successor);
           return Object.freeze({
             committed: true,
             revisionBefore: outcome.revisionBefore,
@@ -1285,7 +1429,7 @@ export function ReviewedProcedureWorkspaceV3({
             entries: Object.freeze([...span.entries, witness]),
           });
           interpreterStateRef.current = nextState;
-          setInterpreterState(nextState);
+          if (mountedRef.current) setInterpreterState(nextState);
           pendingRevertRef.current = null;
           return true;
         },
@@ -1305,6 +1449,22 @@ export function ReviewedProcedureWorkspaceV3({
     const drifted = documentDriftRef.current;
     documentDriftRef.current = false;
     releaseRun(runIdentity);
+    if (!mountedRef.current) {
+      const recovery = Boolean(pendingRevertRef.current || revertWitnessRef.current?.entries.length);
+      if (recovery) {
+        runIdentity.lease.settle?.("recovery-required");
+        const installed = reviewedProcedureV3RunCoordinator.installRecovery(
+          runIdentity.lease.generation,
+          revertDetachedRecovery,
+        );
+        if (!installed) runIdentity.lease.settle?.("quarantined");
+      } else {
+        runIdentity.lease.settle?.(exactPublicationRef.current ? "quarantined" : "idle");
+      }
+      revokeDetachedCapabilities();
+      finishDetachedResources();
+      return;
+    }
     if (operationRef.current !== operation) return;
     setBusyState(false);
     const current = tracker.snapshot();
@@ -1543,6 +1703,9 @@ export function ReviewedProcedureWorkspaceV3({
     invalidateActivation,
     prepareExactPreview,
     releaseRun,
+    revertDetachedRecovery,
+    revokeDetachedCapabilities,
+    finishDetachedResources,
     setBusyState,
   ]);
 

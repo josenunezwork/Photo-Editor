@@ -1,18 +1,9 @@
 import { hexToRgba, srgbToLinearChannel } from '@/lib/color';
 import { sourceToDocumentPoint, type RasterLayerGeometry } from '@/lib/layerTransform';
 import { selectionValueAt, type Selection } from '@/model/Selection';
+import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
 
-export type GradientShape = 'linear' | 'radial' | 'conical' | 'reflected';
-export type GradientColorMode = 'fg-bg' | 'fg-transparent' | 'custom';
-export type GradientBlendSpace = 'perceptual' | 'linear';
-
-export interface GradientStop {
-  id: string;
-  /** Normalized position along the ramp. */
-  offset: number;
-  color: string;
-  opacity: number;
-}
+export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/model/ToolValueTypes';
 
 export interface GradientPreset {
   id: string;

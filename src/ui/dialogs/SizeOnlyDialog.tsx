@@ -1,5 +1,5 @@
 import { DialogButtons, Dialog, NumberInput, Tooltip } from '@/ui/primitives';
-import type { CanvasAnchor } from '@/state/editorStore';
+import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'top-left', label: 'Top left' },

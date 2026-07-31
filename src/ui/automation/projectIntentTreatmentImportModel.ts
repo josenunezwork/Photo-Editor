@@ -4,11 +4,11 @@ import {
   serializeAiTreatmentPlanArtifact,
   validateAiTreatmentV3DetachedRecipe,
   type AiTreatmentPlanArtifact,
-} from '@/lib/automation/aiTreatmentPlan';
+} from '@/lib/automation/project/aiTreatmentPlan';
 import {
   parseProjectIntentTreatmentHandoffV1Json,
   type ProjectIntentTreatmentHandoffLaneCounts,
-} from '@/lib/automation/projectIntentTreatmentHandoff';
+} from '@/lib/automation/project/projectIntentTreatmentHandoff';
 
 /** Fixed local labels make clear this is a conversion, not a provider result. */
 export const PROJECT_INTENT_TREATMENT_IMPORT_PROVIDER_LABEL = 'Local conversion';

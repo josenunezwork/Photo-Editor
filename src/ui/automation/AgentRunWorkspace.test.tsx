@@ -1,298 +1,256 @@
-import { readFileSync } from "node:fs";
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useEffect, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { describe, expect, it } from "vitest";
+import {
+  AGENT_RUN_DISPATCH_CANCELLED,
+  AGENT_RUN_DISPATCH_MIN_INTERVAL_MS,
+  AGENT_RUN_OPERATIONAL_BUDGET,
+  waitForAgentRunDispatchSlot,
+} from '@/lib/automation/agent/agentRunBudget';
+import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import { createBlankDocument, type Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  CanvasActionsProvider,
+  useCanvasActionsRegistry,
+  type CanvasActions,
+} from '@/ui/canvas/CanvasActionsContext';
 
-function normalizeSource(source: string): string {
-  return source.replace(/"/g, "'").replace(/\s+/g, " ");
+const companion = vi.hoisted(() => ({
+  getStatus: vi.fn(),
+  requestTurn: vi.fn(),
+}));
+const localExecution = vi.hoisted(() => ({ execute: vi.fn() }));
+
+vi.mock('@/lib/automation/provider/agentCompanion', () => ({
+  getAgentCompanionStatus: companion.getStatus,
+  requestAgentCompanionTurn: companion.requestTurn,
+  AgentCompanionFailureError: class AgentCompanionFailureError extends Error {},
+  isAgentCompanionFailureError: () => false,
+}));
+
+vi.mock('@/lib/automation/agent/agentLocalToolExecution', () => ({
+  executeAgentLocalToolV1: localExecution.execute,
+}));
+
+vi.mock('@/lib/automation/core/index', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/automation/core/index')>()),
+  sha256Blob: vi.fn().mockResolvedValue('8528211eaeb93d00621370ff4a5cd90e0e64b3af40c544b7de293fa8cd4c3fb6'),
+}));
+
+import { AgentRunWorkspace } from './AgentRunWorkspace';
+
+type Deferred<T> = {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolvePromise: ((value: T) => void) | undefined;
+  const promise = new Promise<T>((resolve) => { resolvePromise = resolve; });
+  return {
+    promise,
+    resolve: (value) => resolvePromise?.(value),
+  };
 }
 
-const workspace = normalizeSource(
-  readFileSync(new URL("./AgentRunWorkspace.tsx", import.meta.url), "utf8"),
-);
-const executor = normalizeSource(
-  readFileSync(
-    new URL("../../lib/automation/agentLocalToolExecution.ts", import.meta.url),
-    "utf8",
-  ),
-);
+function currentStatus(): AutomationEditorStatus {
+  const state = useEditorStore.getState();
+  return automationEditorStatus({
+    activeTool: state.activeTool,
+    backgroundColor: state.backgroundColor,
+    builtInRecipeCount: 0,
+    compareEffectsEnabled: state.compareEffectsEnabled,
+    compareEffectsPeek: state.compareEffectsPeek,
+    compareEffectsSplit: state.compareEffectsSplit,
+    customRecipeCount: 0,
+    dirty: state.dirty,
+    document: state.document,
+    experienceMode: state.experienceMode,
+    foregroundColor: state.foregroundColor,
+    history: state.history,
+    savedProjectName: state.savedProjectName,
+    showGuides: state.showGuides,
+    snapToGuides: state.snapToGuides,
+    viewport: state.viewport,
+  });
+}
 
-describe("AgentRunWorkspace safety contract", () => {
-  const cases: readonly (readonly [string, string, string, boolean?])[] = [
-    [
-      "uses the real local dispatcher",
-      workspace,
-      "import { executeAgentLocalToolV1 } from '@/lib/automation/agentLocalToolExecution';",
-    ],
-    [
-      "passes all observed local witnesses",
-      workspace,
-      "getStatus: api.getStatus, observation, observedDocument, observedStatus, runtime, signal, takePriorCheckpoint, tool: proposal.tool",
-    ],
-    [
-      "keeps provider policy local",
-      workspace,
-      "classifyAgentExecutionCall(call, {",
-    ],
-    ["fences stale observations", workspace, "agentObservationFenceStaleness("],
-    [
-      "stops before local execution",
-      workspace,
-      "if (stoppedBeforeExecution()) return 'stop';",
-    ],
-    [
-      "uses an active-run assertion",
-      workspace,
-      "const assertRunStillActive = () => !signal.aborted",
-    ],
-    [
-      "atomically takes checkpoints",
-      workspace,
-      "const takePriorCheckpoint = (): AgentMutationCheckpoint | null => {",
-    ],
-    [
-      "clears checkpoint before revert",
-      workspace,
-      "mutationCheckpointRef.current = null;",
-    ],
-    [
-      "records bounded inspection reads",
-      workspace,
-      "readResultsRef.current = Object.freeze(",
-    ],
-    [
-      "clears reads after a commit",
-      workspace,
-      "readResultsRef.current = Object.freeze([]);",
-    ],
-    [
-      "records a successful mutation once",
-      workspace,
-      "recordOneMutation(); mutationCounted = true;",
-    ],
-    [
-      "installs returned checkpoints only for non-reverts",
-      workspace,
-      "if (!result.priorCheckpointConsumed) mutationCheckpointRef.current = result.checkpoint;",
-    ],
-    [
-      "keeps preview invalidation in the workspace",
-      workspace,
-      "setPreviewTransferState('sent-or-may-have-been-sent');",
-    ],
-    [
-      "pauses renderer recovery",
-      workspace,
-      "'renderer-unavailable-after-commit'",
-    ],
-    [
-      "routes uncertain commits to local recovery",
-      workspace,
-      "if (result.kind === 'uncertain') {",
-    ],
-    [
-      "routes partial publication to recovery",
-      workspace,
-      "'partial-mutation-needs-attention'",
-    ],
-    [
-      "exhausts authority for reentrant publication",
-      workspace,
-      "consumeRemainingMutationAuthority();",
-    ],
-    [
-      "stops stale documents",
-      workspace,
-      "if (result.kind === 'stale' || result.kind === 'cancelled')",
-    ],
-    [
-      "does not retry unverified pixel actions",
-      workspace,
-      "'pixel-action-unverified'",
-    ],
-    [
-      "preserves rejected-tool stop policy",
-      workspace,
-      "const stopForRejectedTool = proposal.tool === 'gimpshop.apply_recipe'",
-    ],
-    [
-      "requires visual review between mutations",
-      workspace,
-      "agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)",
-    ],
-    [
-      "keeps visual review consent explicit",
-      workspace,
-      "I approve Interactive S sending this exact preview",
-    ],
-    ["offers all authority profiles", workspace, "Project L opens durable Batch Treatment in Jobs"],
-    ["binds consent to Interactive S", workspace, "consentProfileRef.current !== 'interactive-s'"],
-    ["keeps the current consent contract testable", workspace, "data-testid='agent-run-interactive-s-consent'"],
-    ["names the visible Interactive S authority boundary", workspace, "turns and {BUDGET.maxMutations} edits. Review is required after every edit."],
-    ["invalidates consent when the profile changes", workspace, "const selectAuthorityProfile = (next: AgentAuthorityProfileId)"],
-    ["routes Project L to Jobs with a one-use focus identity", workspace, "detail: { opener: 'project-l', token }"],
-    ["only restores Project L focus for its matching close identity", workspace, "detail as { token?: unknown }).token !== projectLJobsOpenerTokenRef.current"],
-    ["disables profile changes while an executor owns the lease", workspace, "disabled={executionOwner !== null || Boolean(controllerRef.current)}"],
-    ["fences generations before changing profiles", workspace, "providerExecutionGenerationRef.current += 1;"],
-    ["keeps Procedure M draft inert off-profile", workspace, "hidden={workspaceMode !== 'procedure' || authorityProfile !== 'procedure-m'}"],
-    ["labels the Procedure M tabpanel from its tab", workspace, "aria-labelledby='agent-run-procedure-tab'"],
-    ["enables Procedure M only through the shared local execution fence", workspace, "executionAvailable={executionAvailable && executionOwner !== 'gemini'}"],
-    ["announces tab-driven profile revocation", workspace, "addTimeline('profile-changed-recapture-required', 'ok');"],
-    ["explains temporarily disabled profiles", workspace, "agent-authority-profile-unavailable"],
-    ["unmounts Interactive S before Project L", workspace, "workspaceMode === 'gemini' && authorityProfile === 'interactive-s' ? <div"],
-    ["keeps profile recapture status above non-Interactive destination panels", workspace, "statusCode === 'profile-changed-recapture-required' && authorityProfile !== 'interactive-s' ? ("],
-    [
-      "keeps edit acknowledgement explicit",
-      workspace,
-      "I understand this click may allow at most one locally validated reversible edit",
-    ],
-    [
-      "does not expose raw provider output",
-      workspace,
-      "does not persist raw provider output locally",
-    ],
-    [
-      "keeps spatial goals local",
-      workspace,
-      "agentGoalRequiresLocalRegionReview(runGoal)",
-    ],
-    [
-      "announces local region ownership",
-      workspace,
-      "nothing was sent to Gemini",
-    ],
-    ["limits mutation authority", workspace, "MAX_AGENT_MUTATIONS"],
-    ["limits turns", workspace, "MAX_AGENT_TURNS"],
-    ["limits visual observations", workspace, "MAX_AGENT_VISUAL_OBSERVATIONS"],
-    ["keeps receipt handoff local", workspace, "Copy Run Receipt"],
-    ["supports receipt download", workspace, "Download Run Receipt"],
-    [
-      "mounts the reviewed local procedure lane",
-      workspace,
-      "<ReviewedProcedureWorkspace acquireExecutionLease={acquireProcedureExecutionLease}",
-    ],
-    [
-      "claims procedure authority synchronously",
-      workspace,
-      "executionOwnerRef.current = 'procedure'; setExecutionOwner('procedure');",
-    ],
-    [
-      "claims Gemini authority before its controller starts",
-      workspace,
-      "executionOwnerRef.current = 'gemini'; setExecutionOwner('gemini'); const releaseProviderExecution",
-    ],
-    [
-      "includes the shared owner in queued executor liveness",
-      workspace,
-      "executionOwnerRef.current === 'gemini'",
-    ],
-    [
-      "keeps capability browsing accessible",
-      workspace,
-      "aria-haspopup='dialog'",
-    ],
-    ["keeps run stage visible", workspace, "data-agent-run-stage={stage}"],
-    [
-      "bounds exact preview capture purposes",
-      workspace,
-      "'provider-review' | 'post-commit-review' | 'local-recovery'",
-    ],
-    [
-      "retains only a proven post-commit capture on stop",
-      workspace,
-      "const retainedPostCommitCapture =",
-    ],
-    [
-      "publishes stopped recovery previews locally",
-      workspace,
-      "purpose === 'local-recovery' || stopRequestedRef.current",
-    ],
-    [
-      "keeps recovery evidence exact-object fenced",
-      workspace,
-      "localReviewRecoveryRef.current = Object.freeze({",
-    ],
-    [
-      "uses roving accessible mode tabs",
-      workspace,
-      "const onWorkspaceTabKeyDown =",
-    ],
-    [
-      "wraps leftward tab navigation",
-      workspace,
-      "workspaceMode === 'gemini' ? 'procedure' : 'gemini'",
-    ],
-    [
-      "wraps rightward tab navigation",
-      workspace,
-      "workspaceMode === 'procedure' ? 'gemini' : 'procedure'",
-    ],
-    [
-      "keeps non-stop renderer recovery consent-gated",
-      workspace,
-      "stoppedRecovery ? 'local-recovery' : 'post-commit-review'",
-    ],
-    [
-      "witnesses renderer-unavailable commits",
-      workspace,
-      "const confirmedMutation = latestConfirmedMutation(journalRef.current);",
-    ],
-    [
-      "explains mutually exclusive mode lease",
-      workspace,
-      "agent-run-mode-lease-reason",
-    ],
-    [
-      "removes the interim wrapper",
-      workspace,
-      "executeReviewedToolCallV1",
-      true,
-    ],
-    [
-      "moves native layer execution out of the workspace",
-      workspace,
-      "executeAgentSetLayerPropertiesV1",
-      true,
-    ],
-    [
-      "moves native raster execution out of the workspace",
-      workspace,
-      "executeAgentRasterTransform",
-      true,
-    ],
-    [
-      "keeps the dispatcher closed",
-      executor,
-      "export async function executeAgentLocalToolV1",
-    ],
-    [
-      "dispatches inspection in the executor",
-      executor,
-      "input.tool === 'gimpshop.inspect_image'",
-    ],
-    [
-      "takes the prior checkpoint in the executor",
-      executor,
-      "const checkpoint = input.takePriorCheckpoint?.() ?? null;",
-    ],
-    [
-      "captures mutation checkpoints in the executor",
-      executor,
-      "captureAgentMutationCheckpoint({",
-    ],
-    [
-      "classifies uncertain commits in the executor",
-      executor,
-      "kind: 'uncertain'",
-    ],
-    [
-      "classifies reentrant changes in the executor",
-      executor,
-      "'reentrant-revision-change'",
-    ],
-  ];
+function responseFor(request: { readonly observation: { readonly observationDigest: string }; readonly runId: string; readonly turn: number }, proposal: unknown) {
+  return {
+    actionDigest: 'a'.repeat(64),
+    actionId: `action-${request.turn}`,
+    basedOnObservationDigest: request.observation.observationDigest,
+    model: 'gemini-3.6-flash',
+    profile: 'interactive-s',
+    proposal,
+    runId: request.runId,
+    turn: request.turn,
+    version: 'agent-run-v1',
+  };
+}
 
-  it.each(cases)("%s", (_name, source, needle, absent = false) => {
-    if (absent) expect(source).not.toContain(needle);
-    else expect(source).toContain(needle);
+function CanvasHarness({ actions, children }: { readonly actions: CanvasActions; readonly children: ReactNode }) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function canvasActions(): CanvasActions {
+  const pngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL5HgAAAABJRU5ErkJggg==';
+  const pngBytes = Uint8Array.from(atob(pngDataUrl.slice('data:image/png;base64,'.length)), (character) => character.charCodeAt(0));
+  return {
+    renderPrecision: 'uint8',
+    snapshotComposite: vi.fn(async () => ({
+      blob: new Blob([pngBytes], { type: 'image/png' }),
+      dataUrl: pngDataUrl,
+      height: 1,
+      width: 1,
+    })),
+  } as unknown as CanvasActions;
+}
+
+function installDocument(): Document {
+  const document = createBlankDocument(32, 32, 'Mounted Agent Run');
+  useEditorStore.getState().setDocument(document);
+  return document;
+}
+
+function renderWorkspace(actions = canvasActions()) {
+  return render(
+    <CanvasActionsProvider>
+      <CanvasHarness actions={actions}>
+        <AgentRunWorkspace executionAvailable />
+      </CanvasHarness>
+    </CanvasActionsProvider>,
+  );
+}
+
+async function prepareAndApprove(user: ReturnType<typeof userEvent.setup>, goal = 'Set the active layer opacity to 50%.') {
+  await user.type(screen.getByRole('textbox', { name: 'Agent Run goal' }), goal);
+  const prepare = screen.getByRole('button', { name: 'Prepare Exact Preview' }) as HTMLButtonElement;
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  await user.click(prepare);
+  await user.click(await screen.findByTestId('agent-run-interactive-s-consent'));
+  await user.click(screen.getByLabelText(/I understand this click may allow at most one locally/i));
+}
+
+describe('Agent Run operational authority', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  beforeEach(() => {
+    companion.getStatus.mockReset();
+    companion.requestTurn.mockReset();
+    localExecution.execute.mockReset();
+    companion.getStatus.mockResolvedValue({ ready: true });
+    useEditorStore.getState().setDocument(null);
+    window.gimpshopAutomation = { getStatus: currentStatus } as never;
+  });
+
+  it('uses the frozen protocol limits', () => {
+    expect(AGENT_RUN_OPERATIONAL_BUDGET).toEqual({ maxTurns: 8, maxMutations: 4, maxVisualObservations: 5 });
+    expect(Object.isFrozen(AGENT_RUN_OPERATIONAL_BUDGET)).toBe(true);
+  });
+
+  it('paces dispatches by 1050ms and clears the timer on abort', async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const pending = waitForAgentRunDispatchSlot(10_000, controller.signal, () => 10_000);
+      await vi.advanceTimersByTimeAsync(AGENT_RUN_DISPATCH_MIN_INTERVAL_MS - 1);
+      let settled = false;
+      void pending.then(() => { settled = true; });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(pending).resolves.toBeUndefined();
+
+      const aborted = waitForAgentRunDispatchSlot(10_000, controller.signal, () => 10_000);
+      controller.abort();
+      await expect(aborted).rejects.toThrow(AGENT_RUN_DISPATCH_CANCELLED);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('mounts a visible, disabled Agent Run shell without a document', async () => {
+    renderWorkspace();
+    expect(await screen.findByRole('region', { name: 'Agent Run' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Prepare Exact Preview/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('stops an in-flight dispatch and discards its late proposal before local execution or receipt publication', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    const lateResponse = deferred<ReturnType<typeof responseFor>>();
+    companion.requestTurn.mockImplementation(() => lateResponse.promise);
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }));
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+
+    const request = companion.requestTurn.mock.calls[0]?.[0] as Parameters<typeof responseFor>[0];
+    await act(async () => {
+      lateResponse.resolve(responseFor(request, {
+        args: { layer: 'layer-1', opacityBps: 5000 },
+        kind: 'tool-call',
+        tool: 'gimpshop.set_layer_properties',
+      }));
+      await Promise.resolve();
+    });
+
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    expect(screen.getByText('Stop requested. No new local action will start and late results are discarded, but content already sent to Google cannot be retracted. A local action already in progress may finish first.')).toBeTruthy();
+    expect(screen.queryByText('Applied — Review Result')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Run receipt handoff' })).toBeNull();
+  });
+
+  it.each([
+    ['uncertain commit', { code: 'commit-state-uncertain', kind: 'uncertain', revisionAfter: 1, revisionBefore: 1 }, /may have changed the document without a complete receipt/i],
+    ['partial mutation', { code: 'partial-revision-change', kind: 'attention-required', revisionAfter: 2, revisionBefore: 1 }, /changed the document but did not return a complete receipt/i],
+  ] as const)('stops for typed %s outcomes and prepares local-only recovery evidence', async (_name, outcome, expectedCopy) => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, {
+      args: { layer: 'layer-1', opacityBps: 5000 },
+      kind: 'tool-call',
+      tool: 'gimpshop.set_layer_properties',
+    })));
+    localExecution.execute.mockResolvedValue(outcome);
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }));
+
+    await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+    expect(await screen.findByText(expectedCopy)).toBeTruthy();
+    expect(screen.getByText(/Local-only final review. These preview bytes were not sent to Google./i)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Run receipt handoff' })).toBeTruthy();
+  });
+
+  it('revokes reviewed consent when the authority profile changes before dispatch', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    expect((screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: /Procedure M/i }));
+
+    expect(screen.getByText(/The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue/i)).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect(companion.requestTurn).not.toHaveBeenCalled();
   });
 });

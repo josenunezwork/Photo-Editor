@@ -6,7 +6,7 @@ import {
   searchAgentCapabilitiesV1,
   type AgentCapabilityItem,
   type AgentCapabilityIntent,
-} from '@/lib/automation/agentCapabilityCatalog';
+} from '@/lib/automation/agent/agentCapabilityCatalog';
 import { Dialog, SearchInput } from '@/ui/primitives';
 
 export interface AgentCapabilityBrowserContext {

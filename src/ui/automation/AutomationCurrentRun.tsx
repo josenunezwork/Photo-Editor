@@ -1,7 +1,7 @@
 import type {
   AutomationJobRecord,
   AutomationJobStatus,
-} from "@/lib/automation/jobs";
+} from "@/lib/automation/project/jobs/index";
 import type { AutomationJobsHydrationState } from "@/state/automationJobsStore";
 import { useAutomationJobsStore } from "@/state/automationJobsStore";
 

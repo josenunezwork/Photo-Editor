@@ -22,7 +22,7 @@ import {
   BUILT_IN_AUTOMATION_RECIPES,
   CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT,
   loadCustomAutomationRecipes,
-} from '@/lib/automation/recipes';
+} from '@/lib/automation/recipe/recipes';
 import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
@@ -54,7 +54,7 @@ import { ScopesPanel } from '@/ui/panels/ScopesPanel';
 import { Panel, Tooltip } from '@/ui/primitives';
 import { panelHeaderBadgeClassName } from '@/ui/primitives/Panel';
 
-// The AutomationPanel statically pulls in the whole `src/lib/automation/*` stack
+// The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
 // keeps that code out of the eager main chunk: Rollup emits it as its own dynamic
 // chunk that is fetched only when the (default-collapsed) Automation panel is first

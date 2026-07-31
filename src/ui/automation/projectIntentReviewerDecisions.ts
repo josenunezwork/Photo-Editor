@@ -1,9 +1,9 @@
-import { inspectPortableStringSafety } from '@/lib/automation/planningGoalSafety';
+import { inspectPortableStringSafety } from '@/lib/automation/core/planningGoalSafety';
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from '@/lib/automation/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 
 /** This local review state is intentionally not an approval or execution record. */
 export type ProjectIntentReviewerDisposition = 'unreviewed' | 'agree' | 'disagree' | 'defer';

@@ -2,8 +2,8 @@ import {
   AUTOMATION_PHOTO_ACTIONS,
   automationRecipeStats,
   type AutomationRecipeStep,
-} from '@/lib/automation/recipes';
-import { parseProjectIntentPlanV1, serializeProjectIntentPlanV1, type ProjectIntentPlanV1 } from '@/lib/automation/projectIntentPlan';
+} from '@/lib/automation/recipe/recipes';
+import { parseProjectIntentPlanV1, serializeProjectIntentPlanV1, type ProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 import {
   projectIntentReviewerDecisionSummary,
   projectIntentReviewerSubjects,

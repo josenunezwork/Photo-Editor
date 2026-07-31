@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createProjectIntentPlanV1, projectIntentToolClassification, serializeProjectIntentPlanV1 } from '@/lib/automation/projectIntentPlan';
+import { createProjectIntentPlanV1, projectIntentToolClassification, serializeProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 
 import {
   PROJECT_INTENT_REVIEWER_NOTE_REJECTED_MESSAGE,

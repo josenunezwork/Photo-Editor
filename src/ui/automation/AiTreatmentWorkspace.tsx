@@ -16,47 +16,47 @@ import {
   parseAiTreatmentPlanArtifact,
   serializeAiTreatmentPlanArtifact,
   type AiTreatmentPlanArtifact,
-} from "@/lib/automation/aiTreatmentPlan";
+} from "@/lib/automation/project/aiTreatmentPlan";
 import type {
   AiTreatmentCanaryResult,
   RunAiTreatmentCanaryRequest,
-} from "@/lib/automation/aiTreatmentCanary";
-import type { LookPresetSnapshotV1 } from "@/lib/automation/lookPresetSnapshots";
+} from "@/lib/automation/project/aiTreatmentCanary";
+import type { LookPresetSnapshotV1 } from "@/lib/automation/project/lookPresetSnapshots";
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,
-} from "@/lib/automation/providerDefaults";
+} from "@/lib/automation/provider/providerDefaults";
 import type {
   AiTreatmentCompanionImage,
   AiTreatmentCompanionImageRole,
-} from "@/lib/automation/aiTreatmentCompanion";
-import type { AgentLocalRegionHandoffV1 } from "@/lib/automation/agentLocalRegionHandoff";
-import type { AiTreatmentPlanningActivity } from "@/lib/automation/aiTreatmentCompanion";
-import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipes";
+} from "@/lib/automation/provider/aiTreatmentCompanion";
+import type { AgentLocalRegionHandoffV1 } from "@/lib/automation/agent/agentLocalRegionHandoff";
+import type { AiTreatmentPlanningActivity } from "@/lib/automation/provider/aiTreatmentCompanion";
+import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipe/recipes";
 import { saveTextFile } from "@/lib/export/encode";
 import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
 import {
   automationPlanningReceiptFilename,
   buildAutomationPlanningReceiptFromLocalPlan,
   serializeAutomationPlanningReceipt,
-} from "@/lib/automation/jobs";
+} from "@/lib/automation/project/jobs/index";
 import { probeAiExampleEncodedDimensions } from "@/lib/image/encodedDimensions";
 import type { LibraryProject } from "@/lib/library/types";
 import {
   LocalPlanningFailureError,
   localPlanningFailure,
   type LocalPlanningFailure,
-} from "@/lib/automation/localPlanningFailure";
-import { inspectPlanningGoalSafety } from "@/lib/automation/planningGoalSafety";
-import { fingerprintProjectTargetCriteriaV1 } from "@/lib/automation/projectTargetCriteria";
+} from "@/lib/automation/provider/localPlanningFailure";
+import { inspectPlanningGoalSafety } from "@/lib/automation/core/planningGoalSafety";
+import { fingerprintProjectTargetCriteriaV1 } from "@/lib/automation/project/projectTargetCriteria";
 import {
   validateProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/projectMissionScope";
+} from "@/lib/automation/project/projectMissionScope";
 import {
   inspectLocalSpatialTreatmentPreflight,
   type LocalSpatialTreatment,
-} from "@/lib/automation/localSpatialGoalPreflight";
+} from "@/lib/automation/spatial/localSpatialGoalPreflight";
 import { importProjectIntentTreatmentHandoffToAiTreatmentPlan } from "./projectIntentTreatmentImportModel";
 import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
 
@@ -2561,7 +2561,7 @@ export function AiTreatmentWorkspace({
     setCompanionChecking(true);
     try {
       const { getAiTreatmentCompanionStatus } =
-        await import("@/lib/automation/aiTreatmentCompanion");
+        await import("@/lib/automation/provider/aiTreatmentCompanion");
       const status = await getAiTreatmentCompanionStatus();
       if (
         !aiTreatmentCompanionStatusOperationIsCurrent(
@@ -3388,7 +3388,7 @@ export function AiTreatmentWorkspace({
       // The companion is intentionally lazy-loaded only in development; the
       // static product never ships its local endpoint/provider seam.
       const { requestAiTreatmentCompanionPlan } =
-        await import("@/lib/automation/aiTreatmentCompanion");
+        await import("@/lib/automation/provider/aiTreatmentCompanion");
       const images = frozenPreview.images;
       if (!isCurrent()) return;
       if (
@@ -3512,7 +3512,7 @@ export function AiTreatmentWorkspace({
       // This is a local, lazy-loaded canvas operation. It prepares the exact
       // encoded bytes rendered below; it does not contact the companion.
       const { prepareAiTreatmentCompanionImage } =
-        await import("@/lib/automation/aiTreatmentCompanion");
+        await import("@/lib/automation/provider/aiTreatmentCompanion");
       const images = await Promise.all(
         companionPreviewSources.map((source) =>
           prepareAiTreatmentCompanionImage(source),

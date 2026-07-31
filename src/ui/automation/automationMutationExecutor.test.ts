@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AutomationEditorCommand } from '@/lib/automation/editorCommands';
-import type { AutomationRecipe } from '@/lib/automation/recipes';
-import { withAutomationRuntimeSession, type AutomationRuntime, type AutomationRuntimeSession } from '@/lib/automation/runtime';
-import type { AutomationEditorStatus } from '@/lib/automation/status';
-import { buildAiTreatmentPlanFingerprint, createAiTreatmentPlanArtifact, type AiTreatmentPlanArtifactV2 } from '@/lib/automation/aiTreatmentPlan';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/lookPresetSnapshots';
+import type { AutomationEditorCommand } from '@/lib/automation/recipe/editorCommands';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import { withAutomationRuntimeSession, type AutomationRuntime, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import { buildAiTreatmentPlanFingerprint, createAiTreatmentPlanArtifact, type AiTreatmentPlanArtifactV2 } from '@/lib/automation/project/aiTreatmentPlan';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { aiTreatmentExecutionPolicy } from '@/lib/automation/aiTreatmentRun';
+import { aiTreatmentExecutionPolicy } from '@/lib/automation/project/aiTreatmentRun';
 
 import { AutomationMutationExecutor } from './automationMutationExecutor';
 

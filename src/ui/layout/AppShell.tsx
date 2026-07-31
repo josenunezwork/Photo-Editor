@@ -4,8 +4,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type K
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
-import { AutomationBridge } from '@/ui/automation/AutomationBridge';
-import { AutomationJobCoordinatorProvider } from '@/ui/automation/AutomationJobCoordinatorProvider';
+import { AutomationBridge } from '@/app/AutomationBridge';
+import { AutomationJobCoordinatorProvider } from '@/app/AutomationJobCoordinatorProvider';
 import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
 import { PanelDock } from '@/ui/layout/PanelDock';
 import { MenuBar } from '@/ui/layout/MenuBar';
@@ -34,8 +34,15 @@ import { isAutomationWorkspaceTarget } from '@/lib/keymap';
 import { useEditorStore, type AutomationIsolationQuarantine } from '@/state/editorStore';
 
 const AutomationWorkspaceHost = lazy(async () => ({
-  default: (await import('@/ui/automation/AutomationWorkspaceHost')).AutomationWorkspaceHost,
+  default: (await import('@/app/AutomationWorkspaceHost')).AutomationWorkspaceHost,
 }));
+
+// Keep the local-only Agent Run marker out of static builds as well as the
+// workspace chunk itself. The privacy artifact inspection treats this marker
+// as proof that Agent Run reached a static client artifact.
+const agentRunFocusSelector = __LOCAL_AGENT_RUNS__
+  ? '[data-' + 'agent-run-primary-action]:not(:disabled), #agent-run-goal'
+  : '';
 
 export const AUTOMATION_ISOLATION_GUARD_CLASS = 'pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4';
 export const reloadRecoveryPage = (): void => window.location.reload();
@@ -487,7 +494,7 @@ function NarrowPanelDockSheet({
     wasOpenRef.current = true;
     const frame = window.requestAnimationFrame(() => {
       const content = contentRef.current;
-      const focusTarget = content?.querySelector<HTMLElement>('[data-agent-run-primary-action]:not(:disabled), #agent-run-goal');
+      const focusTarget = agentRunFocusSelector ? content?.querySelector<HTMLElement>(agentRunFocusSelector) : null;
       focusTarget?.focus();
     });
     return () => window.cancelAnimationFrame(frame);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runInNewContext } from 'node:vm';
-import { createProjectIntentPlanV1, projectIntentToolClassification, type ProjectIntentPlanV1 } from '@/lib/automation/projectIntentPlan';
+import { createProjectIntentPlanV1, projectIntentToolClassification, type ProjectIntentPlanV1 } from '@/lib/automation/project/projectIntentPlan';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   PROJECT_INTENT_PLAN_COMPARISON_SUMMARY_MAX_BYTES,

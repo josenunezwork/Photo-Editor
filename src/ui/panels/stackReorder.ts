@@ -1,4 +1,4 @@
-import type { EffectDropPosition } from '@/state/editorStore';
+import type { EffectDropPosition } from '@/model/EditorValueTypes';
 
 /** Direction of a keyboard-driven Move Up / Move Down within an effect or layer-style stack. */
 export type StackMoveDirection = 'up' | 'down';

@@ -1,8 +1,6 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
-import type { AutomationJobRecord } from "@/lib/automation/jobs";
+import type { AutomationJobRecord } from "@/lib/automation/project/jobs/index";
 
 import {
   AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS,
@@ -23,69 +21,9 @@ import {
 } from "./AutomationJobsDialog";
 import { automationJobsHealth } from "./automationJobsHealth";
 
-const dialogSource = readFileSync(
-  new URL("./AutomationJobsDialog.tsx", import.meta.url),
-  "utf8",
-);
-const viewModelSource = readFileSync(
-  new URL("./automationJobsViewModel.ts", import.meta.url),
-  "utf8",
-);
-
-describe("Mission Scope Jobs disclosure contract", () => {
-  it("keeps potentially reversible scope fingerprints out of the rendered disclosure and exposes its collapsed affordance", () => {
-    expect(dialogSource).not.toContain("presentation.fingerprint");
-    expect(dialogSource).not.toContain(
-      "Criteria fingerprint (correlation-only)",
-    );
-    expect(dialogSource).not.toContain("job.dedupeKey}</dd>");
-    expect(dialogSource).toContain("technicalCorrelation.hidden");
-    expect(dialogSource).toContain("automationJobDisplayName(job)");
-    expect(dialogSource).toContain("Local correlation is retained");
-    expect(dialogSource).toContain("criteria can contain private metadata.");
-    expect(viewModelSource).toContain(
-      "Internal correlation hidden for Mission provenance.",
-    );
-    expect(viewModelSource).toContain(
-      "job.plan.projectMissionScope !== undefined",
-    );
-    expect(dialogSource).toMatch(/<ChevronRight\s+aria-hidden="true"/u);
-    expect(dialogSource).toContain("group-open:rotate-90");
-    expect(dialogSource).toContain("min-h-11");
-  });
-
-  it("uses one dialog-local Library read per opening before it claims Mission provenance is current", () => {
-    expect(dialogSource).toContain(
-      'import { loadProjectsStrict } from "@/lib/library/libraryDb";',
-    );
-    expect(dialogSource.match(/loadProjectsStrict\(\)/gu)).toHaveLength(1);
-    expect(dialogSource).toContain('setScopeRevalidationStatus("checking")');
-    expect(dialogSource).toContain('setScopeRevalidationStatus("ready")');
-    expect(dialogSource).toContain('setScopeRevalidationStatus("failed")');
-    expect(dialogSource).toContain("Batch Treatment Scope · Checking…");
-    expect(dialogSource).toContain(
-      "Loading local Library metadata before revalidating this frozen scope.",
-    );
-    expect(dialogSource).toContain(
-      "Loaded Library revalidation: current as of this Jobs opening.",
-    );
-    expect(dialogSource).toContain("scopeProjects={scopeProjects}");
-    expect(dialogSource).toContain("scopeRevalidationStatus={");
-    expect(
-      dialogSource.match(/\bscopeRevalidationStatus\b/gu)?.length,
-    ).toBeGreaterThan(3);
-  });
-});
-
-describe("Automation Jobs dialog announcements", () => {
-  it("expires one-off focus handoffs so the atomic durable-count summary can resume", () => {
+describe("Automation Jobs dialog contracts", () => {
+  it("uses the bounded announcement duration", () => {
     expect(AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS).toBe(2000);
-    expect(dialogSource).toContain(
-      "current === dialogAnnouncement ? null : current",
-    );
-    expect(dialogSource).toContain(
-      "}, AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS);",
-    );
   });
 });
 

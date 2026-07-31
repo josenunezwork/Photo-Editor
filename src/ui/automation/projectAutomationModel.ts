@@ -9,7 +9,7 @@ import {
   type AutomationRecipe,
   type AutomationRecipeStats,
   type AutomationRecipeVariables,
-} from "@/lib/automation/recipes";
+} from "@/lib/automation/recipe/recipes";
 import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
 import {
   aiTreatmentPlanLookPresetSnapshots,
@@ -17,30 +17,30 @@ import {
   parseAiTreatmentPlanArtifact,
   validateAiTreatmentPortableLookSnapshots,
   type AiTreatmentPlanArtifact,
-} from "@/lib/automation/aiTreatmentPlan";
+} from "@/lib/automation/project/aiTreatmentPlan";
 import {
   isSourceFileWitness,
   type SourceFileWitness,
-} from "@/lib/automation/sourceFileWitness";
-import type { AutomationJobPlannerProvenance } from "@/lib/automation/jobs";
+} from "@/lib/automation/core/sourceFileWitness";
+import type { AutomationJobPlannerProvenance } from "@/lib/automation/project/jobs/index";
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,
-} from "@/lib/automation/providerDefaults";
+} from "@/lib/automation/provider/providerDefaults";
 import {
   assertLookPresetSnapshotCoverage,
   serializeLookPresetSnapshotsCanonical,
   type LookPresetSnapshotV1,
-} from "@/lib/automation/lookPresetSnapshots";
-import { projectBatchActionPolicyErrors } from "@/lib/automation/projectBatchActionPolicy";
+} from "@/lib/automation/project/lookPresetSnapshots";
+import { projectBatchActionPolicyErrors } from "@/lib/automation/project/projectBatchActionPolicy";
 import {
   canonicalProjectMissionScopeV1Json,
   createDetachedProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/projectMissionScope";
-import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from "@/lib/automation/jobs/goalEnvelope";
-import { fingerprintAdaptiveGoalEnvelopeV1 } from "@/lib/automation/jobs/goalEnvelope";
-import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from "@/lib/automation/jobs/adaptiveCanary";
+} from "@/lib/automation/project/projectMissionScope";
+import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from "@/lib/automation/project/jobs/goalEnvelope";
+import { fingerprintAdaptiveGoalEnvelopeV1 } from "@/lib/automation/project/jobs/goalEnvelope";
+import { buildAdaptiveSubmissionFromCanary, type AdaptiveCanaryResult } from "@/lib/automation/project/jobs/adaptiveCanary";
 
 export type ProjectAutomationSourceFidelity =
   "handle" | "placeholder" | "snapshot";
@@ -268,7 +268,7 @@ export interface ProjectAutomationJobReceipt {
   jobId: string;
   /** `deduped` means an existing durable record, never an assumed queue state. */
   status: "created" | "deduped";
-  durableStatus: import("@/lib/automation/jobs").AutomationJobStatus;
+  durableStatus: import("@/lib/automation/project/jobs/index").AutomationJobStatus;
 }
 
 function sourceSummary(

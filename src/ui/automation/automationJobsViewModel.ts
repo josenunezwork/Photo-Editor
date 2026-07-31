@@ -5,9 +5,9 @@ import {
   type AutomationJobArtifact,
   type AutomationJobRecord,
   type AutomationJobStatus,
-} from "@/lib/automation/jobs";
-import { decodeProjectBatchPlan } from "@/lib/automation/jobs/projectBatchPlan";
-import { validateProjectMissionScopeV1 } from "@/lib/automation/projectMissionScope";
+} from "@/lib/automation/project/jobs/index";
+import { decodeProjectBatchPlan } from "@/lib/automation/project/jobs/projectBatchPlan";
+import { validateProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
 import type { LibraryProject } from "@/lib/library/types";
 
 export interface AutomationJobProgress {

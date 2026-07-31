@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileAgentProcedureV3,
   parseAgentProcedureV3,
-} from "@/lib/automation/agentProcedureV3";
+} from "@/lib/automation/procedure/agentProcedureV3";
 import { deriveAgentProcedureReviewPlanForWorkspaceV3 } from "./ReviewedProcedureWorkspaceV3";
 
 const bindingDigest = "b".repeat(64);

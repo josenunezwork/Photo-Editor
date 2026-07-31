@@ -7,11 +7,11 @@ import {
   type ProjectTargetCriteriaCountsV1,
   type ProjectTargetCriteriaResolutionV1,
   type ProjectTargetCriteriaV1,
-} from "@/lib/automation/projectTargetCriteria";
+} from "@/lib/automation/project/projectTargetCriteria";
 import {
   createProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from "@/lib/automation/projectMissionScope";
+} from "@/lib/automation/project/projectMissionScope";
 import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
 import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
 import { BatchTreatmentJourney } from "./BatchTreatmentJourney";

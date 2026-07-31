@@ -1,13 +1,13 @@
-import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRecipeJsonVariantsPayload, AutomationCreateBlankDocumentPayload, AutomationOpenImageDataUrlPayload } from '@/lib/automation/commands';
-import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/aiTreatmentPlan';
-import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/reports';
-import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/automation/commands';
-import type { AutomationEditorCommandRunRequest } from '@/lib/automation/editorCommands';
-import { executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/editorCommands';
-import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/runtime';
-import { parseAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipes';
-import type { AutomationEditorStatus } from '@/lib/automation/status';
-import type { AutomationToolCallAdapterResult } from '@/lib/automation/toolCalls';
+import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRecipeJsonVariantsPayload, AutomationCreateBlankDocumentPayload, AutomationOpenImageDataUrlPayload } from '@/lib/automation/recipe/commands';
+import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
+import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/recipe/reports';
+import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/automation/recipe/commands';
+import type { AutomationEditorCommandRunRequest } from '@/lib/automation/recipe/editorCommands';
+import { executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';
+import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
+import { parseAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipe/recipes';
+import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import type { AutomationToolCallAdapterResult } from '@/lib/automation/recipe/toolCalls';
 
 /**
  * The sole editor-mutation entry point for the browser bridge. Public methods

@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { assertLocalSpatialReviewSourceCurrent, type LocalSpatialReviewMaterialization } from '@/lib/automation/localSpatialReview';
-import { LocalPlanningFailureError, type LocalPlanningFailureCode } from '@/lib/automation/localPlanningFailure';
-import { buildRegionSuggestionPreview, type RegionSuggestionPreview } from '@/lib/automation/regionSuggestionPreview';
+import { assertLocalSpatialReviewSourceCurrent, type LocalSpatialReviewMaterialization } from '@/lib/automation/spatial/localSpatialReview';
+import {
+  buildRegionSuggestionRequestBindingV1,
+  buildCurrentRegionSuggestionArtifactBindingV1,
+  localSpatialReviewSourceDigest,
+  regionSuggestionRequestBindingIsCurrentV1,
+  type RegionSuggestionRequestBindingV1,
+} from '@/lib/automation/spatial/regionSuggestionProvenance';
+import { LocalPlanningFailureError, type LocalPlanningFailureCode } from '@/lib/automation/provider/localPlanningFailure';
+import { buildRegionSuggestionPreview, type RegionSuggestionPreview } from '@/lib/automation/spatial/regionSuggestionPreview';
 import { downloadBlob } from '@/lib/export/encode';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
@@ -38,7 +45,7 @@ export function regionSuggestionFailureMessage(error: unknown): string {
 }
 
 type PreparedRequest = {
-  binding: { requestId: string; projectId: string; projectUpdatedAt: string; documentRefId: string; source: { kind: 'handle' | 'snapshot-content-v1'; sha256: string }; sourceDimensions: { width: number; height: number; orientation: 'decoded-upright-v1' } };
+  binding: RegionSuggestionRequestBindingV1;
   preview: { dataUrl: string; height: number; width: number };
   query: string;
   requestId: string;
@@ -50,6 +57,14 @@ type SuggestionAvailability = 'checking' | 'available' | 'unavailable';
 
 type SuggestionArtifact = { binding: { model: string; providerFunctionCall: { id: string; responseId: string | null; transport: 'gemini-interactions-v1'; idOrigin: 'provider' } }; createdAt: string; outcome: { outcome: 'suggestions'; suggestions: readonly { label: string; confidenceBps: number; leftBp: number; topBp: number; rightBp: number; bottomBp: number }[] } | { outcome: 'no-match' | 'ambiguous' } };
 type RegionSuggestionRequestReceiptExport = { filename: string; mimeType: 'application/json'; text: string };
+type RegionSuggestionRenderAuthority = Readonly<{
+  materialization: LocalSpatialReviewMaterialization;
+  project: LibraryProject;
+  sourceHeight: number;
+  sourceWidth: number;
+  target: LibraryDocumentRef;
+}>;
+type LatestRegionSuggestionAuthority = Readonly<{ fingerprint: string; generation: number; input: RegionSuggestionRenderAuthority }>;
 
 export interface LocalRegionSuggestionPanelProps {
   /** Lane-owned editable draft. It remains inert until preview and consent. */
@@ -71,13 +86,17 @@ export interface LocalRegionSuggestionPanelProps {
   onQueryChange: (value: string) => void;
 }
 
-function sourceDigest(materialization: LocalSpatialReviewMaterialization): string {
-  return materialization.source.kind === 'handle' ? materialization.source.witness.sha256 : materialization.source.sha256;
-}
-
 function requestId(): string {
   if (typeof crypto.randomUUID !== 'function') throw new Error('A secure local request ID is unavailable.');
   return crypto.randomUUID();
+}
+
+/** A render-time identity fence, so a passive reset effect is never the only stale-work guard. */
+function regionSuggestionRenderAuthorityFingerprint(input: RegionSuggestionRenderAuthority): string {
+  return [
+    input.project.id, input.project.updatedAt, input.target.id, input.materialization.documentRefId,
+    input.materialization.source.kind, localSpatialReviewSourceDigest(input.materialization), input.sourceWidth, input.sourceHeight,
+  ].join('\u0000');
 }
 
 /**
@@ -123,6 +142,33 @@ export function LocalRegionSuggestionPanel({ materialization, project, query, qu
   const currentReviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const pendingReopenedFocusRef = useRef(false);
   const pendingProposalReviewFocusRef = useRef(false);
+  const latestAuthorityRef = useRef<LatestRegionSuggestionAuthority | null>(null);
+  const latestPreparedRef = useRef<typeof prepared>(null);
+  const latestSentRequestRef = useRef<typeof sentRequest>(null);
+  const latestArtifactRef = useRef<typeof artifact>(null);
+
+  // This intentionally updates during render: an async handler must see a new
+  // target/source/project before the following effect has a chance to reset UI.
+  const renderAuthority: RegionSuggestionRenderAuthority = { materialization, project, sourceHeight, sourceWidth, target };
+  const authorityFingerprint = regionSuggestionRenderAuthorityFingerprint(renderAuthority);
+  const previousAuthority = latestAuthorityRef.current;
+  latestAuthorityRef.current = {
+    fingerprint: authorityFingerprint,
+    generation: previousAuthority?.fingerprint === authorityFingerprint ? previousAuthority.generation : (previousAuthority?.generation ?? 0) + 1,
+    input: renderAuthority,
+  };
+  latestPreparedRef.current = prepared;
+  latestSentRequestRef.current = sentRequest;
+  latestArtifactRef.current = artifact;
+
+  const preparedRequestIsCurrent = (expected: NonNullable<typeof prepared>, generation: number): boolean => {
+    const latest = latestAuthorityRef.current;
+    return latest?.generation === generation && latestPreparedRef.current === expected && regionSuggestionRequestBindingIsCurrentV1(expected.request.binding, latest.input);
+  };
+  const acceptedRequestIsCurrent = (expectedRequest: SentRequest, expectedArtifact: SuggestionArtifact, generation: number): boolean => {
+    const latest = latestAuthorityRef.current;
+    return latest?.generation === generation && latestSentRequestRef.current === expectedRequest && latestArtifactRef.current === expectedArtifact && regionSuggestionRequestBindingIsCurrentV1(expectedRequest.binding, latest.input);
+  };
 
   const changeBusy = useCallback((value: boolean) => { setBusy(value); onBusyChange(value); }, [onBusyChange]);
   const reset = useCallback(() => {
@@ -151,7 +197,7 @@ export function LocalRegionSuggestionPanel({ materialization, project, query, qu
     void (async () => {
       try {
         // Kept behind the DEV constant so production/static bundles do not gain a route.
-        const companion = await import('@/lib/automation/aiTreatmentCompanion');
+        const companion = await import('@/lib/automation/provider/aiTreatmentCompanion');
         const status = await companion.getAiTreatmentCompanionStatus();
         if (!mountedRef.current || operation !== availabilityOperationRef.current) return;
         const next = status.ready && status.regionSuggestionsReady === true ? 'available' : 'unavailable';
@@ -223,9 +269,10 @@ export function LocalRegionSuggestionPanel({ materialization, project, query, qu
       const preview = await buildRegionSuggestionPreview(materialization.file, { width: sourceWidth, height: sourceHeight });
       if (!mountedRef.current || operation !== operationRef.current) return;
       const id = requestId();
-      if (materialization.documentRefId !== target.id) throw new Error('drift');
+      const binding = buildRegionSuggestionRequestBindingV1({ requestId: id, project, target, materialization, sourceWidth, sourceHeight });
+      if (!binding) throw new Error('drift');
       const request: PreparedRequest = {
-        binding: { requestId: id, projectId: project.id, projectUpdatedAt: new Date(project.updatedAt).toISOString(), documentRefId: target.id, source: { kind: materialization.source.kind, sha256: sourceDigest(materialization) }, sourceDimensions: { width: sourceWidth, height: sourceHeight, orientation: 'decoded-upright-v1' } },
+        binding,
         preview: { dataUrl: preview.dataUrl, width: preview.width, height: preview.height }, query, requestId: id, version: 1,
       };
       setPreviewRendered(false); setPrepared({ preview, request });
@@ -236,22 +283,28 @@ export function LocalRegionSuggestionPanel({ materialization, project, query, qu
   const send = async () => {
     if (busy || !prepared || !previewRendered || !consent || attemptUsed) return;
     const operation = ++operationRef.current;
+    const preparedAtStart = prepared;
+    const authorityGeneration = latestAuthorityRef.current?.generation;
+    if (authorityGeneration === undefined) return;
     const controller = new AbortController(); controllerRef.current = controller;
     // A cancellation cannot prove the provider did not receive bytes; consume first.
     const request: SentRequest = { ...prepared.request, allowRemoteContent: true };
     setAttemptUsed(true); setSentRequest(request); setConsent(false); setPhase('requesting'); onRemoteRequestBusyChange(true); changeBusy(true); setMessage(null);
     try {
       await assertLocalSpatialReviewSourceCurrent(materialization);
+      if (!preparedRequestIsCurrent(preparedAtStart, authorityGeneration)) throw new Error('drift');
       if (!mountedRef.current || operation !== operationRef.current) return;
       if (!import.meta.env.DEV) throw new Error('disabled');
-      const companion = await import('@/lib/automation/regionSuggestionCompanion');
+      const companion = await import('@/lib/automation/provider/regionSuggestionCompanion');
+      // Dynamic import yields too; re-check at the final provider-dispatch edge.
+      if (!mountedRef.current || operation !== operationRef.current || !preparedRequestIsCurrent(preparedAtStart, authorityGeneration)) throw new Error('drift');
       const next = await companion.requestRegionSuggestions(request, { signal: controller.signal });
       if (!mountedRef.current || operation !== operationRef.current || controller.signal.aborted) return;
       const nextArtifact = next as SuggestionArtifact;
       setArtifact(nextArtifact);
       setCurrentProposalIndex(nextArtifact.outcome.outcome === 'suggestions' && nextArtifact.outcome.suggestions.length > 0 ? 0 : null);
       const receiptOperation = ++requestReceiptOperationRef.current;
-      const receipt = await import('@/lib/automation/regionSuggestionRequestReceipt');
+      const receipt = await import('@/lib/automation/spatial/regionSuggestionRequestReceipt');
       const nextReceiptExport = await receipt.createRegionSuggestionRequestReceiptExportV1(nextArtifact);
       if (!mountedRef.current || operation !== operationRef.current || receiptOperation !== requestReceiptOperationRef.current || controller.signal.aborted) return;
       setRequestReceiptExport(nextReceiptExport);
@@ -263,16 +316,24 @@ export function LocalRegionSuggestionPanel({ materialization, project, query, qu
     if (busy || !sentRequest || !artifact || accepted.has(index) || dismissed.has(index)) return;
     const id = nextSuggestionLocalRegionId(regions); if (!id) { setMessage('You can keep up to eight local cleanup regions. Remove or edit a region before adding another suggestion.'); return; }
     const operation = ++operationRef.current; setPhase('accepting'); changeBusy(true); setMessage(null);
+    const sentRequestAtStart = sentRequest;
+    const artifactAtStart = artifact;
+    const authorityGeneration = latestAuthorityRef.current?.generation;
+    if (authorityGeneration === undefined) return;
     try {
       await assertLocalSpatialReviewSourceCurrent(materialization);
-      if (!import.meta.env.DEV || !mountedRef.current || operation !== operationRef.current) return;
-      const companion = await import('@/lib/automation/regionSuggestionCompanion');
-      const regionContract = await import('@/lib/automation/regionSuggestion');
-      if (materialization.documentRefId !== target.id) throw new Error('drift');
-      const evidence = await companion.regionSuggestionCompanionEvidence(sentRequest);
-      const currentBinding = { requestId: sentRequest.requestId, projectId: project.id, projectUpdatedAt: new Date(project.updatedAt).toISOString(), documentRefId: target.id, source: { kind: materialization.source.kind, sha256: sourceDigest(materialization) }, sourceDimensions: { width: sourceWidth, height: sourceHeight, orientation: 'decoded-upright-v1' as const }, preview: evidence.preview, queryDigest: evidence.queryDigest, planningProfile: regionContract.REGION_SUGGESTION_PLANNING_PROFILE, model: artifact.binding.model, providerFunctionCall: artifact.binding.providerFunctionCall };
-      const region = await regionContract.acceptRegionSuggestionAsLocalRegion(artifact, index, currentBinding, id, new Date().toISOString(), MAX_ARTIFACT_AGE_MS);
-      if (!mountedRef.current || operation !== operationRef.current) return;
+      if (!import.meta.env.DEV || !mountedRef.current || operation !== operationRef.current || !acceptedRequestIsCurrent(sentRequestAtStart, artifactAtStart, authorityGeneration)) throw new Error('drift');
+      const companion = await import('@/lib/automation/provider/regionSuggestionCompanion');
+      const regionContract = await import('@/lib/automation/spatial/regionSuggestion');
+      if (!acceptedRequestIsCurrent(sentRequestAtStart, artifactAtStart, authorityGeneration)) throw new Error('drift');
+      const evidence = await companion.regionSuggestionCompanionEvidence(sentRequestAtStart);
+      const latest = latestAuthorityRef.current;
+      if (!latest || !acceptedRequestIsCurrent(sentRequestAtStart, artifactAtStart, authorityGeneration)) throw new Error('drift');
+      const currentBinding = buildCurrentRegionSuggestionArtifactBindingV1({ request: sentRequestAtStart.binding, ...latest.input, preview: evidence.preview, queryDigest: evidence.queryDigest, model: artifactAtStart.binding.model, providerFunctionCall: artifactAtStart.binding.providerFunctionCall });
+      if (!currentBinding) throw new Error('drift');
+      const region = await regionContract.acceptRegionSuggestionAsLocalRegion(artifactAtStart, index, currentBinding, id, new Date().toISOString(), MAX_ARTIFACT_AGE_MS);
+      // Local conversion can yield too. This is the final edge before mutation.
+      if (!mountedRef.current || operation !== operationRef.current || !acceptedRequestIsCurrent(sentRequestAtStart, artifactAtStart, authorityGeneration)) throw new Error('drift');
       if (onAddRegion(region)) {
         acceptedRegionFocusRef.current = true;
         setAccepted((current) => new Map(current).set(index, region.id)); setAcceptedAnnouncement(`Added as ${region.id}.`);

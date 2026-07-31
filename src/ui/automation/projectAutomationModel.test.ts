@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AutomationRecipe } from "@/lib/automation/recipes";
+import type { AutomationRecipe } from "@/lib/automation/recipe/recipes";
 import type { LibraryDocumentRef, LibraryProject } from "@/lib/library/types";
 import {
   aiTreatmentPlanLookPresetSnapshots,
@@ -8,15 +8,15 @@ import {
   createAiTreatmentPlanArtifact,
   parseAiTreatmentPlanArtifact,
   serializeAiTreatmentPlanArtifact,
-} from "@/lib/automation/aiTreatmentPlan";
-import { buildProjectBatchSubmission } from "@/lib/automation/jobs/projectBatchPlan";
-import { captureLookPresetSnapshotV1 } from "@/lib/automation/lookPresetSnapshots";
+} from "@/lib/automation/project/aiTreatmentPlan";
+import { buildProjectBatchSubmission } from "@/lib/automation/project/jobs/projectBatchPlan";
+import { captureLookPresetSnapshotV1 } from "@/lib/automation/project/lookPresetSnapshots";
 import { OP_PRESETS } from "@/engine/ops/presets";
 import {
   PROJECT_BATCH_ACTION_POLICY_ERROR,
   PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
-} from "@/lib/automation/projectBatchActionPolicy";
-import { createProjectMissionScopeV1 } from "@/lib/automation/projectMissionScope";
+} from "@/lib/automation/project/projectBatchActionPolicy";
+import { createProjectMissionScopeV1 } from "@/lib/automation/project/projectMissionScope";
 
 import {
   countProjectAutomationSources,
