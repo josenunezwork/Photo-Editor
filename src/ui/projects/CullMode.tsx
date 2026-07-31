@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flag, ImageIcon, Loader2, Star, X } from 'lucide-react';
 
 import { ensureReadPermission } from '@/lib/fsAccess';
 import { cullActionAdvances, cullKeyAction } from '@/lib/cullKeys';
 import { isTextEntryTarget } from '@/lib/keymap';
 import type { PixelBuffer } from '@/lib/export/encode';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -378,6 +379,12 @@ export function CullMode() {
     const strip = filmRef.current;
     const active = strip?.querySelector<HTMLElement>('[data-cull-film-current="true"]');
     active?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    // Arrow navigation is global so it also works while previewing. When the
+    // keyboard user started in the filmstrip, carry focus to the newly-roving
+    // option rather than leaving it on a now-tabIndex=-1 button.
+    if (strip?.contains(document.activeElement)) {
+      active?.focus();
+    }
   }, [safeIndex]);
 
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
@@ -454,8 +461,8 @@ export function CullMode() {
       tabIndex={-1}
     >
       {/* Control bar: Close, project + counter, live rating / flag readout, controls */}
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
-        <div className="flex min-w-0 items-baseline gap-2">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-panel px-2 py-2 sm:h-12 sm:flex-nowrap sm:px-4 sm:py-0">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 max-[479px]:order-1">
           {project ? <span className="shrink-0 truncate text-[13px] font-semibold text-primary">{project.name}</span> : null}
           <span className="numeric shrink-0 text-[12px] text-secondary" data-cull-counter="true">
             {counterLabel}
@@ -473,14 +480,14 @@ export function CullMode() {
           ← → navigate · Space next · 1–5 rate · P pick · X reject · Esc close
         </span>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Rate this document" data-cull-rating="true">
+        <div className="flex items-center gap-1 max-[479px]:order-3 max-[479px]:w-full max-[479px]:justify-center" role="group" aria-label="Rate this document" data-cull-rating="true">
           {[1, 2, 3, 4, 5].map((star) => {
             const filled = rating !== null && star <= rating;
             return (
               <button
                 aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                 aria-pressed={filled}
-                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400"
+                className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-amber-400 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 data-cull-rating-star={star.toString()}
                 key={star}
                 // Clicking the current rating clears it (matches the tile control);
@@ -495,12 +502,12 @@ export function CullMode() {
           })}
         </div>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Flag this document" data-cull-flag="true">
+        <div className="flex items-center gap-1 max-[479px]:order-4" role="group" aria-label="Flag this document" data-cull-flag="true">
           <button
             aria-label="Flag as pick"
             aria-pressed={flag === 'pick'}
             className={
-              'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro ' +
+              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'pick'
                 ? 'border-accent bg-accent text-white'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
@@ -516,7 +523,7 @@ export function CullMode() {
             aria-label="Flag as reject"
             aria-pressed={flag === 'reject'}
             className={
-              'focus-ring inline-flex h-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro ' +
+              'focus-ring inline-flex h-7 min-w-7 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ' +
               (flag === 'reject'
                 ? 'border-danger bg-danger text-white'
                 : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary')
@@ -530,9 +537,18 @@ export function CullMode() {
           </button>
         </div>
 
+        <div className="flex items-center gap-1 max-[479px]:order-4" aria-label="Navigate documents" role="group">
+          <button aria-label="Previous document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary" onClick={() => navigate(-1)} type="button">
+            <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          </button>
+          <button aria-label="Next document" className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary hover:bg-hover hover:text-primary" onClick={() => navigate(1)} type="button">
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </div>
+
         <button
           aria-label="Close cull mode"
-          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary max-[479px]:order-2"
           data-cull-close="true"
           onClick={onClose}
           type="button"
@@ -548,7 +564,7 @@ export function CullMode() {
           <PreviewCanvas pixels={previewPixels} />
         ) : (
           <div className="flex max-h-full flex-col items-center gap-3">
-            {current.thumbnail ? (
+            {isBoundedLocalLibraryThumbnail(current.thumbnail) ? (
               <img
                 alt=""
                 className="max-h-[42vh] max-w-full rounded object-contain opacity-90 shadow-2xl shadow-black/50"
@@ -634,7 +650,7 @@ export function CullMode() {
                 tabIndex={isCurrent ? 0 : -1}
                 type="button"
               >
-                {ref.thumbnail ? (
+                {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
                   <img alt="" className="h-full w-full object-cover" src={ref.thumbnail} />
                 ) : (
                   <div className="grid h-full w-full place-items-center bg-input text-muted">

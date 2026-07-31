@@ -77,6 +77,7 @@ const ProjectDetailLazy = lazy(() =>
  */
 export function ProjectsSection() {
   const hydrated = useLibraryStore((state) => state.hydrated);
+  const hydrationStatus = useLibraryStore((state) => state.hydrationStatus);
   const projects = useLibraryStore((state) => state.projects);
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -94,6 +95,8 @@ export function ProjectsSection() {
   const [colorFilter, setColorFilter] = useState<ReadonlySet<ProjectColorTag>>(() => new Set());
   const [createOpen, setCreateOpen] = useState(false);
   const [createName, setCreateName] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creatingProject, setCreatingProject] = useState(false);
   // The inner dialogs (`ProjectDetail`'s delete/remove confirms, a remote card's
   // cloud-delete) report their open state through these setters. The hub shell now
   // owns Esc, so nothing local consumes the flags today; they are retained from the
@@ -109,6 +112,30 @@ export function ProjectsSection() {
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [ingestProgress, setIngestProgress] = useState<Record<string, CardIngestProgress>>({});
   const dragDepthRef = useRef<Map<string, number>>(new Map());
+  // Keep the grid entry that opened the detail view so returning with the Back
+  // button (or Esc) resumes the user's keyboard position rather than restarting
+  // at the hub rail. Search jumps use the same selected id, so they get the same
+  // predictable return target when that card is present in the current filter.
+  const returnFocusProjectIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (hubProjectId !== null) {
+      returnFocusProjectIdRef.current = hubProjectId;
+      return;
+    }
+
+    const projectId = returnFocusProjectIdRef.current;
+    if (!projectId) {
+      return;
+    }
+    returnFocusProjectIdRef.current = null;
+    const frame = window.requestAnimationFrame(() => {
+      const card = Array.from(window.document.querySelectorAll<HTMLButtonElement>('[data-project-card]'))
+        .find((element) => element.dataset.projectCard === projectId);
+      card?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [hubProjectId]);
 
   const handleCardDragEnter = (projectId: string, event: DragEvent<HTMLDivElement>) => {
     if (!dataTransferHasFiles(event)) {
@@ -254,10 +281,10 @@ export function ProjectsSection() {
   };
 
   useEffect(() => {
-    if (!hydrated) {
+    if (hydrationStatus === 'loading' && !hydrated) {
       void hydrateLibrary();
     }
-  }, [hydrated, hydrateLibrary]);
+  }, [hydrated, hydrationStatus, hydrateLibrary]);
 
   // Color-tag membership filter over the sorted list. An empty color set means
   // "no color filter" (see {@link filterProjectsByColor}).
@@ -287,26 +314,54 @@ export function ProjectsSection() {
 
   const openCreate = () => {
     setCreateName('');
+    setCreateError(null);
     setCreateOpen(true);
   };
-  const submitCreate = () => {
-    if (!canCreate) {
+  const submitCreate = async () => {
+    if (!canCreate || creatingProject) {
       return;
     }
-    void createProject(trimmedCreateName).then((project) => {
+    setCreatingProject(true);
+    setCreateError(null);
+    try {
+      const project = await createProject(trimmedCreateName);
       selectHubProject(project.id);
-    });
-    setCreateOpen(false);
+      setCreateOpen(false);
+    } catch {
+      setCreateError('Could not create the project. Try again.');
+    } finally {
+      setCreatingProject(false);
+    }
   };
 
   const hasNothing = projects.length === 0 && remoteProjects.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {!hydrated ? (
-        // Hydration gate: hold a neutral pane until the library has loaded so the
-        // empty-state card never flashes on boot before the grid resolves.
-        <div className="min-h-0 flex-1" data-projects-loading="true" />
+      {hydrationStatus === 'loading' && !hydrated ? (
+        <div
+          aria-busy="true"
+          aria-live="polite"
+          className="grid min-h-0 flex-1 place-items-center p-4"
+          data-projects-loading="true"
+        >
+          <p className="text-[12px] text-muted">Loading projects…</p>
+        </div>
+      ) : hydrationStatus === 'error' ? (
+        <div className="grid min-h-0 flex-1 place-items-center p-4" data-projects-load-error="true">
+          <div className="max-w-sm rounded border border-border bg-panel-raised p-5 text-center">
+            <p className="text-[13px] font-medium text-primary">Projects could not be loaded</p>
+            <p className="mt-1 text-[12px] text-muted">Check your browser storage, then try again.</p>
+            <button
+              className="focus-ring mt-4 inline-flex h-8 items-center rounded border border-accent-muted bg-accent-muted px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white"
+              data-projects-retry="true"
+              onClick={() => void hydrateLibrary()}
+              type="button"
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
       ) : selectedProject ? (
         <Suspense fallback={<ProjectDetailSkeleton />}>
           <ProjectDetailLazy
@@ -336,7 +391,7 @@ export function ProjectsSection() {
                     aria-label="Show all project colors"
                     aria-pressed={!colorFilterActive}
                     className={
-                      'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro ' +
+                      'focus-ring h-6 rounded border px-1.5 text-[11px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
                       (colorFilterActive
                         ? 'border-border text-muted hover:bg-hover hover:text-primary'
                         : 'border-accent-muted bg-accent-muted text-primary')
@@ -354,15 +409,22 @@ export function ProjectsSection() {
                         aria-label={`Filter by ${tag}`}
                         aria-pressed={active}
                         className={
-                          'focus-ring h-4 w-4 rounded-full border transition-transform duration-150 ease-pro hover:scale-110 ' +
-                          (active ? 'border-primary ring-2 ring-accent' : 'border-border')
+                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
                         }
                         data-project-color-chip={tag}
                         key={tag}
                         onClick={() => toggleColorFilter(tag)}
-                        style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
                         type="button"
-                      />
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={
+                            'h-4 w-4 rounded-full border ' +
+                            (active ? 'border-primary ring-2 ring-accent' : 'border-border')
+                          }
+                          style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+                        />
+                      </button>
                     );
                   })}
                 </div>
@@ -517,21 +579,23 @@ export function ProjectsSection() {
           className="space-y-4"
           onSubmit={(event) => {
             event.preventDefault();
-            submitCreate();
+            void submitCreate();
           }}
         >
           <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <span className="text-[11px] text-muted">Name</span>
+            <label className="text-[11px] text-muted" htmlFor="project-create-name">Name</label>
             <input
               autoFocus
               className="focus-ring h-8 rounded border border-border bg-input px-2 text-[12px] text-primary"
               data-project-create-name="true"
+              id="project-create-name"
               onChange={(event) => setCreateName(event.currentTarget.value)}
               placeholder="Untitled project"
               value={createName}
             />
           </div>
-          <DialogButtons actionLabel="Create" disabled={!canCreate} onCancel={() => setCreateOpen(false)} />
+          {createError ? <p className="text-[12px] text-danger" role="alert">{createError}</p> : null}
+          <DialogButtons actionLabel={creatingProject ? 'Creating…' : 'Create'} disabled={!canCreate || creatingProject} onCancel={() => setCreateOpen(false)} />
         </form>
       </Dialog>
     </div>

@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+
+import type { AutomationJobRecord } from "@/lib/automation/jobs";
+
+import { automationCurrentRunPresentation } from "./AutomationCurrentRun";
+
+function projectBatch(
+  status: AutomationJobRecord["status"],
+): AutomationJobRecord {
+  const base = {
+    schemaVersion: 1 as const,
+    id: "batch-job",
+    dedupeKey: "batch-job",
+    createdAt: 1,
+    updatedAt: 1,
+    pinned: false,
+    plan: {
+      schemaVersion: 1 as const,
+      kind: "project-batch-v1" as const,
+      recipeId: "treatment",
+      recipeVersion: "1",
+      recipeSnapshot: {
+        id: "treatment",
+        name: "Treatment",
+        description: "Reviewed treatment.",
+        loop: "product-cleanup" as const,
+        tags: [],
+        steps: [],
+      },
+      target: {
+        kind: "project" as const,
+        projectId: "campaign",
+        projectName: "Campaign",
+      },
+      parameters: {},
+      attachments: [
+        {
+          kind: "project-document" as const,
+          id: "first",
+          projectId: "campaign",
+          documentRefId: "first",
+          name: "first.png",
+        },
+        {
+          kind: "project-document" as const,
+          id: "second",
+          projectId: "campaign",
+          documentRefId: "second",
+          name: "second.png",
+        },
+        {
+          kind: "project-document" as const,
+          id: "third",
+          projectId: "campaign",
+          documentRefId: "third",
+          name: "third.png",
+        },
+      ],
+      steps: [],
+    },
+    attempts: [],
+    steps: [],
+    artifacts: [],
+    control: { kind: "none" as const },
+    nextEventSequence: 0,
+    fencingEpoch: 0,
+    batchSummary: {
+      total: 3,
+      completed: 2,
+      processed: 1,
+      skipped: 1,
+      exported: 1,
+      nextOrdinal: 2,
+      activeOrdinal: null,
+      activeTimeMs: null,
+      resumeSafety: "safe" as const,
+    },
+  };
+  if (status === "running")
+    return {
+      ...base,
+      status,
+      lease: { ownerId: "owner", fencingEpoch: 1, expiresAt: 2 },
+      outcome: null,
+    };
+  if (status === "succeeded")
+    return {
+      ...base,
+      status,
+      lease: null,
+      outcome: { kind: "succeeded", completedAt: 2 },
+    };
+  if (status === "failed")
+    return {
+      ...base,
+      status,
+      lease: null,
+      outcome: { kind: "failed", completedAt: 2, error: "Stopped." },
+    };
+  if (status === "cancelled")
+    return {
+      ...base,
+      status,
+      lease: null,
+      outcome: { kind: "cancelled", completedAt: 2, reason: null },
+    };
+  return { ...base, status, lease: null, outcome: null };
+}
+
+describe("automationCurrentRunPresentation", () => {
+  it("waits for the read-only Jobs cache before calling a receipt missing", () => {
+    expect(automationCurrentRunPresentation(null, "idle")).toEqual({
+      kind: "loading",
+    });
+    expect(automationCurrentRunPresentation(null, "loading")).toEqual({
+      kind: "loading",
+    });
+    expect(automationCurrentRunPresentation(null, "ready")).toEqual({
+      kind: "missing",
+    });
+    expect(automationCurrentRunPresentation(null, "error")).toEqual({
+      kind: "error",
+    });
+  });
+
+  it("uses durable target checkpoints and labels running work without granting controls", () => {
+    const job = projectBatch("running");
+    job.batchSummary = { ...job.batchSummary!, activeOrdinal: 2 };
+
+    expect(automationCurrentRunPresentation(job, "ready")).toEqual({
+      kind: "available",
+      category: "running",
+      statusLabel: "Running",
+      liveStatus: "Running. 2 of 3 targets completed. Active target 3.",
+      selected: 3,
+      completed: 2,
+      skipped: 1,
+      exported: 1,
+      journeyComplete: false,
+    });
+  });
+
+  it("keeps paused, attention, and terminal durable states distinct", () => {
+    expect(
+      automationCurrentRunPresentation(projectBatch("paused"), "ready"),
+    ).toMatchObject({
+      kind: "available",
+      category: "paused",
+      statusLabel: "Paused",
+    });
+    expect(
+      automationCurrentRunPresentation(projectBatch("failed"), "ready"),
+    ).toMatchObject({
+      kind: "available",
+      category: "attention",
+      statusLabel: "Failed",
+    });
+    expect(
+      automationCurrentRunPresentation(projectBatch("succeeded"), "ready"),
+    ).toMatchObject({
+      kind: "available",
+      category: "terminal",
+      statusLabel: "Succeeded",
+    });
+    expect(
+      automationCurrentRunPresentation(projectBatch("succeeded"), "ready"),
+    ).toMatchObject({ journeyComplete: true });
+  });
+});

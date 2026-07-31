@@ -1,0 +1,2048 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { decodeBlobToImageData, downloadBlob } from '@/lib/export/encode';
+import {
+  assertLocalSpatialReviewSourceCurrent,
+  hashReviewedSpatialCleanupPng,
+  localSpatialReviewLoadFailureCode,
+  materializeLocalSpatialReviewSource,
+  type LocalSpatialReviewMaterialization,
+} from '@/lib/automation/localSpatialReview';
+import {
+  addLocalRegionCleanupRegion,
+  createLastApprovedLocalRegionDraft,
+  LOCAL_REGION_CLEANUP_BASIS_POINTS,
+  LOCAL_REGION_CLEANUP_MAX_REGIONS,
+  LOCAL_REGION_TREATMENT_SELECTION_REQUIRED,
+  LOCAL_REGION_TREATMENT_COVERAGE_LIMIT,
+  localRegionCleanupLoadFailureMessage,
+  localRegionCleanupPercentFromBasisPoints,
+  localRegionCleanupPercentTextToBasisPoints,
+  localRegionTreatmentPreviewBlocker,
+  localRegionTreatmentPngFilename,
+  prepareLocalRegionCleanupMask,
+  removeLocalRegionCleanupRegion,
+  reuseLastApprovedLocalRegionDraft,
+  type LastApprovedLocalRegionDraft,
+  type LocalRegionCleanupRect,
+  type LocalRegionTreatment,
+  updateLocalRegionCleanupRegion,
+} from './localRegionCleanupModel';
+import {
+  createSpatialCleanupApprovalV1,
+  createSpatialCleanupExecutionReceiptV1,
+  verifySpatialCleanupExecutionReceiptV1,
+  type SpatialCleanupApprovalV1,
+  type SpatialCleanupExecutionReceiptV1,
+  type SpatialCleanupOperationV1,
+} from '@/lib/automation/spatialCleanup';
+import { SpatialMaskStore } from '@/lib/automation/spatialMaskStore';
+import {
+  createSpatialCleanupReceiptExportV1,
+  type SpatialCleanupReceiptExportV1,
+} from '@/lib/automation/spatialCleanupReceiptExport';
+import {
+  createSpatialTreatmentApprovalV2,
+  createSpatialTreatmentExecutionReceiptV2,
+  verifySpatialTreatmentExecutionReceiptV2,
+  type SpatialTreatmentApprovalV2,
+  type SpatialTreatmentExecutionReceiptV2,
+  type SpatialTreatmentOperationV2,
+} from '@/lib/automation/spatialTreatment';
+import {
+  createSpatialTreatmentReceiptExportV2,
+  type SpatialTreatmentReceiptExportV2,
+} from '@/lib/automation/spatialTreatmentReceiptExport';
+import {
+  createSpatialTreatmentApprovalV3,
+  createSpatialTreatmentExecutionReceiptV3,
+  verifySpatialTreatmentExecutionReceiptV3,
+  type SpatialTreatmentApprovalV3,
+  type SpatialTreatmentExecutionReceiptV3,
+  type SpatialTreatmentOperationV3,
+} from '@/lib/automation/spatialTreatmentV3';
+import {
+  createSpatialTreatmentReceiptExportV3,
+  type SpatialTreatmentReceiptExportV3,
+} from '@/lib/automation/spatialTreatmentReceiptExportV3';
+import {
+  verifyRegionalBlurFullResolutionPngIntegrity,
+  type RegionalBlurFullResolutionIntegrityEvidence,
+} from '@/lib/automation/regionalBlurFullResolutionIntegrity';
+import type { LocalSpatialTreatment } from '@/lib/automation/localSpatialGoalPreflight';
+import type { LibraryProject } from '@/lib/library/types';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useEditorStore } from '@/state/editorStore';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { LocalRegionSuggestionPanel } from './LocalRegionSuggestionPanel';
+import { validRegionSuggestionQuery } from './regionSuggestionUiModel';
+import {
+  automationExecutionGate,
+  type AutomationExecutionCapability,
+} from '@/lib/automation/executionGate';
+
+const FIXED_ERROR =
+  'Local region treatment could not be completed. Review the source and regions, then try again.';
+const RESOLUTION_ERROR =
+  'This device cannot prepare this Source at its full resolution. Use a device with sufficient graphics capability.';
+const SOURCE_PREVIEW_PENDING_ERROR =
+  'The Source preview is still loading. Wait for it to finish before preparing a local result.';
+const REGIONAL_BLUR_CAPACITY_ERROR =
+  'This device cannot prepare the reviewed Regional Blur at this full resolution.';
+const LAST_APPROVED_DRAFT_ERROR =
+  'Last approved regions could not be reused for this Source. Start fresh and mark regions locally.';
+
+export type LocalRegionExecutionGateMode = 'blocked' | 'exclusive' | 'local-only';
+
+/**
+ * Manual local review remains usable when cross-tab automation never existed,
+ * but a rejected advertised lock is sticky and must never become an unlocked
+ * retry path.
+ */
+export function localRegionExecutionGateMode(
+  capability: AutomationExecutionCapability,
+): LocalRegionExecutionGateMode {
+  if (capability.available) return 'exclusive';
+  return capability.reason === 'web-locks-rejected' ? 'blocked' : 'local-only';
+}
+
+export interface LocalRegionCleanupWorkspaceProps {
+  project: LibraryProject;
+  selectedDocumentRefIds: readonly string[];
+  /** Parent-provided local goal advice. It is display-only and never authorizes treatment. */
+  advisoryTreatment?: LocalSpatialTreatment | null;
+  /** Exact reviewed local goal retained in this browser view; it never authorizes treatment or a provider request. */
+  reviewedLocalGoal?: string | null;
+  /** A reviewed, in-memory query that may seed the optional suggestion panel. */
+  initialRegionSuggestionQuery?: string | null;
+  onClose: () => void;
+  onStateChange?: (state: LocalRegionCleanupWorkspaceState) => void;
+}
+
+/** Whether this dev-only local lane currently exposes a separately consented remote preview option. */
+export interface LocalRegionCleanupWorkspaceState {
+  active: boolean;
+  busy: boolean;
+  dirty: boolean;
+  remotePreviewSuggestionAvailable: boolean;
+  remoteSuggestionBusy: boolean;
+}
+
+export interface ReviewedLocalGoalSuggestionHandoff {
+  readonly goal: string;
+  readonly canSeedOptionalSuggestion: boolean;
+}
+
+/**
+ * The local treatment lane can preserve the fuller reviewed goal, while the
+ * separately consented provider query remains intentionally capped at 512.
+ */
+export function reviewedLocalGoalSuggestionHandoff(
+  reviewedGoal: string | null | undefined,
+): ReviewedLocalGoalSuggestionHandoff | null {
+  if (!reviewedGoal) return null;
+  return Object.freeze({
+    goal: reviewedGoal,
+    canSeedOptionalSuggestion: validRegionSuggestionQuery(reviewedGoal),
+  });
+}
+
+type ReviewedResultBase = {
+  blob: Blob;
+  digest: string;
+  maskHash: string;
+  /** The Library/source identity that was current when this exact PNG was rendered. */
+  binding: {
+    projectId: string;
+    projectUpdatedAt: number;
+    documentRefId: string;
+    source: LocalSpatialReviewMaterialization['source'];
+  };
+  revisionBefore: number;
+  revisionAfter: number;
+  executedAt: string;
+  runtimeDocumentId: string;
+  runtimeLayerId: string;
+};
+type ContentAwareReviewedResult = ReviewedResultBase & {
+  kind: 'content-aware-fill';
+  operation: SpatialCleanupOperationV1;
+  approval: SpatialCleanupApprovalV1 | null;
+  receipt: SpatialCleanupExecutionReceiptV1 | null;
+  receiptExport: SpatialCleanupReceiptExportV1 | null;
+};
+type OpaqueCoverReviewedResult = ReviewedResultBase & {
+  kind: 'opaque-cover';
+  operation: SpatialTreatmentOperationV2;
+  approval: SpatialTreatmentApprovalV2 | null;
+  receipt: SpatialTreatmentExecutionReceiptV2 | null;
+  receiptExport: SpatialTreatmentReceiptExportV2 | null;
+};
+type RegionalBlurReviewedResult = ReviewedResultBase & {
+  kind: 'regional-gaussian-blur';
+  operation: SpatialTreatmentOperationV3;
+  approval: SpatialTreatmentApprovalV3 | null;
+  receipt: SpatialTreatmentExecutionReceiptV3 | null;
+  receiptExport: SpatialTreatmentReceiptExportV3 | null;
+  evidence: {
+    renderPrecision: 'float16' | 'uint8';
+    outputEncoding: 'png-srgb8';
+    unselectedSrgb8Verified: true;
+    verificationBasis: 'pre-post-full-resolution-composite-png-decoded-rgba8-v1';
+  };
+};
+type ReviewedResult =
+  | ContentAwareReviewedResult
+  | OpaqueCoverReviewedResult
+  | RegionalBlurReviewedResult;
+export interface LocalCleanupContainedImageFrame {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** The drawable frame inside an object-contain box; letterboxing is never authorable. */
+export function localCleanupContainedImageFrame(
+  boxWidth: number,
+  boxHeight: number,
+  imageWidth: number,
+  imageHeight: number,
+): LocalCleanupContainedImageFrame | null {
+  const dimensions: readonly number[] = [
+    boxWidth,
+    boxHeight,
+    imageWidth,
+    imageHeight,
+  ];
+  if (!dimensions.every((value) => Number.isFinite(value) && value > 0))
+    return null;
+  const scale = Math.min(boxWidth / imageWidth, boxHeight / imageHeight);
+  const width = imageWidth * scale,
+    height = imageHeight * scale;
+  return {
+    left: (boxWidth - width) / 2,
+    top: (boxHeight - height) / 2,
+    width,
+    height,
+  };
+}
+
+export const LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT = 50;
+
+/** Exact union coverage in basis points; overlapping regions do not inflate the safety cap. */
+export function localRegionCleanupCoveragePercent(
+  regions: readonly LocalRegionCleanupRect[],
+): number {
+  if (!regions.length) return 0;
+  const edges = [
+    ...new Set(regions.flatMap((region) => [region.leftBp, region.rightBp])),
+  ].sort((a, b) => a - b);
+  let area = 0;
+  for (let index = 0; index < edges.length - 1; index += 1) {
+    const left = edges[index]!,
+      right = edges[index + 1]!;
+    if (right <= left) continue;
+    const spans = regions
+      .filter((region) => region.leftBp < right && region.rightBp > left)
+      .map((region) => [region.topBp, region.bottomBp] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let covered = 0,
+      end = -1;
+    for (const [top, bottom] of spans) {
+      if (bottom > end) {
+        covered += bottom - Math.max(top, end);
+        end = bottom;
+      }
+    }
+    area += (right - left) * covered;
+  }
+  return (
+    (area /
+      LOCAL_REGION_CLEANUP_BASIS_POINTS /
+      LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+    100
+  );
+}
+
+function displayName(project: LibraryProject, id: string): string {
+  return (
+    project.documents.find((document) => document.id === id)?.title ??
+    'Selected target'
+  );
+}
+
+function localTreatmentLabel(treatment: LocalRegionTreatment): string {
+  return treatment === 'opaque-cover'
+    ? 'Opaque Cover'
+    : treatment === 'regional-gaussian-blur'
+      ? 'Regional Blur'
+      : 'Content-Aware Fill';
+}
+
+/** A human-only, per-target alternative when grid coordinates cannot be authoritative. */
+export function LocalRegionCleanupWorkspace({
+  project,
+  selectedDocumentRefIds,
+  advisoryTreatment = null,
+  reviewedLocalGoal = null,
+  initialRegionSuggestionQuery = null,
+  onClose,
+  onStateChange,
+}: LocalRegionCleanupWorkspaceProps) {
+  const actions = useCanvasActions();
+  const reviewedGoalHandoff = reviewedLocalGoalSuggestionHandoff(reviewedLocalGoal);
+  const [cursor, setCursor] = useState(0);
+  /** Freeze the explicit rollout at lane entry; library reorder cannot retarget human work. */
+  const [laneTargetIds] = useState(() => [...new Set(selectedDocumentRefIds)]);
+  const [materialization, setMaterialization] =
+    useState<LocalSpatialReviewMaterialization | null>(null);
+  const [regions, setRegions] = useState<readonly LocalRegionCleanupRect[]>([]);
+  const [treatment, setTreatment] = useState<LocalRegionTreatment | null>(null);
+  const [result, setResult] = useState<ReviewedResult | null>(null);
+  const [approved, setApproved] = useState(false);
+  const [downloadRequested, setDownloadRequested] = useState(false);
+  const [receiptDownloadRequested, setReceiptDownloadRequested] =
+    useState(false);
+  const [operationBusy, setBusy] = useState(false);
+  const [suggestionBusy, setSuggestionBusy] = useState(false);
+  const [remoteSuggestionBusy, setRemoteSuggestionBusy] = useState(false);
+  const [suggestionDraftDirty, setSuggestionDraftDirty] = useState(false);
+  // Query state intentionally outlives a per-target panel unmount. It stays
+  // memory-only and is cleared with this lane when it closes.
+  const [regionSuggestionQuery, setRegionSuggestionQuery] = useState(() =>
+    initialRegionSuggestionQuery &&
+    validRegionSuggestionQuery(initialRegionSuggestionQuery)
+      ? initialRegionSuggestionQuery
+      : '',
+  );
+  const [regionSuggestionQueryCarried, setRegionSuggestionQueryCarried] =
+    useState(
+      () =>
+        initialRegionSuggestionQuery !== null &&
+        validRegionSuggestionQuery(initialRegionSuggestionQuery),
+    );
+  const [regionSuggestionsAvailable, setRegionSuggestionsAvailable] =
+    useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [maskFrame, setMaskFrame] =
+    useState<LocalCleanupContainedImageFrame | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const [skippedIds, setSkippedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [completedIds, setCompletedIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [targetStatus, setTargetStatus] = useState<string | null>(null);
+  const [lastApprovedRegionsDraft, setLastApprovedRegionsDraft] =
+    useState<LastApprovedLocalRegionDraft | null>(null);
+  const stagedMaskRef = useRef<string | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+  const resultUrlRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  const storeRef = useRef(new SpatialMaskStore());
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  const resultHeadingRef = useRef<HTMLHeadingElement>(null);
+  const approvalStatusRef = useRef<HTMLParagraphElement>(null);
+  const regionsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const targetStatusRef = useRef<HTMLParagraphElement>(null);
+  const completionStatusRef = useRef<HTMLParagraphElement>(null);
+  const maskBoxRef = useRef<HTMLDivElement>(null);
+  const maskImageRef = useRef<HTMLImageElement>(null);
+  const dragRef = useRef<{ left: number; top: number } | null>(null);
+  const generationRef = useRef(0);
+  const operationRef = useRef(0);
+  const targetId = laneTargetIds[cursor] ?? null;
+  const target = targetId
+    ? (project.documents.find((document) => document.id === targetId) ?? null)
+    : null;
+  // Do not wait for the reset effect below before withdrawing an approved
+  // export. A parent can rerender this lane with a newer project or target
+  // before that effect runs, and the reviewed PNG/receipt must never be
+  // credited to that new target.
+  const resultIsCurrent = Boolean(
+    result &&
+      materialization &&
+      target &&
+      result.binding.projectId === project.id &&
+      result.binding.projectUpdatedAt === project.updatedAt &&
+      result.binding.documentRefId === target.id &&
+      result.binding.source === materialization.source,
+  );
+  const coverage = useMemo(
+    () => localRegionCleanupCoveragePercent(regions),
+    [regions],
+  );
+  const currentSourceWidth = maskImageRef.current?.naturalWidth ?? 0;
+  const currentSourceHeight = maskImageRef.current?.naturalHeight ?? 0;
+  const lastApprovedDraftOffer =
+    materialization &&
+    !regions.length &&
+    currentSourceWidth > 0 &&
+    currentSourceHeight > 0
+      ? lastApprovedRegionsDraft
+      : null;
+  const busy = operationBusy || suggestionBusy;
+  // Draft text has not yet produced a validated rectangle. Treat even valid-looking
+  // text as uncommitted until blur/Enter commits it, so Preview cannot run the
+  // previous canonical geometry while a coordinate edit is visible.
+  const hasUncommittedCoordinateDraft = Object.keys(drafts).length > 0;
+  const previewBlocker = localRegionTreatmentPreviewBlocker({
+    busy,
+    coveragePercent: coverage,
+    hasUncommittedCoordinateDraft,
+    hasActions: Boolean(actions),
+    regionCount: regions.length,
+    treatment,
+  });
+  const dirty =
+    treatment !== null ||
+    regions.length > 0 ||
+    result !== null ||
+    suggestionDraftDirty;
+
+  useEffect(() => {
+    onStateChange?.({
+      active: true,
+      busy,
+      dirty,
+      remotePreviewSuggestionAvailable: regionSuggestionsAvailable,
+      remoteSuggestionBusy,
+    });
+    return () =>
+      onStateChange?.({
+        active: false,
+        busy: false,
+        dirty: false,
+        remotePreviewSuggestionAvailable: false,
+        remoteSuggestionBusy: false,
+      });
+  }, [
+    busy,
+    dirty,
+    onStateChange,
+    regionSuggestionsAvailable,
+    remoteSuggestionBusy,
+  ]);
+  const messageIsStatus = Boolean(
+    message?.includes(' selected.') ||
+    message?.startsWith('Authored regions cleared.') ||
+    message?.startsWith(
+      'Last approved regions copied as target-local drafts.',
+    ) ||
+    message?.startsWith('Last approved region draft dismissed.'),
+  );
+  useEffect(() => {
+    if (message && !messageIsStatus) messageRef.current?.focus();
+  }, [message, messageIsStatus]);
+  const refreshMaskFrame = useCallback(() => {
+    const box = maskBoxRef.current;
+    const image = maskImageRef.current;
+    if (!box || !image?.naturalWidth || !image.naturalHeight) return;
+    setMaskFrame(
+      localCleanupContainedImageFrame(
+        box.clientWidth,
+        box.clientHeight,
+        image.naturalWidth,
+        image.naturalHeight,
+      ),
+    );
+  }, []);
+  useEffect(() => {
+    const box = maskBoxRef.current;
+    if (!box || !globalThis.ResizeObserver) return;
+    const observer = new ResizeObserver(refreshMaskFrame);
+    observer.observe(box);
+    refreshMaskFrame();
+    return () => observer.disconnect();
+  }, [materialization, refreshMaskFrame]);
+
+  const discardReviewed = useCallback(() => {
+    setResult(null);
+    setApproved(false);
+    setDownloadRequested(false);
+    setReceiptDownloadRequested(false);
+    if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+    resultUrlRef.current = null;
+    setResultUrl(null);
+    const hash = stagedMaskRef.current;
+    stagedMaskRef.current = null;
+    if (hash)
+      void storeRef.current
+        .delete(hash, { referencedSha256s: [] })
+        .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      generationRef.current += 1;
+      operationRef.current += 1;
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      if (resultUrlRef.current) URL.revokeObjectURL(resultUrlRef.current);
+      const hash = stagedMaskRef.current;
+      if (hash)
+        void storeRef.current
+          .delete(hash, { referencedSha256s: [] })
+          .catch(() => undefined);
+    };
+  }, []);
+  useEffect(() => {
+    generationRef.current += 1;
+    operationRef.current += 1;
+    setBusy(false);
+    setSuggestionBusy(false);
+    setRemoteSuggestionBusy(false);
+    setSuggestionDraftDirty(false);
+    discardReviewed();
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = null;
+    setPreviewUrl(null);
+    setMaterialization(null);
+    setTreatment(null);
+    setRegions([]);
+    setDrafts({});
+    setFieldErrors({});
+    setMaskFrame(null);
+    setMessage(null);
+  }, [targetId, project.id, project.updatedAt, discardReviewed]);
+  useEffect(() => {
+    setLastApprovedRegionsDraft(null);
+  }, [project.id, project.updatedAt]);
+  useEffect(() => {
+    if (targetStatus && target) targetStatusRef.current?.focus();
+  }, [target, targetStatus]);
+  useEffect(() => {
+    if (!target && cursor >= laneTargetIds.length)
+      window.requestAnimationFrame(() => completionStatusRef.current?.focus());
+  }, [cursor, laneTargetIds.length, target]);
+  useEffect(() => {
+    if (targetId && !target && !busy) {
+      setLastApprovedRegionsDraft(null);
+      setSkippedIds((current) => new Set(current).add(targetId));
+      setCursor((value) => value + 1);
+    }
+  }, [busy, target, targetId]);
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
+
+  const invalidate = useCallback(() => {
+    generationRef.current += 1;
+    discardReviewed();
+    setMessage(null);
+  }, [discardReviewed]);
+  const treatmentSelectionMessage: Readonly<
+    Record<LocalRegionTreatment, string>
+  > = {
+    'content-aware-fill':
+      'Content-Aware Fill selected. Preview and approve a fresh local result before downloading.',
+    'opaque-cover':
+      'Opaque Cover selected. Preview and approve a fresh local result before downloading.',
+    'regional-gaussian-blur':
+      'Regional Blur selected. Preview and approve a fresh local result before downloading.',
+  };
+
+  const changeTreatment = (next: LocalRegionTreatment) => {
+    if (busy || next === treatment) return;
+    invalidate();
+    setTreatment(next);
+    setMessage(treatmentSelectionMessage[next]);
+  };
+  const updateRegions = (next: readonly LocalRegionCleanupRect[]) => {
+    invalidate();
+    setLastApprovedRegionsDraft(null);
+    setRegions(next);
+    setDrafts({});
+    setFieldErrors({});
+  };
+  const clearAuthoredRegions = () => {
+    if (busy || !regions.length) return;
+    updateRegions([]);
+    setMessage(
+      'Authored regions cleared. Mark smaller local regions before previewing.',
+    );
+    window.requestAnimationFrame(() => regionsHeadingRef.current?.focus());
+  };
+  const addSuggestedRegion = (region: LocalRegionCleanupRect) => {
+    try {
+      const next = addLocalRegionCleanupRegion(regions, region);
+      if (
+        localRegionCleanupCoveragePercent(next) >
+        LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT
+      )
+        throw new Error('coverage');
+      updateRegions(next);
+      return true;
+    } catch {
+      setMessage(
+        `Suggested regions cannot exceed ${LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT}% of the Source. Edit or remove a local region first.`,
+      );
+      return false;
+    }
+  };
+
+  const loadTarget = async () => {
+    if (!target || busy) return;
+    invalidate();
+    const generation = generationRef.current;
+    const operation = ++operationRef.current;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const next = await materializeLocalSpatialReviewSource(target);
+      if (
+        generation !== generationRef.current ||
+        operation !== operationRef.current ||
+        target.id !== targetId
+      )
+        return;
+      setMaterialization(next);
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = URL.createObjectURL(next.file);
+      setPreviewUrl(previewUrlRef.current);
+      setRegions([]);
+      setDrafts({});
+      titleRef.current?.focus();
+    } catch (error) {
+      if (
+        generation === generationRef.current &&
+        operation === operationRef.current &&
+        mountedRef.current
+      ) {
+        setMessage(
+          localRegionCleanupLoadFailureMessage(
+            localSpatialReviewLoadFailureCode(error),
+          ),
+        );
+      }
+    } finally {
+      if (operation === operationRef.current && mountedRef.current)
+        setBusy(false);
+    }
+  };
+
+  const authorPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!materialization || busy) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    if (!maskFrame) return;
+    const point = (clientX: number, clientY: number) => ({
+      left: Math.max(
+        0,
+        Math.min(
+          LOCAL_REGION_CLEANUP_BASIS_POINTS,
+          Math.round(
+            ((clientX - bounds.left - maskFrame.left) / maskFrame.width) *
+              LOCAL_REGION_CLEANUP_BASIS_POINTS,
+          ),
+        ),
+      ),
+      top: Math.max(
+        0,
+        Math.min(
+          LOCAL_REGION_CLEANUP_BASIS_POINTS,
+          Math.round(
+            ((clientY - bounds.top - maskFrame.top) / maskFrame.height) *
+              LOCAL_REGION_CLEANUP_BASIS_POINTS,
+          ),
+        ),
+      ),
+    });
+    if (
+      event.clientX < bounds.left + maskFrame.left ||
+      event.clientX > bounds.left + maskFrame.left + maskFrame.width ||
+      event.clientY < bounds.top + maskFrame.top ||
+      event.clientY > bounds.top + maskFrame.top + maskFrame.height
+    )
+      return;
+    const start = point(event.clientX, event.clientY);
+    dragRef.current = start;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const finish = (finishEvent: PointerEvent) => {
+      const origin = dragRef.current;
+      dragRef.current = null;
+      if (!origin) return;
+      const end = point(finishEvent.clientX, finishEvent.clientY);
+      if (
+        origin.left === end.left ||
+        origin.top === end.top ||
+        regions.length >= LOCAL_REGION_CLEANUP_MAX_REGIONS
+      )
+        return;
+      try {
+        updateRegions(
+          addLocalRegionCleanupRegion(regions, {
+            leftBp: Math.min(origin.left, end.left),
+            topBp: Math.min(origin.top, end.top),
+            rightBp: Math.max(origin.left, end.left),
+            bottomBp: Math.max(origin.top, end.top),
+          }),
+        );
+      } catch {
+        setMessage(FIXED_ERROR);
+      }
+    };
+    event.currentTarget.addEventListener('pointerup', finish, { once: true });
+  };
+
+  const previewResult = async () => {
+    if (
+      previewBlocker ||
+      !actions ||
+      !target ||
+      !materialization ||
+      !regions.length ||
+      !treatment ||
+      busy
+    )
+      return;
+    const selectedTreatment = treatment;
+    invalidate();
+    const generation = generationRef.current;
+    const operationToken = ++operationRef.current;
+    let stagedHash: string | null = null;
+    const assertCurrent = () => {
+      if (
+        !mountedRef.current ||
+        generation !== generationRef.current ||
+        operationToken !== operationRef.current
+      )
+        throw new Error('stale local treatment operation');
+    };
+    setBusy(true);
+    setMessage(null);
+    try {
+      await assertLocalSpatialReviewSourceCurrent(materialization);
+      assertCurrent();
+      const runTransientReview = () =>
+        actions.withTransientImageDocument(
+          materialization.file,
+          async (lease) => {
+          assertCurrent();
+          lease.assertActive();
+          const document = useEditorStore.getState().document;
+          if (
+            !document ||
+            document.id !== lease.documentId ||
+            !document.activeLayerId
+          )
+            throw new Error('missing document');
+          const sourceWidth = maskImageRef.current?.naturalWidth ?? 0,
+            sourceHeight = maskImageRef.current?.naturalHeight ?? 0;
+          if (!sourceWidth || !sourceHeight)
+            throw new Error(SOURCE_PREVIEW_PENDING_ERROR);
+          if (
+            document.width !== sourceWidth ||
+            document.height !== sourceHeight
+          )
+            throw new Error(RESOLUTION_ERROR);
+          const prepared = await prepareLocalRegionCleanupMask(
+            regions,
+            document.width,
+            document.height,
+          );
+          assertCurrent();
+          const staged = await storeRef.current.stage({
+            width: prepared.raster.width,
+            height: prepared.raster.height,
+            bytes: prepared.raster.alpha8,
+          });
+          stagedHash = staged.mask.sha256;
+          const verified = await storeRef.current.get(staged.mask.sha256);
+          assertCurrent();
+          if (!verified || verified.sha256 !== staged.mask.sha256)
+            throw new Error('mask verification');
+          await assertLocalSpatialReviewSourceCurrent(materialization);
+          assertCurrent();
+          const request = {
+            alpha8: prepared.raster.alpha8,
+            width: prepared.raster.width,
+            height: prepared.raster.height,
+            expectedDocumentId: document.id,
+            expectedDocumentRevision: document.revision,
+            activeRasterLayerId: document.activeLayerId,
+            lease,
+          };
+          if (
+            selectedTreatment === 'regional-gaussian-blur' &&
+            !actions.renderPrecision
+          )
+            throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+          let preTreatmentPixels: ImageData | null = null;
+          if (selectedTreatment === 'regional-gaussian-blur') {
+            const preTreatmentComposite = await actions.snapshotComposite({
+              documentId: lease.documentId,
+              expectedRevision: document.revision,
+              includeDataUrl: false,
+              maxEdge: Math.max(document.width, document.height),
+            });
+            assertCurrent();
+            if (
+              !preTreatmentComposite ||
+              preTreatmentComposite.blob.type !== 'image/png' ||
+              preTreatmentComposite.width !== document.width ||
+              preTreatmentComposite.height !== document.height ||
+              preTreatmentComposite.sourceWidth !== document.width ||
+              preTreatmentComposite.sourceHeight !== document.height
+            )
+              throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            try {
+              preTreatmentPixels = await decodeBlobToImageData(
+                preTreatmentComposite.blob,
+              );
+            } catch {
+              throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            }
+            assertCurrent();
+          }
+          const outcome =
+            selectedTreatment === 'content-aware-fill'
+              ? await actions.contentAwareFillReviewedMask(request)
+              : selectedTreatment === 'opaque-cover'
+                ? await actions.opaqueCoverReviewedMask(request)
+                : await actions.regionalGaussianBlurReviewedMask(request);
+          assertCurrent();
+          if (
+            outcome.status !== 'applied' ||
+            outcome.documentRevisionBefore !== document.revision ||
+            outcome.documentRevisionAfter !== document.revision + 1
+          ) {
+            throw new Error(
+              selectedTreatment === 'regional-gaussian-blur'
+                ? REGIONAL_BLUR_CAPACITY_ERROR
+                : 'treatment was not applied',
+            );
+          }
+          lease.assertActive();
+          const snapshot = await actions.snapshotComposite({
+            documentId: lease.documentId,
+            expectedRevision: outcome.documentRevisionAfter,
+            includeDataUrl: false,
+            maxEdge: Math.max(document.width, document.height),
+          });
+          assertCurrent();
+          if (!snapshot || snapshot.blob.type !== 'image/png')
+            throw new Error('snapshot');
+          let regionalBlurIntegrityEvidence: RegionalBlurFullResolutionIntegrityEvidence | null = null;
+          if (selectedTreatment === 'regional-gaussian-blur') {
+            if (!preTreatmentPixels) throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            if (
+              snapshot.width !== document.width ||
+              snapshot.height !== document.height ||
+              snapshot.sourceWidth !== document.width ||
+              snapshot.sourceHeight !== document.height
+            )
+              throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            let afterPixels: ImageData;
+            try {
+              afterPixels = await decodeBlobToImageData(snapshot.blob);
+            } catch {
+              throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            }
+            assertCurrent();
+            const verifiedIntegrity = verifyRegionalBlurFullResolutionPngIntegrity(
+              preTreatmentPixels,
+              afterPixels,
+              prepared.raster.alpha8,
+              document.width,
+              document.height,
+            );
+            if (!verifiedIntegrity)
+              throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+            regionalBlurIntegrityEvidence = verifiedIntegrity;
+            preTreatmentPixels = null;
+          }
+          const digest = await hashReviewedSpatialCleanupPng(snapshot.blob);
+          assertCurrent();
+          const common = {
+            blob: snapshot.blob,
+            digest,
+            maskHash: staged.mask.sha256,
+            binding: {
+              projectId: project.id,
+              projectUpdatedAt: project.updatedAt,
+              documentRefId: target.id,
+              source: materialization.source,
+            },
+            revisionBefore: document.revision,
+            revisionAfter: outcome.documentRevisionAfter,
+            executedAt: new Date().toISOString(),
+            runtimeDocumentId: lease.documentId,
+            runtimeLayerId: document.activeLayerId,
+          };
+          if (selectedTreatment === 'content-aware-fill') {
+            const operation: SpatialCleanupOperationV1 = {
+              kind: 'spatial-cleanup-operation',
+              version: 1,
+              target: {
+                projectId: project.id,
+                documentRefId: target.id,
+                targetLayer: 'materialized-source-raster-v1',
+              },
+              source: materialization.source,
+              mask: prepared.descriptor,
+              action: 'content-aware-fill',
+              output: 'new-png',
+              requiresHumanReview: true,
+            };
+            return {
+              ...common,
+              kind: 'content-aware-fill' as const,
+              operation,
+              approval: null,
+              receipt: null,
+              receiptExport: null,
+            };
+          }
+          if (selectedTreatment === 'opaque-cover') {
+            const operation: SpatialTreatmentOperationV2 = {
+              kind: 'spatial-treatment-operation',
+              version: 2,
+              target: {
+                projectId: project.id,
+                documentRefId: target.id,
+                targetLayer: 'materialized-source-raster-v1',
+              },
+              source: materialization.source,
+              mask: prepared.descriptor,
+              treatment: {
+                kind: 'opaque-cover-v1',
+                colorSrgb8: '#000000',
+                alpha: 255,
+              },
+              output: 'new-png',
+              requiresHumanReview: true,
+            };
+            return {
+              ...common,
+              kind: 'opaque-cover' as const,
+              operation,
+              approval: null,
+              receipt: null,
+              receiptExport: null,
+            };
+          }
+          const renderPrecision = actions.renderPrecision;
+          if (!renderPrecision) throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+          if (!regionalBlurIntegrityEvidence)
+            throw new Error(REGIONAL_BLUR_CAPACITY_ERROR);
+          const operation: SpatialTreatmentOperationV3 = {
+            kind: 'spatial-treatment-operation',
+            version: 3,
+            target: {
+              projectId: project.id,
+              documentRefId: target.id,
+              targetLayer: 'materialized-source-raster-v1',
+            },
+            source: materialization.source,
+            mask: prepared.descriptor,
+            treatment: {
+              kind: 'regional-gaussian-blur-v1',
+              stdDevXSourcePx: 8,
+              stdDevYSourcePx: 8,
+              kernel: 'gegl-fir-normalized-v1',
+              edgeMode: 'clamp',
+              colorSpace: 'linear-srgb',
+              alphaMode: 'premultiplied',
+              maskBlend: 'document-alpha8-source-center-premultiplied-v1',
+              privacyClass: 'cosmetic-only-not-redaction',
+            },
+            output: 'new-png',
+            requiresHumanReview: true,
+          };
+          return {
+            ...common,
+            kind: 'regional-gaussian-blur' as const,
+            operation,
+            approval: null,
+            receipt: null,
+            receiptExport: null,
+            evidence: {
+              renderPrecision,
+              ...regionalBlurIntegrityEvidence,
+            },
+          };
+          },
+          { isolateDocument: true },
+        );
+      const executionMode = localRegionExecutionGateMode(
+        automationExecutionGate.getCapability(),
+      );
+      // When browser automation is unavailable, its supported mutation
+      // entrypoints already fail closed; keep this provider-free local lane
+      // usable. If an advertised Web Lock later rejects, the sticky blocked
+      // mode throws and this review never falls back unsafely.
+      if (executionMode === 'blocked') {
+        automationExecutionGate.assertAvailable();
+        throw new Error(FIXED_ERROR);
+      }
+      const reviewed = executionMode === 'exclusive'
+        ? await automationExecutionGate.runExclusive(runTransientReview)
+        : await runTransientReview();
+      if (
+        generation !== generationRef.current ||
+        operationToken !== operationRef.current ||
+        !mountedRef.current
+      ) {
+        void storeRef.current
+          .delete(reviewed.maskHash, { referencedSha256s: [] })
+          .catch(() => undefined);
+        return;
+      }
+      stagedMaskRef.current = reviewed.maskHash;
+      const nextResultUrl = URL.createObjectURL(reviewed.blob);
+      resultUrlRef.current = nextResultUrl;
+      setResult(reviewed);
+      setResultUrl(nextResultUrl);
+      window.requestAnimationFrame(() => resultHeadingRef.current?.focus());
+    } catch (error) {
+      if (stagedHash)
+        void storeRef.current
+          .delete(stagedHash, { referencedSha256s: [] })
+          .catch(() => undefined);
+      if (
+        generation === generationRef.current &&
+        operationToken === operationRef.current &&
+        mountedRef.current
+      )
+        setMessage(
+          error instanceof Error &&
+            (error.message === RESOLUTION_ERROR ||
+              error.message === SOURCE_PREVIEW_PENDING_ERROR ||
+              error.message === REGIONAL_BLUR_CAPACITY_ERROR)
+            ? error.message
+            : FIXED_ERROR,
+        );
+    } finally {
+      if (operationToken === operationRef.current && mountedRef.current)
+        setBusy(false);
+    }
+  };
+
+  const approve = async () => {
+    if (!result || !materialization || busy || !resultIsCurrent) return;
+    const generation = generationRef.current;
+    const operation = ++operationRef.current;
+    const resultIdentity = result.digest;
+    const assertCurrent = () => {
+      if (
+        !mountedRef.current ||
+        generation !== generationRef.current ||
+        operation !== operationRef.current ||
+        resultIdentity !== result.digest
+      )
+        throw new Error('stale local treatment approval');
+    };
+    setBusy(true);
+    setMessage(null);
+    try {
+      await assertLocalSpatialReviewSourceCurrent(materialization);
+      assertCurrent();
+      if (result.kind === 'content-aware-fill') {
+        const approval = await createSpatialCleanupApprovalV1({
+          operation: result.operation,
+          reviewedResultDigest: result.digest,
+          approvedAt: new Date().toISOString(),
+        });
+        assertCurrent();
+        const receipt = await createSpatialCleanupExecutionReceiptV1({
+          operation: result.operation,
+          approval,
+          revisionBefore: result.revisionBefore,
+          revisionAfter: result.revisionAfter,
+          outputDigest: result.digest,
+          executedAt: result.executedAt,
+          runtimeDocumentId: result.runtimeDocumentId,
+          runtimeLayerId: result.runtimeLayerId,
+        });
+        assertCurrent();
+        await verifySpatialCleanupExecutionReceiptV1(
+          receipt,
+          result.operation,
+          approval,
+        );
+        assertCurrent();
+        const receiptExport = await createSpatialCleanupReceiptExportV1(
+          result.operation,
+          approval,
+          receipt,
+          target?.title ?? 'Selected target',
+        );
+        assertCurrent();
+        setResult({ ...result, approval, receipt, receiptExport });
+      } else if (result.kind === 'opaque-cover') {
+        const approval = await createSpatialTreatmentApprovalV2({
+          operation: result.operation,
+          reviewedResultDigest: result.digest,
+          approvedAt: new Date().toISOString(),
+        });
+        assertCurrent();
+        const receipt = await createSpatialTreatmentExecutionReceiptV2({
+          operation: result.operation,
+          approval,
+          revisionBefore: result.revisionBefore,
+          revisionAfter: result.revisionAfter,
+          outputDigest: result.digest,
+          executedAt: result.executedAt,
+          runtimeDocumentId: result.runtimeDocumentId,
+          runtimeLayerId: result.runtimeLayerId,
+        });
+        assertCurrent();
+        await verifySpatialTreatmentExecutionReceiptV2(
+          receipt,
+          result.operation,
+          approval,
+        );
+        assertCurrent();
+        const receiptExport = await createSpatialTreatmentReceiptExportV2(
+          result.operation,
+          approval,
+          receipt,
+          target?.title ?? 'Selected target',
+        );
+        assertCurrent();
+        setResult({ ...result, approval, receipt, receiptExport });
+      } else {
+        const approval = await createSpatialTreatmentApprovalV3({
+          operation: result.operation,
+          reviewedResultDigest: result.digest,
+          approvedAt: new Date().toISOString(),
+        });
+        assertCurrent();
+        const receipt = await createSpatialTreatmentExecutionReceiptV3({
+          operation: result.operation,
+          approval,
+          revisionBefore: result.revisionBefore,
+          revisionAfter: result.revisionAfter,
+          outputDigest: result.digest,
+          executedAt: result.executedAt,
+          evidence: result.evidence,
+          runtimeDocumentId: result.runtimeDocumentId,
+          runtimeLayerId: result.runtimeLayerId,
+        });
+        assertCurrent();
+        await verifySpatialTreatmentExecutionReceiptV3(
+          receipt,
+          result.operation,
+          approval,
+        );
+        assertCurrent();
+        const receiptExport = await createSpatialTreatmentReceiptExportV3(
+          result.operation,
+          approval,
+          receipt,
+          target?.title ?? 'Selected target',
+        );
+        assertCurrent();
+        setResult({ ...result, approval, receipt, receiptExport });
+      }
+      setApproved(true);
+      window.requestAnimationFrame(() => approvalStatusRef.current?.focus());
+    } catch {
+      if (mountedRef.current && operation === operationRef.current) {
+        discardReviewed();
+        setMessage(FIXED_ERROR);
+      }
+    } finally {
+      if (mountedRef.current && operation === operationRef.current)
+        setBusy(false);
+    }
+  };
+  const advance = (captureLastApprovedDraft = false) => {
+    if (busy || (captureLastApprovedDraft && !resultIsCurrent)) return;
+    const nextCursor = cursor + 1;
+    const nextTargetId = laneTargetIds[nextCursor] ?? null;
+    const nextTarget = nextTargetId
+      ? (project.documents.find((document) => document.id === nextTargetId) ??
+        null)
+      : null;
+    const canCaptureLastApprovedDraft =
+      captureLastApprovedDraft &&
+      downloadRequested &&
+      approved &&
+      resultIsCurrent &&
+      result &&
+      result.approval &&
+      result.receipt &&
+      materialization &&
+      target &&
+      currentSourceWidth > 0 &&
+      currentSourceHeight > 0;
+    const nextLastApprovedDraft = canCaptureLastApprovedDraft
+      ? (() => {
+          try {
+            return createLastApprovedLocalRegionDraft({
+              regions,
+              sourceHeight: currentSourceHeight,
+              sourceTitle: target.title,
+              sourceWidth: currentSourceWidth,
+              treatment: result.kind,
+            });
+          } catch {
+            return null;
+          }
+        })()
+      : null;
+    generationRef.current += 1;
+    operationRef.current += 1;
+    discardReviewed();
+    setMaterialization(null);
+    setTreatment(null);
+    setRegions([]);
+    setDrafts({});
+    setFieldErrors({});
+    setMaskFrame(null);
+    setMessage(null);
+    setLastApprovedRegionsDraft(nextLastApprovedDraft);
+    setTargetStatus(
+      nextTarget
+        ? `Target ${nextCursor + 1} of ${laneTargetIds.length}: ${displayName(project, nextTarget.id)}. Treatment and regions reset for this photo.`
+        : null,
+    );
+    setCursor(nextCursor);
+  };
+  const reuseLastApprovedRegionsAsDrafts = () => {
+    if (!lastApprovedDraftOffer || busy || remoteSuggestionBusy) return;
+    try {
+      const next = reuseLastApprovedLocalRegionDraft(
+        lastApprovedDraftOffer,
+        currentSourceWidth,
+        currentSourceHeight,
+      );
+      setTreatment(null);
+      updateRegions(next);
+      setMessage(
+        'Last approved regions copied as target-local drafts. Choose a local treatment, then preview this photo.',
+      );
+      window.requestAnimationFrame(() => regionsHeadingRef.current?.focus());
+    } catch {
+      setMessage(LAST_APPROVED_DRAFT_ERROR);
+    }
+  };
+  const startFreshLastApprovedRegions = () => {
+    if (busy || remoteSuggestionBusy) return;
+    setLastApprovedRegionsDraft(null);
+    setMessage(
+      'Last approved region draft dismissed. Mark regions locally for this photo.',
+    );
+    window.requestAnimationFrame(() => regionsHeadingRef.current?.focus());
+  };
+  const skip = () => {
+    if (!targetId || busy) return;
+    if (dirty) {
+      setSkipConfirmOpen(true);
+      return;
+    }
+    setSkippedIds((current) => new Set(current).add(targetId));
+    advance();
+  };
+  const close = () => {
+    if (busy) return;
+    if (dirty) {
+      setCloseConfirmOpen(true);
+      return;
+    }
+    onClose();
+  };
+  const commitField = (
+    region: LocalRegionCleanupRect,
+    label: 'X' | 'Y' | 'Width' | 'Height',
+  ) => {
+    const key = `${region.id}-${label}`;
+    const text =
+      drafts[key] ??
+      localRegionCleanupPercentFromBasisPoints(
+        label === 'X'
+          ? region.leftBp
+          : label === 'Y'
+            ? region.topBp
+            : label === 'Width'
+              ? region.rightBp - region.leftBp
+              : region.bottomBp - region.topBp,
+      ).replace('%', '');
+    try {
+      const value = localRegionCleanupPercentTextToBasisPoints(text);
+      const width = region.rightBp - region.leftBp,
+        height = region.bottomBp - region.topBp;
+      const patch =
+        label === 'X'
+          ? {
+              leftBp: value,
+              rightBp: value + width,
+              topBp: region.topBp,
+              bottomBp: region.bottomBp,
+            }
+          : label === 'Y'
+            ? {
+                leftBp: region.leftBp,
+                rightBp: region.rightBp,
+                topBp: value,
+                bottomBp: value + height,
+              }
+            : label === 'Width'
+              ? {
+                  leftBp: region.leftBp,
+                  rightBp: region.leftBp + value,
+                  topBp: region.topBp,
+                  bottomBp: region.bottomBp,
+                }
+              : {
+                  leftBp: region.leftBp,
+                  rightBp: region.rightBp,
+                  topBp: region.topBp,
+                  bottomBp: region.topBp + value,
+                };
+      updateRegions(updateLocalRegionCleanupRegion(regions, region.id, patch));
+    } catch {
+      setFieldErrors((current) => ({
+        ...current,
+        [key]: 'Enter a valid value that keeps this region inside the source.',
+      }));
+    }
+  };
+  if (!target)
+    return (
+      <section
+        className="rounded border border-border bg-panel p-4"
+        role="status"
+      >
+        <h2 className="font-medium text-primary">Local Region Treatment</h2>
+        <p
+          aria-live="polite"
+          className="mt-2 text-secondary"
+          ref={completionStatusRef}
+          tabIndex={-1}
+        >
+          Local review complete: {completedIds.size}{' '}
+          {completedIds.size === 1 ? 'download request' : 'download requests'} ·{' '}
+          {skippedIds.size} skipped.
+        </p>
+        <button
+          className="focus-ring mt-3 min-h-11 rounded border border-border px-3 hover:bg-hover"
+          disabled={busy}
+          onClick={onClose}
+          type="button"
+        >
+          Return to AI Treatment
+        </button>
+      </section>
+    );
+
+  return (
+    <section
+      aria-labelledby="local-region-treatment-title"
+      className="rounded border border-border bg-panel p-4 text-[12px] text-secondary"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2
+            className="font-medium text-primary"
+            id="local-region-treatment-title"
+            ref={titleRef}
+            tabIndex={-1}
+          >
+            Local Region Treatment
+          </h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <span className="rounded border border-border px-2 py-0.5">
+              {regionSuggestionsAvailable
+                ? 'Manual Treatment Local'
+                : 'Local Only'}
+            </span>
+            <span className="rounded border border-border px-2 py-0.5">
+              {regionSuggestionsAvailable
+                ? 'Optional Consent Required'
+                : 'No Provider Upload'}
+            </span>
+          </div>
+        </div>
+        <button
+          className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover disabled:opacity-45"
+          disabled={busy}
+          onClick={close}
+          type="button"
+        >
+          Close Local Treatment
+        </button>
+      </div>
+      <p className="mt-3 leading-5">
+        Manual treatment and its reviewed result stay local. No Before/After or
+        example images are needed. The original and Library project stay
+        unchanged; only a new flattened PNG copy can download.
+      </p>
+      {reviewedGoalHandoff ? (
+        <section
+          aria-labelledby="local-region-reviewed-goal-title"
+          className="mt-3 rounded border border-border bg-input p-3"
+        >
+          <h3
+            className="font-medium text-primary"
+            id="local-region-reviewed-goal-title"
+          >
+            Reviewed Local Goal
+          </h3>
+          <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:2] text-muted">
+            {reviewedGoalHandoff.goal}
+          </p>
+          {!reviewedGoalHandoff.canSeedOptionalSuggestion ? (
+            <p className="mt-2 text-muted">
+              This reviewed goal is longer than 512 characters, so it was not
+              entered into Optional Region Suggestions. Enter a shorter locator
+              query there if you choose to request optional suggestions.
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {regionSuggestionsAvailable ? (
+        <p className="mt-2 text-muted">
+          Optional Gemini suggestions remain separately consented rectangles
+          only. They cannot choose a treatment or color, execute, approve, or
+          create Jobs.
+        </p>
+      ) : null}
+      <p className="mt-2 text-muted">
+        Target {cursor + 1} of {laneTargetIds.length}:{' '}
+        {displayName(project, target.id)} · {completedIds.size}{' '}
+        {completedIds.size === 1 ? 'download request' : 'download requests'} ·{' '}
+        {skippedIds.size} skipped.
+      </p>
+      {targetStatus ? (
+        <p
+          className="mt-2 rounded border border-border bg-panel-raised p-3 text-primary"
+          ref={targetStatusRef}
+          role="status"
+          tabIndex={-1}
+        >
+          {targetStatus}
+        </p>
+      ) : null}
+      {message ? (
+        <p
+          className={
+            messageIsStatus
+              ? 'mt-3 rounded border border-border bg-panel-raised p-3 text-primary'
+              : 'mt-3 rounded border border-danger/60 bg-danger/10 p-3 text-primary'
+          }
+          ref={messageRef}
+          role={messageIsStatus ? 'status' : 'alert'}
+          tabIndex={-1}
+        >
+          {message}
+        </p>
+      ) : null}
+      {!materialization ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            className="focus-ring min-h-11 rounded bg-primary px-4 text-app hover:bg-secondary disabled:opacity-45"
+            disabled={busy}
+            onClick={() => void loadTarget()}
+            type="button"
+          >
+            {busy ? 'Loading Source Locally…' : 'Load Source Locally'}
+          </button>
+          <button
+            className="focus-ring min-h-11 rounded border border-border px-4 hover:bg-hover disabled:opacity-45"
+            disabled={busy}
+            onClick={skip}
+            type="button"
+          >
+            Skip Target
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+            <div>
+              <h3 className="font-medium text-primary">Source</h3>
+              <img
+                alt={`Source: ${target.title}`}
+                className="mt-2 max-h-72 w-full rounded border border-border object-contain"
+                src={previewUrl ?? undefined}
+              />
+            </div>
+            <div>
+              <h3 className="font-medium text-primary">Mask</h3>
+              <div
+                aria-label="Draw treatment regions on the exact local preview"
+                className="relative mt-2 aspect-video touch-none overflow-hidden rounded border border-border bg-canvas"
+                onPointerDown={authorPointer}
+                ref={maskBoxRef}
+              >
+                {previewUrl ? (
+                  <img
+                    alt="Exact local source preview"
+                    className="h-full w-full object-contain opacity-50"
+                    onLoad={refreshMaskFrame}
+                    ref={maskImageRef}
+                    src={previewUrl}
+                  />
+                ) : null}
+                {maskFrame
+                  ? regions.map((region) => (
+                      <span
+                        className="pointer-events-none absolute border-2 border-accent bg-accent/20"
+                        key={region.id}
+                        style={{
+                          left:
+                            maskFrame.left +
+                            (region.leftBp /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                              maskFrame.width,
+                          top:
+                            maskFrame.top +
+                            (region.topBp / LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                              maskFrame.height,
+                          width:
+                            ((region.rightBp - region.leftBp) /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                            maskFrame.width,
+                          height:
+                            ((region.bottomBp - region.topBp) /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                            maskFrame.height,
+                        }}
+                      />
+                    ))
+                  : null}
+                {maskFrame && lastApprovedDraftOffer
+                  ? lastApprovedDraftOffer.regions.map((region) => (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute border-2 border-dashed border-accent/70 bg-transparent"
+                        key={`last-approved-${region.id}`}
+                        style={{
+                          left:
+                            maskFrame.left +
+                            (region.leftBp /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                              maskFrame.width,
+                          top:
+                            maskFrame.top +
+                            (region.topBp / LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                              maskFrame.height,
+                          width:
+                            ((region.rightBp - region.leftBp) /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                            maskFrame.width,
+                          height:
+                            ((region.bottomBp - region.topBp) /
+                              LOCAL_REGION_CLEANUP_BASIS_POINTS) *
+                            maskFrame.height,
+                        }}
+                      />
+                    ))
+                  : null}
+              </div>
+            </div>
+            <div>
+              <h3
+                className="font-medium text-primary"
+                ref={resultHeadingRef}
+                tabIndex={-1}
+              >
+                Result
+              </h3>
+              {resultUrl ? (
+                <img
+                  alt="Reviewed local treatment result"
+                  className="mt-2 max-h-72 w-full rounded border border-border object-contain"
+                  src={resultUrl}
+                />
+              ) : (
+                <p className="mt-2 rounded border border-border p-3 text-muted">
+                  Preview a local result after marking regions.
+                </p>
+              )}
+            </div>
+          </div>
+          {lastApprovedDraftOffer ? (
+            <section
+              aria-label="Last Approved Region Draft"
+              className="mt-3 rounded border border-accent/60 bg-accent/10 p-3"
+            >
+              <h3 className="font-medium text-primary">
+                Last Approved Region Draft
+              </h3>
+              <p className="mt-1 text-[11px] leading-4 text-secondary">
+                Previous: {lastApprovedDraftOffer.sourceTitle} ·{' '}
+                {lastApprovedDraftOffer.sourceWidth} ×{' '}
+                {lastApprovedDraftOffer.sourceHeight} ·{' '}
+                {localTreatmentLabel(lastApprovedDraftOffer.treatment)}.
+                Current: {currentSourceWidth} × {currentSourceHeight}. These
+                dashed regions are percentage-position drafts, not semantic
+                localization for this photo.
+              </p>
+              <p className="mt-1 text-[11px] leading-4 text-muted">
+                Reuse copies editable local drafts only. It does not carry a
+                treatment, preview, approval, download, receipt, or provider
+                authority.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  className="focus-ring min-h-11 rounded bg-primary px-3 text-app hover:bg-secondary"
+                  disabled={busy || remoteSuggestionBusy}
+                  onClick={reuseLastApprovedRegionsAsDrafts}
+                  type="button"
+                >
+                  Reuse as Drafts
+                </button>
+                <button
+                  className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover"
+                  disabled={busy || remoteSuggestionBusy}
+                  onClick={startFreshLastApprovedRegions}
+                  type="button"
+                >
+                  Start Fresh
+                </button>
+              </div>
+            </section>
+          ) : null}
+          <fieldset className="mt-3 rounded border border-border bg-input p-3">
+            <legend className="font-medium text-primary">
+              Choose Local Treatment
+            </legend>
+            <p className="mt-1 text-[11px] text-muted">
+              Choose one before previewing. This is a human decision; no model
+              or provider can select it.
+            </p>
+            {advisoryTreatment ? (
+              <p className="mt-1 text-[11px] text-muted">
+                A local goal advisory is local advice only; choose yourself.
+              </p>
+            ) : null}
+            <p
+              className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
+              id="regional-blur-warning"
+            >
+              Regional Blur is cosmetic only, not redaction: details can remain
+              recognizable or recoverable. Use Opaque Cover for sensitive
+              information.
+            </p>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+                <input
+                  checked={treatment === 'content-aware-fill'}
+                  className="focus-ring"
+                  disabled={busy}
+                  name="local-region-treatment"
+                  onChange={() => changeTreatment('content-aware-fill')}
+                  type="radio"
+                  value="content-aware-fill"
+                />
+                <span>Content-Aware Fill — reconstruct nearby texture</span>
+                {advisoryTreatment === 'content-aware-fill' ? (
+                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                    Suggested From Your Local Goal
+                  </span>
+                ) : null}
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+                <input
+                  checked={treatment === 'opaque-cover'}
+                  className="focus-ring"
+                  disabled={busy}
+                  name="local-region-treatment"
+                  onChange={() => changeTreatment('opaque-cover')}
+                  type="radio"
+                  value="opaque-cover"
+                />
+                <span>Opaque Cover — paint solid black</span>
+                {advisoryTreatment === 'opaque-cover' ? (
+                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                    Suggested From Your Local Goal
+                  </span>
+                ) : null}
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-border bg-panel px-3 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent/10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-45">
+                <input
+                  aria-describedby="regional-blur-warning"
+                  checked={treatment === 'regional-gaussian-blur'}
+                  className="focus-ring"
+                  disabled={busy}
+                  name="local-region-treatment"
+                  onChange={() => changeTreatment('regional-gaussian-blur')}
+                  type="radio"
+                  value="regional-gaussian-blur"
+                />
+                <span>Regional Blur — cosmetic only, not redaction</span>
+                {String(advisoryTreatment) === 'regional-gaussian-blur' ? (
+                  <span className="rounded border border-accent/60 px-2 py-0.5 text-[10px] text-primary">
+                    Suggested From Your Local Goal
+                  </span>
+                ) : null}
+              </label>
+            </div>
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              {treatment === 'opaque-cover'
+                ? 'Selected output pixels become exact black at full opacity in a new flattened PNG copy. This covers pixels only; it does not delete the original.'
+                : treatment === 'regional-gaussian-blur'
+                  ? 'Fixed full-resolution Gaussian blur is cosmetic only, not secure redaction: details can remain recognizable or recoverable. Use Opaque Cover for sensitive information, then review the exact PNG.'
+                  : treatment === 'content-aware-fill'
+                    ? 'Content-Aware Fill reconstructs nearby texture in a new flattened PNG copy. Approve the exact local result before downloading.'
+                    : LOCAL_REGION_TREATMENT_SELECTION_REQUIRED}
+            </p>
+          </fieldset>
+          <div className="mt-3 rounded border border-border bg-input p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3
+                className="font-medium text-primary"
+                ref={regionsHeadingRef}
+                tabIndex={-1}
+              >
+                Regions ({regions.length}/{LOCAL_REGION_CLEANUP_MAX_REGIONS}) ·{' '}
+                {coverage.toFixed(1)}% coverage
+              </h3>
+              <button
+                className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover disabled:opacity-45"
+                disabled={
+                  regions.length >= LOCAL_REGION_CLEANUP_MAX_REGIONS || busy
+                }
+                onClick={() => {
+                  try {
+                    updateRegions(addLocalRegionCleanupRegion(regions));
+                  } catch {
+                    setMessage(FIXED_ERROR);
+                  }
+                }}
+                type="button"
+              >
+                Add Region
+              </button>
+            </div>
+            <p className="mt-1 text-[11px] text-muted">
+              Treatment regions are capped at{' '}
+              {LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT}% of the Source before
+              preview.
+            </p>
+            {coverage > LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT ? (
+              <div
+                className="mt-2 flex flex-wrap items-center gap-2 rounded border border-danger/60 bg-danger/10 p-2"
+                role="status"
+              >
+                <p className="text-primary">
+                  {LOCAL_REGION_TREATMENT_COVERAGE_LIMIT}
+                </p>
+                <button
+                  className="focus-ring min-h-11 rounded border border-border px-3 hover:bg-hover"
+                  disabled={busy}
+                  onClick={clearAuthoredRegions}
+                  type="button"
+                >
+                  Clear Authored Regions
+                </button>
+              </div>
+            ) : null}
+            {regions.length ? (
+              regions.map((region) => (
+                <div
+                  className="mt-3 grid gap-2 sm:grid-cols-[repeat(4,minmax(0,1fr))_auto]"
+                  key={region.id}
+                >
+                  {(
+                    [
+                      { label: 'X', value: region.leftBp },
+                      { label: 'Y', value: region.topBp },
+                      { label: 'Width', value: region.rightBp - region.leftBp },
+                      {
+                        label: 'Height',
+                        value: region.bottomBp - region.topBp,
+                      },
+                    ] as const
+                  ).map((field) => {
+                    const key = `${region.id}-${field.label}`;
+                    const error = fieldErrors[key];
+                    return (
+                      <label className="grid gap-1" key={field.label}>
+                        <span>{field.label} %</span>
+                        <input
+                          aria-describedby={error ? `${key}-error` : undefined}
+                          aria-invalid={Boolean(error)}
+                          aria-label={`${region.id} ${field.label}`}
+                          className="min-h-11 rounded border border-border bg-panel px-2 tabular-nums"
+                          disabled={busy}
+                          inputMode="decimal"
+                          onBlur={() => commitField(region, field.label)}
+                          onChange={(event) => {
+                            setDrafts((current) => ({
+                              ...current,
+                              [key]: event.target.value,
+                            }));
+                            setFieldErrors((current) => ({
+                              ...current,
+                              [key]: '',
+                            }));
+                            invalidate();
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              commitField(region, field.label);
+                            }
+                          }}
+                          type="text"
+                          value={
+                            drafts[key] ??
+                            localRegionCleanupPercentFromBasisPoints(
+                              field.value,
+                            ).replace('%', '')
+                          }
+                        />
+                        {error ? (
+                          <span
+                            className="text-[11px] text-danger"
+                            id={`${key}-error`}
+                          >
+                            {error}
+                          </span>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                  <button
+                    aria-label={`Remove ${region.id}`}
+                    className="focus-ring min-h-11 rounded border border-danger/60 px-3 text-primary hover:bg-danger/10 disabled:opacity-45"
+                    disabled={busy}
+                    onClick={() =>
+                      updateRegions(
+                        removeLocalRegionCleanupRegion(regions, region.id),
+                      )
+                    }
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))
+            ) : (
+              <p className="mt-2 text-muted">
+                Draw on the local preview or add a region with the
+                keyboard-accessible X, Y, Width, and Height fields.
+              </p>
+            )}
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              aria-describedby="local-treatment-preview-blocker"
+              className="focus-ring min-h-11 rounded bg-primary px-4 text-app hover:bg-secondary disabled:opacity-45"
+              disabled={previewBlocker !== null}
+              onClick={() => void previewResult()}
+              type="button"
+            >
+              {busy ? 'Preparing Local Preview…' : 'Preview Local Result'}
+            </button>
+            {previewBlocker ? (
+              <p
+                className="basis-full text-[11px] text-muted"
+                id="local-treatment-preview-blocker"
+                role="status"
+              >
+                {previewBlocker}
+              </p>
+            ) : (
+              <p className="sr-only" id="local-treatment-preview-blocker">
+                Preview is ready.
+              </p>
+            )}
+            <button
+              className="focus-ring min-h-11 rounded border border-border px-4 hover:bg-hover disabled:opacity-45"
+              disabled={busy}
+              onClick={skip}
+              type="button"
+            >
+              Skip Target
+            </button>
+            {result ? (
+              <>
+                <p className="basis-full text-[11px] text-muted">
+                  Reviewed treatment:{' '}
+                  {result.kind === 'opaque-cover'
+                    ? 'Opaque Cover — exact black, full opacity'
+                    : result.kind === 'regional-gaussian-blur'
+                      ? 'Regional Blur — cosmetic only, not redaction'
+                      : 'Content-Aware Fill — reconstructed nearby texture'}
+                  .
+                </p>
+                <button
+                  className="focus-ring min-h-11 rounded border border-border px-4 hover:bg-hover"
+                  disabled={busy}
+                  onClick={() => discardReviewed()}
+                  type="button"
+                >
+                  Revise Regions
+                </button>
+                <button
+                  className="focus-ring min-h-11 rounded border border-accent px-4 hover:bg-accent/20 disabled:opacity-45"
+                  disabled={busy || approved || !resultIsCurrent}
+                  onClick={() => void approve()}
+                  type="button"
+                >
+                  {approved ? 'Result Approved' : 'Approve Result'}
+                </button>
+                {approved && resultIsCurrent ? (
+                  <p
+                    className="basis-full text-secondary"
+                    ref={approvalStatusRef}
+                    role="status"
+                    tabIndex={-1}
+                  >
+                    Result approved. Download the reviewed copy when ready.
+                  </p>
+                ) : null}
+                {resultIsCurrent &&
+                approved &&
+                result.approval &&
+                result.receipt &&
+                result.receiptExport ? (
+                  <>
+                    <button
+                      className="focus-ring min-h-11 rounded bg-primary px-4 text-app hover:bg-secondary"
+                      onClick={() => {
+                        if (!resultIsCurrent) return;
+                        try {
+                          downloadBlob(
+                            result.blob,
+                            localRegionTreatmentPngFilename(
+                              materialization.file.name,
+                              result.kind,
+                            ),
+                          );
+                          setDownloadRequested(true);
+                          setCompletedIds((current) =>
+                            new Set(current).add(target.id),
+                          );
+                        } catch {
+                          setMessage(FIXED_ERROR);
+                        }
+                      }}
+                      type="button"
+                    >
+                      {downloadRequested
+                        ? 'Download Again'
+                        : 'Download Approved Copy'}
+                    </button>
+                    <button
+                      className="focus-ring min-h-11 rounded border border-border px-4 hover:bg-hover"
+                      onClick={() => {
+                        if (!resultIsCurrent) return;
+                        const receiptExport = result.receiptExport;
+                        if (!receiptExport) return;
+                        try {
+                          downloadBlob(
+                            new Blob([receiptExport.text], {
+                              type: receiptExport.mimeType,
+                            }),
+                            receiptExport.filename,
+                          );
+                          setReceiptDownloadRequested(true);
+                        } catch {
+                          setMessage(FIXED_ERROR);
+                        }
+                      }}
+                      type="button"
+                    >
+                      {receiptDownloadRequested
+                        ? 'Download Review Receipt Again'
+                        : 'Download Review Receipt'}
+                    </button>
+                    <p className="basis-full text-[11px] leading-4 text-muted">
+                      The receipt contains local project/document identifiers
+                      and cryptographic binding metadata, but no source pixels,
+                      mask bytes, paths, prompts, provider output, credentials,
+                      or hidden reasoning.
+                    </p>
+                    {receiptDownloadRequested ? (
+                      <p className="basis-full text-secondary" role="status">
+                        Receipt download requested. Keep the review receipt open
+                        until you confirm it saved.
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+                {downloadRequested && resultIsCurrent ? (
+                  <>
+                    <p className="basis-full text-secondary" role="status">
+                      Download requested. Keep this reviewed copy open until you
+                      confirm it saved.
+                    </p>
+                    <button
+                      className="focus-ring min-h-11 rounded border border-border px-4 hover:bg-hover disabled:opacity-45"
+                      disabled={busy}
+                      onClick={() => {
+                        if (!resultIsCurrent) return;
+                        advance(true);
+                      }}
+                      type="button"
+                    >
+                      {cursor + 1 < laneTargetIds.length
+                        ? 'Confirmed Saved — Next Photo'
+                        : 'Confirmed Saved — Finish'}
+                    </button>
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+          <details className="mt-3 rounded border border-border bg-input p-3">
+            <summary className="focus-ring min-h-11 cursor-pointer rounded px-1 py-3 font-medium text-primary hover:bg-hover">
+              Help Me Locate Regions With Gemini…
+            </summary>
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              Optional suggestions can add reviewed local drafts only. They
+              never choose a treatment, preview, approve, download, or execute
+              a result.
+            </p>
+            <LocalRegionSuggestionPanel
+              materialization={materialization}
+              onAddRegion={addSuggestedRegion}
+              onAvailabilityChange={setRegionSuggestionsAvailable}
+              onBusyChange={setSuggestionBusy}
+              onQueryChange={(value) => {
+                setRegionSuggestionQuery(value);
+                setRegionSuggestionQueryCarried(false);
+              }}
+              onRemoteRequestBusyChange={setRemoteSuggestionBusy}
+              onSuggestionDraftDirtyChange={setSuggestionDraftDirty}
+              project={project}
+              query={regionSuggestionQuery}
+              queryCarriedFromReviewedGoal={regionSuggestionQueryCarried}
+              regions={regions}
+              sourceHeight={maskImageRef.current?.naturalHeight ?? 0}
+              sourceWidth={maskImageRef.current?.naturalWidth ?? 0}
+              target={target}
+            />
+          </details>
+        </>
+      )}
+      <ConfirmDialog
+        body="This discards the current local regions, proposals, and reviewed result. Downloaded copies are unchanged. Content already sent for an optional suggestion cannot be retracted."
+        cancelLabel="Keep Editing"
+        confirmLabel="Discard Local Work"
+        onConfirm={onClose}
+        onOpenChange={setCloseConfirmOpen}
+        open={closeConfirmOpen}
+        title="Discard Local Work?"
+      />
+      <ConfirmDialog
+        body="This discards the current local regions, proposals, and reviewed result for this target. Downloaded copies are unchanged. Content already sent for an optional suggestion cannot be retracted."
+        cancelLabel="Keep Editing"
+        confirmLabel="Skip Target"
+        onConfirm={() => {
+          if (targetId)
+            setSkippedIds((current) => new Set(current).add(targetId));
+          advance();
+        }}
+        onOpenChange={setSkipConfirmOpen}
+        open={skipConfirmOpen}
+        title="Skip This Target?"
+      />
+    </section>
+  );
+}

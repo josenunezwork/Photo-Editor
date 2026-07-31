@@ -23,17 +23,12 @@ import {
   type AutomationCreateAndRunRecipeJsonVariantsPayload,
   type AutomationCreateBlankDocumentPayload,
   type AutomationOpenImageDataUrlPayload,
+  type AutomationRunProjectBatchPayload,
   type AutomationRunOpenAiEditPayload,
 } from '@/lib/automation/commands';
-import {
-  OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY,
-  OPENAI_AUTOMATION_DEFAULT_MODEL,
-  OPENAI_AUTOMATION_MODEL_STORAGE_KEY,
-  type OpenAiAutomationRunResult,
-} from '@/lib/automation/openaiHarness';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL, type OpenAiAutomationRunResult } from '@/lib/automation/openaiHarness';
 import {
   dispatchOpenAiAutomationBrowserRunEvent,
-  runOpenAiAutomationBrowserEdit,
   runOpenAiAutomationBrowserMockEdit,
   runOpenAiAutomationBrowserMockSmoke,
 } from '@/lib/automation/openaiBrowser';
@@ -46,13 +41,11 @@ import {
   automationCreativeBriefAgentPlanFromUnknown,
   type AutomationCreativeBriefAgentPlan,
 } from '@/lib/automation/creativeBriefPlan';
-import { openAiAutomationReadiness, type OpenAiAutomationReadiness } from '@/lib/automation/openaiReadiness';
 import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/status';
+import { automationExecutionGate } from '@/lib/automation/executionGate';
 import {
   findAutomationEditorCommand,
-  executePreparedEditorCommand,
   listAutomationEditorCommands,
-  prepareEditorCommandExecution,
   type AutomationEditorCommand,
   type AutomationEditorCommandCatalog,
   type AutomationEditorCommandListRequest,
@@ -72,8 +65,8 @@ import {
   AUTOMATION_REPORT_EVENT,
   AUTOMATION_RESULT_EVENT,
 } from '@/lib/automation/bridge';
-import { automationReportDetail, type AutomationReportSource } from '@/lib/automation/reports';
-import { materializeProjectDocuments, runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationVariantRunResult } from '@/lib/automation/runtime';
+import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/reports';
+import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/runtime';
 import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
 import { projectRollup } from '@/lib/library/projectStats';
 import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
@@ -89,6 +82,10 @@ import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
+import { useAutomationRuntime } from '@/ui/automation/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/ui/automation/AutomationJobCoordinatorProvider';
+import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectAutomationModel';
+import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 
 /**
  * Document-agnostic, serializable view of a localStorage MRU recent entry
@@ -114,7 +111,7 @@ export interface GimpshopAutomationApi {
   version: string;
   createAndRunRecipeJson: (payload: AutomationCreateAndRunRecipeJsonPayload) => Promise<AutomationRunResult>;
   createAndRunRecipeJsonVariants: (payload: AutomationCreateAndRunRecipeJsonVariantsPayload) => Promise<AutomationVariantRunResult>;
-  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
+  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => Promise<AutomationEditorStatus>;
   /** Create + persist a new empty Library project; returns its serializable summary. */
   createProject: (name: string) => Promise<AutomationLibraryProjectSummary>;
   deleteCustomRecipe: (id: string) => { deleted: boolean; ok: boolean };
@@ -152,7 +149,6 @@ export interface GimpshopAutomationApi {
     status: AutomationEditorStatus;
     statusBefore: AutomationEditorStatus;
   }>;
-  getOpenAiEditStatus: () => OpenAiAutomationReadiness;
   getPrompt: () => string;
   getStatus: () => AutomationEditorStatus;
   getCreativeBriefExample: () => AutomationCreativeBrief;
@@ -162,14 +158,15 @@ export interface GimpshopAutomationApi {
   listTaskPacks: () => AutomationDesignerLoopTaskPack[];
   openImageDataUrl: (payload: AutomationOpenImageDataUrlPayload) => Promise<AutomationEditorStatus>;
   planCreativeBrief: (briefOrJson: unknown) => AutomationCreativeBriefAgentPlan;
-  runOpenAiEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationRunResult>;
   runOpenAiMockEdit: (payload: AutomationRunOpenAiEditPayload) => Promise<OpenAiAutomationRunResult>;
-  runOpenAiLiveSmoke: () => Promise<OpenAiAutomationRunResult>;
   runOpenAiMockSmoke: () => Promise<OpenAiAutomationRunResult>;
   runOpenAiMockSourceImageSmoke: () => Promise<OpenAiAutomationRunResult>;
   runRecipeById: (id: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runRecipeJson: (json: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
+  runAiTreatmentArtifact: (artifactJson: string) => Promise<AutomationRunResult>;
   runRecipeJsonVariants: (json: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
+  /** Enqueues durable work; receipt is not a completion or export report. */
+  runProjectBatch: (payload: AutomationRunProjectBatchPayload) => Promise<ProjectAutomationJobReceipt>;
   runRecipeVariantsById: (id: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
   runTaskPackById: (id: string) => Promise<AutomationRunResult | AutomationVariantRunResult>;
   validateRecipe: (recipeOrJson: AutomationRecipe | string) => AutomationValidationResult;
@@ -262,7 +259,10 @@ async function openAutomationImageDataUrl(
 
   const file = await automationSourceImageFileFromDataUrl(payload);
 
-  await actions.openImageFile(file, payload.mode ?? 'open', { confirmDiscard: false });
+  await actions.openImageFile(file, payload.mode ?? 'open', {
+    confirmDiscard: false,
+    executionGateAlreadyOwned: true,
+  });
 
   return currentAutomationStatus();
 }
@@ -302,34 +302,37 @@ function isAutomationCommandDetail(value: unknown): value is AutomationCommandDe
     && typeof (value as { id?: unknown }).id === 'string';
 }
 
-function browserStorageValue(storage: () => Storage, key: string): string {
-  try {
-    return storage().getItem(key)?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function currentOpenAiEditStatus(actions: ReturnType<typeof useCanvasActions>): OpenAiAutomationReadiness {
-  return openAiAutomationReadiness({
-    apiKeyPresent: browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY).length > 0,
-    hasCanvasActions: Boolean(actions),
-    model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY) || OPENAI_AUTOMATION_DEFAULT_MODEL,
-    snapshotCompositeAvailable: Boolean(actions?.snapshotComposite),
-    status: currentAutomationStatus(),
-  });
-}
-
 function automationSourceImageName(payload: AutomationOpenImageDataUrlPayload): string {
   return automationSourceImageFileName(payload, automationSourceImageMimeType(payload.dataUrl));
 }
 
-function publishAutomationReport(kind: 'run', result: AutomationRunResult, source: AutomationReportSource): void;
+function publishAutomationReport(kind: 'run', result: AutomationRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): void;
+function publishAutomationReport(kind: 'batch', result: AutomationBatchRunResult, source: AutomationReportSource): void;
 function publishAutomationReport(kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): void;
-function publishAutomationReport(kind: 'run' | 'variants', result: AutomationRunResult | AutomationVariantRunResult, source: AutomationReportSource): void {
+function publishAutomationReport(kind: 'batch' | 'run' | 'variants', result: AutomationBatchRunResult | AutomationRunResult | AutomationVariantRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): void {
   window.dispatchEvent(new CustomEvent(AUTOMATION_REPORT_EVENT, {
-    detail: automationReportDetail(kind, result, source),
+    detail: kind === 'run'
+      ? automationReportDetail('run', result as AutomationRunResult, source, provenance)
+      : kind === 'batch'
+        ? automationReportDetail('batch', result as AutomationBatchRunResult, source)
+        : automationReportDetail('variants', result as AutomationVariantRunResult, source),
   }));
+}
+
+function publishExecutorReport(kind: 'run', result: AutomationRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): void;
+function publishExecutorReport(kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): void;
+function publishExecutorReport(
+  kind: 'run' | 'variants',
+  result: AutomationRunResult | AutomationVariantRunResult,
+  source: AutomationReportSource,
+  provenance?: AiTreatmentPlanReplayProvenance,
+): void {
+  if (kind === 'run') {
+    publishAutomationReport('run', result as AutomationRunResult, source, provenance);
+    return;
+  }
+
+  publishAutomationReport('variants', result as AutomationVariantRunResult, source);
 }
 
 function installManifestElement(): void {
@@ -359,73 +362,124 @@ function uninstallManifestElement(): void {
 export function AutomationBridge() {
   const actions = useCanvasActions();
   const editorCommandRegistry = useEditorCommandRegistry();
-  const applyLookPreset = useEditorStore((state) => state.applyPreset);
-  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
-  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
-  const addTextLayer = useEditorStore((state) => state.addTextLayer);
-  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
-  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-
-  const runtime = useMemo<AutomationRuntime>(() => ({
-    actions,
-    editor: {
-      addTextLayer,
-      applyLayerStylePreset,
-      applyLookPreset,
-      applyTextStylePreset,
-      getDocumentName: () => useEditorStore.getState().document?.name ?? null,
-      hasDocument: () => useEditorStore.getState().document !== null,
-      setBackgroundColor,
-      setForegroundColor,
-    },
-  }), [
-    actions,
-    addTextLayer,
-    applyLayerStylePreset,
-    applyLookPreset,
-    applyTextStylePreset,
-    setBackgroundColor,
-    setForegroundColor,
-  ]);
+  const runtime = useAutomationRuntime();
+  const { submitProjectBatch } = useAutomationJobCoordinator();
 
   useEffect(() => {
     if (typeof window === 'undefined') {
       return undefined;
     }
 
+    // A prior build stored this legacy browser credential. Never read it; remove
+    // only this known key while installing the browser automation boundary.
+    try {
+      window.sessionStorage.removeItem('gimpshop:openaiAutomationApiKey');
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+
+    let executor: AutomationMutationExecutor;
+    executor = new AutomationMutationExecutor({
+      assertDocumentTransitionIdle: () => {
+        useEditorStore.getState().assertDocumentTransitionIdle();
+      },
+      createBlankDocument: createAutomationDocument,
+      getEditorCommands: () => editorCommandRegistry.getCommands(),
+      getRecipeById: (id) => allRecipes().find((recipe) => recipe.id === id),
+      getStatus: currentAutomationStatus,
+      openImageDataUrl: (payload) => openAutomationImageDataUrl(actions, payload),
+      openProjectDocument: async (projectId, documentId) => {
+        if (!actions) throw new Error('Canvas actions are not ready to open a project document.');
+        await ensureLibraryHydrated();
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
+        if (!project) throw new Error('Library project "' + projectId + '" was not found.');
+        const ref = project.documents.find((candidate) => candidate.id === documentId);
+        if (!ref) throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
+        if (ref.source.kind === 'placeholder') throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
+        const materialization = await materializeProjectDocuments([ref]);
+        if (materialization.files.length === 0) throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
+        await actions.openFileList(materialization.files, { executionGateAlreadyOwned: true });
+        return currentAutomationStatus();
+      },
+      publishReport: publishExecutorReport,
+      runtime,
+      runTaskPack: async (
+        id,
+        session: AutomationRuntimeSession,
+        reportSource: AutomationReportSource,
+      ): Promise<AutomationRunResult | AutomationVariantRunResult> => {
+        const taskPack = findTaskPack(id);
+        await executor.createBlankDocumentInSession(session, taskPack.command.payload.document);
+        if (taskPack.command.command === 'create-and-run-recipe-json') {
+          return executor.runRecipeInSession(session, taskPack.command.payload.json, taskPack.command.payload.variables ?? {}, reportSource);
+        }
+        return executor.runRecipeVariantsInSession(session, taskPack.command.payload.json, taskPack.command.payload.jobs, reportSource);
+      },
+    });
+
+    const runOpenAiMockEdit = async (
+      payload: AutomationRunOpenAiEditPayload,
+      reportSource: AutomationReportSource,
+    ): Promise<OpenAiAutomationRunResult> => withAutomationRuntimeSession(async (session) => {
+      const instruction = payload.instruction.trim();
+
+      if (instruction.length === 0) {
+        throw new Error('OpenAI mock edit requires a non-empty instruction.');
+      }
+
+      let sourceImageName: string | null = null;
+
+      if (payload.sourceImage) {
+        sourceImageName = automationSourceImageName(payload.sourceImage);
+
+        if (payload.document && payload.sourceImage.mode === 'place') {
+          await executor.createBlankDocumentInSession(session, payload.document);
+        }
+
+        await executor.openImageDataUrlInSession(session, payload.sourceImage);
+      } else if (payload.document) {
+        await executor.createBlankDocumentInSession(session, payload.document);
+      }
+
+      const model = payload.model ?? OPENAI_AUTOMATION_DEFAULT_MODEL;
+      const run = await runOpenAiAutomationBrowserMockEdit({
+        createDocument: () => void executor.createBlankDocumentInSession(session, {
+          dpi: 72,
+          height: 1080,
+          name: 'OpenAI mock instructed edit',
+          width: 1080,
+        }),
+        executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall, reportSource),
+        getStatus: currentAutomationStatus,
+        hasDocument: () => useEditorStore.getState().document !== null,
+        includeImageContext: payload.includeImageContext,
+        instruction,
+        maxRounds: payload.maxRounds,
+        model,
+        snapshotComposite: actions?.snapshotComposite,
+        windowRef: window,
+      });
+
+      dispatchOpenAiAutomationBrowserRunEvent({
+        ...run,
+        instruction,
+        model: run.result.model,
+        source: 'mock',
+        sourceImageName,
+      }, window);
+
+      return run.result;
+    });
+
     const api: GimpshopAutomationApi = {
       version: AUTOMATION_LLM_TOOL_MANIFEST.version,
       createAndRunRecipeJson: async (payload) => {
-        const parsed = parseAutomationRecipeJson(payload.json);
-
-        if (!parsed.recipe) {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        createAutomationDocument(payload.document);
-
-        const result = await runAutomationRecipe(parsed.recipe, runtime, payload.variables ?? {});
-
-        publishAutomationReport('run', result, 'browser-api');
-
-        return result;
+        return executor.createAndRunRecipeJson(payload);
       },
       createAndRunRecipeJsonVariants: async (payload) => {
-        const parsed = parseAutomationRecipeJson(payload.json);
-
-        if (!parsed.recipe) {
-          throw new Error(parsed.errors.join('\n'));
-        }
-
-        createAutomationDocument(payload.document);
-
-        const result = await runAutomationVariantQueue(parsed.recipe, payload.jobs, runtime);
-
-        publishAutomationReport('variants', result, 'browser-api');
-
-        return result;
+        return executor.createAndRunRecipeJsonVariants(payload);
       },
-      createBlankDocument: createAutomationDocument,
+      createBlankDocument: (payload) => executor.createBlankDocument(payload),
       createProject: async (name) => {
         await ensureLibraryHydrated();
 
@@ -470,39 +524,7 @@ export function AutomationBridge() {
           };
         });
       },
-      openProjectDocument: async (projectId, documentId) => {
-        if (!actions) {
-          throw new Error('Canvas actions are not ready to open a project document.');
-        }
-
-        await ensureLibraryHydrated();
-
-        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === projectId);
-
-        if (!project) {
-          throw new Error('Library project "' + projectId + '" was not found.');
-        }
-
-        const ref = project.documents.find((candidate) => candidate.id === documentId);
-
-        if (!ref) {
-          throw new Error('Document "' + documentId + '" was not found in project "' + project.name + '".');
-        }
-
-        if (ref.source.kind === 'placeholder') {
-          throw new Error('Cannot open "' + ref.title + '": the document is not on this device. Download its cloud backup first.');
-        }
-
-        const materialization = await materializeProjectDocuments([ref]);
-
-        if (materialization.files.length === 0) {
-          throw new Error(materialization.errors[0]?.message ?? 'Could not open "' + ref.title + '".');
-        }
-
-        await actions.openFileList(materialization.files);
-
-        return currentAutomationStatus();
-      },
+      openProjectDocument: (projectId, documentId) => executor.openProjectDocument(projectId, documentId),
       // updateProjectMetadata / getProjectAnalytics follow the NARROW library-method
       // pattern deliberately: like listProjects/createProject they are wired only here
       // (no bridge.ts AUTOMATION_* command nor recipes.ts prose registration). TODO
@@ -571,25 +593,7 @@ export function AutomationBridge() {
 
         return { command: found.descriptor, status: currentAutomationStatus() };
       },
-      runEditorCommand: async (request) => {
-        const prepared = prepareEditorCommandExecution(editorCommandRegistry.getCommands(), request);
-
-        if (!prepared.command || !prepared.descriptor) {
-          throw new Error(prepared.errors.join('\n'));
-        }
-
-        const statusBefore = currentAutomationStatus();
-        const execution = await executePreparedEditorCommand(prepared);
-
-        return {
-          command: prepared.descriptor,
-          outcome: prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked',
-          receipt: execution.result,
-          status: currentAutomationStatus(),
-          statusBefore,
-        };
-      },
-      getOpenAiEditStatus: () => currentOpenAiEditStatus(actions),
+      runEditorCommand: (request) => executor.runEditorCommand(request),
       getPrompt: () => automationLlmPrompt(),
       getStatus: currentAutomationStatus,
       getCreativeBriefExample: () => automationCreativeBriefExample(),
@@ -619,156 +623,23 @@ export function AutomationBridge() {
       },
       listRecipes: allRecipes,
       listTaskPacks: allTaskPacks,
-      openImageDataUrl: async (payload) => openAutomationImageDataUrl(actions, payload),
+      openImageDataUrl: (payload) => executor.openImageDataUrl(payload),
       planCreativeBrief: planCreativeBriefOrThrow,
-      runOpenAiEdit: async (payload) => {
-        const apiKey = browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY);
-
-        if (apiKey.length === 0) {
-          throw new Error('OpenAI API key is not set. Paste a key into the AI Edit panel for this browser session.');
-        }
-
-        let sourceImageName: string | null = null;
-
-        if (payload.sourceImage) {
-          sourceImageName = automationSourceImageName(payload.sourceImage);
-
-          if (payload.document && payload.sourceImage.mode === 'place') {
-            createAutomationDocument(payload.document);
-          }
-
-          await openAutomationImageDataUrl(actions, payload.sourceImage);
-        } else if (payload.document) {
-          createAutomationDocument(payload.document);
-        }
-
-        const model = (payload.model ?? browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY))
-          || OPENAI_AUTOMATION_DEFAULT_MODEL;
-        const run = await runOpenAiAutomationBrowserEdit({
-          apiKey,
-          getStatus: currentAutomationStatus,
-          hasDocument: () => useEditorStore.getState().document !== null,
-          includeImageContext: payload.includeImageContext,
-          instruction: payload.instruction,
-          maxRounds: payload.maxRounds,
-          model,
-          snapshotComposite: actions?.snapshotComposite,
-          windowRef: window,
-        });
-
-        dispatchOpenAiAutomationBrowserRunEvent({
-          ...run,
-          instruction: payload.instruction,
-          model: run.result.model,
-          source: 'live',
-          sourceImageName,
-        }, window);
-
-        return run.result;
-      },
-      runOpenAiMockEdit: async (payload) => {
-        const instruction = payload.instruction.trim();
-
-        if (instruction.length === 0) {
-          throw new Error('OpenAI mock edit requires a non-empty instruction.');
-        }
-
-        let sourceImageName: string | null = null;
-
-        if (payload.sourceImage) {
-          sourceImageName = automationSourceImageName(payload.sourceImage);
-
-          if (payload.document && payload.sourceImage.mode === 'place') {
-            createAutomationDocument(payload.document);
-          }
-
-          await openAutomationImageDataUrl(actions, payload.sourceImage);
-        } else if (payload.document) {
-          createAutomationDocument(payload.document);
-        }
-
-        const model = (payload.model ?? browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY))
-          || OPENAI_AUTOMATION_DEFAULT_MODEL;
-        const run = await runOpenAiAutomationBrowserMockEdit({
-          createDocument: () => createAutomationDocument({
-            dpi: 72,
-            height: 1080,
-            name: 'OpenAI mock instructed edit',
-            width: 1080,
-          }),
-          getStatus: currentAutomationStatus,
-          hasDocument: () => useEditorStore.getState().document !== null,
-          includeImageContext: payload.includeImageContext,
-          instruction,
-          maxRounds: payload.maxRounds,
-          model,
-          snapshotComposite: actions?.snapshotComposite,
-          windowRef: window,
-        });
-
-        dispatchOpenAiAutomationBrowserRunEvent({
-          ...run,
-          instruction,
-          model: run.result.model,
-          source: 'mock',
-          sourceImageName,
-        }, window);
-
-        return run.result;
-      },
-      runOpenAiLiveSmoke: async () => {
-        const apiKey = browserStorageValue(() => window.sessionStorage, OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY);
-
-        if (apiKey.length === 0) {
-          throw new Error('OpenAI API key is not set. Paste a key into the AI Edit panel for this browser session.');
-        }
-
-        if (useEditorStore.getState().document === null) {
-          createAutomationDocument({
-            dpi: 72,
-            height: 128,
-            name: 'OpenAI live smoke',
-            width: 128,
-          });
-        }
-
-        const instruction = openAiAutomationSmokeInstruction('denoise');
-        const model = browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
-          || OPENAI_AUTOMATION_DEFAULT_MODEL;
-        const run = await runOpenAiAutomationBrowserEdit({
-          apiKey,
-          getStatus: currentAutomationStatus,
-          hasDocument: () => useEditorStore.getState().document !== null,
-          instruction,
-          maxRounds: 4,
-          model,
-          snapshotComposite: actions?.snapshotComposite,
-          windowRef: window,
-        });
-
-        dispatchOpenAiAutomationBrowserRunEvent({
-          ...run,
-          instruction,
-          model: run.result.model,
-          source: 'live-smoke',
-        }, window);
-
-        return run.result;
-      },
-      runOpenAiMockSmoke: async () => {
+      runOpenAiMockEdit: (payload) => runOpenAiMockEdit(payload, 'browser-api'),
+      runOpenAiMockSmoke: async () => withAutomationRuntimeSession(async (session) => {
         const instruction = openAiAutomationSmokeInstruction('denoise');
         const run = await runOpenAiAutomationBrowserMockSmoke({
-          createDocument: () => createAutomationDocument({
+          createDocument: () => void executor.createBlankDocumentInSession(session, {
             dpi: 72,
             height: 128,
             name: 'OpenAI mock smoke',
             width: 128,
           }),
+          executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
           getStatus: currentAutomationStatus,
           hasDocument: () => useEditorStore.getState().document !== null,
           instruction,
-          model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
-            || OPENAI_AUTOMATION_DEFAULT_MODEL,
+          model: OPENAI_AUTOMATION_DEFAULT_MODEL,
           snapshotComposite: actions?.snapshotComposite,
           windowRef: window,
         });
@@ -781,22 +652,22 @@ export function AutomationBridge() {
         }, window);
 
         return run.result;
-      },
-      runOpenAiMockSourceImageSmoke: async () => {
+      }),
+      runOpenAiMockSourceImageSmoke: async () => withAutomationRuntimeSession(async (session) => {
         const instruction = openAiAutomationSmokeInstruction('denoise');
         const sourceImage = openAiAutomationMockSourceImagePayload();
         const sourceImageName = automationSourceImageName(sourceImage);
 
-        await openAutomationImageDataUrl(actions, sourceImage);
+        await executor.openImageDataUrlInSession(session, sourceImage);
 
         const run = await runOpenAiAutomationBrowserMockSmoke({
           getStatus: currentAutomationStatus,
           hasDocument: () => useEditorStore.getState().document !== null,
           instruction,
-          model: browserStorageValue(() => window.localStorage, OPENAI_AUTOMATION_MODEL_STORAGE_KEY)
-            || OPENAI_AUTOMATION_DEFAULT_MODEL,
+          model: OPENAI_AUTOMATION_DEFAULT_MODEL,
           snapshotComposite: actions?.snapshotComposite,
           windowRef: window,
+          executeToolCall: (toolCall) => executor.executeToolCallInSession(session, toolCall),
         });
 
         dispatchOpenAiAutomationBrowserRunEvent({
@@ -808,7 +679,7 @@ export function AutomationBridge() {
         }, window);
 
         return run.result;
-      },
+      }),
       runRecipeById: async (id, variables = {}) => {
         const recipe = allRecipes().find((candidate) => candidate.id === id);
 
@@ -816,11 +687,7 @@ export function AutomationBridge() {
           throw new Error('Automation recipe "' + id + '" was not found.');
         }
 
-        const result = await runAutomationRecipe(recipe, runtime, variables);
-
-        publishAutomationReport('run', result, 'browser-api');
-
-        return result;
+        return executor.runRecipe(recipe, variables);
       },
       runRecipeJson: async (json, variables = {}) => {
         const parsed = parseAutomationRecipeJson(json);
@@ -829,11 +696,19 @@ export function AutomationBridge() {
           throw new Error(parsed.errors.join('\n'));
         }
 
-        const result = await runAutomationRecipe(parsed.recipe, runtime, variables);
+        return executor.runRecipe(parsed.recipe, variables);
+      },
+      runAiTreatmentArtifact: async (artifactJson) => {
+        const parsed = parseAutomationCommand({
+          command: 'run-ai-treatment-artifact',
+          payload: { artifact: artifactJson },
+        });
 
-        publishAutomationReport('run', result, 'browser-api');
+        if (!parsed.command || parsed.command.command !== 'run-ai-treatment-artifact') {
+          throw new Error(parsed.errors.join('\n'));
+        }
 
-        return result;
+        return executor.runAiTreatmentArtifact(parsed.command.artifact);
       },
       runRecipeJsonVariants: async (json, jobs) => {
         const parsed = parseAutomationRecipeJson(json);
@@ -842,11 +717,34 @@ export function AutomationBridge() {
           throw new Error(parsed.errors.join('\n'));
         }
 
-        const result = await runAutomationVariantQueue(parsed.recipe, jobs, runtime);
+        return executor.runRecipeVariants(parsed.recipe, jobs);
+      },
+      runProjectBatch: async (payload) => {
+        // Queueing is an automation mutation. Fail before querying the Library
+        // so browser/API callers receive the gate's stable typed error.
+        automationExecutionGate.assertAvailable();
+        await ensureLibraryHydrated();
 
-        publishAutomationReport('variants', result, 'browser-api');
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === payload.projectId);
 
-        return result;
+        if (!project) {
+          throw new Error('Library project "' + payload.projectId + '" was not found.');
+        }
+
+        const parsed = parseAutomationRecipeJson(payload.recipe);
+
+        if (!parsed.recipe) {
+          throw new Error(parsed.errors.join('\n'));
+        }
+
+        const validation = validateProjectAutomationPlan(project, parsed.recipe, payload.variables);
+        if (!validation.plan) throw new Error(validation.errors.join('\n'));
+
+        // Browser/DOM/tool callers can be invoked after async agent work, where
+        // requestPermission() would violate transient-user-activation rules.
+        return submitProjectBatch(projectAutomationSubmission(validation.plan, payload.idempotencyKey), {
+          requestHandlePermission: false,
+        });
       },
       runRecipeVariantsById: async (id, jobs) => {
         const recipe = allRecipes().find((candidate) => candidate.id === id);
@@ -855,41 +753,9 @@ export function AutomationBridge() {
           throw new Error('Automation recipe "' + id + '" was not found.');
         }
 
-        const result = await runAutomationVariantQueue(recipe, jobs, runtime);
-
-        publishAutomationReport('variants', result, 'browser-api');
-
-        return result;
+        return executor.runRecipeVariants(recipe, jobs);
       },
-      runTaskPackById: async (id) => {
-        const taskPack = findTaskPack(id);
-
-        if (taskPack.command.command === 'create-and-run-recipe-json') {
-          createAutomationDocument(taskPack.command.payload.document);
-
-          const result = await runAutomationRecipe(
-            taskPack.command.payload.json,
-            runtime,
-            taskPack.command.payload.variables ?? {},
-          );
-
-          publishAutomationReport('run', result, 'browser-api');
-
-          return result;
-        }
-
-        createAutomationDocument(taskPack.command.payload.document);
-
-        const result = await runAutomationVariantQueue(
-          taskPack.command.payload.json,
-          taskPack.command.payload.jobs,
-          runtime,
-        );
-
-        publishAutomationReport('variants', result, 'browser-api');
-
-        return result;
-      },
+      runTaskPackById: (id) => executor.runTaskPack(id),
       validateRecipe: (recipeOrJson) => {
         if (typeof recipeOrJson === 'string') {
           const parsed = parseAutomationRecipeJson(recipeOrJson);
@@ -921,12 +787,28 @@ export function AutomationBridge() {
           }
           const command = parsed.command;
 
-          if (command.command === 'list-recipes') {
+          if (command.command === 'get-openai-edit-status' || command.command === 'run-openai-edit') {
+            throw new Error('Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.');
+          }
+
+          const editorMutation = command.command === 'create-blank-document'
+            || command.command === 'open-image-data-url'
+            || command.command === 'create-and-run-recipe-json'
+            || command.command === 'create-and-run-recipe-json-variants'
+            || command.command === 'run-editor-command'
+            || command.command === 'run-recipe-by-id'
+            || command.command === 'run-recipe-json'
+            || command.command === 'run-ai-treatment-artifact'
+            || command.command === 'run-recipe-variants-by-id'
+            || command.command === 'run-recipe-json-variants'
+            || command.command === 'run-task-pack-by-id';
+
+          if (editorMutation) {
+            result = await withAutomationRuntimeSession((session) => executor.executeParsedCommandInSession(session, detail, 'dom-event'));
+          } else if (command.command === 'list-recipes') {
             result = api.listRecipes();
           } else if (command.command === 'list-task-packs') {
             result = api.listTaskPacks();
-          } else if (command.command === 'open-image-data-url') {
-            result = await api.openImageDataUrl(command.image);
           } else if (command.command === 'get-manifest') {
             result = api.getManifest();
           } else if (command.command === 'get-prompt') {
@@ -937,42 +819,24 @@ export function AutomationBridge() {
             result = api.listEditorCommands(command.request);
           } else if (command.command === 'preview-editor-command') {
             result = api.previewEditorCommand(command.request);
-          } else if (command.command === 'run-editor-command') {
-            result = await api.runEditorCommand(command.request);
-          } else if (command.command === 'get-openai-edit-status') {
-            result = api.getOpenAiEditStatus();
           } else if (command.command === 'get-creative-brief-example') {
             result = api.getCreativeBriefExample();
           } else if (command.command === 'plan-creative-brief') {
             result = api.planCreativeBrief(command.brief);
           } else if (command.command === 'run-openai-mock-edit') {
-            result = await api.runOpenAiMockEdit(command);
-          } else if (command.command === 'run-openai-edit') {
-            result = await api.runOpenAiEdit(command);
+            result = await runOpenAiMockEdit(command, 'dom-event');
           } else if (command.command === 'get-task-pack-command') {
             result = api.getTaskPackCommand(command.id);
-          } else if (command.command === 'create-blank-document') {
-            result = api.createBlankDocument(command.document);
-          } else if (command.command === 'create-and-run-recipe-json') {
-            result = await api.createAndRunRecipeJson(command);
-          } else if (command.command === 'create-and-run-recipe-json-variants') {
-            result = await api.createAndRunRecipeJsonVariants(command);
           } else if (command.command === 'validate-recipe') {
             result = api.validateRecipe(command.json);
           } else if (command.command === 'import-recipe-json') {
             result = api.importRecipeJson(command.json);
           } else if (command.command === 'delete-custom-recipe') {
             result = api.deleteCustomRecipe(command.id);
-          } else if (command.command === 'run-recipe-by-id') {
-            result = await api.runRecipeById(command.id, command.variables);
-          } else if (command.command === 'run-recipe-json') {
-            result = await api.runRecipeJson(command.json, command.variables);
-          } else if (command.command === 'run-recipe-variants-by-id') {
-            result = await api.runRecipeVariantsById(command.id, command.jobs);
-          } else if (command.command === 'run-task-pack-by-id') {
-            result = await api.runTaskPackById(command.id);
+          } else if (command.command === 'run-project-batch') {
+            result = await api.runProjectBatch(command);
           } else {
-            result = await api.runRecipeJsonVariants(command.json, command.jobs);
+            throw new Error('Unsupported automation command.');
           }
 
           window.dispatchEvent(new CustomEvent(AUTOMATION_RESULT_EVENT, {

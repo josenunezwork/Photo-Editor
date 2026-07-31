@@ -1,0 +1,227 @@
+import type { AutomationCreateAndRunRecipeJsonPayload, AutomationCreateAndRunRecipeJsonVariantsPayload, AutomationCreateBlankDocumentPayload, AutomationOpenImageDataUrlPayload } from '@/lib/automation/commands';
+import { aiTreatmentPlanLookPresetSnapshots, type AiTreatmentPlanArtifact } from '@/lib/automation/aiTreatmentPlan';
+import type { AiTreatmentPlanReplayProvenance, AutomationReportSource } from '@/lib/automation/reports';
+import { parseAutomationCommand, type AutomationPanelCommand } from '@/lib/automation/commands';
+import type { AutomationEditorCommandRunRequest } from '@/lib/automation/editorCommands';
+import { executePreparedEditorCommand, prepareEditorCommandExecution, type AutomationEditorCommand, type EditorCommandSource } from '@/lib/automation/editorCommands';
+import { runAutomationRecipe, runAutomationVariantQueue, type AutomationRunResult, type AutomationRuntime, type AutomationRuntimeSession, type AutomationVariantRunResult, withAutomationRuntimeSession } from '@/lib/automation/runtime';
+import { parseAutomationRecipeJson, type AutomationRecipe, type AutomationRecipeVariables, type AutomationVariantJob } from '@/lib/automation/recipes';
+import type { AutomationEditorStatus } from '@/lib/automation/status';
+import type { AutomationToolCallAdapterResult } from '@/lib/automation/toolCalls';
+
+/**
+ * The sole editor-mutation entry point for the browser bridge. Public methods
+ * acquire the runtime session; `*InSession` methods are deliberately separate
+ * so a multi-round mock can keep one atomic editor boundary without deadlock.
+ */
+export interface AutomationMutationExecutorDeps {
+  assertDocumentTransitionIdle: () => void;
+  createBlankDocument: (payload: AutomationCreateBlankDocumentPayload) => AutomationEditorStatus;
+  getEditorCommands: () => readonly EditorCommandSource[];
+  getRecipeById: (id: string) => AutomationRecipe | undefined;
+  getStatus: () => AutomationEditorStatus;
+  openImageDataUrl: (payload: AutomationOpenImageDataUrlPayload) => Promise<AutomationEditorStatus>;
+  openProjectDocument: (projectId: string, documentId: string) => Promise<AutomationEditorStatus>;
+  publishReport: {
+    (kind: 'run', result: AutomationRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): void;
+    (kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): void;
+  };
+  runtime: AutomationRuntime;
+  runTaskPack: (id: string, session: AutomationRuntimeSession, source: AutomationReportSource) => Promise<AutomationRunResult | AutomationVariantRunResult>;
+}
+
+export interface EditorCommandAutomationResult {
+  command: AutomationEditorCommand;
+  outcome: 'completed' | 'invoked' | 'opened-ui';
+  receipt: unknown;
+  status: AutomationEditorStatus;
+  statusBefore: AutomationEditorStatus;
+}
+
+export class AutomationMutationExecutor {
+  constructor(private readonly deps: AutomationMutationExecutorDeps) {}
+
+  /** Use only for a composite caller (for example a mock multi-round run). */
+  withSession<T>(work: (session: AutomationRuntimeSession) => Promise<T> | T): Promise<T> {
+    return withAutomationRuntimeSession(work);
+  }
+
+  createBlankDocument(payload: AutomationCreateBlankDocumentPayload): Promise<AutomationEditorStatus> {
+    return withAutomationRuntimeSession((session) => this.createBlankDocumentInSession(session, payload));
+  }
+
+  createAndRunRecipeJson(payload: AutomationCreateAndRunRecipeJsonPayload): Promise<AutomationRunResult> {
+    return withAutomationRuntimeSession((session) => this.createAndRunRecipeJsonInSession(session, payload));
+  }
+
+  createAndRunRecipeJsonVariants(payload: AutomationCreateAndRunRecipeJsonVariantsPayload): Promise<AutomationVariantRunResult> {
+    return withAutomationRuntimeSession((session) => this.createAndRunRecipeJsonVariantsInSession(session, payload));
+  }
+
+  openImageDataUrl(payload: AutomationOpenImageDataUrlPayload): Promise<AutomationEditorStatus> {
+    return withAutomationRuntimeSession((session) => this.openImageDataUrlInSession(session, payload));
+  }
+
+  openProjectDocument(projectId: string, documentId: string): Promise<AutomationEditorStatus> {
+    return withAutomationRuntimeSession((session) => this.openProjectDocumentInSession(session, projectId, documentId));
+  }
+
+  runEditorCommand(request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
+    return withAutomationRuntimeSession((session) => this.runEditorCommandInSession(session, request));
+  }
+
+  runRecipe(recipe: AutomationRecipe, variables: AutomationRecipeVariables = {}): Promise<AutomationRunResult> {
+    return withAutomationRuntimeSession((session) => this.runRecipeInSession(session, recipe, variables));
+  }
+
+  runAiTreatmentArtifact(artifact: AiTreatmentPlanArtifact): Promise<AutomationRunResult> {
+    return withAutomationRuntimeSession((session) => this.runAiTreatmentArtifactInSession(session, artifact));
+  }
+
+  runRecipeVariants(recipe: AutomationRecipe, jobs: AutomationVariantJob[]): Promise<AutomationVariantRunResult> {
+    return withAutomationRuntimeSession((session) => this.runRecipeVariantsInSession(session, recipe, jobs));
+  }
+
+  runTaskPack(id: string): Promise<AutomationRunResult | AutomationVariantRunResult> {
+    return withAutomationRuntimeSession((session) => this.runTaskPackInSession(session, id));
+  }
+
+  async createBlankDocumentInSession(_session: AutomationRuntimeSession, payload: AutomationCreateBlankDocumentPayload): Promise<AutomationEditorStatus> {
+    this.deps.assertDocumentTransitionIdle();
+    return this.deps.createBlankDocument(payload);
+  }
+
+  async createAndRunRecipeJsonInSession(
+    session: AutomationRuntimeSession,
+    payload: AutomationCreateAndRunRecipeJsonPayload,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationRunResult> {
+    const recipe = this.parseRecipe(payload.json);
+    await this.createBlankDocumentInSession(session, payload.document);
+    return this.runRecipeInSession(session, recipe, payload.variables ?? {}, reportSource);
+  }
+
+  async createAndRunRecipeJsonVariantsInSession(
+    session: AutomationRuntimeSession,
+    payload: AutomationCreateAndRunRecipeJsonVariantsPayload,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationVariantRunResult> {
+    const recipe = this.parseRecipe(payload.json);
+    await this.createBlankDocumentInSession(session, payload.document);
+    return this.runRecipeVariantsInSession(session, recipe, payload.jobs, reportSource);
+  }
+
+  async openImageDataUrlInSession(_session: AutomationRuntimeSession, payload: AutomationOpenImageDataUrlPayload): Promise<AutomationEditorStatus> {
+    this.deps.assertDocumentTransitionIdle();
+    return this.deps.openImageDataUrl(payload);
+  }
+
+  async openProjectDocumentInSession(_session: AutomationRuntimeSession, projectId: string, documentId: string): Promise<AutomationEditorStatus> {
+    this.deps.assertDocumentTransitionIdle();
+    return this.deps.openProjectDocument(projectId, documentId);
+  }
+
+  async runEditorCommandInSession(_session: AutomationRuntimeSession, request: AutomationEditorCommandRunRequest): Promise<EditorCommandAutomationResult> {
+    this.deps.assertDocumentTransitionIdle();
+    // Preparation intentionally happens after acquisition: enabled/disabled state
+    // may have changed while this command waited in the queue.
+    const prepared = prepareEditorCommandExecution(this.deps.getEditorCommands(), request);
+    if (!prepared.command || !prepared.descriptor) throw new Error(prepared.errors.join('\n'));
+    const statusBefore = this.deps.getStatus();
+    const execution = await executePreparedEditorCommand(prepared);
+    return { command: prepared.descriptor, outcome: prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked', receipt: execution.result, status: this.deps.getStatus(), statusBefore };
+  }
+
+  async runRecipeInSession(
+    session: AutomationRuntimeSession,
+    recipe: AutomationRecipe,
+    variables: AutomationRecipeVariables = {},
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationRunResult> {
+    this.deps.assertDocumentTransitionIdle();
+    const result = await session.runRecipe(recipe, this.deps.runtime, variables);
+    this.deps.publishReport('run', result, reportSource);
+    return result;
+  }
+
+  async runAiTreatmentArtifactInSession(
+    session: AutomationRuntimeSession,
+    artifact: AiTreatmentPlanArtifact,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationRunResult> {
+    this.deps.assertDocumentTransitionIdle();
+    const result = await session.runRecipe(artifact.recipeSnapshot, this.deps.runtime, {}, undefined, aiTreatmentPlanLookPresetSnapshots(artifact));
+    this.deps.publishReport('run', result, reportSource, {
+      kind: 'ai-treatment-plan-replay',
+      planFingerprint: artifact.planFingerprint,
+    });
+    return result;
+  }
+
+  async runRecipeVariantsInSession(
+    session: AutomationRuntimeSession,
+    recipe: AutomationRecipe,
+    jobs: AutomationVariantJob[],
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationVariantRunResult> {
+    this.deps.assertDocumentTransitionIdle();
+    const result = await session.runVariantQueue(recipe, jobs, this.deps.runtime);
+    this.deps.publishReport('variants', result, reportSource);
+    return result;
+  }
+
+  runTaskPackInSession(
+    session: AutomationRuntimeSession,
+    id: string,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<AutomationRunResult | AutomationVariantRunResult> {
+    this.deps.assertDocumentTransitionIdle();
+    return this.deps.runTaskPack(id, session, reportSource);
+  }
+
+  /** Shared parsed command router for DOM events and direct mock tool calls. */
+  async executeParsedCommandInSession(
+    session: AutomationRuntimeSession,
+    input: unknown,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<unknown> {
+    const parsed = parseAutomationCommand(input);
+    if (!parsed.command) throw new Error(parsed.errors.join('\n'));
+    const command: AutomationPanelCommand = parsed.command;
+    switch (command.command) {
+      case 'create-blank-document': return this.createBlankDocumentInSession(session, command.document);
+      case 'create-and-run-recipe-json': return this.createAndRunRecipeJsonInSession(session, command, reportSource);
+      case 'create-and-run-recipe-json-variants': return this.createAndRunRecipeJsonVariantsInSession(session, command, reportSource);
+      case 'open-image-data-url': return this.openImageDataUrlInSession(session, command.image);
+      case 'run-editor-command': return this.runEditorCommandInSession(session, command.request);
+      case 'run-recipe-by-id': return this.runRecipeInSession(session, this.recipeById(command.id), command.variables, reportSource);
+      case 'run-recipe-json': return this.runRecipeInSession(session, this.parseRecipe(command.json), command.variables, reportSource);
+      case 'run-ai-treatment-artifact': return this.runAiTreatmentArtifactInSession(session, command.artifact, reportSource);
+      case 'run-recipe-variants-by-id': return this.runRecipeVariantsInSession(session, this.recipeById(command.id), command.jobs, reportSource);
+      case 'run-recipe-json-variants': return this.runRecipeVariantsInSession(session, this.parseRecipe(command.json), command.jobs, reportSource);
+      case 'run-task-pack-by-id': return this.runTaskPackInSession(session, command.id, reportSource);
+      default: throw new Error('Command "' + command.command + '" is not an editor mutation.');
+    }
+  }
+
+  executeToolCallInSession(
+    session: AutomationRuntimeSession,
+    toolCall: AutomationToolCallAdapterResult,
+    reportSource: AutomationReportSource = 'browser-api',
+  ): Promise<unknown> {
+    if (!toolCall.validation.ok) throw new Error(toolCall.validation.errors.join('\n'));
+    return this.executeParsedCommandInSession(session, toolCall.agentCommand, reportSource);
+  }
+
+  private parseRecipe(json: string): AutomationRecipe {
+    const parsed = parseAutomationRecipeJson(json);
+    if (!parsed.recipe) throw new Error(parsed.errors.join('\n'));
+    return parsed.recipe;
+  }
+
+  private recipeById(id: string): AutomationRecipe {
+    const recipe = this.deps.getRecipeById(id);
+    if (!recipe) throw new Error('Automation recipe "' + id + '" was not found.');
+    return recipe;
+  }
+}

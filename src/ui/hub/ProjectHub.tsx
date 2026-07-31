@@ -205,6 +205,26 @@ export function ProjectHub(props: ProjectHubProps) {
     setQuery('');
     setMobileSearchOpen(false);
     searchInputRef.current?.blur();
+
+    // Selecting a result for the detail that is already mounted does not change
+    // `project.id`, so ProjectDetail's mount/focus effect cannot re-run. Focus the
+    // labelled title after React commits either the existing or newly selected
+    // detail so every search activation announces the destination consistently.
+    let remainingFrames = 2;
+    const focusResultTitle = () => {
+      const detail = Array.from(window.document.querySelectorAll<HTMLElement>('[data-project-detail]'))
+        .find((element) => element.dataset.projectDetail === result.projectId);
+      const title = detail?.querySelector<HTMLInputElement>('[data-project-detail-title]');
+      if (title) {
+        title.focus({ preventScroll: true });
+        return;
+      }
+      remainingFrames -= 1;
+      if (remainingFrames > 0) {
+        window.requestAnimationFrame(focusResultTitle);
+      }
+    };
+    window.requestAnimationFrame(focusResultTitle);
   };
 
   // Search-field keys are owned here (and sealed with stopPropagation) so they
@@ -339,6 +359,24 @@ export function ProjectHub(props: ProjectHubProps) {
   const desktopRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
   const mobileRailRefs = useRef<Map<HubSection, HTMLButtonElement | null>>(new Map());
 
+  // Hydration can adapt the landing section from the default Projects rail to
+  // Start for an empty profile. If the default rail item already held focus,
+  // carry it to the newly active item so a tab stop never points at an inactive
+  // section.
+  useEffect(() => {
+    const activeElement = window.document.activeElement;
+    const railItems = [
+      ...desktopRailRefs.current.values(),
+      ...mobileRailRefs.current.values(),
+    ].filter((item): item is HTMLButtonElement => item !== null);
+    if (!railItems.some((item) => item === activeElement)) {
+      return;
+    }
+    const prefersDesktopRail =
+      typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 640px)').matches;
+    (prefersDesktopRail ? desktopRailRefs : mobileRailRefs).current.get(hubSection)?.focus();
+  }, [hubSection]);
+
   // First focus lands on the active rail item whenever the hub opens (this
   // component mounts fresh each time `hubOpen` flips true). Focus the rail that is
   // actually on-screen at the current width so focus never lands on a hidden node.
@@ -393,23 +431,24 @@ export function ProjectHub(props: ProjectHubProps) {
       // the canvas pointer-capture path and swallow button clicks.
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-4">
-        {/* min-w-[2.5rem] floors the title so it truncates gracefully but a sliver
-            always survives — it can never collapse to 0 width when the mobile
-            search field opens beside it (IMP10). */}
-        <h1 className="min-w-[2.5rem] truncate text-[14px] font-semibold text-primary">{activeMeta.label}</h1>
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-panel px-2 sm:px-4">
+        {/* The title truncates on compact headers and yields its row to the
+            expanded phone search field, preventing horizontal overflow at 320px. */}
+        <h1 className={clsx('min-w-[2.5rem] truncate text-[14px] font-semibold text-primary', mobileSearchOpen && 'max-sm:hidden')}>
+          {activeMeta.label}
+        </h1>
 
         {/* Hub-wide search — gated on the library having content to search (empty
             profiles show no search affordance). Below sm it collapses to an
             expanding icon field (matching the mobile segmented-row collapse); the
             field pops in when the icon is tapped and the dropdown anchors to it. */}
         {searchVisible ? (
-        <div className="relative ml-auto flex shrink-0 items-center">
+        <div className={clsx('relative ml-auto flex shrink-0 items-center', mobileSearchOpen && 'max-sm:flex-1')}>
           <button
             aria-expanded={mobileSearchOpen}
             aria-label="Search projects and documents"
             className={clsx(
-              'focus-ring inline-flex h-7 w-7 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:hidden',
+              'focus-ring inline-flex h-10 w-10 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary sm:hidden',
               mobileSearchOpen && 'hidden',
             )}
             onClick={() => {
@@ -433,7 +472,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-expanded={searchActive}
               aria-label="Search projects and documents"
               autoComplete="off"
-              className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted sm:w-[200px]"
+              className="focus-ring h-7 w-[168px] rounded border border-border bg-input pl-7 pr-7 text-[12px] text-primary placeholder:text-muted max-sm:w-[calc(100vw-1rem)] sm:w-[200px]"
               data-hub-search
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={handleSearchKeyDown}
@@ -492,6 +531,13 @@ export function ProjectHub(props: ProjectHubProps) {
                 )}
               </div>
             ) : null}
+            <span aria-live="polite" className="sr-only" data-hub-search-announcement>
+              {searchActive
+                ? orderedResults.length === 0
+                  ? `No matches for “${trimmedQuery}”`
+                  : `${orderedResults.length.toString()} search ${orderedResults.length === 1 ? 'result' : 'results'} for “${trimmedQuery}”`
+                : ''}
+            </span>
           </div>
         </div>
         ) : null}
@@ -500,7 +546,7 @@ export function ProjectHub(props: ProjectHubProps) {
             three actions (IMP10 dedup). `ml-auto` when the search field is absent
             keeps them right-aligned in the header. */}
         {quickActionsVisible ? (
-        <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto')}>
+        <div className={clsx('flex shrink-0 items-center gap-1.5', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <Tooltip content="Open New Document setup" side="bottom">
             <button
               aria-label="Open New Document setup to choose canvas size, DPI, and fill"
@@ -509,7 +555,7 @@ export function ProjectHub(props: ProjectHubProps) {
               type="button"
             >
               <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              New
+              <span className="max-[479px]:sr-only">New</span>
             </button>
           </Tooltip>
           <Tooltip content="Open an image or GIMPshop project from disk" side="bottom">
@@ -520,7 +566,7 @@ export function ProjectHub(props: ProjectHubProps) {
               type="button"
             >
               <FolderOpen aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              Open
+              <span className="max-[479px]:sr-only">Open</span>
             </button>
           </Tooltip>
           <Tooltip content="Open every supported image in a folder as its own tab" side="bottom">
@@ -531,7 +577,7 @@ export function ProjectHub(props: ProjectHubProps) {
               type="button"
             >
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
-              Import
+              <span className="max-[479px]:sr-only">Import</span>
             </button>
           </Tooltip>
         </div>

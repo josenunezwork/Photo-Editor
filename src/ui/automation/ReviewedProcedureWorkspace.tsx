@@ -1,0 +1,2575 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { Play, Square } from "lucide-react";
+
+import { buildAgentDocumentGraphV1 } from "@/lib/automation/agentDocumentGraph";
+import {
+  executeAgentLocalToolV1,
+  type AgentLocalToolExecutionResultV1,
+} from "@/lib/automation/agentLocalToolExecution";
+import { buildAgentObservationV1 } from "@/lib/automation/agentObservation";
+import {
+  AGENT_PROCEDURE_REGISTRY,
+  runAgentProcedureV1,
+  type AgentProcedureCheckpointV1,
+  type AgentProcedureResult,
+  type AgentProcedureReviewWitnessV1,
+  type AgentProcedureTool,
+  type AgentProcedureV1,
+} from "@/lib/automation/agentProcedure";
+import {
+  admitAgentProcedureWorkspacePolicyV1,
+  type AgentProcedureWorkspaceAuditV1,
+} from "@/lib/automation/agentProcedureWorkspacePolicy";
+import { admitAgentProcedureVersionedWorkspacePolicy } from "@/lib/automation/agentProcedureVersionedWorkspacePolicy";
+import {
+  AGENT_PROCEDURE_V2_VERSION,
+  type AgentProcedureCheckpointV2,
+  type AgentProcedureV2,
+} from "@/lib/automation/agentProcedureV2";
+import {
+  AGENT_PROCEDURE_V3_VERSION,
+  type AgentProcedureV3,
+  type AgentProcedureV3Instruction,
+} from "@/lib/automation/agentProcedureV3";
+import type { AgentProcedureWorkspaceAuditV3 } from "@/lib/automation/agentProcedureWorkspacePolicyV3";
+import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/agentProcedureDocumentEpochV2";
+import {
+  confirmAgentProcedureRoleBindingV2,
+  createAgentProcedureRoleCandidateSessionV2,
+  revokeAgentProcedureRoleAuthorityV2,
+  revokeAgentProcedureRoleCandidateSessionV2,
+  type AgentProcedureRoleAuthorityV2,
+  type AgentProcedureRoleCandidateSessionV2,
+} from "@/lib/automation/agentProcedureRoleBindingV2";
+import {
+  runAgentProcedureRoleExecutionV2,
+  type AgentProcedureRoleExecutionResultV2,
+} from "@/lib/automation/agentProcedureRoleExecutionV2";
+import type { AutomationEditorStatus } from "@/lib/automation/status";
+import type { Document as EditorDocument } from "@/model/Document";
+import { useEditorStore } from "@/state/editorStore";
+import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
+import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
+import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
+import { ProcedureRoleBindingsV2 } from "./ProcedureRoleBindingsV2";
+
+const MAX_IMPORT_BYTES = 262_144;
+
+export interface ReviewedProcedureExecutionLease {
+  readonly generation: number;
+  isActive(): boolean;
+  release(): void;
+}
+
+export interface ReviewedProcedureWorkspaceProps {
+  readonly executionAvailable: boolean;
+  /** Synchronous cross-workspace exclusion; never defer this authority to React state. */
+  readonly acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
+}
+
+type ProcedureState =
+  | "idle"
+  | "ready"
+  | "running"
+  | "stopping"
+  | "review-required"
+  | "review-recovery-required"
+  | "complete"
+  | "stopped"
+  | "attention-required"
+  | "failed";
+type PreviewFence = Readonly<{
+  document: EditorDocument;
+  revision: number;
+  generation: number;
+  dataUrl: string;
+  width: number;
+  height: number;
+}>;
+type ProcedureRun = Readonly<{
+  generation: number;
+  controller: AbortController;
+  lease: ReviewedProcedureExecutionLease;
+}>;
+
+/**
+ * V3 is deliberately rendered from an audit projection rather than from an
+ * execution adapter. Keeping this type presentation-only makes it impossible
+ * for the audit screen to acquire the V2 role or execution capabilities.
+ */
+function localStatus(): AutomationEditorStatus | null {
+  try {
+    return window.gimpshopAutomation?.getStatus() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function resultCopy(result: AgentProcedureResult | null): string {
+  if (!result) return "Import a reviewed procedure to begin.";
+  if (result.status === "complete")
+    return "Procedure complete. All local steps finished.";
+  if (result.status === "review-required")
+    return "Edit applied locally. Review the exact preview before continuing.";
+  if (result.status === "attention-required") {
+    if (result.code === "checkpoint-failed-after-mutation")
+      return "Attention required. The edit committed, but its local review checkpoint could not be retained.";
+    if (result.code === "observation-failed-after-mutation")
+      return "Attention required. The edit committed, but the updated document could not be verified.";
+    if (result.code === "mutation-outcome-unavailable")
+      return "Attention required. The action may have committed, but the document could not be rechecked. Inspect History and document state before further automation.";
+    return "Attention required. The document revision changed during a failed local action.";
+  }
+  if (result.code === "cancelled")
+    return "Stopped. Applied edits remain undoable in the editor.";
+  if (result.code === "stale")
+    return "The document changed. This procedure can no longer continue.";
+  return "Local execution stopped: " + result.code + ".";
+}
+
+/**
+ * In-tab-only controller for a human-imported, closed procedure. It deliberately
+ * has no companion, provider, Jobs, Library, or storage dependency.
+ */
+export function ReviewedProcedureWorkspace({
+  executionAvailable,
+  acquireExecutionLease,
+}: ReviewedProcedureWorkspaceProps) {
+  const actions = useCanvasActions();
+  const runtime = useAutomationRuntime();
+  const document = useEditorStore((state) => state.document);
+  const [rawJson, setRawJson] = useState("");
+  const [audit, setAudit] = useState<AgentProcedureWorkspaceAuditV1 | null>(
+    null,
+  );
+  const [v2Admission, setV2Admission] = useState<Readonly<{
+    procedure: AgentProcedureV2;
+    digest: string;
+  }> | null>(null);
+  const [v3Admission, setV3Admission] = useState<Readonly<{
+    procedure: AgentProcedureV3;
+    audit: AgentProcedureWorkspaceAuditV3;
+  }> | null>(null);
+  const procedureRef = useRef<AgentProcedureV1 | null>(null);
+  const [state, setState] = useState<ProcedureState>("idle");
+  const [message, setMessage] = useState(
+    "Paste a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.",
+  );
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [result, setResult] = useState<AgentProcedureResult | null>(null);
+  const [receipt, setReceipt] = useState("");
+  const [preview, setPreview] = useState<PreviewFence | null>(null);
+  const [previewCaptureBusy, setPreviewCaptureBusy] = useState(false);
+  const [receipts, setReceipts] = useState<readonly string[]>([]);
+  const previewGenerationRef = useRef(0);
+  /** Changes whenever imported procedure authority is replaced or cleared. */
+  const procedureGenerationRef = useRef(0);
+  /** Fences asynchronous import reads and policy admission to their initiating intent. */
+  const admissionGenerationRef = useRef(0);
+  const runGenerationRef = useRef(0);
+  const activeRunRef = useRef<ProcedureRun | null>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const leaseRef = useRef<ReviewedProcedureExecutionLease | null>(null);
+  const checkpointRef = useRef<AgentProcedureCheckpointV1 | null>(null);
+  const witnessRef = useRef<AgentProcedureReviewWitnessV1 | null>(null);
+  const previewFenceRef = useRef<PreviewFence | null>(null);
+  const richResultRef = useRef<AgentLocalToolExecutionResultV1 | null>(null);
+  /** The sole exact-object authority for every async read and tool call in a run. */
+  const expectedDocumentRef = useRef<EditorDocument | null>(null);
+  const captureBusyRef = useRef(false);
+  const captureAttemptRef = useRef<number | null>(null);
+  const stopRequestedRef = useRef(false);
+  const acknowledgementRef = useRef<HTMLInputElement | null>(null);
+  const previewStatusRef = useRef<HTMLParagraphElement | null>(null);
+  const reviewStatusRef = useRef<HTMLParagraphElement | null>(null);
+  const messageRef = useRef<HTMLParagraphElement | null>(null);
+  const preparePreviewButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousAuditRef = useRef<AgentProcedureWorkspaceAuditV1 | null>(null);
+  const previousPreviewRef = useRef<PreviewFence | null>(null);
+  const previousStateRef = useRef<ProcedureState>("idle");
+  const restoreFocusAfterPreviewRevocationRef = useRef(false);
+
+  const isCurrentRun = useCallback(
+    (run: ProcedureRun) =>
+      activeRunRef.current === run &&
+      controllerRef.current === run.controller &&
+      leaseRef.current === run.lease &&
+      run.lease.isActive(),
+    [],
+  );
+
+  /** Never release a lease or abort a controller acquired by a newer run. */
+  const releaseRun = useCallback(
+    (run: ProcedureRun, retainExpectedDocument = false) => {
+      if (activeRunRef.current !== run) return false;
+      activeRunRef.current = null;
+      if (controllerRef.current === run.controller) {
+        run.controller.abort();
+        controllerRef.current = null;
+      }
+      if (leaseRef.current === run.lease) {
+        run.lease.release();
+        leaseRef.current = null;
+      }
+      if (!retainExpectedDocument) expectedDocumentRef.current = null;
+      return true;
+    },
+    [],
+  );
+
+  const releaseCurrentRun = useCallback(() => {
+    const run = activeRunRef.current;
+    if (run) releaseRun(run);
+  }, [releaseRun]);
+
+  const beginAdmissionAttempt = useCallback(
+    () => ++admissionGenerationRef.current,
+    [],
+  );
+
+  const isCurrentAdmissionAttempt = useCallback(
+    (attempt: number) => admissionGenerationRef.current === attempt,
+    [],
+  );
+
+  const failAdmission = useCallback(
+    (attempt: number, copy: string) => {
+      if (!isCurrentAdmissionAttempt(attempt)) return;
+      setState("failed");
+      setMessage(copy);
+    },
+    [isCurrentAdmissionAttempt],
+  );
+
+  const revokeReview = useCallback((copy?: string) => {
+    // If this exact preview status owns focus, React removing it would otherwise
+    // leave keyboard focus on the document body during a run or recovery.
+    if (globalThis.document.activeElement === previewStatusRef.current) {
+      restoreFocusAfterPreviewRevocationRef.current = true;
+    }
+    previewFenceRef.current = null;
+    witnessRef.current = null;
+    setPreview(null);
+    previewGenerationRef.current += 1;
+    if (copy) setMessage(copy);
+  }, []);
+
+  useEffect(
+    () => () => {
+      admissionGenerationRef.current += 1;
+      releaseCurrentRun();
+    },
+    [releaseCurrentRun],
+  );
+
+  useEffect(() => {
+    const fence = previewFenceRef.current;
+    if (
+      fence &&
+      (document !== fence.document || document?.revision !== fence.revision)
+    ) {
+      revokeReview(
+        "The exact local preview is stale because the document object or revision changed.",
+      );
+      if (state === "review-required" || state === "running") {
+        releaseCurrentRun();
+        setState("failed");
+      }
+    }
+  }, [document, releaseCurrentRun, revokeReview, state]);
+
+  useEffect(() => {
+    const imported = audit !== null && previousAuditRef.current !== audit;
+    previousAuditRef.current = audit;
+    if (imported) {
+      window.requestAnimationFrame(() =>
+        acknowledgementRef.current?.focus({ preventScroll: true }),
+      );
+    }
+  }, [audit]);
+
+  useEffect(() => {
+    const previewBecameReady =
+      preview !== null && previousPreviewRef.current !== preview;
+    previousPreviewRef.current = preview;
+    if (previewBecameReady) {
+      window.requestAnimationFrame(() =>
+        previewStatusRef.current?.focus({ preventScroll: true }),
+      );
+      return;
+    }
+    if (preview === null && restoreFocusAfterPreviewRevocationRef.current) {
+      restoreFocusAfterPreviewRevocationRef.current = false;
+      window.requestAnimationFrame(() =>
+        messageRef.current?.focus({ preventScroll: true }),
+      );
+    }
+  }, [preview]);
+
+  useEffect(() => {
+    const previous = previousStateRef.current;
+    previousStateRef.current = state;
+    if (previous === state || state === "running" || state === "stopping")
+      return;
+    if (state === "review-required") {
+      window.requestAnimationFrame(() =>
+        reviewStatusRef.current?.focus({ preventScroll: true }),
+      );
+      return;
+    }
+    if (
+      state === "failed" ||
+      state === "complete" ||
+      state === "attention-required"
+    ) {
+      window.requestAnimationFrame(() => {
+        if (
+          state === "failed" &&
+          procedureRef.current &&
+          !previewFenceRef.current
+        ) {
+          preparePreviewButtonRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        messageRef.current?.focus({ preventScroll: true });
+      });
+    }
+  }, [state]);
+
+  const admit = useCallback(
+    async (text: string, attempt: number) => {
+      if (!isCurrentAdmissionAttempt(attempt)) return;
+      if (new TextEncoder().encode(text).byteLength > MAX_IMPORT_BYTES) {
+        failAdmission(
+          attempt,
+          "Procedure JSON exceeds the local import limit.",
+        );
+        return;
+      }
+      try {
+        const admitted =
+          await admitAgentProcedureVersionedWorkspacePolicy(text);
+        if (!isCurrentAdmissionAttempt(attempt)) return;
+        if (admitted.status !== "admitted") {
+          setState("failed");
+          setAudit(null);
+          procedureRef.current = null;
+          setMessage("Procedure import was rejected: " + admitted.code + ".");
+          return;
+        }
+        // Drop untrusted source text once only normalized, frozen procedure/audit data remains.
+        setRawJson("");
+        procedureGenerationRef.current += 1;
+        if (admitted.version === AGENT_PROCEDURE_V2_VERSION) {
+          releaseCurrentRun();
+          procedureRef.current = null;
+          setAudit(null);
+          setV3Admission(null);
+          setV2Admission(
+            Object.freeze({
+              procedure: admitted.procedure,
+              digest: admitted.audit.digest,
+            }),
+          );
+          setState("ready");
+          setMessage(
+            "Procedure admitted locally. Bind every symbolic layer role before preparing a preview.",
+          );
+          admissionGenerationRef.current += 1;
+          return;
+        }
+        if (admitted.version === AGENT_PROCEDURE_V3_VERSION) {
+          releaseCurrentRun();
+          procedureRef.current = null;
+          setAudit(null);
+          setV2Admission(null);
+          setV3Admission(
+            Object.freeze({
+              procedure: admitted.procedure,
+              audit: admitted.audit,
+            }),
+          );
+          setState("ready");
+          setMessage(
+            "Procedure V3 admitted for local audit only. Execution is not enabled in this release.",
+          );
+          admissionGenerationRef.current += 1;
+          return;
+        }
+        setV2Admission(null);
+        setV3Admission(null);
+        procedureRef.current = admitted.procedure;
+        setAudit(admitted.audit);
+        checkpointRef.current = null;
+        witnessRef.current = null;
+        previewFenceRef.current = null;
+        setPreview(null);
+        setAcknowledged(false);
+        setResult(null);
+        setReceipt("");
+        setReceipts([]);
+        setState("ready");
+        setMessage(
+          "Procedure admitted locally. It contains " +
+            admitted.audit.mutationCount +
+            " of 4 allowed edits; provider contacted: no; retained only in this tab.",
+        );
+        // This normalized replacement closes the winning import attempt.
+        admissionGenerationRef.current += 1;
+      } catch {
+        failAdmission(
+          attempt,
+          "The reviewed procedure could not be admitted locally.",
+        );
+      }
+    },
+    [failAdmission, isCurrentAdmissionAttempt, releaseCurrentRun],
+  );
+
+  const captureExactLocalPreview = useCallback(
+    async (
+      expected: EditorDocument,
+      revision: number,
+      run?: ProcedureRun,
+    ): Promise<boolean> => {
+      if (captureBusyRef.current) return false;
+      // Revoke old visual/witness authority before the first await.
+      previewFenceRef.current = null;
+      witnessRef.current = null;
+      setPreview(null);
+      captureBusyRef.current = true;
+      setPreviewCaptureBusy(true);
+      const generation = ++previewGenerationRef.current;
+      const procedureGeneration = procedureGenerationRef.current;
+      captureAttemptRef.current = generation;
+      const isCaptureCurrent = () =>
+        procedureGenerationRef.current === procedureGeneration &&
+        previewGenerationRef.current === generation &&
+        (!run || isCurrentRun(run));
+      try {
+        const statusBefore = localStatus();
+        if (
+          !actions ||
+          !statusBefore?.document ||
+          statusBefore.document.id !== expected.id ||
+          statusBefore.document.revision !== revision
+        ) {
+          return false;
+        }
+        const isCurrent = () =>
+          useEditorStore.getState().document === expected &&
+          expected.revision === revision &&
+          localStatus()?.document?.id === expected.id &&
+          localStatus()?.document?.revision === revision;
+        const captured = await captureAdaptiveAgentPreview({
+          capture: () =>
+            actions.snapshotComposite({
+              documentId: expected.id,
+              expectedDocument: expected,
+              expectedRevision: revision,
+              includeDataUrl: true,
+              maxBytes: 1024 * 1024,
+              maxEdge: 768,
+              minEdge: 128,
+            }),
+          isCurrent,
+        });
+        if (
+          captured.kind !== "success" ||
+          !captured.capture.dataUrl ||
+          !isCurrent() ||
+          !isCaptureCurrent()
+        ) {
+          return false;
+        }
+        const next = Object.freeze({
+          document: expected,
+          revision,
+          generation,
+          dataUrl: captured.capture.dataUrl,
+          width: captured.capture.width,
+          height: captured.capture.height,
+        });
+        previewFenceRef.current = next;
+        setPreview(next);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        if (captureAttemptRef.current === generation) {
+          captureAttemptRef.current = null;
+          captureBusyRef.current = false;
+          setPreviewCaptureBusy(false);
+        }
+      }
+    },
+    [actions, isCurrentRun],
+  );
+
+  const prepareInitialPreview = useCallback(async () => {
+    const current = useEditorStore.getState().document;
+    if (!current) {
+      setMessage("Open or create a document before preparing a local preview.");
+      return;
+    }
+    const procedureGeneration = procedureGenerationRef.current;
+    setMessage("Preparing an exact local preview. No data leaves this tab.");
+    if (await captureExactLocalPreview(current, current.revision)) {
+      if (procedureGenerationRef.current !== procedureGeneration) return;
+      setState("ready");
+      setResult(null);
+      setReceipt("");
+      setMessage(
+        "Exact local preview ready. You can run until the next review.",
+      );
+    } else {
+      if (procedureGenerationRef.current !== procedureGeneration) return;
+      setState("failed");
+      setMessage(
+        "The local preview could not be captured. Running is blocked.",
+      );
+    }
+  }, [captureExactLocalPreview]);
+
+  const run = useCallback(
+    async (continueAfterReview: boolean) => {
+      const procedure = procedureRef.current;
+      const auditNow = audit;
+      const retainedRun = continueAfterReview ? activeRunRef.current : null;
+      if (
+        !procedure ||
+        !auditNow ||
+        !acknowledged ||
+        !executionAvailable ||
+        state === "complete"
+      )
+        return;
+      const current = useEditorStore.getState().document;
+      if (!current) {
+        if (retainedRun) releaseRun(retainedRun);
+        setState("failed");
+        setMessage(
+          "Open or create a document before running a reviewed procedure.",
+        );
+        return;
+      }
+      const initialPreview = previewFenceRef.current;
+      if (
+        !continueAfterReview &&
+        (!initialPreview ||
+          initialPreview.document !== current ||
+          initialPreview.revision !== current.revision)
+      ) {
+        setMessage(
+          "Prepare an exact local preview before running this procedure.",
+        );
+        return;
+      }
+      if (continueAfterReview) {
+        const checkpoint = checkpointRef.current;
+        const witness = witnessRef.current;
+        const preview = previewFenceRef.current;
+        if (
+          !checkpoint ||
+          !witness ||
+          !preview ||
+          preview.document !== current ||
+          preview.revision !== current.revision ||
+          witness.digest !== auditNow.digest ||
+          witness.revision !== current.revision ||
+          witness.nextStep !== checkpoint.nextStep
+        ) {
+          if (retainedRun) releaseRun(retainedRun);
+          setState("failed");
+          setMessage("The review witness is stale. Continuing is blocked.");
+          return;
+        }
+      }
+      const lease = continueAfterReview
+        ? leaseRef.current
+        : acquireExecutionLease();
+      if (!lease || !lease.isActive()) {
+        if (lease) lease.release();
+        setMessage("Another reviewed automation run is active.");
+        return;
+      }
+      leaseRef.current = lease;
+      const controller = new AbortController();
+      const runIdentity = Object.freeze({
+        generation: ++runGenerationRef.current,
+        controller,
+        lease,
+      });
+      activeRunRef.current = runIdentity;
+      controllerRef.current = controller;
+      expectedDocumentRef.current = current;
+      stopRequestedRef.current = false;
+      setState("running");
+      setMessage("Running locally until the next required review.");
+      const adapter = {
+        observe: async () => {
+          const observed = expectedDocumentRef.current;
+          const status = localStatus();
+          if (
+            !isCurrentRun(runIdentity) ||
+            !observed ||
+            useEditorStore.getState().document !== observed ||
+            !status?.document ||
+            status.document.id !== observed.id ||
+            status.document.revision !== observed.revision
+          )
+            return { ok: false, revision: 0, activeLayerHandle: null };
+          const graph = await buildAgentDocumentGraphV1(observed);
+          if (
+            !graph ||
+            !isCurrentRun(runIdentity) ||
+            expectedDocumentRef.current !== observed ||
+            useEditorStore.getState().document !== observed ||
+            graph.document.revision !== observed.revision
+          )
+            return {
+              ok: false,
+              revision: observed.revision,
+              activeLayerHandle: null,
+            };
+          return {
+            ok: true,
+            revision: observed.revision,
+            activeLayerHandle: graph.activeHandle,
+          };
+        },
+        execute: async (tool: AgentProcedureTool, args: unknown) => {
+          const observed = expectedDocumentRef.current;
+          const status = localStatus();
+          if (
+            !isCurrentRun(runIdentity) ||
+            !observed ||
+            useEditorStore.getState().document !== observed ||
+            !status?.document ||
+            status.document.id !== observed.id ||
+            status.document.revision !== observed.revision
+          )
+            return { ok: false, revision: observed?.revision ?? 0 };
+          richResultRef.current = null;
+          if (AGENT_PROCEDURE_REGISTRY[tool].sideEffect === "mutation") {
+            // Revoke the pre-edit witness before the first await. React can
+            // observe a native store publication before the executor promise
+            // resumes, so post-commit revocation alone is too late.
+            revokeReview();
+          }
+          const graph = await buildAgentDocumentGraphV1(observed);
+          if (
+            !graph ||
+            expectedDocumentRef.current !== observed ||
+            useEditorStore.getState().document !== observed
+          )
+            return { ok: false, revision: observed.revision };
+          try {
+            const observation = await buildAgentObservationV1(
+              status,
+              [],
+              undefined,
+              graph,
+            );
+            if (
+              !isCurrentRun(runIdentity) ||
+              expectedDocumentRef.current !== observed ||
+              useEditorStore.getState().document !== observed
+            )
+              return { ok: false, revision: observed.revision };
+            const local = await executeAgentLocalToolV1({
+              tool,
+              args,
+              actions,
+              runtime,
+              getStatus: () => {
+                const currentStatus = localStatus();
+                if (!currentStatus) throw new Error("local-status-unavailable");
+                return currentStatus;
+              },
+              observedDocument: observed,
+              observedStatus: status,
+              observation,
+              actionDigest: auditNow.digest,
+              signal: controller.signal,
+              assertActive: () =>
+                isCurrentRun(runIdentity) && !stopRequestedRef.current,
+            });
+            if (!isCurrentRun(runIdentity))
+              return { ok: false, revision: observed.revision };
+            richResultRef.current = local;
+            if (local.kind === "committed") {
+              const published = useEditorStore.getState().document;
+              if (
+                !published ||
+                published === observed ||
+                published.revision !== local.revisionAfter
+              )
+                return {
+                  ok: false,
+                  revision: published?.revision ?? observed.revision,
+                };
+              // A proven immutable commit intentionally replaces the Document object.
+              previewFenceRef.current = null;
+              witnessRef.current = null;
+              setPreview(null);
+              previewGenerationRef.current += 1;
+              expectedDocumentRef.current = published;
+              setReceipt(
+                "Local receipt: step committed at revision " +
+                  local.revisionAfter +
+                  ".",
+              );
+              return { ok: true, revision: local.revisionAfter };
+            }
+            if (local.kind === "read")
+              return { ok: true, revision: local.revision };
+            const revision =
+              "revisionAfter" in local ? local.revisionAfter : local.revision;
+            return { ok: false, revision };
+          } catch {
+            return { ok: false, revision: observed.revision };
+          }
+        },
+        // The kernel adapter is typed async, but this in-memory validation and retention
+        // happens before the returned promise is created; preview capture is deliberately later.
+        checkpoint: async (checkpoint: AgentProcedureCheckpointV1) => {
+          const currentAfter = expectedDocumentRef.current;
+          const last = richResultRef.current;
+          if (
+            !isCurrentRun(runIdentity) ||
+            !currentAfter ||
+            useEditorStore.getState().document !== currentAfter ||
+            currentAfter.revision !== checkpoint.revision ||
+            last?.kind !== "committed"
+          )
+            return false;
+          checkpointRef.current = checkpoint;
+          return true;
+        },
+      };
+      const next = await runAgentProcedureV1(
+        procedure,
+        auditNow.digest,
+        adapter,
+        {
+          checkpoint: checkpointRef.current ?? undefined,
+          reviewedCheckpoint: continueAfterReview
+            ? (witnessRef.current ?? undefined)
+            : undefined,
+          signal: controller.signal,
+        },
+      );
+      if (!isCurrentRun(runIdentity)) return;
+      setResult(next);
+      setMessage(resultCopy(next));
+      if (next.status === "review-required") {
+        const committed = expectedDocumentRef.current;
+        const previewOk =
+          committed &&
+          (richResultRef.current?.kind !== "committed" ||
+            richResultRef.current.rendererAvailable)
+            ? await captureExactLocalPreview(
+                committed,
+                next.checkpoint.revision,
+                runIdentity,
+              )
+            : false;
+        if (!isCurrentRun(runIdentity)) return;
+        setReceipts(
+          next.checkpoint.receipts
+            .slice(-4)
+            .map(
+              (entry) =>
+                "Step " +
+                entry.step +
+                ": revision " +
+                entry.revisionBefore +
+                " → " +
+                entry.revisionAfter,
+            ),
+        );
+        if (previewOk && !stopRequestedRef.current) {
+          setState("review-required");
+          setReceipt(
+            "Local receipt: step " +
+              next.receipt.step +
+              " completed. Review the exact local preview, then continue.",
+          );
+        } else if (next.receipt && checkpointRef.current) {
+          if (stopRequestedRef.current) {
+            setState("stopped");
+            setReceipt(
+              "Stop completed after step " +
+                next.receipt.step +
+                " committed. The local edit remains undoable.",
+            );
+            releaseRun(runIdentity);
+          } else {
+            setState("review-recovery-required");
+            setReceipt(
+              "Checkpoint retained. The post-mutation preview is unavailable; prepare a recovery preview before continuing.",
+            );
+          }
+        }
+      } else if (next.status === "complete") {
+        setState("complete");
+        setReceipts(
+          next.receipts
+            .slice(-4)
+            .map(
+              (entry) =>
+                "Step " +
+                entry.step +
+                ": revision " +
+                entry.revisionBefore +
+                " → " +
+                entry.revisionAfter,
+            ),
+        );
+        releaseRun(runIdentity);
+      } else if (next.status === "attention-required") {
+        checkpointRef.current = null;
+        witnessRef.current = null;
+        setState("attention-required");
+        releaseRun(runIdentity);
+      } else {
+        setState(next.code === "cancelled" ? "stopped" : "failed");
+        releaseRun(runIdentity);
+      }
+    },
+    [
+      acknowledged,
+      actions,
+      acquireExecutionLease,
+      audit,
+      captureExactLocalPreview,
+      executionAvailable,
+      isCurrentRun,
+      releaseRun,
+      revokeReview,
+      runtime,
+      state,
+    ],
+  );
+
+  const stop = useCallback(() => {
+    if (state === "running") {
+      stopRequestedRef.current = true;
+      activeRunRef.current?.controller.abort();
+      setState("stopping");
+      setMessage("Stopping after the active local action settles.");
+      return;
+    }
+    releaseCurrentRun();
+    checkpointRef.current = null;
+    witnessRef.current = null;
+    expectedDocumentRef.current = null;
+    setState("stopped");
+    setMessage("Stopped. Any applied local edits remain undoable.");
+  }, [releaseCurrentRun, state]);
+
+  const prepareRecoveryPreview = useCallback(async () => {
+    const retainedRun = activeRunRef.current;
+    const checkpoint = checkpointRef.current;
+    const current = useEditorStore.getState().document;
+    if (
+      !checkpoint ||
+      !current ||
+      current.revision !== checkpoint.revision ||
+      expectedDocumentRef.current !== current
+    ) {
+      if (retainedRun) releaseRun(retainedRun);
+      setState("failed");
+      setMessage("The retained checkpoint is stale. Replace the procedure.");
+      return;
+    }
+    const retainedLease = retainedRun?.lease;
+    if (retainedRun && retainedLease?.isActive() !== true) {
+      releaseRun(retainedRun);
+    }
+    const lease =
+      retainedLease?.isActive() === true
+        ? retainedLease
+        : acquireExecutionLease();
+    if (!lease || !lease.isActive()) {
+      if (lease) lease.release();
+      if (retainedRun) releaseRun(retainedRun);
+      setState("failed");
+      setMessage("Another reviewed automation run is active.");
+      return;
+    }
+    leaseRef.current = lease;
+    const controller = new AbortController();
+    const recoveryRun = Object.freeze({
+      generation: ++runGenerationRef.current,
+      controller,
+      lease,
+    });
+    activeRunRef.current = recoveryRun;
+    controllerRef.current = controller;
+    expectedDocumentRef.current = current;
+    if (
+      (await captureExactLocalPreview(
+        current,
+        checkpoint.revision,
+        recoveryRun,
+      )) &&
+      isCurrentRun(recoveryRun) &&
+      useEditorStore.getState().document === current &&
+      checkpointRef.current === checkpoint
+    ) {
+      setState("review-required");
+      setMessage("Recovery preview ready. Review it before continuing.");
+    } else {
+      if (!isCurrentRun(recoveryRun)) return;
+      // Keep the exact checkpoint/document witness: retrying recovery is safe.
+      releaseRun(recoveryRun, true);
+      setState("review-recovery-required");
+      setMessage("Recovery preview is still unavailable.");
+    }
+  }, [
+    acquireExecutionLease,
+    captureExactLocalPreview,
+    isCurrentRun,
+    releaseRun,
+  ]);
+
+  const keepAndContinue = useCallback(() => {
+    const retainedRun = activeRunRef.current;
+    const checkpoint = checkpointRef.current;
+    const preview = previewFenceRef.current;
+    const current = useEditorStore.getState().document;
+    if (
+      !checkpoint ||
+      !preview ||
+      preview.document !== current ||
+      preview.revision !== current?.revision ||
+      !audit
+    ) {
+      if (retainedRun) releaseRun(retainedRun);
+      setState("failed");
+      setMessage("The local review preview is stale. Continuing is blocked.");
+      return;
+    }
+    witnessRef.current = Object.freeze({
+      digest: audit.digest,
+      revision: checkpoint.revision,
+      nextStep: checkpoint.nextStep,
+    });
+    void run(true);
+  }, [audit, releaseRun, run]);
+
+  const clearProcedure = useCallback(() => {
+    procedureGenerationRef.current += 1;
+    admissionGenerationRef.current += 1;
+    previewGenerationRef.current += 1;
+    captureAttemptRef.current = null;
+    captureBusyRef.current = false;
+    setPreviewCaptureBusy(false);
+    releaseCurrentRun();
+    procedureRef.current = null;
+    setV2Admission(null);
+    setV3Admission(null);
+    checkpointRef.current = null;
+    witnessRef.current = null;
+    previewFenceRef.current = null;
+    setAudit(null);
+    setRawJson("");
+    setPreview(null);
+    setReceipts([]);
+    setAcknowledged(false);
+    setResult(null);
+    setReceipt("");
+    setState("idle");
+    setMessage("Procedure cleared from this tab. No procedure data was saved.");
+  }, [releaseCurrentRun]);
+
+  if (v2Admission) {
+    return (
+      <ReviewedProcedureWorkspaceV2
+        procedure={v2Admission.procedure}
+        procedureDigest={v2Admission.digest}
+        actions={actions}
+        executionAvailable={executionAvailable}
+        acquireExecutionLease={acquireExecutionLease}
+        onClear={clearProcedure}
+      />
+    );
+  }
+
+  if (v3Admission) {
+    return (
+      <ReviewedProcedureWorkspaceV3
+        procedure={v3Admission.procedure}
+        audit={v3Admission.audit}
+        onClear={clearProcedure}
+      />
+    );
+  }
+
+  const primary =
+    state === "review-required"
+      ? "Keep Result & Continue Procedure"
+      : "Run Until Next Review";
+  return (
+    <section
+      aria-label="Reviewed Procedure"
+      aria-busy={
+        state === "running" || state === "stopping" || previewCaptureBusy
+      }
+      className="space-y-3 border-t border-[var(--border)] p-3"
+      data-agent-procedure-result-code={
+        result && "code" in result ? result.code : (result?.status ?? "none")
+      }
+      data-agent-procedure-local-outcome={
+        richResultRef.current
+          ? richResultRef.current.kind +
+            ("code" in richResultRef.current
+              ? ":" + richResultRef.current.code
+              : "")
+          : "none"
+      }
+      data-agent-procedure-status={state}
+      data-agent-procedure-step={checkpointRef.current?.nextStep ?? 0}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            Reviewed Procedure
+          </h3>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Local-only import. No data is sent to Gemini and nothing is saved to
+            Jobs.
+          </p>
+        </div>
+      </div>
+      {!audit && (
+        <>
+          <textarea
+            aria-label="Reviewed procedure JSON"
+            value={rawJson}
+            onChange={(event) => setRawJson(event.target.value)}
+            className="min-h-28 w-full rounded border border-[var(--border)] bg-[var(--bg-input)] p-2 font-mono text-xs"
+            placeholder="Paste reviewed procedure JSON"
+          />
+          <div className="relative min-h-11 w-full max-w-full rounded focus-within:ring-2 focus-within:ring-[var(--accent)]">
+            <label
+              htmlFor="reviewed-procedure-file"
+              className="flex min-h-11 w-full max-w-full items-center justify-center overflow-hidden rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] px-3 text-center text-[14px] font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] [overflow-wrap:anywhere]"
+            >
+              Choose Reviewed Procedure JSON File…
+            </label>
+            <input
+              id="reviewed-procedure-file"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                const attempt = beginAdmissionAttempt();
+                if (file.size > MAX_IMPORT_BYTES) {
+                  failAdmission(
+                    attempt,
+                    "Procedure JSON exceeds the local import limit.",
+                  );
+                  event.currentTarget.value = "";
+                  return;
+                }
+                void file
+                  .text()
+                  .then((text) => admit(text, attempt))
+                  .catch(() => {
+                    failAdmission(
+                      attempt,
+                      "The local JSON file could not be read.",
+                    );
+                  });
+                event.currentTarget.value = "";
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-active)] disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!rawJson.trim()}
+            onClick={() => {
+              const attempt = beginAdmissionAttempt();
+              void admit(rawJson, attempt);
+            }}
+          >
+            Review Imported Procedure
+          </button>
+        </>
+      )}
+      {audit && (
+        <div className="space-y-2 rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] p-2">
+          <p className="text-xs text-[var(--text-secondary)]">
+            {audit.title} · {audit.mutationCount}/4 edits · provider contacted:
+            no · in-tab only
+          </p>
+          <ol className="space-y-2 text-xs">
+            {audit.steps.map((step) => (
+              <li key={step.number}>
+                <strong>
+                  {step.number}. {step.title}
+                </strong>
+                <div>
+                  {step.tool} · {step.sideEffect} · {step.target.semantics}
+                </div>
+                <code className="break-all text-[var(--text-muted)]">
+                  {step.canonicalArgsJson}
+                </code>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {audit && (
+        <label className="flex min-h-11 items-center gap-2 text-xs">
+          <input
+            ref={acknowledgementRef}
+            type="checkbox"
+            checked={acknowledged}
+            onChange={(event) => setAcknowledged(event.target.checked)}
+          />
+          I acknowledge that mutations are local, review-gated, and undoable.
+        </label>
+      )}
+      <p
+        ref={messageRef}
+        aria-atomic="true"
+        aria-live="polite"
+        data-agent-procedure-live-status
+        className="rounded text-xs text-[var(--text-secondary)] focus:ring-2 focus:ring-[var(--accent)]"
+        role="status"
+        tabIndex={-1}
+      >
+        {message}
+      </p>
+      {preview && (
+        <figure className="rounded border border-[var(--border)] bg-[var(--bg-canvas)] p-2">
+          <img
+            src={preview.dataUrl}
+            width={preview.width}
+            height={preview.height}
+            alt="Exact local procedure preview"
+            className="max-h-48 w-full object-contain"
+          />
+          <figcaption
+            ref={previewStatusRef}
+            className="mt-1 rounded text-xs text-[var(--text-secondary)] focus:ring-2 focus:ring-[var(--accent)]"
+            data-agent-procedure-preview-status
+            tabIndex={-1}
+          >
+            Exact local preview · {preview.width} × {preview.height}
+          </figcaption>
+        </figure>
+      )}
+      {audit && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            ref={preparePreviewButtonRef}
+            className="min-h-11 rounded border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+            disabled={
+              !acknowledged ||
+              state === "running" ||
+              state === "stopping" ||
+              previewCaptureBusy
+            }
+            onClick={() => void prepareInitialPreview()}
+          >
+            Prepare Local Preview
+          </button>
+          {state === "review-recovery-required" && (
+            <button
+              type="button"
+              className="min-h-11 rounded border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+              disabled={previewCaptureBusy}
+              onClick={() => void prepareRecoveryPreview()}
+            >
+              Prepare Recovery Preview
+            </button>
+          )}
+          <button
+            type="button"
+            data-agent-procedure-primary-action={primary}
+            aria-describedby={
+              !executionAvailable
+                ? "reviewed-procedure-execution-disabled-reason"
+                : undefined
+            }
+            className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-active)] disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={
+              !audit ||
+              !acknowledged ||
+              !executionAvailable ||
+              !preview ||
+              previewCaptureBusy ||
+              state === "running" ||
+              state === "stopping" ||
+              state === "review-recovery-required" ||
+              state === "attention-required" ||
+              state === "failed" ||
+              state === "complete"
+            }
+            onClick={() =>
+              state === "review-required" ? keepAndContinue() : void run(false)
+            }
+          >
+            <Play className="mr-1 inline size-4" />
+            {primary}
+          </button>
+          <button
+            type="button"
+            className="min-h-11 rounded border border-[var(--border)] px-3 text-sm disabled:opacity-50"
+            disabled={
+              state !== "running" &&
+              state !== "review-required" &&
+              state !== "review-recovery-required" &&
+              state !== "attention-required"
+            }
+            onClick={stop}
+          >
+            <Square className="mr-1 inline size-4" />
+            Stop Procedure
+          </button>
+          <button
+            type="button"
+            className="min-h-11 rounded border border-[var(--border)] px-3 text-sm"
+            disabled={state === "running" || state === "stopping"}
+            onClick={clearProcedure}
+          >
+            Clear / Replace Procedure
+          </button>
+        </div>
+      )}
+      {audit && !executionAvailable && (
+        <p
+          id="reviewed-procedure-execution-disabled-reason"
+          className="text-xs text-[var(--text-secondary)]"
+        >
+          Execution is unavailable until the editor enables local automation.
+        </p>
+      )}
+      <p
+        ref={reviewStatusRef}
+        data-agent-procedure-receipt={receipt ? "available" : "none"}
+        className="rounded text-xs text-[var(--text-secondary)] focus:ring-2 focus:ring-[var(--accent)]"
+        data-agent-procedure-review-status
+        tabIndex={-1}
+      >
+        {receipt}
+      </p>
+      {receipts.length > 0 && (
+        <ol className="space-y-1 text-xs text-[var(--text-secondary)]">
+          {receipts.map((entry) => (
+            <li key={entry}>{entry}</li>
+          ))}
+        </ol>
+      )}
+      {audit && (
+        <p className="text-xs text-[var(--text-muted)]">
+          Applied edits are native, local editor commands. Use Undo in GIMPshop
+          Web to revert them.
+        </p>
+      )}
+    </section>
+  );
+}
+
+type ReviewedProcedureWorkspaceV3Props = Readonly<{
+  procedure: AgentProcedureV3;
+  audit: AgentProcedureWorkspaceAuditV3;
+  onClear: () => void;
+}>;
+
+function reviewedProcedureV3InstructionCopy(
+  instruction: AgentProcedureV3Instruction,
+): string {
+  if (instruction.kind === "foreach") {
+    const iterations = instruction.iterations?.length ?? 0;
+    return `${instruction.id} · foreach ${instruction.targetSet ? `“${instruction.targetSet}”` : ""} · ${iterations} expanded iteration${iterations === 1 ? "" : "s"}${instruction.iterations?.length ? `: ${joinReviewedProcedureArray(instruction.iterations, ", ")}` : ""}`;
+  }
+  if (instruction.kind === "if") {
+    const thenCount = instruction.thenInstructions?.length ?? 0;
+    const elseCount = instruction.elseInstructions?.length ?? 0;
+    return `${instruction.id} · conditional${instruction.when ? ` · ${JSON.stringify(instruction.when)}` : ""} · then ${thenCount}, else ${elseCount} instruction${elseCount === 1 ? "" : "s"}`;
+  }
+  const details =
+    instruction.kind === "inspect"
+      ? ` · bind “${instruction.bind ?? "unavailable"}”${instruction.args && "metrics" in instruction.args ? ` · ${instruction.args.scope}: ${joinReviewedProcedureArray(instruction.args.metrics, ", ")}` : ""}`
+      : `${instruction.target ? ` · ${instruction.target.kind === "role" ? instruction.target.role : instruction.target.variable}` : ""}${instruction.postcondition ? ` · assertion “${instruction.postcondition.bind}” → ${instruction.postcondition.onFailure}` : ""}`;
+  return `${instruction.id} · ${instruction.kind}${details}`;
+}
+
+function ReviewedProcedureV3Instructions({
+  instructions,
+}: Readonly<{ instructions: readonly AgentProcedureV3Instruction[] }>) {
+  return (
+    <ol className="space-y-1">
+      {mapReviewedProcedureArray(instructions, (instruction, index) => (
+        <li
+          key={`${instruction.id}-${index}`}
+          className="[overflow-wrap:anywhere]"
+        >
+          {reviewedProcedureV3InstructionCopy(instruction)}
+          {instruction.kind === "if" && (
+            <div className="mt-1 grid gap-1 border-l border-[var(--border)] pl-2">
+              <p>
+                <span className="font-medium text-[var(--text-primary)]">
+                  Then
+                </span>
+              </p>
+              <ReviewedProcedureV3Instructions
+                instructions={instruction.thenInstructions ?? []}
+              />
+              <p>
+                <span className="font-medium text-[var(--text-primary)]">
+                  Else
+                </span>
+              </p>
+              <ReviewedProcedureV3Instructions
+                instructions={instruction.elseInstructions ?? []}
+              />
+            </div>
+          )}
+          {instruction.kind === "foreach" && (
+            <div className="mt-1 grid gap-1 border-l border-[var(--border)] pl-2">
+              <p>
+                <span className="font-medium text-[var(--text-primary)]">
+                  Per-Iteration Template
+                </span>
+              </p>
+              <ReviewedProcedureV3Instructions
+                instructions={instruction.thenInstructions ?? []}
+              />
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ReviewedProcedureV3Program({
+  nodes,
+}: Readonly<{ nodes: AgentProcedureV3["body"] }>) {
+  return (
+    <ol className="space-y-2">
+      {mapReviewedProcedureArray(nodes, (node) => (
+        <li key={node.id} className="min-w-0 [overflow-wrap:anywhere]">
+          <span className="font-medium text-[var(--text-primary)]">
+            {node.title}
+          </span>
+          {node.kind === "inspect" && (
+            <p>{`Inspection bind “${node.bind}” · ${node.args.scope} · ${joinReviewedProcedureArray(node.args.metrics, ", ")}`}</p>
+          )}
+          {node.kind === "call" && (
+            <>
+              <p>{`${node.tool} · ${node.target.kind === "role" ? node.target.role : node.target.variable}`}</p>
+              {node.postcondition && (
+                <p>{`Assertion bind “${node.postcondition.bind}” · ${joinReviewedProcedureArray(node.postcondition.inspect.metrics, ", ")} · on failure: ${node.postcondition.onFailure}`}</p>
+              )}
+            </>
+          )}
+          {node.kind === "if" && (
+            <div className="mt-1 grid gap-1 border-l border-[var(--border)] pl-2">
+              <p>
+                <span className="font-medium text-[var(--text-primary)]">
+                  Then
+                </span>
+              </p>
+              <ReviewedProcedureV3Program nodes={node.then} />
+              <p>
+                <span className="font-medium text-[var(--text-primary)]">
+                  Else
+                </span>
+              </p>
+              <ReviewedProcedureV3Program nodes={node.else} />
+            </div>
+          )}
+          {node.kind === "foreach" && (
+            <div className="mt-1 border-l border-[var(--border)] pl-2">
+              <p>{`For each target in “${node.targetSet}” as “${node.as}”`}</p>
+              <ReviewedProcedureV3Program nodes={node.body} />
+            </div>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * Phase 1A deliberately exposes V3 only as a locally compiled audit. This
+ * component has no store, canvas, companion, role-candidate, or Jobs imports.
+ */
+function ReviewedProcedureWorkspaceV3({
+  procedure,
+  audit,
+  onClear,
+}: ReviewedProcedureWorkspaceV3Props) {
+  const displayDigest = (label: string, digest: string) => (
+    <p className="min-w-0 text-xs text-[var(--text-secondary)]">
+      <span className="font-medium text-[var(--text-primary)]">{label}</span>{" "}
+      <code className="break-all">{digest}</code>
+    </p>
+  );
+  return (
+    <section
+      aria-label="Reviewed Procedure"
+      aria-busy="false"
+      className="space-y-3 border-t border-[var(--border)] p-3"
+      data-agent-procedure-version={AGENT_PROCEDURE_V3_VERSION}
+      data-agent-procedure-v3-audit
+    >
+      <div>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          Reviewed Procedure V3
+        </h3>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Locally compiled review and audit foundation. No data is sent to
+          Gemini and nothing is saved to Jobs.
+        </p>
+      </div>
+      <div
+        aria-label="Audit-Only Boundary"
+        className="rounded border border-[var(--accent-muted)] bg-[var(--bg-panel-raised)] p-3"
+        role="status"
+        aria-atomic="true"
+        tabIndex={-1}
+      >
+        <p className="text-sm font-semibold text-[var(--text-primary)]">
+          Procedure V3 execution is not enabled in this release.
+        </p>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          This import is retained only in this tab for review. It does not bind
+          roles, prepare a preview, acquire execution authority, or contact a
+          companion, network, Jobs, or mutate the editor.
+        </p>
+      </div>
+      <div
+        className="min-w-0 space-y-3 rounded border border-[var(--border)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]"
+        data-agent-procedure-v3-summary
+      >
+        <div>
+          <h4 className="font-medium text-[var(--text-primary)]">
+            {audit.title}
+          </h4>
+          <p className="mt-1">
+            Policy: review after every mutation; assertion failure stops for
+            review.
+          </p>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Symbolic Roles
+          </h5>
+          <ul className="mt-1 space-y-1">
+            {mapReviewedProcedureArray(audit.roles, (role) => (
+              <li key={role.key}>
+                <span className="font-medium text-[var(--text-primary)]">
+                  {role.label}
+                </span>
+                {" · "}
+                {joinReviewedProcedureArray(role.accepts, ", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Target Sets
+          </h5>
+          <ul className="mt-1 space-y-1">
+            {mapReviewedProcedureArray(audit.targetSets, (set) => (
+              <li key={set.key}>
+                <span className="font-medium text-[var(--text-primary)]">
+                  {set.label}
+                </span>
+                {" · "}
+                {set.roles.length} symbolic target
+                {set.roles.length === 1 ? "" : "s"}
+                {" · Members: "}
+                {joinReviewedProcedureArray(set.roles, ", ")}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Compiled Scope
+          </h5>
+          <p className="mt-1">
+            {audit.sourceNodeCount} source node
+            {audit.sourceNodeCount === 1 ? "" : "s"} ·{" "}
+            {audit.expandedPrimitiveCount} expanded primitive template
+            {audit.expandedPrimitiveCount === 1 ? "" : "s"}
+          </p>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Worst-Case Bounds
+          </h5>
+          <p className="mt-1">
+            {audit.worstCasePrimitiveExecutions} executions ·{" "}
+            {audit.worstCaseMutations} mutations · {audit.worstCaseInspections}{" "}
+            inspections · {audit.worstCaseAssertions} assertions ·{" "}
+            {audit.worstCaseInstructions} instructions ·{" "}
+            {audit.worstCaseReviews} required reviews · {audit.previewsCaptured}{" "}
+            previews captured
+          </p>
+          <p className="mt-1">
+            Policy: {audit.reviewPolicy}; assertion failure:{" "}
+            {audit.assertionFailurePolicy}.
+          </p>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Expanded Instructions and Branches
+          </h5>
+          <div className="mt-1">
+            <ReviewedProcedureV3Instructions
+              instructions={audit.instructions}
+            />
+          </div>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Compiled Primitives and Canonical Args
+          </h5>
+          <ol className="mt-1 space-y-2">
+            {mapReviewedProcedureArray(audit.compiledSteps, (step, index) => (
+              <li
+                key={`${step.id}-${index}`}
+                className="min-w-0 [overflow-wrap:anywhere]"
+              >
+                <span className="font-medium text-[var(--text-primary)]">
+                  {step.title}
+                </span>
+                {` · ${step.tool}`}
+                {step.targetRole ? ` → ${step.targetRole}` : ""}
+                <span className="mt-1 block text-[var(--text-muted)]">
+                  {`Primitive ${step.id} · source “${step.sourceNodeId}” · ${step.kind}`}
+                  {step.foreachIterationRole
+                    ? ` · iteration ${step.foreachIterationOrdinal! + 1}: ${step.foreachIterationRole}`
+                    : ""}
+                  {step.postconditionParentId
+                    ? ` · verifies “${step.postconditionParentId}”`
+                    : ""}
+                </span>
+                <code className="mt-1 block break-all text-[var(--text-muted)]">
+                  {step.canonicalArgsJson}
+                </code>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div>
+          <h5 className="font-medium text-[var(--text-primary)]">
+            Program, Inspection Binds, and Assertions
+          </h5>
+          <div className="mt-1">
+            <ReviewedProcedureV3Program nodes={procedure.body} />
+          </div>
+        </div>
+        <div className="space-y-1">
+          {displayDigest("Source Digest:", audit.sourceDigest)}
+          {displayDigest("Execution Digest:", audit.executionDigest)}
+        </div>
+      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="rounded text-xs text-[var(--text-secondary)] focus:ring-2 focus:ring-[var(--accent)]"
+        tabIndex={-1}
+        data-agent-procedure-v3-live-status
+      >
+        Audit-only import is ready. Execution remains unavailable in this
+        release.
+      </p>
+      <button
+        type="button"
+        className="focus-ring min-h-11 w-full rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
+        onClick={onClear}
+      >
+        Clear Audit
+      </button>
+    </section>
+  );
+}
+
+type ReviewedProcedureWorkspaceV2Props = Readonly<{
+  procedure: AgentProcedureV2;
+  procedureDigest: string;
+  actions: ReturnType<typeof useCanvasActions>;
+  executionAvailable: boolean;
+  acquireExecutionLease: () => ReviewedProcedureExecutionLease | null;
+  onClear: () => void;
+}>;
+
+type V2Preview = Readonly<{
+  document: EditorDocument;
+  revision: number;
+  epoch: number;
+  generation: number;
+  dataUrl: string;
+  digest: string;
+}>;
+
+/** V2 admission deliberately detaches Array.prototype. Never call instance
+ * methods or rely on iteration for the immutable procedure IR in this UI. */
+export function mapReviewedProcedureArray<T, U>(
+  items: readonly T[],
+  project: (item: T, index: number) => U,
+): readonly U[] {
+  // Do not let a poisoned numeric Array.prototype setter intercept the first
+  // projected role/candidate. Restore the ordinary prototype only after every
+  // own indexed slot is established for the presentation-only consumer.
+  const output: U[] = [];
+  Object.setPrototypeOf(output, null);
+  for (let index = 0; index < items.length; index += 1)
+    output[output.length] = project(items[index]!, index);
+  Object.setPrototypeOf(output, Array.prototype);
+  return Object.freeze(output);
+}
+
+/** V2/V3 admission deliberately detaches Array.prototype from immutable IR. */
+export function joinReviewedProcedureArray(
+  items: readonly string[],
+  separator: string,
+): string {
+  let output = "";
+  for (let index = 0; index < items.length; index += 1) {
+    if (index) output += separator;
+    output += items[index]!;
+  }
+  return output;
+}
+
+function countReviewedProcedureMutations(
+  steps: AgentProcedureV2["steps"],
+): number {
+  let count = 0;
+  for (let index = 0; index < steps.length; index += 1) {
+    if (steps[index]?.tool === "gimpshop.set_layer_properties") count += 1;
+  }
+  return count;
+}
+
+function reviewedProcedureArrayIncludes<T>(
+  items: readonly T[],
+  value: T,
+): boolean {
+  for (let index = 0; index < items.length; index += 1)
+    if (items[index] === value) return true;
+  return false;
+}
+
+async function reviewedProcedurePreviewDigest(
+  dataUrl: string,
+): Promise<string | null> {
+  try {
+    const bytes = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(dataUrl),
+    );
+    const values = new Uint8Array(bytes);
+    let hex = "";
+    for (let index = 0; index < values.length; index += 1)
+      hex += values[index]!.toString(16).padStart(2, "0");
+    return hex;
+  } catch {
+    return null;
+  }
+}
+
+/** V2 remains local: its only executable authority lives in the private role bridge. */
+function ReviewedProcedureWorkspaceV2({
+  procedure,
+  procedureDigest,
+  actions,
+  executionAvailable,
+  acquireExecutionLease,
+  onClear,
+}: ReviewedProcedureWorkspaceV2Props) {
+  const trackerRef = useRef<ReturnType<
+    typeof createAgentProcedureDocumentEpochTracker
+  > | null>(null);
+  const [trackerReady, setTrackerReady] = useState(false);
+  useEffect(() => {
+    const next = createAgentProcedureDocumentEpochTracker(useEditorStore);
+    trackerRef.current = next;
+    setTrackerReady(true);
+    return () => {
+      next.dispose();
+      if (trackerRef.current === next) trackerRef.current = null;
+    };
+  }, []);
+  // Handler effects below guard initialization; this assertion keeps their
+  // closed, post-mount local tracker surface precise.
+  const tracker = trackerRef.current as ReturnType<
+    typeof createAgentProcedureDocumentEpochTracker
+  >;
+  const [session, setSession] =
+    useState<AgentProcedureRoleCandidateSessionV2 | null>(null);
+  const sessionRef = useRef<AgentProcedureRoleCandidateSessionV2 | null>(null);
+  const [selections, setSelections] = useState<
+    Readonly<Record<string, string | undefined>>
+  >({});
+  const [authority, setAuthority] =
+    useState<AgentProcedureRoleAuthorityV2 | null>(null);
+  const authorityRef = useRef<AgentProcedureRoleAuthorityV2 | null>(null);
+  const checkpointRef = useRef<AgentProcedureCheckpointV2 | null>(null);
+  const [preview, setPreview] = useState<V2Preview | null>(null);
+  const previewRef = useRef<V2Preview | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const [recoveryRequired, setRecoveryRequired] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [message, setMessage] = useState(
+    "Bind each symbolic role to a reviewed local layer.",
+  );
+  const [receipt, setReceipt] = useState("");
+  const importSignal = useRef(0);
+  const acknowledgementRef = useRef<HTMLInputElement>(null);
+  const previewButtonRef = useRef<HTMLButtonElement>(null);
+  const runButtonRef = useRef<HTMLButtonElement>(null);
+  const reviewRef = useRef<HTMLInputElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const activeRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  /** Invalidates every async V2 operation, including confirmation and preview. */
+  const operationGenerationRef = useRef(0);
+  /** Stop may win after publication; retain only proven, local receipt evidence. */
+  const stopPendingSettlementRef = useRef(false);
+  /** Short-lived exact state that may be published by the V2 kernel itself. */
+  const ownedMutationFenceRef = useRef<Readonly<{
+    document: EditorDocument;
+    revision: number;
+    epoch: number;
+  }> | null>(null);
+  /** Only the closed kernel may classify a document publication while running. */
+  const runPhaseRef = useRef(false);
+
+  const snapshot = useCallback(() => {
+    if (!tracker) throw new Error("reviewed-procedure-v2-initializing");
+    const epoch = tracker.snapshot();
+    const state = useEditorStore.getState();
+    return {
+      document: epoch.document,
+      documentEpoch: epoch.epoch,
+      generation: authorityRef.current?.generation ?? 0,
+      history: state.history,
+    };
+  }, [tracker]);
+  const revoke = useCallback(() => {
+    if (authorityRef.current)
+      revokeAgentProcedureRoleAuthorityV2(authorityRef.current);
+    authorityRef.current = null;
+    setAuthority(null);
+  }, []);
+  const invalidateV2Operation = useCallback(() => {
+    operationGenerationRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    if (sessionRef.current)
+      revokeAgentProcedureRoleCandidateSessionV2(sessionRef.current);
+    sessionRef.current = null;
+    setSession(null);
+    revoke();
+    checkpointRef.current = null;
+    previewRef.current = null;
+    setPreview(null);
+    setAcknowledged(false);
+    setReviewed(false);
+    setRecoveryRequired(false);
+    setBusy(false);
+  }, [revoke]);
+  const resetForRebind = useCallback(() => {
+    // Candidate sessions are real one-shot local capabilities too. Rebind
+    // consumes the old one before publishing replacement candidate tokens.
+    if (!tracker) return;
+    invalidateV2Operation();
+    setSelections({});
+    setStale(false);
+    setRecoveryRequired(false);
+    const current = tracker.snapshot();
+    const next =
+      current.document && tracker.isActive()
+        ? createAgentProcedureRoleCandidateSessionV2(
+            current.document,
+            procedure,
+            procedureDigest,
+            current.epoch,
+          )
+        : null;
+    sessionRef.current = next;
+    setSession(next);
+    importSignal.current += 1;
+    setMessage(
+      next
+        ? "Choose every layer role explicitly. Names are never matched automatically."
+        : "Open or create a document before binding layer roles.",
+    );
+  }, [invalidateV2Operation, procedure, procedureDigest, tracker]);
+
+  useEffect(() => {
+    // Development StrictMode performs setup -> cleanup -> setup without an
+    // intervening render. Keep this exact instance live when the second setup
+    // immediately reclaims it; a real unmount is disposed in the microtask.
+    activeRef.current = true;
+    resetForRebind();
+    return () => {
+      activeRef.current = false;
+      invalidateV2Operation();
+    };
+  }, [invalidateV2Operation, resetForRebind, tracker]);
+
+  useEffect(() => {
+    if (!trackerReady || !trackerRef.current) return;
+    return useEditorStore.subscribe((state) => {
+      const current = tracker.snapshot();
+      if (!activeRef.current || !authorityRef.current) return;
+      if (runPhaseRef.current) return;
+      const owned = ownedMutationFenceRef.current;
+      // Store subscriptions run synchronously during a command publication, before
+      // the kernel can atomically install its successor authority. This narrow
+      // fence permits only its exact immutable N -> N+1 / E -> E+1 publication;
+      // the kernel still proves the command and installs the successor immediately.
+      if (
+        owned &&
+        state.document !== owned.document &&
+        state.document?.id === owned.document.id &&
+        state.document?.revision === owned.revision + 1 &&
+        current.epoch === owned.epoch + 1
+      )
+        return;
+      if (
+        state.document !== current.document ||
+        state.document?.revision !== authorityRef.current.revision ||
+        current.epoch !== authorityRef.current.documentEpoch
+      ) {
+        revoke();
+        checkpointRef.current = null;
+        previewRef.current = null;
+        setPreview(null);
+        setAcknowledged(false);
+        setReviewed(false);
+        setStale(true);
+        setMessage(
+          "Bindings are stale because the document changed. Rebind Layer Roles before continuing.",
+        );
+      }
+    });
+  }, [revoke, trackerReady, tracker]);
+
+  useEffect(() => {
+    if (!preview) return;
+    window.requestAnimationFrame(() => {
+      if (checkpointRef.current)
+        reviewRef.current?.focus({ preventScroll: true });
+      else if (authorityRef.current && !stale)
+        runButtonRef.current?.focus({ preventScroll: true });
+      else statusRef.current?.focus({ preventScroll: true });
+    });
+  }, [preview, stale]);
+
+  const candidates = session?.candidates ?? [];
+  const roles = mapReviewedProcedureArray(procedure.roles, (role) => ({
+    roleKey: role.key,
+    label: role.label,
+    accepts: mapReviewedProcedureArray(role.accepts, (type) => type),
+    candidates: mapReviewedProcedureArray(candidates, (candidate) => ({
+      candidateToken: candidate.token,
+      layerName: candidate.name,
+      layerType: candidate.type,
+      reviewPath: candidate.reviewPath,
+      ordinal: candidate.ordinal,
+      locked: candidate.locked,
+      ...(!reviewedProcedureArrayIncludes(role.accepts, candidate.type)
+        ? { unavailableReason: "Incompatible with this role" }
+        : {}),
+    })),
+  }));
+
+  const confirm = useCallback(async () => {
+    const currentSession = session;
+    const initial = tracker.snapshot();
+    if (!currentSession || !initial.document || stale || busy) return;
+    const operation = ++operationGenerationRef.current;
+    setBusy(true);
+    const result = await confirmAgentProcedureRoleBindingV2(
+      currentSession,
+      selections,
+      {
+        getSnapshot: () => ({
+          document: tracker.snapshot().document!,
+          documentEpoch: tracker.snapshot().epoch,
+        }),
+      },
+    );
+    if (
+      !activeRef.current ||
+      operationGenerationRef.current !== operation ||
+      sessionRef.current !== currentSession
+    ) {
+      if (result.ok) revokeAgentProcedureRoleAuthorityV2(result.authority);
+      return;
+    }
+    setBusy(false);
+    if (!result.ok) {
+      setStale(true);
+      setMessage(
+        "Layer bindings could not be confirmed. Rebind Layer Roles and choose each layer again.",
+      );
+      return;
+    }
+    if (
+      tracker.snapshot().document !== initial.document ||
+      tracker.snapshot().epoch !== initial.epoch
+    ) {
+      revokeAgentProcedureRoleAuthorityV2(result.authority);
+      setStale(true);
+      setMessage(
+        "The document changed while bindings were confirmed. Rebind Layer Roles.",
+      );
+      return;
+    }
+    authorityRef.current = result.authority;
+    setAuthority(result.authority);
+    setMessage("Role bindings confirmed.");
+    window.requestAnimationFrame(() =>
+      acknowledgementRef.current?.focus({ preventScroll: true }),
+    );
+  }, [busy, selections, session, stale, tracker]);
+
+  const capturePreview = useCallback(
+    async (retainAuthorityOnFailure = false) => {
+      const current = tracker.snapshot();
+      const bound = authorityRef.current;
+      if (
+        !current.document ||
+        !bound ||
+        busy ||
+        stale ||
+        current.epoch !== bound.documentEpoch ||
+        current.document.revision !== bound.revision
+      )
+        return;
+      const operation = ++operationGenerationRef.current;
+      setBusy(true);
+      setReviewed(false);
+      previewRef.current = null;
+      setPreview(null);
+      const captured = await captureAdaptiveAgentPreview({
+        capture: () =>
+          actions
+            ? actions.snapshotComposite({
+                documentId: current.document!.id,
+                expectedDocument: current.document!,
+                expectedRevision: current.document!.revision,
+                includeDataUrl: true,
+                maxBytes: 1024 * 1024,
+                maxEdge: 768,
+                minEdge: 128,
+              })
+            : Promise.resolve(null),
+        isCurrent: () => {
+          const now = tracker.snapshot();
+          return (
+            activeRef.current &&
+            now.document === current.document &&
+            now.epoch === current.epoch &&
+            now.document?.revision === current.document?.revision &&
+            authorityRef.current === bound
+          );
+        },
+      });
+      const digest =
+        captured.kind === "success" && captured.capture.dataUrl
+          ? await reviewedProcedurePreviewDigest(captured.capture.dataUrl)
+          : null;
+      if (!activeRef.current || operationGenerationRef.current !== operation)
+        return;
+      setBusy(false);
+      if (
+        !digest ||
+        !captured ||
+        captured.kind !== "success" ||
+        !captured.capture.dataUrl ||
+        !tracker.isActive() ||
+        tracker.snapshot().document !== current.document ||
+        tracker.snapshot().epoch !== current.epoch ||
+        authorityRef.current !== bound
+      ) {
+        if (retainAuthorityOnFailure && checkpointRef.current) {
+          setRecoveryRequired(true);
+          setMessage(
+            "Checkpoint retained. Prepare Recovery Preview before continuing.",
+          );
+          return;
+        }
+        revoke();
+        setStale(true);
+        setMessage(
+          "The exact local preview could not be retained. Rebind Layer Roles.",
+        );
+        return;
+      }
+      const next = Object.freeze({
+        document: current.document,
+        revision: current.document.revision,
+        epoch: current.epoch,
+        generation: bound.generation,
+        dataUrl: captured.capture.dataUrl,
+        digest,
+      });
+      previewRef.current = next;
+      setPreview(next);
+      setRecoveryRequired(false);
+      setMessage(
+        "Exact local preview ready. You can run until the next review.",
+      );
+    },
+    [actions, busy, revoke, stale, tracker],
+  );
+
+  const captureStoppedRecoveryPreview = useCallback(
+    async (revision: number) => {
+      const current = tracker.snapshot();
+      if (
+        !current.document ||
+        current.document.revision !== revision ||
+        !actions
+      )
+        return;
+      const captured = await captureAdaptiveAgentPreview({
+        capture: () =>
+          actions.snapshotComposite({
+            documentId: current.document!.id,
+            expectedDocument: current.document!,
+            expectedRevision: revision,
+            includeDataUrl: true,
+            maxBytes: 1024 * 1024,
+            maxEdge: 768,
+            minEdge: 128,
+          }),
+        isCurrent: () => {
+          const next = tracker.snapshot();
+          return (
+            activeRef.current &&
+            next.document === current.document &&
+            next.epoch === current.epoch &&
+            next.document?.revision === revision
+          );
+        },
+      });
+      const digest =
+        captured.kind === "success" && captured.capture.dataUrl
+          ? await reviewedProcedurePreviewDigest(captured.capture.dataUrl)
+          : null;
+      const next = tracker.snapshot();
+      if (
+        !activeRef.current ||
+        !digest ||
+        captured.kind !== "success" ||
+        !captured.capture.dataUrl ||
+        next.document !== current.document ||
+        next.epoch !== current.epoch ||
+        next.document?.revision !== revision
+      )
+        return;
+      const preview = Object.freeze({
+        document: current.document,
+        revision,
+        epoch: current.epoch,
+        generation: 0,
+        dataUrl: captured.capture.dataUrl,
+        digest,
+      });
+      previewRef.current = preview;
+      setPreview(preview);
+      setMessage(
+        "Stopped after a local edit committed. Exact local recovery preview ready; rebind Layer Roles before further automation.",
+      );
+      window.requestAnimationFrame(() =>
+        statusRef.current?.focus({ preventScroll: true }),
+      );
+    },
+    [actions, tracker],
+  );
+
+  const stopCheckpoint = useCallback(() => {
+    revoke();
+    if (sessionRef.current)
+      revokeAgentProcedureRoleCandidateSessionV2(sessionRef.current);
+    sessionRef.current = null;
+    setSession(null);
+    checkpointRef.current = null;
+    setAcknowledged(false);
+    setReviewed(false);
+    setRecoveryRequired(false);
+    setStale(true);
+    setMessage(
+      "Procedure stopped. The committed local edit remains undoable; rebind Layer Roles before further automation.",
+    );
+    window.requestAnimationFrame(() =>
+      statusRef.current?.focus({ preventScroll: true }),
+    );
+  }, [revoke]);
+
+  const run = useCallback(
+    async (continueAfterReview: boolean) => {
+      const bound = authorityRef.current;
+      const current = tracker.snapshot();
+      const previousPreview = previewRef.current;
+      if (
+        !bound ||
+        !current.document ||
+        !executionAvailable ||
+        busy ||
+        stale ||
+        (!continueAfterReview && !acknowledged) ||
+        !previousPreview ||
+        previousPreview.document !== current.document ||
+        previousPreview.revision !== current.document.revision ||
+        previousPreview.epoch !== current.epoch ||
+        previousPreview.generation !== bound.generation ||
+        (continueAfterReview && !reviewed)
+      )
+        return;
+      const lease = acquireExecutionLease();
+      if (!lease?.isActive()) {
+        lease?.release();
+        setMessage("Another reviewed automation run is active.");
+        return;
+      }
+      const operation = ++operationGenerationRef.current;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      stopPendingSettlementRef.current = false;
+      runPhaseRef.current = true;
+      ownedMutationFenceRef.current = Object.freeze({
+        document: current.document,
+        revision: current.document.revision,
+        epoch: current.epoch,
+      });
+      setBusy(true);
+      setReceipt("");
+      let result: AgentProcedureRoleExecutionResultV2;
+      try {
+        result = await runAgentProcedureRoleExecutionV2(
+          procedure,
+          procedureDigest,
+          bound,
+          {
+            snapshot,
+            getStatus: localStatus,
+            inspectImage: actions?.inspectImage,
+            persistReviewBoundary: (boundary) => {
+              if (!activeRef.current || authorityRef.current !== bound)
+                return false;
+              checkpointRef.current = boundary.checkpoint;
+              authorityRef.current = boundary.authority;
+              setAuthority(boundary.authority);
+              return true;
+            },
+            installedAuthority: () => authorityRef.current,
+          },
+          {
+            ...(continueAfterReview
+              ? {
+                  checkpoint: checkpointRef.current,
+                  reviewedCheckpoint: {
+                    procedureDigest,
+                    bindingDigest: bound.bindingDigest,
+                    previewDigest: previousPreview.digest,
+                    revision: previousPreview.revision,
+                    nextStep: checkpointRef.current?.nextStep,
+                  },
+                  expectedPreviewDigest: previousPreview.digest,
+                }
+              : {}),
+            signal: controller.signal,
+          },
+        );
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        ownedMutationFenceRef.current = null;
+        runPhaseRef.current = false;
+        lease.release();
+      }
+      if (!activeRef.current) return;
+      if (operationGenerationRef.current !== operation) {
+        // Stop never revives a continuation authority, but it must not hide a
+        // mutation already proven by the closed kernel while the abort settled.
+        if (
+          stopPendingSettlementRef.current &&
+          result.status === "review-required"
+        ) {
+          revokeAgentProcedureRoleAuthorityV2(result.authority);
+          checkpointRef.current = null;
+          previewRef.current = null;
+          setPreview(null);
+          setReceipt(
+            `Stop completed after step ${result.receipt.step}: revision ${result.receipt.revisionBefore} → ${result.receipt.revisionAfter}. The local edit remains undoable.`,
+          );
+          setMessage(
+            "Stopped after a local edit committed. Rebind Layer Roles before further automation.",
+          );
+          void captureStoppedRecoveryPreview(result.receipt.revisionAfter);
+        } else if (
+          stopPendingSettlementRef.current &&
+          result.status === "attention-required"
+        ) {
+          setReceipt(
+            result.receipt
+              ? `Stop settled after step ${result.receipt.step}: revision ${result.receipt.revisionBefore} → ${result.receipt.revisionAfter}.`
+              : "",
+          );
+          setMessage(
+            "Attention required. Stop settled after an uncertain local action; inspect History before further automation.",
+          );
+        } else if (stopPendingSettlementRef.current) {
+          setMessage(
+            "Stopped. No additional local edit was proven; any earlier edits remain undoable.",
+          );
+        }
+        return;
+      }
+      setBusy(false);
+      if (result.status === "review-required") {
+        authorityRef.current = result.authority;
+        setAuthority(result.authority);
+        checkpointRef.current = result.checkpoint;
+        setReceipt(
+          `Step ${result.receipt.step}: revision ${result.receipt.revisionBefore} → ${result.receipt.revisionAfter}; target ${result.receipt.targetRole}.`,
+        );
+        setReviewed(false);
+        previewRef.current = null;
+        setPreview(null);
+        const checkpointIdentity = result.checkpoint;
+        const successorIdentity = result.authority;
+        const after = tracker.snapshot();
+        if (
+          after.document === null ||
+          after.document.revision !== result.checkpoint.revision ||
+          after.epoch !== result.authority.documentEpoch
+        ) {
+          revoke();
+          setStale(true);
+          setMessage(
+            "The document changed after the local commit. Rebind Layer Roles.",
+          );
+          return;
+        }
+        setMessage(
+          "Edit applied locally. Capturing the exact checkpoint preview before another mutation.",
+        );
+        await capturePreview(true);
+        const publishedPreview = previewRef.current as V2Preview | null;
+        if (
+          activeRef.current &&
+          checkpointRef.current === checkpointIdentity &&
+          authorityRef.current === successorIdentity &&
+          publishedPreview?.document === after.document &&
+          publishedPreview.revision === checkpointIdentity.revision
+        )
+          setMessage(
+            "Review this exact checkpoint before the next local mutation.",
+          );
+        return;
+      }
+      if (result.status === "complete") {
+        invalidateV2Operation();
+        setMessage("Procedure complete. All local steps finished.");
+        window.requestAnimationFrame(() =>
+          statusRef.current?.focus({ preventScroll: true }),
+        );
+        return;
+      }
+      if (result.status === "attention-required") {
+        setReceipt(
+          result.receipt
+            ? `Step ${result.receipt.step}: revision ${result.receipt.revisionBefore} → ${result.receipt.revisionAfter}.`
+            : "",
+        );
+        invalidateV2Operation();
+        setMessage(
+          "Attention required. The local edit may need History review before further automation.",
+        );
+        window.requestAnimationFrame(() =>
+          statusRef.current?.focus({ preventScroll: true }),
+        );
+        return;
+      }
+      revoke();
+      setStale(true);
+      setMessage(
+        result.code === "cancelled"
+          ? "Stopped. Applied edits remain undoable in the editor."
+          : "Local execution stopped. Rebind Layer Roles before continuing.",
+      );
+    },
+    [
+      acknowledged,
+      acquireExecutionLease,
+      actions,
+      busy,
+      capturePreview,
+      captureStoppedRecoveryPreview,
+      executionAvailable,
+      invalidateV2Operation,
+      procedure,
+      procedureDigest,
+      reviewed,
+      revoke,
+      snapshot,
+      stale,
+      tracker,
+    ],
+  );
+
+  if (!trackerReady)
+    return (
+      <section
+        aria-label="Reviewed Procedure"
+        aria-busy="true"
+        className="space-y-3 border-t border-[var(--border)] p-3"
+        data-agent-procedure-version={AGENT_PROCEDURE_V2_VERSION}
+      >
+        <p role="status" className="text-xs text-[var(--text-secondary)]">
+          Initializing local role binding…
+        </p>
+      </section>
+    );
+  return (
+    <section
+      aria-label="Reviewed Procedure"
+      aria-busy={busy}
+      className="space-y-3 border-t border-[var(--border)] p-3"
+      data-agent-procedure-version={AGENT_PROCEDURE_V2_VERSION}
+      data-agent-procedure-result-code={
+        checkpointRef.current ? "review-required" : "none"
+      }
+    >
+      <div>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          Reviewed Procedure
+        </h3>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Local-only symbolic role binding. No data is sent to Gemini and
+          nothing is saved to Jobs.
+        </p>
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          {procedure.title}
+        </p>
+      </div>
+      <div
+        className="min-w-0 rounded border border-[var(--border)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-secondary)]"
+        data-agent-procedure-v2-audit
+      >
+        <h4 className="font-medium text-[var(--text-primary)]">
+          Reviewed Steps
+        </h4>
+        <p>{`${countReviewedProcedureMutations(procedure.steps)} local mutation${countReviewedProcedureMutations(procedure.steps) === 1 ? "" : "s"} in ${procedure.steps.length} reviewed steps.`}</p>
+        <ol className="mt-2 list-decimal space-y-2 pl-5">
+          {mapReviewedProcedureArray(procedure.steps, (step) => (
+            <li className="min-w-0 [overflow-wrap:anywhere]" key={step.id}>
+              <span className="font-medium text-[var(--text-primary)]">
+                {step.title}
+              </span>
+              {`: ${step.tool}${step.target ? ` → ${step.target.role}` : ""}; `}
+              <code className="break-all">{JSON.stringify(step.args)}</code>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <ProcedureRoleBindingsV2
+        roles={roles}
+        selections={selections}
+        initialImportSignal={importSignal.current}
+        stale={stale}
+        confirmed={!!authority}
+        disabled={busy}
+        liveReviewCheckpoint={checkpointRef.current !== null}
+        onSelect={(role, token) => {
+          revoke();
+          checkpointRef.current = null;
+          previewRef.current = null;
+          setPreview(null);
+          setSelections((value) => ({ ...value, [role]: token }));
+          setAcknowledged(false);
+          setReviewed(false);
+        }}
+        onConfirm={() => void confirm()}
+        onChangeBindings={resetForRebind}
+      />
+      {authority && (
+        <>
+          <label className="flex min-h-11 items-center gap-2 text-xs text-[var(--text-secondary)]">
+            <input
+              ref={acknowledgementRef}
+              className="focus-ring"
+              aria-label="I acknowledge that mutations are local, review-gated, and undoable."
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(event) => {
+                setAcknowledged(event.target.checked);
+                if (event.target.checked)
+                  window.requestAnimationFrame(() =>
+                    previewButtonRef.current?.focus({ preventScroll: true }),
+                  );
+              }}
+            />
+            I acknowledge that mutations are local, review-gated, and undoable.
+          </label>
+          <button
+            ref={previewButtonRef}
+            type="button"
+            aria-describedby={
+              !executionAvailable
+                ? "reviewed-procedure-v2-disabled-reason"
+                : undefined
+            }
+            className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
+            disabled={!acknowledged || busy || !!preview || !executionAvailable}
+            onClick={() => void capturePreview()}
+          >
+            Prepare Local Preview
+          </button>
+        </>
+      )}
+      {preview && (
+        <>
+          <img
+            alt="Exact local procedure preview"
+            className="max-h-48 w-full rounded object-contain"
+            src={preview.dataUrl}
+          />
+          {checkpointRef.current && (
+            <label className="flex min-h-11 items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input
+                ref={reviewRef}
+                className="focus-ring"
+                aria-label="I reviewed this exact local checkpoint."
+                type="checkbox"
+                checked={reviewed}
+                onChange={(event) => setReviewed(event.target.checked)}
+              />
+              I reviewed this exact local checkpoint.
+            </label>
+          )}
+        </>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button
+          ref={runButtonRef}
+          type="button"
+          aria-describedby={
+            !executionAvailable
+              ? "reviewed-procedure-v2-disabled-reason"
+              : undefined
+          }
+          className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[14px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
+          disabled={
+            !preview ||
+            busy ||
+            recoveryRequired ||
+            (checkpointRef.current === null && !acknowledged) ||
+            (checkpointRef.current !== null && !reviewed) ||
+            !executionAvailable
+          }
+          onClick={() => void run(!!checkpointRef.current)}
+        >
+          {checkpointRef.current
+            ? "Keep Result & Continue Procedure"
+            : "Run Until Next Review"}
+        </button>
+        {checkpointRef.current !== null && !busy && (
+          <button
+            type="button"
+            className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
+            onClick={stopCheckpoint}
+          >
+            Stop Procedure
+          </button>
+        )}
+        {recoveryRequired && (
+          <button
+            type="button"
+            className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
+            disabled={busy}
+            onClick={() => void capturePreview(true)}
+          >
+            Prepare Recovery Preview
+          </button>
+        )}
+        {busy && (
+          <button
+            type="button"
+            className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
+            onClick={() => {
+              const proven =
+                checkpointRef.current !== null || receipt.length > 0;
+              stopPendingSettlementRef.current = true;
+              invalidateV2Operation();
+              setBusy(false);
+              setStale(true);
+              setMessage(
+                proven
+                  ? "Stopped after a proven local edit. The receipt remains available for review."
+                  : "Stopped. No local edit was proven; any earlier edits remain undoable.",
+              );
+              window.requestAnimationFrame(() =>
+                statusRef.current?.focus({ preventScroll: true }),
+              );
+            }}
+          >
+            Stop
+          </button>
+        )}
+        <button
+          type="button"
+          className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
+          disabled={busy}
+          onClick={() => {
+            invalidateV2Operation();
+            onClear();
+          }}
+        >
+          Clear / Replace Procedure
+        </button>
+      </div>
+      {!executionAvailable && (
+        <p
+          id="reviewed-procedure-v2-disabled-reason"
+          className="text-xs text-[var(--text-secondary)]"
+        >
+          Execution is unavailable until the editor enables local automation.
+        </p>
+      )}
+      <p
+        data-agent-procedure-receipt={receipt ? "available" : "none"}
+        className="text-xs text-[var(--text-secondary)]"
+      >
+        {receipt}
+      </p>
+      <p
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        className="rounded text-xs text-[var(--text-secondary)] focus:ring-2 focus:ring-[var(--accent)]"
+      >
+        {message}
+      </p>
+    </section>
+  );
+}

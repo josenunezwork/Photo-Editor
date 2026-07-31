@@ -1,0 +1,220 @@
+import { lazy, Suspense, useCallback, useState } from 'react';
+
+import { BriefcaseBusiness, Loader2 } from 'lucide-react';
+
+import { openProjectHub } from '@/lib/projectHub';
+import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { useLibraryStore } from '@/state/libraryStore';
+
+import { useAutomationJobCoordinator } from './AutomationJobCoordinatorProvider';
+import { automationJobsHealth, type AutomationJobsHealth } from './automationJobsHealth';
+import { AiTreatmentRunOverlay } from './AiTreatmentRunOverlay';
+import { automationJobSections } from './automationJobsViewModel';
+import { openJobProjectDestination } from './automationWorkspaceNavigation';
+
+export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 items-center gap-2 rounded border border-border bg-panel-raised px-3 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
+
+/**
+ * A live treatment surface owns the lower corner for progress and its canary
+ * comparison. Keep Jobs available, but move it to the opposite edge until the
+ * run is dismissed so neither phone nor desktop controls cover that feedback.
+ */
+export function automationJobsLauncherPositionClass(aiTreatmentVisible: boolean): string {
+  return aiTreatmentVisible
+    ? 'top-3 right-3 sm:top-4 sm:right-4'
+    : 'bottom-3 right-3 sm:bottom-4 sm:right-4';
+}
+
+export interface AutomationJobsLauncherSummary {
+  activeCount: number;
+  ariaLabel: string;
+  attentionCount: number;
+  badge: 'active' | 'attention' | 'fatal-load' | 'mutation-unconfirmed' | 'runner-unavailable' | 'runner-stopped' | 'snapshot-stale' | null;
+}
+
+/** Launcher attention is meaningful; post-queue Views should return to work. */
+export function automationJobsFocusAttentionForSource(
+  source: 'launcher' | 'workspace',
+  hasHealthIssues: boolean,
+  attentionCount: number,
+): boolean {
+  return source === 'launcher' && (hasHealthIssues || attentionCount > 0);
+}
+
+/**
+ * Keep the global launcher aligned with Jobs by counting its existing sections,
+ * rather than reinterpreting persisted status or recovery metadata here.
+ */
+export function automationJobsLauncherSummary(
+  jobs: Parameters<typeof automationJobSections>[0],
+  health: AutomationJobsHealth,
+): AutomationJobsLauncherSummary {
+  const sections = automationJobSections(jobs);
+  const activeCount = sections
+    .filter((section) => section.id === 'running' || section.id === 'queued' || section.id === 'saved')
+    .reduce((total, section) => total + section.jobs.length, 0);
+  const attentionCount = sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
+
+  switch (health.primaryIssue) {
+    case 'fatal-load':
+      return { activeCount, attentionCount, badge: 'fatal-load', ariaLabel: 'Open automation jobs, local history unavailable' };
+    case 'mutation-unconfirmed':
+      return { activeCount, attentionCount, badge: 'mutation-unconfirmed', ariaLabel: 'Open automation jobs, last change not confirmed' };
+    case 'runner-unavailable':
+      return { activeCount, attentionCount, badge: 'runner-unavailable', ariaLabel: 'Open automation jobs, runner unavailable' };
+    case 'runner-stopped':
+      return { activeCount, attentionCount, badge: 'runner-stopped', ariaLabel: 'Open automation jobs, runner needs attention' };
+    case 'snapshot-stale':
+      return { activeCount, attentionCount, badge: 'snapshot-stale', ariaLabel: 'Open automation jobs, local snapshot may be out of date' };
+  }
+  if (attentionCount > 0) {
+    return {
+      activeCount,
+      attentionCount,
+      badge: 'attention',
+      ariaLabel: `Open automation jobs, ${attentionCount} ${attentionCount === 1 ? 'needs' : 'need'} attention`,
+    };
+  }
+  if (activeCount > 0) {
+    return { activeCount, attentionCount, badge: 'active', ariaLabel: `Open automation jobs, ${activeCount} active` };
+  }
+  return { activeCount, attentionCount, badge: null, ariaLabel: 'Open automation jobs' };
+}
+
+const ProjectAutomationWorkspace = lazy(async () => ({
+  default: (await import('./ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
+}));
+const AutomationJobsDialog = lazy(async () => ({
+  default: (await import('./AutomationJobsDialog')).AutomationJobsDialog,
+}));
+
+function focusProjectAutomationTrigger(): void {
+  window.requestAnimationFrame(() => {
+    document.querySelector<HTMLButtonElement>('[data-project-automation-open]')?.focus();
+  });
+}
+
+function focusProjectDestination(projectId: string): void {
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLInputElement>(`[data-project-detail="${CSS.escape(projectId)}"] [data-project-detail-title]`)?.focus({ preventScroll: true });
+    });
+  });
+}
+
+/**
+ * Global host for project automation. It deliberately lives above CanvasView:
+ * the batch runner opens disposable document tabs and must never unmount the
+ * planning dialog or lose its project-route return target.
+ */
+export function AutomationWorkspaceHost() {
+  const projectId = useLibraryStore((state) => state.projectAutomationProjectId);
+  const closeProjectAutomation = useLibraryStore((state) => state.closeProjectAutomation);
+  const { runAiTreatmentCanary, runner, submitProjectBatch } = useAutomationJobCoordinator();
+  const jobs = useAutomationJobsStore((state) => state.jobs);
+  const hydrationState = useAutomationJobsStore((state) => state.hydrationState);
+  const jobsError = useAutomationJobsStore((state) => state.error);
+  const refreshError = useAutomationJobsStore((state) => state.refreshError);
+  const mutationError = useAutomationJobsStore((state) => state.mutationError);
+  const health = automationJobsHealth({
+    fatalLoadUnavailable: jobsError !== null,
+    mutationUnconfirmed: mutationError !== null,
+    runnerUnavailable: !runner.capability.available,
+    runnerStopped: runner.latestPumpFailure !== null,
+    snapshotStale: refreshError !== null,
+  });
+  const launcherSummary = automationJobsLauncherSummary(jobs, health);
+  const hasHistory = jobs.length > 0;
+  const [jobsOpen, setJobsOpen] = useState(false);
+  const [focusJobsAttention, setFocusJobsAttention] = useState(false);
+  const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
+
+  const closeWorkspace = useCallback(() => {
+    const returnProjectId = projectId;
+    closeProjectAutomation();
+    if (returnProjectId) {
+      openProjectHub({ section: 'projects', projectId: returnProjectId });
+      focusProjectAutomationTrigger();
+    }
+  }, [closeProjectAutomation, projectId]);
+
+  const openLauncherJobs = useCallback(() => {
+    setFocusJobsAttention(automationJobsFocusAttentionForSource('launcher', health.issues.length > 0, launcherSummary.attentionCount));
+    setJobsOpen(true);
+  }, [health.issues.length, launcherSummary.attentionCount]);
+  const openWorkspaceJobs = useCallback(() => {
+    setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
+    setJobsOpen(true);
+  }, [health.issues.length, launcherSummary.attentionCount]);
+  const onJobsOpenChange = useCallback((nextOpen: boolean) => {
+    setJobsOpen(nextOpen);
+    if (!nextOpen) setFocusJobsAttention(false);
+  }, []);
+  const openJobProject = useCallback((projectId: string) => {
+    openJobProjectDestination(
+      projectId,
+      () => setJobsOpen(false),
+      closeProjectAutomation,
+      (targetProjectId) => openProjectHub({ section: 'projects', projectId: targetProjectId }),
+      focusProjectDestination,
+    );
+  }, [closeProjectAutomation]);
+  const openProjects = useCallback(() => {
+    setJobsOpen(false);
+    closeProjectAutomation();
+    // Explicit null clears a stale project detail selection; omission would
+    // preserve it and let adaptive Hub routing fall back to Start.
+    openProjectHub({ section: 'projects', projectId: null });
+    let frames = 3;
+    const focusProjectsEntry = () => {
+      const destination = document.querySelector<HTMLElement>('[data-project-create], [data-project-create-first], [data-start-projects-cta] button');
+      if (destination) { destination.focus({ preventScroll: true }); return; }
+      frames -= 1;
+      if (frames > 0) window.requestAnimationFrame(focusProjectsEntry);
+    };
+    window.requestAnimationFrame(focusProjectsEntry);
+  }, [closeProjectAutomation]);
+
+  return (
+    <div data-automation-workspace-host="true">
+      <AiTreatmentRunOverlay onVisibilityChange={setAiTreatmentVisible} />
+      {projectId ? (
+        <Suspense fallback={null}>
+          <ProjectAutomationWorkspace
+            onClose={closeWorkspace}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              focusProjectAutomationTrigger();
+            }}
+            onOpenJobs={openWorkspaceJobs}
+            onRunCanary={runAiTreatmentCanary}
+            onSubmit={submitProjectBatch}
+            projectId={projectId}
+          />
+        </Suspense>
+      ) : null}
+      {hasHistory || hydrationState === 'ready' || hydrationState === 'error' ? (
+        <button
+          aria-label={launcherSummary.ariaLabel}
+          className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}
+          onClick={openLauncherJobs}
+          type="button"
+        >
+          <BriefcaseBusiness aria-hidden="true" className="h-4 w-4 text-accent" />
+          <span>Jobs</span>
+          {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full bg-danger px-1.5 py-0.5 text-[10px] font-semibold text-white">!</span> : null}
+          {launcherSummary.badge === 'mutation-unconfirmed' || launcherSummary.badge === 'runner-unavailable' || launcherSummary.badge === 'runner-stopped' || launcherSummary.badge === 'snapshot-stale' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-100">!</span> : null}
+          {launcherSummary.badge === 'attention' ? <span aria-hidden="true" className="rounded-full border border-yellow-400/50 bg-yellow-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-100">{launcherSummary.attentionCount}</span> : null}
+          {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-white">{launcherSummary.activeCount}</span> : null}
+        </button>
+      ) : hydrationState === 'loading' ? (
+        <span aria-label="Loading automation jobs" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /></span>
+      ) : null}
+      {jobsOpen ? (
+        <Suspense fallback={null}>
+          <AutomationJobsDialog focusAttention={focusJobsAttention} onOpenChange={onJobsOpenChange} onOpenProject={openJobProject} onOpenProjects={openProjects} open runner={runner} />
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}

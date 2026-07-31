@@ -1,0 +1,3037 @@
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import { Pause, Play, Square, WandSparkles } from "lucide-react";
+
+import {
+  AgentCompanionFailureError,
+  getAgentCompanionStatus,
+  isAgentCompanionFailureError,
+  requestAgentCompanionTurn,
+} from "@/lib/automation/agentCompanion";
+import {
+  buildAgentDocumentGraphV1,
+  type AgentDocumentGraphV1,
+} from "@/lib/automation/agentDocumentGraph";
+import {
+  agentGoalRequiresLocalRegionReview,
+  classifyAgentExecutionCall,
+  type AgentObservedEffectStateV1,
+} from "@/lib/automation/agentExecutionPolicy";
+import { stageAgentLocalRegionHandoffV1 } from "@/lib/automation/agentLocalRegionHandoff";
+import { executeAgentLocalToolV1 } from "@/lib/automation/agentLocalToolExecution";
+import type { AgentMutationCheckpoint } from "@/lib/automation/agentMutationCheckpoint";
+import {
+  agentObservationFenceStaleness,
+  buildAgentObservationV1,
+  type AgentObservationSnapshotInput,
+} from "@/lib/automation/agentObservation";
+import {
+  AGENT_RUN_PROTOCOL_VERSION,
+  AGENT_RUN_PROFILE,
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+  agentJournalHasPostMutationVisualEvidenceV1,
+  parseAgentObservationV1,
+  parseAgentTurnRequestV1,
+  proposalConsumesMutationV1,
+  type AgentJournalEntryV1,
+  type AgentReadResultV1,
+  type AgentProposalV1,
+} from "@/lib/automation/agentRunProtocol";
+import {
+  AGENT_RUN_RECEIPT_FILENAME,
+  agentRunReceiptJsonV1,
+  agentRunReceiptMarkdownV1,
+  buildAgentRunReceiptV1,
+} from "@/lib/automation/agentRunReceipt";
+import {
+  clipboardErrorMessage,
+  copyTextToClipboard,
+} from "@/lib/clipboardText";
+import { downloadBlob } from "@/lib/export/encode";
+import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipes";
+import type { AutomationEditorStatus } from "@/lib/automation/status";
+import type { Document as EditorDocument } from "@/model/Document";
+import { useEditorStore } from "@/state/editorStore";
+import { useLibraryStore } from "@/state/libraryStore";
+import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
+import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
+import { addCurrentDocument } from "@/ui/projects/addCurrentDocument";
+import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
+import { AgentCapabilityBrowser } from "./AgentCapabilityBrowser";
+import {
+  ReviewedProcedureWorkspace,
+  type ReviewedProcedureExecutionLease,
+} from "./ReviewedProcedureWorkspace";
+
+type AgentRunStage =
+  | "idle"
+  | "preparing-preview"
+  | "awaiting-consent"
+  | "requesting"
+  | "executing"
+  | "paused"
+  | "finished"
+  | "stopped";
+type TimelineOutcome = "ok" | "rejected" | "failed" | "skipped";
+type CompanionState = "checking" | "ready" | "unavailable" | "incompatible";
+type PreviewTransferState =
+  "awaiting-consent" | "sent-or-may-have-been-sent" | "local-only";
+type AgentExecutionOwner = "gemini" | "procedure" | null;
+type AgentWorkspaceMode = "gemini" | "procedure";
+
+interface TimelineEntry {
+  readonly code: string;
+  readonly detail?: string;
+  readonly outcome: TimelineOutcome;
+  readonly turn: number;
+}
+
+interface PreparedPreview {
+  /** Monotonic local authority; never included in a provider request. */
+  readonly generation: number;
+  readonly input: AgentObservationSnapshotInput;
+  readonly dataUrl: string;
+  /** Local-only identity fence; this object is never included in provider requests. */
+  readonly document: EditorDocument;
+}
+
+/**
+ * Binds a toggle to the current local effect state without giving the provider
+ * local IDs, names, or an opportunity to choose the state it claims to alter.
+ * The opaque graph is the sole source for handles; the document supplies only
+ * the matching enabled bit. Any mismatch is an unavailable local witness.
+ */
+function observedEffectStatesForPolicy(
+  document: EditorDocument,
+  graph: AgentDocumentGraphV1 | null | undefined,
+): readonly AgentObservedEffectStateV1[] | null {
+  if (
+    !graph ||
+    graph.document.revision !== document.revision ||
+    graph.layers.length !== document.layers.length
+  )
+    return null;
+  const states: AgentObservedEffectStateV1[] = [];
+  for (
+    let layerIndex = 0;
+    layerIndex < document.layers.length;
+    layerIndex += 1
+  ) {
+    const layer = document.layers[layerIndex];
+    const graphLayer = graph.layers[layerIndex];
+    if (
+      !layer ||
+      !graphLayer ||
+      graphLayer.handle !== `layer-${layerIndex + 1}` ||
+      graphLayer.effectTypes.length !== layer.effects.length
+    )
+      return null;
+    for (
+      let effectIndex = 0;
+      effectIndex < layer.effects.length;
+      effectIndex += 1
+    ) {
+      const effect = layer.effects[effectIndex];
+      if (
+        !effect ||
+        graphLayer.effectTypes[effectIndex] !== effect.type ||
+        typeof effect.enabled !== "boolean"
+      )
+        return null;
+      states.push(
+        Object.freeze({
+          documentId: document.id,
+          revision: document.revision,
+          layer: graphLayer.handle,
+          effectIndex,
+          op: effect.type as AgentObservedEffectStateV1["op"],
+          enabled: effect.enabled,
+        }),
+      );
+    }
+  }
+  return Object.freeze(states);
+}
+
+const BUDGET = Object.freeze({
+  maxMutations: MAX_AGENT_MUTATIONS,
+  maxTurns: MAX_AGENT_TURNS,
+  maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+});
+// The local companion admits starts at one-second intervals. Keep a small
+// margin so a fast valid turn is deliberately paced instead of rate-limited.
+const AGENT_DISPATCH_MIN_INTERVAL_MS = 1_050;
+const ACTION_LABELS = new Map(
+  AUTOMATION_PHOTO_ACTIONS.map((action) => [action.id, action.label]),
+);
+const CAPABILITY_GAP_COPY: Readonly<Record<string, string>> = Object.freeze({
+  "unsupported-command":
+    "That request is not available in Agent Run. Rephrase it as a supported local edit or use the manual editor.",
+  "missing-observation":
+    "Prepare a new exact preview so Agent Run can inspect the current document before continuing.",
+  "local-companion-unavailable":
+    "Reconnect the local Gemini companion, then prepare a new exact preview.",
+  adjustment_target_unavailable:
+    "Select a compatible editable layer, then prepare a new exact preview.",
+  transform_target_unavailable:
+    "Select a compatible transform target, then prepare a new exact preview.",
+  recipe_action_target_unavailable:
+    "Select a compatible raster layer, then prepare a new exact preview.",
+  whole_image_scope_unavailable:
+    "This edit needs a whole-image scope. Review the document and prepare a new exact preview.",
+  capability_gap:
+    "That request is not available in this Agent Run. Rephrase it as a supported local edit or use the manual editor.",
+});
+const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
+  "checking-companion": "Checking the local Gemini companion…",
+  "preparing-exact-preview": "Preparing exact preview…",
+  "companion-ready": "Local Gemini companion ready: Gemini 3.6 Flash.",
+  "companion-unavailable":
+    "Local Gemini companion is unavailable. Run ~/.config/ai-keys/run.zsh npm run automation:agent-companion, then check again.",
+  "companion-incompatible":
+    "The local companion is not exposing the required Gemini 3.6 Flash Agent Run profile.",
+  busy: "The local Gemini companion is busy. Wait for its current turn to finish, then prepare a new exact preview.",
+  cancelled:
+    "The companion request was cancelled. No new local edit started; prepare a new exact preview only if you want to begin again.",
+  "invalid-request":
+    "This Agent Run request could not be sent safely. Prepare a new exact preview and try again.",
+  "invalid-response":
+    "The companion response could not be validated. No new local edit was made; prepare a new exact preview before trying again.",
+  "invalid-plan":
+    "The companion could not produce a valid bounded plan. Rephrase the goal and prepare a new exact preview.",
+  "provider-request-failed":
+    "Gemini did not complete this request. No new local edit was made; check the companion connection and prepare a new exact preview.",
+  "provider-unavailable":
+    "Gemini is temporarily unavailable. No new local edit was made; wait, then prepare a new exact preview.",
+  "rate-limited":
+    "Gemini is rate-limited. No new local edit was made; wait before preparing a new exact preview.",
+  "stale-response":
+    "The companion response no longer matches this exact preview. No new local edit was made; prepare a new exact preview.",
+  timeout:
+    "The companion request timed out. No new local edit was made; check the companion, then prepare a new exact preview.",
+  "document-or-canvas-unavailable":
+    "Open or create a document before preparing an Agent Run preview.",
+  "exact-preview-prepared":
+    "Exact preview prepared locally. Review the disclosure and approve the next Gemini turn.",
+  "exact-preview-unavailable":
+    "The exact preview could not be prepared. The preview was not sent.",
+  "provider-turn-requested":
+    "Waiting for Gemini to propose one bounded next action…",
+  "local-read-complete":
+    "Local editor state checked. No document edit was made.",
+  "local-mutation-applied":
+    "One reversible local edit was applied with a valid local receipt. Undo is available; visual result verification is still separate.",
+  "renderer-unavailable-after-commit":
+    "The local edit is committed but unverified because the renderer became unavailable. Prepare a recovery preview, then review it or use Undo.",
+  "visual-check-required":
+    "A fresh exact preview and new consent are required before verification continues.",
+  "local-region-review-required":
+    "This goal requires human-marked regions and an explicit local treatment choice. Nothing spatial was selected or executed by Gemini.",
+  "paused-after-bounded-action": "Paused after the current bounded action.",
+  "pause-requested":
+    "Pause requested. The current bounded action will finish first.",
+  "stop-requested":
+    "Stop requested. No new local action will start and late results are discarded, but content already sent to Google cannot be retracted. A local action already in progress may finish first.",
+  "run-stopped":
+    "Agent Run stopped. Any confirmed local edit remains available to Undo.",
+  "run-cleared": "Run cleared.",
+  "partial-mutation-needs-attention":
+    "A local action changed the document but did not return a complete receipt. Stop and review the document; Undo may be available.",
+  "commit-state-uncertain":
+    "The local action may have changed the document without a complete receipt. Agent Run stopped for local review; use Undo if needed.",
+  "rollback-integrity-failed":
+    "The raster action could not verify its local rollback. Agent Run stopped for local recovery review; use Undo if needed.",
+  "raster-transform-canvas-unavailable":
+    "The local raster canvas is unavailable. No raster action started; restore the canvas and prepare a new exact preview.",
+  "reentrant-mutation-needs-attention":
+    "More than one document revision occurred during one local action. The Agent Run consumed its remaining edit budget and stopped for local review.",
+  "pixel-action-unverified":
+    "The pixel action could not be verified. Inspect the canvas and reload the document if the editor looks incomplete; do not retry this Agent Run.",
+  "document-changed-during-action":
+    "The active document changed during the action. The run stopped.",
+  "local-action-failed":
+    "The bounded local action failed. No provider error details were retained.",
+  "agent-observation-failed":
+    "The current editor observation could not be validated. Nothing was sent or edited.",
+  "request-preflight-failed":
+    "The bounded Agent Run request failed its local preflight. Nothing was sent or edited.",
+  "provider-turn-failed":
+    "The local companion turn failed before a validated proposal was available.",
+  "proposal-execution-failed":
+    "The validated proposal could not be completed locally.",
+  "observation-fence-check-failed":
+    "The current document and command-catalog fence could not be verified. The run stopped.",
+  "execution-policy-check-failed":
+    "The proposal could not pass the local execution policy check. The run stopped.",
+  "repeated-rejected-proposal":
+    "The same unsupported or unproven action was proposed again. Rephrase the goal or use the manual editor before starting a new run.",
+  "layer-edit-session-failed":
+    "The bounded layer edit failed in the local execution session.",
+  "visual-budget-exhausted":
+    "The visual-observation budget is exhausted. Start a new run to continue.",
+  "mutation-budget-exhausted":
+    "The local-edit budget is exhausted. Review the result or start a new run.",
+  "turn-budget-exhausted":
+    "The Agent Run turn budget is exhausted. No further action will start; review the current result or prepare a new exact preview for a new run.",
+  "final-preview-prepared-locally":
+    "A final exact result preview was prepared locally. It was not sent to Google; review it and use Undo if you do not want to keep the local edit.",
+  "local-review-project-add-failed":
+    "The current document could not be added to that project. No local region review was opened.",
+  "local-review-handoff-failed":
+    "The local region review handoff could not be prepared.",
+  "local-region-review-opened":
+    "Opened human-owned Local Region Review for the selected project document.",
+});
+
+function nowRunId(): string {
+  const entropy =
+    globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  return ("agent-run-" + entropy).replace(/[^A-Za-z0-9._:-]/g, "").slice(0, 96);
+}
+
+function fixedFailureCode(error: unknown): string {
+  if (
+    error instanceof AgentCompanionFailureError ||
+    isAgentCompanionFailureError(error)
+  )
+    return error.code;
+  return "local-action-failed";
+}
+
+function statusMessage(code: string): string {
+  if (STATUS_COPY[code]) return STATUS_COPY[code];
+  if (
+    code === "agent-completed" ||
+    code === "agent-needs-user-input" ||
+    code === "agent-budget-exhausted" ||
+    code === "agent-no-safe-action"
+  ) {
+    const outcome = code.slice("agent-".length);
+    if (outcome === "completed")
+      return "Gemini reported completion against the latest verified observation.";
+    if (outcome === "needs-user-input")
+      return "Gemini needs a clearer outcome or constraint. No additional local edit was made; update the goal and prepare a new exact preview. Content already sent to Google cannot be retracted.";
+    if (outcome === "budget-exhausted")
+      return "Gemini stopped because the bounded run budget is exhausted.";
+    return "Gemini found no safe next action.";
+  }
+  if (code.startsWith("capability-gap-")) {
+    return (
+      CAPABILITY_GAP_COPY[code.slice("capability-gap-".length)] ??
+      "That request is outside this Agent Run tool surface. Rephrase it as a supported local edit or use the manual editor."
+    );
+  }
+  if (code.startsWith("stale-") || code === "stale-local-document-object")
+    return "The document or command catalog changed. Start a new exact-preview turn.";
+  return code.replace(/[_-]/g, " ");
+}
+
+function localMutationDetail(
+  proposal: Extract<AgentProposalV1, { kind: "tool-call" }>,
+): string {
+  if (proposal.tool === "gimpshop.set_layer_properties")
+    return "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.";
+  if (proposal.tool === "gimpshop.manage_effect") {
+    const action =
+      typeof proposal.args.action === "string"
+        ? proposal.args.action
+        : "managed";
+    const op =
+      typeof proposal.args.op === "string"
+        ? proposal.args.op.replace(/-/g, " ")
+        : "effect";
+    return `${action.slice(0, 1).toUpperCase()}${action.slice(1)} ${op}. Undo is available.`;
+  }
+  if (proposal.tool === "gimpshop.manage_selection") {
+    const operation =
+      typeof proposal.args.operation === "string"
+        ? proposal.args.operation.replace(/-/g, " ")
+        : "selection";
+    return `Updated selection with ${operation}. Undo is available.`;
+  }
+  if (proposal.tool === "gimpshop.manage_layer_stack") {
+    const action =
+      typeof proposal.args.action === "string"
+        ? proposal.args.action.replace(/-/g, " ")
+        : "layer stack";
+    return `Updated layer stack: ${action}. Undo is available.`;
+  }
+  if (proposal.tool === "gimpshop.transform_raster_layer") {
+    const operation =
+      proposal.args.operation === "flip-horizontal"
+        ? "horizontally"
+        : "vertically";
+    return `Flipped the active raster layer ${operation}. Undo is available.`;
+  }
+  const steps = Array.isArray(proposal.args.steps) ? proposal.args.steps : [];
+  const step = steps[0];
+  const action =
+    step &&
+    typeof step === "object" &&
+    "action" in step &&
+    typeof step.action === "string"
+      ? ACTION_LABELS.get(step.action)
+      : null;
+  return action
+    ? `Applied ${action}. Undo is available.`
+    : "Applied one reversible local edit. Undo is available.";
+}
+
+async function sha256Blob(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function statusFenceMatches(
+  before: AutomationEditorStatus,
+  after: AutomationEditorStatus,
+): boolean {
+  return (
+    before.document?.id === after.document?.id &&
+    before.document?.revision === after.document?.revision
+  );
+}
+
+async function waitForAgentDispatchSlot(
+  lastStartedAt: number | null,
+  signal: AbortSignal,
+): Promise<void> {
+  if (signal.aborted) throw new Error("agent-run-dispatch-cancelled");
+  const remaining = Math.max(
+    0,
+    AGENT_DISPATCH_MIN_INTERVAL_MS - (Date.now() - (lastStartedAt ?? 0)),
+  );
+  if (remaining === 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(done, remaining);
+    const abort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      reject(new Error("agent-run-dispatch-cancelled"));
+    };
+    function done() {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
+
+function appendJournal(
+  journal: readonly AgentJournalEntryV1[],
+  turn: number,
+  actionId: string,
+  kind: AgentJournalEntryV1["kind"],
+  tool: string,
+  outcome: AgentJournalEntryV1["outcome"],
+  sideEffect: AgentJournalEntryV1["sideEffect"],
+  revisionBefore: number,
+  revisionAfter: number,
+  summaryCode: AgentJournalEntryV1["summaryCode"],
+  errorCode: AgentJournalEntryV1["errorCode"],
+): readonly AgentJournalEntryV1[] {
+  return [
+    ...journal,
+    {
+      actionId,
+      errorCode,
+      kind,
+      outcome,
+      revisionAfter,
+      revisionBefore,
+      sideEffect,
+      summaryCode,
+      tool,
+      turn,
+    },
+  ].slice(-24);
+}
+
+/**
+ * Returns a confirmed mutation only when it is also the latest non-skipped
+ * mutation attempt. A later failed/partial mutation makes exact visual review
+ * untrustworthy even if an earlier mutation had a valid receipt.
+ */
+function latestConfirmedMutation(
+  journal: readonly AgentJournalEntryV1[],
+): AgentJournalEntryV1 | null {
+  for (let index = journal.length - 1; index >= 0; index -= 1) {
+    const entry = journal[index];
+    if (entry.sideEffect !== "mutation" || entry.outcome === "skipped")
+      continue;
+    if (entry.outcome !== "ok") return null;
+    if (entry.tool === "gimpshop.revert_last_agent_change") {
+      const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
+      const isResourceRestore =
+        entry.revisionAfter === entry.revisionBefore + 1;
+      return isImmutableUndo || isResourceRestore ? entry : null;
+    }
+    return entry.revisionAfter === entry.revisionBefore + 1 ? entry : null;
+  }
+  return null;
+}
+
+function documentMatchesConfirmedMutation(
+  document: EditorDocument,
+  mutation: AgentJournalEntryV1,
+  runDocumentId: string,
+): boolean {
+  return (
+    document.id === runDocumentId &&
+    document.revision === mutation.revisionAfter
+  );
+}
+
+function receiptHeading(entry: TimelineEntry): string {
+  if (entry.outcome === "failed") return "Needs Attention";
+  if (entry.outcome === "rejected") return "Stopped Safely";
+  if (entry.outcome === "skipped") return "Skipped";
+  if (entry.code === "exact-preview-prepared") return "Preview Ready";
+  if (entry.code === "local-mutation-applied") return "Applied — Review Result";
+  if (
+    entry.code === "visual-check-required" ||
+    entry.code === "final-preview-prepared-locally"
+  )
+    return "Review Required";
+  if (entry.code === "local-read-complete") return "Local Check Complete";
+  if (entry.code === "local-region-review-opened") return "Local Review Opened";
+  return "Run Update";
+}
+
+/**
+ * The visible controller for one active-document Agent Run. It stores no goal,
+ * preview, or provider output outside component memory; each proposal is
+ * re-fenced against the local document before it can use editor authority.
+ */
+export function AgentRunWorkspace({
+  executionAvailable,
+}: {
+  executionAvailable: boolean;
+}) {
+  const actions = useCanvasActions();
+  const runtime = useAutomationRuntime();
+  const currentDocument = useEditorStore((state) => state.document);
+  const libraryProjects = useLibraryStore((state) => state.projects);
+  const libraryHydrated = useLibraryStore((state) => state.hydrated);
+  const hydrateLibrary = useLibraryStore((state) => state.hydrateLibrary);
+  const [companionState, setCompanionState] =
+    useState<CompanionState>("checking");
+  const [goal, setGoal] = useState("");
+  const [preview, setPreview] = useState<PreparedPreview | null>(null);
+  const [previewTransferState, setPreviewTransferState] =
+    useState<PreviewTransferState>("awaiting-consent");
+  const [consented, setConsented] = useState(false);
+  const [editAcknowledged, setEditAcknowledged] = useState(false);
+  const [stage, setStage] = useState<AgentRunStage>("idle");
+  const [statusCode, setStatusCode] = useState("checking-companion");
+  const [timeline, setTimeline] = useState<readonly TimelineEntry[]>([]);
+  const [turns, setTurns] = useState(0);
+  const [mutations, setMutations] = useState(0);
+  const [visuals, setVisuals] = useState(0);
+  const [handoffProjectId, setHandoffProjectId] = useState("");
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [rendererRecoveryRequired, setRendererRecoveryRequired] =
+    useState(false);
+  const [receiptFeedback, setReceiptFeedback] = useState<string | null>(null);
+  const [receiptCopyBusy, setReceiptCopyBusy] = useState(false);
+  const [capabilityBrowserOpen, setCapabilityBrowserOpen] = useState(false);
+  const [workspaceMode, setWorkspaceMode] =
+    useState<AgentWorkspaceMode>("gemini");
+  const [executionOwner, setExecutionOwner] =
+    useState<AgentExecutionOwner>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const executionOwnerRef = useRef<AgentExecutionOwner>(null);
+  const providerExecutionGenerationRef = useRef(0);
+  const procedureExecutionGenerationRef = useRef(0);
+  const pauseRequestedRef = useRef(false);
+  const stopRequestedRef = useRef(false);
+  const previewPendingRef = useRef(false);
+  const previewPreparationRef = useRef(false);
+  const previewPreparationPurposeRef = useRef<
+    "provider-review" | "post-commit-review" | "local-recovery" | null
+  >(null);
+  const previewGenerationRef = useRef(0);
+  /** Consent is valid only for this exact prepared-preview generation. */
+  const consentGenerationRef = useRef<number | null>(null);
+  const prepareButtonRef = useRef<HTMLButtonElement | null>(null);
+  const geminiTabRef = useRef<HTMLButtonElement | null>(null);
+  const procedureTabRef = useRef<HTMLButtonElement | null>(null);
+  const capabilityBrowserButtonRef = useRef<HTMLButtonElement | null>(null);
+  const reviewConsentRef = useRef<HTMLInputElement | null>(null);
+  const reviewRequiredHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const rendererWarningRef = useRef<HTMLDivElement | null>(null);
+  const localRegionRecoveryRef = useRef<HTMLDivElement | null>(null);
+  const reviewFocusRequestedRef = useRef(false);
+  const rendererRecoveryRequiredRef = useRef(false);
+  const documentIdentityRef = useRef<EditorDocument | null>(currentDocument);
+  const lastProviderDispatchStartedAtRef = useRef<number | null>(null);
+  const runIdRef = useRef<string | null>(null);
+  const runGoalRef = useRef<string | null>(null);
+  const journalRef = useRef<readonly AgentJournalEntryV1[]>([]);
+  /** Latest-first, safe numerical reads only; never pixels or local identities. */
+  const readResultsRef = useRef<readonly AgentReadResultV1[]>([]);
+  /** In-memory object-identity proof for the one immediately preceding Agent edit. */
+  const mutationCheckpointRef = useRef<AgentMutationCheckpoint | null>(null);
+  /**
+   * Exact-object authority for a single local result capture. It exists only
+   * after the latest non-skipped mutation receipt proves the current document
+   * revision, and never grants a provider turn or another mutation.
+   */
+  const localReviewRecoveryRef = useRef<{
+    readonly document: EditorDocument;
+    readonly revision: number;
+  } | null>(null);
+  /** Local-only no-progress fence; provider payloads never receive this digest. */
+  const rejectedProposalRef = useRef<{
+    readonly count: number;
+    readonly signature: string;
+  } | null>(null);
+  /**
+   * React state is deliberately not the mutation authority: a same-tick
+   * reentrant store subscriber can commit before React renders. This counter
+   * is the synchronous, per-run budget fence used for dispatch decisions.
+   */
+  const mutationsRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const acquireProcedureExecutionLease =
+    useCallback((): ReviewedProcedureExecutionLease | null => {
+      if (
+        !executionAvailable ||
+        controllerRef.current ||
+        executionOwnerRef.current !== null
+      ) {
+        return null;
+      }
+      const generation = procedureExecutionGenerationRef.current + 1;
+      procedureExecutionGenerationRef.current = generation;
+      executionOwnerRef.current = "procedure";
+      setExecutionOwner("procedure");
+      let released = false;
+      return Object.freeze({
+        generation,
+        isActive: () =>
+          !released &&
+          executionOwnerRef.current === "procedure" &&
+          procedureExecutionGenerationRef.current === generation,
+        release: () => {
+          if (released) return;
+          released = true;
+          if (
+            executionOwnerRef.current === "procedure" &&
+            procedureExecutionGenerationRef.current === generation
+          ) {
+            executionOwnerRef.current = null;
+            if (mountedRef.current) setExecutionOwner(null);
+          }
+        },
+      });
+    }, [executionAvailable]);
+
+  const addTimeline = useCallback(
+    (code: string, outcome: TimelineOutcome, turn = 0, detail?: string) => {
+      setTimeline((entries) =>
+        [
+          ...entries,
+          { code, ...(detail ? { detail } : {}), outcome, turn },
+        ].slice(-12),
+      );
+      setStatusCode(code);
+    },
+    [],
+  );
+
+  const recordOneMutation = useCallback(() => {
+    const next = Math.min(BUDGET.maxMutations, mutationsRef.current + 1);
+    mutationsRef.current = next;
+    setMutations(next);
+    return next;
+  }, []);
+
+  const consumeRemainingMutationAuthority = useCallback(() => {
+    mutationsRef.current = BUDGET.maxMutations;
+    setMutations(BUDGET.maxMutations);
+  }, []);
+
+  const previewAuthorityMatches = useCallback(
+    (candidate: PreparedPreview | null, requiresConsent: boolean): boolean => {
+      if (
+        !candidate ||
+        previewPreparationRef.current ||
+        candidate.generation !== previewGenerationRef.current ||
+        useEditorStore.getState().document !== candidate.document ||
+        candidate.document.id !== candidate.input.documentId ||
+        candidate.document.revision !== candidate.input.documentRevision
+      ) {
+        return false;
+      }
+      if (
+        requiresConsent &&
+        (!previewPendingRef.current ||
+          consentGenerationRef.current !== candidate.generation)
+      )
+        return false;
+      try {
+        const status = window.gimpshopAutomation?.getStatus();
+        return (
+          status?.document?.id === candidate.input.documentId &&
+          status.document.revision === candidate.input.documentRevision
+        );
+      } catch {
+        return false;
+      }
+    },
+    [],
+  );
+
+  const checkCompanion = useCallback(async () => {
+    setCompanionState("checking");
+    setStatusCode("checking-companion");
+    try {
+      const status = await getAgentCompanionStatus();
+      if (!mountedRef.current) return;
+      if (!status.ready) {
+        if (status.reason === "incompatible") {
+          setCompanionState("incompatible");
+          setStatusCode("companion-incompatible");
+        } else {
+          setCompanionState("unavailable");
+          setStatusCode("companion-unavailable");
+        }
+      } else {
+        setCompanionState("ready");
+        setStatusCode("companion-ready");
+      }
+    } catch {
+      if (mountedRef.current) {
+        setCompanionState("unavailable");
+        setStatusCode("companion-unavailable");
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void checkCompanion();
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [checkCompanion]);
+
+  useEffect(() => {
+    if (!libraryHydrated) void hydrateLibrary();
+  }, [hydrateLibrary, libraryHydrated]);
+
+  useEffect(() => {
+    if (
+      handoffProjectId &&
+      libraryProjects.some((project) => project.id === handoffProjectId)
+    )
+      return;
+    setHandoffProjectId(libraryProjects[0]?.id ?? "");
+  }, [handoffProjectId, libraryProjects]);
+
+  const invalidatePreviewAuthority = useCallback((options?: {
+    preserveLocalRecovery?: boolean;
+    preserveGeneration?: boolean;
+  }) => {
+    const generation = options?.preserveGeneration
+      ? previewGenerationRef.current
+      : previewGenerationRef.current + 1;
+    if (!options?.preserveGeneration) previewGenerationRef.current = generation;
+    previewPendingRef.current = false;
+    consentGenerationRef.current = null;
+    setPreview(null);
+    setPreviewTransferState("awaiting-consent");
+    setEditAcknowledged(false);
+    setConsented(false);
+    if (!options?.preserveLocalRecovery) localReviewRecoveryRef.current = null;
+    return generation;
+  }, []);
+
+  // Document identity is an authority boundary. A same-id/revision object
+  // replacement must remove old pixels and consent before another turn could
+  // observe them; a preview captured for the new exact object is retained.
+  useEffect(() => {
+    const changed = documentIdentityRef.current !== currentDocument;
+    documentIdentityRef.current = currentDocument;
+    if (!changed) return;
+    if (
+      preview?.document === currentDocument &&
+      preview.generation === previewGenerationRef.current
+    )
+      return;
+    invalidatePreviewAuthority();
+  }, [currentDocument, invalidatePreviewAuthority, preview]);
+
+  useEffect(() => {
+    if (
+      !reviewFocusRequestedRef.current ||
+      preview?.document !== currentDocument
+    )
+      return;
+    const target =
+      reviewRequiredHeadingRef.current ??
+      (previewPendingRef.current ? reviewConsentRef.current : null);
+    if (!target) return;
+    reviewFocusRequestedRef.current = false;
+    target.focus();
+  }, [currentDocument, preview, previewTransferState, stage, statusCode]);
+
+  useEffect(() => {
+    if (rendererRecoveryRequired) rendererWarningRef.current?.focus();
+  }, [rendererRecoveryRequired]);
+
+  useEffect(() => {
+    const newest = timeline[timeline.length - 1];
+    if (
+      newest?.code === "local-review-project-add-failed" ||
+      newest?.code === "local-review-handoff-failed"
+    ) {
+      localRegionRecoveryRef.current?.focus();
+    }
+  }, [timeline]);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      previewGenerationRef.current += 1;
+      consentGenerationRef.current = null;
+      localReviewRecoveryRef.current = null;
+      controllerRef.current?.abort();
+      providerExecutionGenerationRef.current += 1;
+      procedureExecutionGenerationRef.current += 1;
+      executionOwnerRef.current = null;
+    },
+    [],
+  );
+
+  const prepareExactPreview = useCallback(
+    async (
+      options: {
+        resetVisualBudget?: boolean;
+        purpose?: "provider-review" | "post-commit-review" | "local-recovery";
+      } = {},
+    ): Promise<PreparedPreview | null> => {
+      if (previewPreparationRef.current) return null;
+      const purpose = options.purpose ?? "provider-review";
+      // Revoke an older checked preview synchronously, before the first await.
+      // A late capture can only publish if this exact generation remains live.
+      const generation = invalidatePreviewAuthority({
+        preserveLocalRecovery: purpose !== "provider-review",
+      });
+      previewPreparationRef.current = true;
+      previewPreparationPurposeRef.current = purpose;
+      const api = window.gimpshopAutomation;
+      const expectedDocument = useEditorStore.getState().document;
+      let before: AutomationEditorStatus | undefined;
+      try {
+        before = api?.getStatus();
+      } catch {
+        setStage("stopped");
+        addTimeline("exact-preview-unavailable", "failed");
+        previewPreparationRef.current = false;
+        return null;
+      }
+      const visualCount = options.resetVisualBudget ? 0 : visuals;
+      if (visualCount >= BUDGET.maxVisualObservations) {
+        setStage("finished");
+        addTimeline("visual-budget-exhausted", "rejected");
+        previewPreparationRef.current = false;
+        return null;
+      }
+      if (
+        !api ||
+        !actions ||
+        !before?.document ||
+        !expectedDocument ||
+        expectedDocument.id !== before.document.id ||
+        expectedDocument.revision !== before.document.revision
+      ) {
+        addTimeline("document-or-canvas-unavailable", "rejected");
+        previewPreparationRef.current = false;
+        return null;
+      }
+      const beforeDocument = before.document;
+      setStage("preparing-preview");
+      setStatusCode("preparing-exact-preview");
+      try {
+        const previewIsCurrent = () => {
+          const after = api.getStatus();
+          return (
+            mountedRef.current &&
+            previewGenerationRef.current === generation &&
+            statusFenceMatches(before, after) &&
+            useEditorStore.getState().document === expectedDocument
+          );
+        };
+        const adaptiveCapture = await captureAdaptiveAgentPreview({
+          capture: async () =>
+            actions.snapshotComposite({
+              documentId: beforeDocument.id,
+              expectedDocument,
+              expectedRevision: beforeDocument.revision,
+              includeDataUrl: true,
+              maxBytes: 1024 * 1024,
+              maxEdge: 768,
+              minEdge: 128,
+            }),
+          isCurrent: previewIsCurrent,
+        });
+        if (
+          adaptiveCapture.kind !== "success" ||
+          !adaptiveCapture.capture.dataUrl
+        ) {
+          throw new Error("snapshot-unavailable");
+        }
+        const snapshot = adaptiveCapture.capture;
+        if (!previewIsCurrent()) {
+          throw new Error("stale-preview");
+        }
+        const input: AgentObservationSnapshotInput = {
+          byteLength: snapshot.blob.size,
+          dataUrl: snapshot.dataUrl,
+          documentId: beforeDocument.id,
+          documentRevision: beforeDocument.revision,
+          height: snapshot.height,
+          sha256: await sha256Blob(snapshot.blob),
+          width: snapshot.width,
+        };
+        if (!previewIsCurrent()) throw new Error("stale-preview");
+        const prepared = {
+          dataUrl: snapshot.dataUrl,
+          document: expectedDocument,
+          generation,
+          input,
+        };
+        if (!mountedRef.current || previewGenerationRef.current !== generation)
+          throw new Error("stale-preview");
+        const localOnly =
+          purpose === "local-recovery" || stopRequestedRef.current;
+        setPreview(prepared);
+        setPreviewTransferState(localOnly ? "local-only" : "awaiting-consent");
+        previewPendingRef.current = !localOnly;
+        setConsented(false);
+        setVisuals((count) => (options.resetVisualBudget ? 1 : count + 1));
+        if (localOnly) {
+          setStage("stopped");
+          addTimeline("final-preview-prepared-locally", "ok");
+        } else {
+          setStage("awaiting-consent");
+          addTimeline("exact-preview-prepared", "ok");
+        }
+        return prepared;
+      } catch {
+        setStage("stopped");
+        if (purpose !== "provider-review") {
+          rendererRecoveryRequiredRef.current = true;
+          setRendererRecoveryRequired(true);
+        }
+        addTimeline("exact-preview-unavailable", "failed");
+        return null;
+      } finally {
+        previewPreparationRef.current = false;
+        previewPreparationPurposeRef.current = null;
+      }
+    },
+    [actions, addTimeline, invalidatePreviewAuthority, visuals],
+  );
+
+  const executeProposal = useCallback(
+    async (
+      proposal: AgentProposalV1,
+      actionId: string,
+      actionDigest: string,
+      turn: number,
+      runGoal: string,
+      observedStatus: AutomationEditorStatus,
+      observedDocument: EditorDocument,
+      observation: Awaited<ReturnType<typeof buildAgentObservationV1>>,
+      signal: AbortSignal,
+    ): Promise<"continue" | "pause" | "finish" | "stop"> => {
+      const api = window.gimpshopAutomation;
+      if (!api) return "stop";
+      const stoppedBeforeExecution = () =>
+        signal.aborted || stopRequestedRef.current;
+      /** Passed into direct executors so a queued Web Lock cannot outlive Stop. */
+      const assertRunStillActive = () =>
+        !signal.aborted &&
+        !stopRequestedRef.current &&
+        executionOwnerRef.current === "gemini" &&
+        controllerRef.current?.signal === signal &&
+        runIdRef.current !== null &&
+        runGoalRef.current === runGoal;
+      if (stoppedBeforeExecution()) return "stop";
+      const revisionBefore = observedStatus.document?.revision ?? 0;
+
+      let currentStatus: AutomationEditorStatus;
+      let staleReason: Awaited<
+        ReturnType<typeof agentObservationFenceStaleness>
+      >;
+      try {
+        currentStatus = api.getStatus();
+        staleReason = await agentObservationFenceStaleness(
+          observation,
+          currentStatus,
+          [],
+        );
+      } catch {
+        addTimeline("observation-fence-check-failed", "failed", turn);
+        setStage("stopped");
+        return "stop";
+      }
+      // Stop can arrive while the async fence digest is in flight. No local
+      // action may begin after it wins, even when the fence itself is valid.
+      if (stoppedBeforeExecution()) return "stop";
+      if (staleReason) {
+        addTimeline("stale-" + staleReason, "rejected", turn);
+        setStage("stopped");
+        return "stop";
+      }
+      if (useEditorStore.getState().document !== observedDocument) {
+        addTimeline("stale-local-document-object", "rejected", turn);
+        setStage("stopped");
+        return "stop";
+      }
+
+      const requireVisualReview = async (
+        tool: string,
+      ): Promise<"pause" | "finish"> => {
+        const localFinalReview = turn >= BUDGET.maxTurns;
+        addTimeline("visual-check-required", "ok", turn);
+        reviewFocusRequestedRef.current = true;
+        const prepared = await prepareExactPreview();
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "validation",
+          tool,
+          prepared ? "ok" : "failed",
+          prepared ? "visual-observation" : "none",
+          revisionBefore,
+          revisionBefore,
+          prepared ? "review-required" : "no-safe-action",
+          prepared ? null : "execution-failed",
+        );
+        if (localFinalReview) {
+          if (prepared) {
+            previewPendingRef.current = false;
+            setPreviewTransferState("local-only");
+            setConsented(false);
+            addTimeline("final-preview-prepared-locally", "ok", turn);
+          }
+          setStage("finished");
+          return "finish";
+        }
+        return "pause";
+      };
+
+      if (agentGoalRequiresLocalRegionReview(runGoal)) {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "validation",
+          "none",
+          "ok",
+          "local-region-review",
+          revisionBefore,
+          revisionBefore,
+          "review-required",
+          null,
+        );
+        addTimeline("local-region-review-required", "ok", turn);
+        setStage("paused");
+        return "pause";
+      }
+      if (proposal.kind === "visual-check") return requireVisualReview("none");
+      if (proposal.kind === "local-region-review") {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "validation",
+          "none",
+          "ok",
+          "local-region-review",
+          revisionBefore,
+          revisionBefore,
+          "review-required",
+          null,
+        );
+        addTimeline("local-region-review-required", "ok", turn);
+        setStage("paused");
+        return "pause";
+      }
+      if (proposal.kind === "finish") {
+        if (!agentJournalHasPostMutationVisualEvidenceV1(journalRef.current))
+          return requireVisualReview("none");
+        addTimeline("agent-" + proposal.outcomeCode, "ok", turn);
+        setStage("finished");
+        return "finish";
+      }
+      if (proposal.kind === "capability-gap") {
+        if (!agentJournalHasPostMutationVisualEvidenceV1(journalRef.current))
+          return requireVisualReview("none");
+        addTimeline("capability-gap-" + proposal.reasonCode, "rejected", turn);
+        setStage("finished");
+        return "finish";
+      }
+
+      // A receipt-confirmed edit is not evidence that its visual result is
+      // suitable for another edit. A provider can still repeat a proposal, so
+      // enforce the inspect → act → verify checkpoint at the local authority
+      // boundary before the next mutation reaches an executor.
+      if (
+        proposalConsumesMutationV1(proposal) &&
+        !agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)
+      ) {
+        return requireVisualReview(proposal.tool);
+      }
+
+      // Protocol parsers deliberately use null-prototype arrays for untrusted
+      // provider DTOs. The shared generic call adapter treats arrays as normal
+      // JSON arrays, so detach this one closed read DTO into ordinary containers
+      // before policy classification. The strict parser below remains authority.
+      const rawInspectionMetrics =
+        proposal.tool === "gimpshop.inspect_image"
+          ? proposal.args.metrics
+          : undefined;
+      const inspectionArguments =
+        proposal.tool === "gimpshop.inspect_image"
+          ? {
+              metrics: Array.isArray(rawInspectionMetrics)
+                ? Array.from(
+                    { length: rawInspectionMetrics.length },
+                    (_, index) => rawInspectionMetrics[index],
+                  )
+                : rawInspectionMetrics,
+              scope: proposal.args.scope,
+            }
+          : null;
+      const call =
+        proposal.tool === "gimpshop.apply_recipe" ||
+        proposal.tool === "gimpshop.validate_recipe"
+          ? { arguments: { recipe: proposal.args }, name: proposal.tool }
+          : {
+              arguments: inspectionArguments ?? proposal.args,
+              name: proposal.tool,
+            };
+      let policy: ReturnType<typeof classifyAgentExecutionCall>;
+      try {
+        // This is derived again at the final local execution fence, not from
+        // provider arguments or a prior graph. A missing/mismatched witness is
+        // intentionally passed as unavailable so effect toggles fail closed.
+        const observedEffectStates = observedEffectStatesForPolicy(
+          observedDocument,
+          observation.documentGraph,
+        );
+        policy = classifyAgentExecutionCall(call, {
+          activeLayerHandle: observation.documentGraph?.activeHandle ?? null,
+          basedOnStatus: observedStatus,
+          goal: runGoal,
+          observedEffectStates: observedEffectStates ?? undefined,
+          status: currentStatus,
+        });
+      } catch {
+        addTimeline("execution-policy-check-failed", "failed", turn);
+        setStage("stopped");
+        return "stop";
+      }
+      if (policy.disposition === "local-region-review-required") {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "validation",
+          proposal.tool,
+          "ok",
+          "local-region-review",
+          revisionBefore,
+          revisionBefore,
+          "review-required",
+          null,
+        );
+        addTimeline("local-region-review-required", "ok", turn);
+        setStage("paused");
+        return "pause";
+      }
+      if (policy.disposition === "visual-check-required") {
+        return requireVisualReview(proposal.tool);
+      }
+      if (
+        policy.disposition !== "read-only-auto-executable" &&
+        policy.disposition !== "reversible-recipe-auto-executable"
+      ) {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "validation",
+          proposal.tool,
+          "rejected",
+          "none",
+          revisionBefore,
+          revisionBefore,
+          "no-safe-action",
+          "validation-failed",
+        );
+        const rejectionSignature =
+          actionDigest + ":" + proposal.tool + ":" + policy.code;
+        const previousRejection = rejectedProposalRef.current;
+        rejectedProposalRef.current =
+          previousRejection?.signature === rejectionSignature
+            ? {
+                count: previousRejection.count + 1,
+                signature: rejectionSignature,
+              }
+            : { count: 1, signature: rejectionSignature };
+        if (rejectedProposalRef.current.count >= 2) {
+          addTimeline("repeated-rejected-proposal", "rejected", turn);
+          setStage("finished");
+          return "finish";
+        }
+        addTimeline(policy.code, "rejected", turn, policy.message);
+        return "continue";
+      }
+
+      if (stoppedBeforeExecution()) return "stop";
+      setStage("executing");
+      let mutationCounted = false;
+      const stopForUncertainCommit = async (
+        tool: string,
+        code:
+          | "commit-state-uncertain"
+          | "rollback-integrity-failed" = "commit-state-uncertain",
+        revisionAfter = revisionBefore,
+      ): Promise<"stop"> => {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "execution",
+          tool,
+          "failed",
+          "mutation",
+          revisionBefore,
+          revisionAfter,
+          "review-required",
+          "execution-failed",
+        );
+        if (!mutationCounted) {
+          recordOneMutation();
+          mutationCounted = true;
+        }
+        addTimeline(code, "failed", turn);
+        const prepared = await prepareExactPreview();
+        if (prepared) {
+          previewPendingRef.current = false;
+          setPreviewTransferState("local-only");
+          setConsented(false);
+          addTimeline("final-preview-prepared-locally", "ok", turn);
+        }
+        setStage("stopped");
+        return "stop";
+      };
+      const prepareLocalOnlyRecovery = async (
+        reviewActionId: string,
+        revisionAfter: number,
+      ): Promise<void> => {
+        const prepared = await prepareExactPreview();
+        if (!prepared) return;
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          reviewActionId,
+          "validation",
+          "none",
+          "ok",
+          "visual-observation",
+          revisionAfter,
+          revisionAfter,
+          "review-required",
+          null,
+        );
+        previewPendingRef.current = false;
+        setPreviewTransferState("local-only");
+        setConsented(false);
+        addTimeline("final-preview-prepared-locally", "ok", turn);
+      };
+      const takePriorCheckpoint = (): AgentMutationCheckpoint | null => {
+        const checkpoint = mutationCheckpointRef.current;
+        mutationCheckpointRef.current = null;
+        return checkpoint;
+      };
+      const result = await executeAgentLocalToolV1({
+        actionDigest,
+        actions,
+        args: proposal.args,
+        assertActive: assertRunStillActive,
+        getStatus: api.getStatus,
+        observation,
+        observedDocument,
+        observedStatus,
+        runtime,
+        signal,
+        takePriorCheckpoint,
+        tool: proposal.tool,
+      });
+      if (result.kind === "uncertain") {
+        return stopForUncertainCommit(
+          proposal.tool,
+          result.code,
+          result.revisionAfter,
+        );
+      }
+      if (result.kind === "attention-required") {
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "execution",
+          proposal.tool,
+          "failed",
+          "mutation",
+          result.revisionBefore,
+          result.revisionAfter,
+          "review-required",
+          "execution-failed",
+        );
+        if (result.code === "partial-revision-change") {
+          if (!mutationCounted) {
+            recordOneMutation();
+            mutationCounted = true;
+          }
+          addTimeline("partial-mutation-needs-attention", "failed", turn);
+          await prepareLocalOnlyRecovery(
+            "abnormal-review-" + turn.toString(),
+            result.revisionAfter,
+          );
+        } else {
+          consumeRemainingMutationAuthority();
+          readResultsRef.current = Object.freeze([]);
+          addTimeline("reentrant-mutation-needs-attention", "failed", turn);
+          await prepareLocalOnlyRecovery(
+            "reentrant-review-" + turn.toString(),
+            result.revisionAfter,
+          );
+        }
+        setStage("stopped");
+        return "stop";
+      }
+      if (result.kind === "stale" || result.kind === "cancelled") {
+        if (result.code === "stale-document")
+          addTimeline("document-changed-during-action", "failed", turn);
+        setStage("stopped");
+        return "stop";
+      }
+      if (result.kind === "committed") {
+        if (!result.priorCheckpointConsumed)
+          mutationCheckpointRef.current = result.checkpoint;
+        readResultsRef.current = Object.freeze([]);
+        recordOneMutation();
+        mutationCounted = true;
+        rejectedProposalRef.current = null;
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "execution",
+          proposal.tool,
+          "ok",
+          "mutation",
+          result.revisionBefore,
+          result.revisionAfter,
+          "executed",
+          null,
+        );
+        previewPendingRef.current = false;
+        setPreview(null);
+        setPreviewTransferState("sent-or-may-have-been-sent");
+        setConsented(false);
+        addTimeline(
+          "local-mutation-applied",
+          "ok",
+          turn,
+          localMutationDetail(proposal),
+        );
+        if (!result.rendererAvailable) {
+          const committedDocument = useEditorStore.getState().document;
+          const confirmedMutation = latestConfirmedMutation(journalRef.current);
+          if (
+            committedDocument &&
+            confirmedMutation &&
+            documentMatchesConfirmedMutation(
+              committedDocument,
+              confirmedMutation,
+              observedDocument.id,
+            )
+          ) {
+            // Renderer recovery may be resumed only against the exact object
+            // that the local receipt just proved, never a same-id clone.
+            localReviewRecoveryRef.current = Object.freeze({
+              document: committedDocument,
+              revision: confirmedMutation.revisionAfter,
+            });
+          }
+          rendererRecoveryRequiredRef.current = true;
+          setRendererRecoveryRequired(true);
+          addTimeline("renderer-unavailable-after-commit", "failed", turn);
+          setStage("paused");
+          return "pause";
+        }
+      } else if (result.kind === "read") {
+        if (result.inspection) {
+          const read: AgentReadResultV1 = Object.freeze({
+            actionId,
+            documentRevision: result.revision,
+            observationDigest: observation.observationDigest,
+            result: result.inspection,
+          });
+          readResultsRef.current = Object.freeze(
+            [read, ...readResultsRef.current].slice(0, 4),
+          );
+        }
+        rejectedProposalRef.current = null;
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "execution",
+          proposal.tool,
+          "ok",
+          "none",
+          revisionBefore,
+          result.revision,
+          proposal.tool === "gimpshop.validate_recipe"
+            ? "validated"
+            : "executed",
+          null,
+        );
+        addTimeline("local-read-complete", "ok", turn);
+      } else if (result.kind === "rejected" || result.kind === "failed") {
+        const stopForRejectedTool =
+          proposal.tool === "gimpshop.apply_recipe" ||
+          proposal.tool === "gimpshop.set_layer_properties" ||
+          proposal.tool === "gimpshop.manage_effect" ||
+          proposal.tool === "gimpshop.manage_selection" ||
+          proposal.tool === "gimpshop.manage_layer_stack" ||
+          proposal.tool === "gimpshop.transform_raster_layer";
+        journalRef.current = appendJournal(
+          journalRef.current,
+          turn,
+          actionId,
+          "execution",
+          proposal.tool,
+          "failed",
+          "none",
+          revisionBefore,
+          result.revision,
+          "no-safe-action",
+          "execution-failed",
+        );
+        if (proposal.tool === "gimpshop.apply_recipe")
+          addTimeline("pixel-action-unverified", "failed", turn);
+        else
+          addTimeline(
+            result.kind === "rejected"
+              ? "local-action-failed"
+              : "proposal-execution-failed",
+            "failed",
+            turn,
+          );
+        if (stopForRejectedTool || stopRequestedRef.current) {
+          setStage("stopped");
+          return "stop";
+        }
+        return "continue";
+      }
+      if (stopRequestedRef.current) return "stop";
+      if (pauseRequestedRef.current) {
+        addTimeline("paused-after-bounded-action", "ok", turn);
+        setStage("paused");
+        return "pause";
+      }
+      return "continue";
+    },
+    [
+      actions,
+      addTimeline,
+      consumeRemainingMutationAuthority,
+      prepareExactPreview,
+      recordOneMutation,
+      runtime,
+    ],
+  );
+
+  const run = useCallback(async () => {
+    const api = window.gimpshopAutomation;
+    const reviewedPreview = preview;
+    const needsConsent = previewPendingRef.current;
+    if (
+      !api ||
+      companionState !== "ready" ||
+      !executionAvailable ||
+      !goal.trim() ||
+      !reviewedPreview ||
+      controllerRef.current ||
+      executionOwnerRef.current !== null ||
+      !previewAuthorityMatches(reviewedPreview, needsConsent)
+    )
+      return;
+    const continuingRun = runIdRef.current !== null;
+    const runGoal = continuingRun ? runGoalRef.current : goal.trim();
+    if (!runGoal) return;
+    if (!continuingRun) {
+      runIdRef.current = nowRunId();
+      runGoalRef.current = runGoal;
+      journalRef.current = [];
+      readResultsRef.current = Object.freeze([]);
+      mutationCheckpointRef.current = null;
+      rejectedProposalRef.current = null;
+      rendererRecoveryRequiredRef.current = false;
+      setRendererRecoveryRequired(false);
+      mutationsRef.current = 0;
+      setTurns(0);
+      setMutations(0);
+    }
+    pauseRequestedRef.current = false;
+    stopRequestedRef.current = false;
+
+    // The motivating remove/redact/blur class is a local human-review lane.
+    // Route it before provider dispatch so no terminal response or alternative
+    // provider proposal can bypass the region and treatment authority boundary.
+    if (agentGoalRequiresLocalRegionReview(runGoal)) {
+      previewPendingRef.current = false;
+      setPreviewTransferState("local-only");
+      setConsented(false);
+      addTimeline("local-region-review-required", "ok");
+      setStage("paused");
+      return;
+    }
+
+    providerExecutionGenerationRef.current += 1;
+    executionOwnerRef.current = "gemini";
+    setExecutionOwner("gemini");
+    const releaseProviderExecution = () => {
+      // Stop advances the provider generation synchronously to revoke late
+      // continuations, but this owning controller still must release its lease
+      // in finally. A new Gemini owner cannot be acquired before that release.
+      if (executionOwnerRef.current === "gemini") {
+        executionOwnerRef.current = null;
+        if (mountedRef.current) setExecutionOwner(null);
+      }
+    };
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    let turn = continuingRun ? turns : 0;
+    let runPhase = "agent-observation";
+    let lastConfirmedMutationDocument: EditorDocument | null = null;
+
+    const rememberLatestConfirmedMutationDocument = (
+      candidate: EditorDocument | null,
+    ) => {
+      const mutation = latestConfirmedMutation(journalRef.current);
+      const current = useEditorStore.getState().document;
+      lastConfirmedMutationDocument =
+        mutation &&
+        candidate &&
+        current === candidate &&
+        documentMatchesConfirmedMutation(
+          candidate,
+          mutation,
+          reviewedPreview.input.documentId,
+        )
+          ? candidate
+          : null;
+    };
+
+    // A resumed segment may already contain one confirmed, unreviewed mutation.
+    // The newly reviewed preview supplies the exact-object fence for that case.
+    rememberLatestConfirmedMutationDocument(reviewedPreview.document);
+
+    const prepareLocalFinalReviewAfterConfirmedMutation = async (
+      options: { readonly forceFreshAfterPriorEvidence?: boolean } = {},
+    ): Promise<boolean> => {
+      if (
+        (!options.forceFreshAfterPriorEvidence &&
+          agentJournalHasPostMutationVisualEvidenceV1(journalRef.current))
+      ) {
+        return false;
+      }
+      const mutation = latestConfirmedMutation(journalRef.current);
+      const current = useEditorStore.getState().document;
+      let currentStatus: AutomationEditorStatus;
+      try {
+        currentStatus = api.getStatus();
+      } catch {
+        return false;
+      }
+      if (
+        !mutation ||
+        !lastConfirmedMutationDocument ||
+        current !== lastConfirmedMutationDocument ||
+        !documentMatchesConfirmedMutation(
+          current,
+          mutation,
+          reviewedPreview.input.documentId,
+        ) ||
+        currentStatus.document?.id !== current.id ||
+        currentStatus.document.revision !== mutation.revisionAfter
+      ) {
+        return false;
+      }
+      // This exact object/revision proof is deliberately installed immediately
+      // before the automatic local capture. Stop may retain only this one
+      // already-started capture; it cannot revive transport or mutation power.
+      localReviewRecoveryRef.current = Object.freeze({
+        document: lastConfirmedMutationDocument,
+        revision: mutation.revisionAfter,
+      });
+
+      const prepared = await prepareExactPreview({ purpose: "post-commit-review" });
+      if (
+        !prepared ||
+        prepared.document !== lastConfirmedMutationDocument ||
+        useEditorStore.getState().document !== lastConfirmedMutationDocument
+      ) {
+        if (prepared) {
+          setPreview(null);
+          setPreviewTransferState("awaiting-consent");
+          previewPendingRef.current = false;
+          setConsented(false);
+        }
+        rendererRecoveryRequiredRef.current = true;
+        setRendererRecoveryRequired(true);
+        return false;
+      }
+      let afterStatus: AutomationEditorStatus;
+      try {
+        afterStatus = api.getStatus();
+      } catch {
+        setPreview(null);
+        setPreviewTransferState("awaiting-consent");
+        previewPendingRef.current = false;
+        setConsented(false);
+        rendererRecoveryRequiredRef.current = true;
+        setRendererRecoveryRequired(true);
+        return false;
+      }
+      if (
+        afterStatus.document?.id !== prepared.document.id ||
+        afterStatus.document.revision !== mutation.revisionAfter
+      ) {
+        setPreview(null);
+        setPreviewTransferState("awaiting-consent");
+        previewPendingRef.current = false;
+        setConsented(false);
+        rendererRecoveryRequiredRef.current = true;
+        setRendererRecoveryRequired(true);
+        return false;
+      }
+      journalRef.current = appendJournal(
+        journalRef.current,
+        turn,
+        "abnormal-review-" + turn.toString(),
+        "validation",
+        "none",
+        "ok",
+        "visual-observation",
+        mutation.revisionAfter,
+        mutation.revisionAfter,
+        "review-required",
+        null,
+      );
+      previewPendingRef.current = false;
+      setPreviewTransferState("local-only");
+      setConsented(false);
+      localReviewRecoveryRef.current = null;
+      // The capture itself announces this local-only review. Keep the journal
+      // evidence exact even if Stop was pressed while encoding.
+      return true;
+    };
+
+    try {
+      while (
+        !controller.signal.aborted &&
+        !pauseRequestedRef.current &&
+        !stopRequestedRef.current &&
+        turn < BUDGET.maxTurns
+      ) {
+        const observedDocument = useEditorStore.getState().document;
+        const status = api.getStatus();
+        if (
+          !observedDocument ||
+          observedDocument.id !== status.document?.id ||
+          observedDocument.revision !== status.document.revision
+        ) {
+          throw new Error("agent-local-status-fence-mismatch");
+        }
+        const documentGraph = await buildAgentDocumentGraphV1(observedDocument);
+        if (status.document && !documentGraph)
+          throw new Error("agent-document-graph-unavailable");
+        const includePreview = previewPendingRef.current;
+        if (
+          !previewAuthorityMatches(reviewedPreview, includePreview) ||
+          (includePreview && reviewedPreview.document !== observedDocument)
+        ) {
+          throw new Error("agent-preview-document-object-mismatch");
+        }
+        const observation = await buildAgentObservationV1(
+          status,
+          [],
+          includePreview ? reviewedPreview.input : undefined,
+          documentGraph ?? undefined,
+        );
+        if (!parseAgentObservationV1(observation, includePreview)) {
+          throw new Error("agent-observation-self-invalid");
+        }
+        turn += 1;
+        setTurns(turn);
+        setStage("requesting");
+        // This is progress, not a confirmed local/provider receipt.
+        setStatusCode("provider-turn-requested");
+        const outgoingRequest = {
+          allowRemoteContent: true,
+          budget: BUDGET,
+          goal: runGoal,
+          journal: journalRef.current,
+          observation,
+          readResults: readResultsRef.current,
+          runId: runIdRef.current,
+          turn,
+          version: AGENT_RUN_PROTOCOL_VERSION,
+        };
+        runPhase = "request-preflight";
+        const parsedOutgoingRequest = parseAgentTurnRequestV1(
+          outgoingRequest,
+          includePreview,
+        );
+        if (!parsedOutgoingRequest)
+          throw new Error("agent-turn-request-self-invalid");
+        await waitForAgentDispatchSlot(
+          lastProviderDispatchStartedAtRef.current,
+          controller.signal,
+        );
+        if (controller.signal.aborted || stopRequestedRef.current) return;
+        // Pacing is asynchronous: a goal edit, Clear, Stop, or recapture may
+        // have synchronously revoked this generation while we were waiting.
+        if (!previewAuthorityMatches(reviewedPreview, includePreview)) {
+          throw new Error("agent-preview-authority-lost");
+        }
+        // Consent is consumed only at the transport boundary. Any failure
+        // above has a proven-unsent preview still marked pending, so a later
+        // run cannot continue without including the reviewed preview.
+        if (includePreview) {
+          previewPendingRef.current = false;
+          consentGenerationRef.current = null;
+          setPreviewTransferState("sent-or-may-have-been-sent");
+          setConsented(false);
+        }
+        // Keep a second fence directly beside the side effect. This covers a
+        // stale document/generation even for later no-preview turns.
+        if (!previewAuthorityMatches(reviewedPreview, false)) {
+          throw new Error("agent-preview-authority-lost");
+        }
+        runPhase = "provider-turn";
+        lastProviderDispatchStartedAtRef.current = Date.now();
+        const response = await requestAgentCompanionTurn(
+          parsedOutgoingRequest,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted || stopRequestedRef.current) return;
+        runPhase = "proposal-execution";
+        if (
+          proposalConsumesMutationV1(response.proposal) &&
+          (mutationsRef.current >= BUDGET.maxMutations ||
+            turn >= BUDGET.maxTurns ||
+            visuals >= BUDGET.maxVisualObservations)
+        ) {
+          journalRef.current = appendJournal(
+            journalRef.current,
+            turn,
+            response.actionId,
+            "validation",
+            response.proposal.kind === "tool-call"
+              ? response.proposal.tool
+              : "none",
+            "rejected",
+            "none",
+            status.document?.revision ?? 0,
+            status.document?.revision ?? 0,
+            "no-safe-action",
+            "budget-exhausted",
+          );
+          addTimeline(
+            visuals >= BUDGET.maxVisualObservations
+              ? "visual-budget-exhausted"
+              : turn >= BUDGET.maxTurns
+                ? "turn-budget-exhausted"
+                : "mutation-budget-exhausted",
+            "rejected",
+            turn,
+          );
+          if (turn >= BUDGET.maxTurns) {
+            if (
+              !agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)
+            ) {
+              const prepared = await prepareExactPreview();
+              if (prepared) {
+                const revision = api.getStatus().document?.revision ?? 0;
+                journalRef.current = appendJournal(
+                  journalRef.current,
+                  turn,
+                  "final-review-" + turn.toString(),
+                  "validation",
+                  "none",
+                  "ok",
+                  "visual-observation",
+                  revision,
+                  revision,
+                  "review-required",
+                  null,
+                );
+                previewPendingRef.current = false;
+                setPreviewTransferState("local-only");
+                setConsented(false);
+                addTimeline("final-preview-prepared-locally", "ok", turn);
+              }
+            }
+            setStage("finished");
+            return;
+          }
+          continue;
+        }
+        const next = await executeProposal(
+          response.proposal,
+          response.actionId,
+          response.actionDigest,
+          turn,
+          runGoal,
+          status,
+          observedDocument,
+          observation,
+          controller.signal,
+        );
+        rememberLatestConfirmedMutationDocument(
+          useEditorStore.getState().document,
+        );
+        if (next === "stop") {
+          await prepareLocalFinalReviewAfterConfirmedMutation();
+          setStage("stopped");
+          return;
+        }
+        // Count any proven local revision change rather than relying on an
+        // asynchronous React state update or on the provider's tool label.
+        const mutationApplied =
+          api.getStatus().document?.revision !== status.document?.revision;
+        if (mutationApplied) {
+          // Any edit invalidates old numerical reads and may have displaced the
+          // one reversible Agent checkpoint (the executor replaced it above).
+          readResultsRef.current = Object.freeze([]);
+          // Do not re-enter the loop with the pre-mutation preview. Every
+          // committed mutation becomes its own exact local visual checkpoint
+          // and needs a new, explicit provider-transfer consent before any
+          // subsequent provider turn can exist.
+          if (rendererRecoveryRequiredRef.current) {
+            setStage("paused");
+            return;
+          }
+          addTimeline("visual-check-required", "ok", turn);
+          reviewFocusRequestedRef.current = true;
+          const mutation = latestConfirmedMutation(journalRef.current);
+          const committedDocument = useEditorStore.getState().document;
+          if (
+            mutation &&
+            committedDocument &&
+            documentMatchesConfirmedMutation(
+              committedDocument,
+              mutation,
+              reviewedPreview.input.documentId,
+            )
+          ) {
+            localReviewRecoveryRef.current = Object.freeze({
+              document: committedDocument,
+              revision: mutation.revisionAfter,
+            });
+          }
+          const prepared = await prepareExactPreview({
+            purpose: "post-commit-review",
+          });
+          const revision = api.getStatus().document?.revision ?? 0;
+          journalRef.current = appendJournal(
+            journalRef.current,
+            turn,
+            "visual-review-" + turn.toString(),
+            "validation",
+            response.proposal.kind === "tool-call"
+              ? response.proposal.tool
+              : "none",
+            prepared ? "ok" : "failed",
+            prepared ? "visual-observation" : "none",
+            revision,
+            revision,
+            prepared ? "review-required" : "no-safe-action",
+            prepared ? null : "execution-failed",
+          );
+          if (prepared && !stopRequestedRef.current) {
+            localReviewRecoveryRef.current = null;
+            setStage("paused");
+          }
+          else if (stopRequestedRef.current) setStage("stopped");
+          return;
+        }
+        if (next === "pause" || next === "finish") return;
+      }
+      if (pauseRequestedRef.current) {
+        addTimeline("paused-after-bounded-action", "ok", turn);
+        setStage("paused");
+      } else if (turn >= BUDGET.maxTurns) {
+        if (!agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)) {
+          const prepared = await prepareExactPreview();
+          if (prepared) {
+            const revision = api.getStatus().document?.revision ?? 0;
+            journalRef.current = appendJournal(
+              journalRef.current,
+              turn,
+              "final-review-" + turn.toString(),
+              "validation",
+              "none",
+              "ok",
+              "visual-observation",
+              revision,
+              revision,
+              "review-required",
+              null,
+            );
+            previewPendingRef.current = false;
+            setPreviewTransferState("local-only");
+            setConsented(false);
+            addTimeline("final-preview-prepared-locally", "ok", turn);
+          }
+        } else addTimeline("turn-budget-exhausted", "ok", turn);
+        setStage("finished");
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const code = fixedFailureCode(error);
+        if (code === "companion-unavailable") setCompanionState("unavailable");
+        await prepareLocalFinalReviewAfterConfirmedMutation({
+          forceFreshAfterPriorEvidence: true,
+        });
+        addTimeline(
+          code === "local-action-failed" ? runPhase + "-failed" : code,
+          "failed",
+          turn,
+        );
+        setStage("stopped");
+      }
+    } finally {
+      if (controllerRef.current === controller) {
+        controllerRef.current = null;
+        if (stopRequestedRef.current) {
+          addTimeline("run-stopped", "ok", turn);
+          setStage("stopped");
+        }
+      }
+      releaseProviderExecution();
+    }
+    // State values intentionally re-enter only through explicit buttons; the loop itself is serial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    addTimeline,
+    companionState,
+    consented,
+    executionAvailable,
+    executeProposal,
+    goal,
+    prepareExactPreview,
+    preview,
+    previewAuthorityMatches,
+    turns,
+    visuals,
+  ]);
+
+  const pause = () => {
+    pauseRequestedRef.current = true;
+    addTimeline("pause-requested", "ok", turns);
+  };
+  const stopOrClear = () => {
+    if (controllerRef.current) {
+      stopRequestedRef.current = true;
+      readResultsRef.current = Object.freeze([]);
+      // Retain only an already-encoding exact post-commit capture whose
+      // object/revision proof still matches. Every other preview generation is
+      // revoked synchronously with provider and mutation authority.
+      const current = useEditorStore.getState().document;
+      const retainedPostCommitCapture =
+        previewPreparationRef.current &&
+        previewPreparationPurposeRef.current === "post-commit-review" &&
+        localReviewRecoveryRef.current?.document === current &&
+        localReviewRecoveryRef.current.revision === current?.revision;
+      providerExecutionGenerationRef.current += 1;
+      invalidatePreviewAuthority({
+        preserveLocalRecovery: retainedPostCommitCapture,
+        preserveGeneration: retainedPostCommitCapture,
+      });
+      controllerRef.current.abort();
+      setStage("stopped");
+      addTimeline("stop-requested", "ok", turns);
+      return;
+    }
+    runIdRef.current = null;
+    runGoalRef.current = null;
+    journalRef.current = [];
+    readResultsRef.current = Object.freeze([]);
+    mutationCheckpointRef.current = null;
+    rejectedProposalRef.current = null;
+    rendererRecoveryRequiredRef.current = false;
+    setRendererRecoveryRequired(false);
+    mutationsRef.current = 0;
+    pauseRequestedRef.current = false;
+    stopRequestedRef.current = false;
+    invalidatePreviewAuthority();
+    setTurns(0);
+    setMutations(0);
+    setVisuals(0);
+    setStage("stopped");
+    setTimeline([{ code: "run-cleared", outcome: "ok", turn: 0 }]);
+    setStatusCode("run-cleared");
+  };
+  const prepareFromButton = () => {
+    // Manual preview preparation preserves the caller's focus on this button;
+    // only an automatic post-mutation review redirects focus to consent.
+    reviewFocusRequestedRef.current = false;
+    const recoveryPreview =
+      rendererRecoveryRequiredRef.current &&
+      localReviewRecoveryRef.current?.document === currentDocument;
+    const stoppedRecovery = recoveryPreview && stopRequestedRef.current;
+    const startNewRun =
+      (stage === "idle" || stage === "finished" || stage === "stopped") &&
+      !recoveryPreview;
+    if (startNewRun) {
+      runIdRef.current = null;
+      runGoalRef.current = null;
+      journalRef.current = [];
+      readResultsRef.current = Object.freeze([]);
+      mutationCheckpointRef.current = null;
+      rejectedProposalRef.current = null;
+      rendererRecoveryRequiredRef.current = false;
+      setRendererRecoveryRequired(false);
+      mutationsRef.current = 0;
+      pauseRequestedRef.current = false;
+      stopRequestedRef.current = false;
+      invalidatePreviewAuthority();
+      setTurns(0);
+      setMutations(0);
+      setVisuals(0);
+      setTimeline([]);
+    }
+    const recoveryWitness = localReviewRecoveryRef.current;
+    if (
+      recoveryPreview &&
+      (!recoveryWitness ||
+        recoveryWitness.document !== currentDocument ||
+        recoveryWitness.revision !== currentDocument?.revision)
+    )
+      return;
+    void prepareExactPreview({
+      resetVisualBudget: startNewRun,
+      purpose: recoveryPreview
+        ? stoppedRecovery
+          ? "local-recovery"
+          : "post-commit-review"
+        : "provider-review",
+    })
+      .then((prepared) => {
+        if (
+          recoveryPreview &&
+          prepared &&
+          recoveryWitness &&
+          prepared.document === recoveryWitness.document &&
+          useEditorStore.getState().document === recoveryWitness.document &&
+          prepared.input.documentRevision === recoveryWitness.revision
+        ) {
+          const revision = prepared.input.documentRevision;
+          journalRef.current = appendJournal(
+            journalRef.current,
+            turns,
+            "recovery-review-" + turns.toString(),
+            "validation",
+            "none",
+            "ok",
+            "visual-observation",
+            revision,
+            revision,
+            "review-required",
+            null,
+          );
+          localReviewRecoveryRef.current = null;
+          rendererRecoveryRequiredRef.current = false;
+          setRendererRecoveryRequired(false);
+          if (stoppedRecovery) {
+            previewPendingRef.current = false;
+            setPreviewTransferState("local-only");
+            setConsented(false);
+            setStage("stopped");
+          } else {
+            // The exact post-commit preview is a new provider-review segment:
+            // it is unchecked and cannot dispatch until the user consents.
+            setConsented(false);
+            setStage("paused");
+          }
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current) prepareButtonRef.current?.focus();
+      });
+  };
+
+  const stageCurrentSnapshotForLocalRegionReview = (
+    projectId: string,
+    documentRefId: string,
+    reviewedGoal: string,
+  ) => {
+    if (
+      !stageAgentLocalRegionHandoffV1({
+        documentRefId,
+        projectId,
+        reviewedGoal,
+      })
+    ) {
+      addTimeline("local-review-handoff-failed", "failed");
+      return;
+    }
+    useLibraryStore.getState().openProjectAutomation(projectId);
+    addTimeline("local-region-review-opened", "ok");
+  };
+
+  const addCurrentToProjectAndOpen = async (projectId: string | null) => {
+    if (!currentDocument || !actions || handoffBusy) return;
+    // Bind the local handoff to the exact goal visible at this click. An old
+    // terminal run must never supply stale intent after the user edits it.
+    const reviewedGoal = goal.trim();
+    setHandoffBusy(true);
+    try {
+      const library = useLibraryStore.getState();
+      const project = projectId
+        ? (library.projects.find((candidate) => candidate.id === projectId) ??
+          null)
+        : await library.createProject(
+            (currentDocument.name.trim() || "Untitled") + " Local Review",
+          );
+      if (!project) throw new Error("project-unavailable");
+      const documentRef = await addCurrentDocument({
+        actions,
+        addDocumentToProject: useLibraryStore.getState().addDocumentToProject,
+        document: currentDocument,
+        projectId: project.id,
+      });
+      stageCurrentSnapshotForLocalRegionReview(
+        project.id,
+        documentRef.id,
+        reviewedGoal,
+      );
+    } catch {
+      addTimeline("local-review-project-add-failed", "failed");
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
+
+  const terminalStage =
+    stage === "idle" || stage === "finished" || stage === "stopped";
+  const receiptStage = terminalStage
+    ? stage
+    : stage === "paused"
+      ? "paused"
+      : "active";
+  const companionReady = companionState === "ready";
+  const activeCapabilityLayer =
+    currentDocument?.layers.find(
+      (layer) => layer.id === currentDocument.activeLayerId,
+    ) ?? null;
+  const capabilityBrowserContext = {
+    hasDocument: Boolean(currentDocument),
+    hasEditableLayer:
+      activeCapabilityLayer !== null && !activeCapabilityLayer.locked,
+    hasEditableRasterLayer:
+      activeCapabilityLayer?.type === "raster" && !activeCapabilityLayer.locked,
+    hasTextCreationAnchor:
+      activeCapabilityLayer?.type === "raster" && !activeCapabilityLayer.locked,
+    hasSingleRasterWholeImage:
+      currentDocument?.layers.length === 1 &&
+      activeCapabilityLayer?.type === "raster" &&
+      !activeCapabilityLayer.locked,
+    hasActiveSelection: Boolean(currentDocument?.selection?.bounds),
+    canCaptureExactRasterSnapshots:
+      actions?.renderPrecision === "float16" ||
+      actions?.renderPrecision === "uint8",
+    isAgentRunReady:
+      companionReady &&
+      executionAvailable &&
+      Boolean(currentDocument) &&
+      Boolean(actions),
+  };
+  const spatialGoal = agentGoalRequiresLocalRegionReview(goal);
+  const selectedHandoffProject =
+    libraryProjects.find((project) => project.id === handoffProjectId) ?? null;
+  const selectedProjectUsesCloudBackup = Boolean(
+    selectedHandoffProject?.sync?.enabled,
+  );
+  const localReviewReason = !currentDocument
+    ? "Open or create a document before starting Local Region Review."
+    : !actions
+      ? "Local canvas actions are not ready yet. Wait for the editor, then try Local Region Review again."
+      : libraryProjects.length === 0 && !libraryHydrated
+        ? "Your local projects are still loading. Wait before creating Local Region Review."
+        : libraryProjects.length > 0 && !handoffProjectId
+          ? "Choose a local project before capturing the current snapshot."
+          : null;
+  // Never render a preview from a replaced document object, even during the
+  // render/effect gap where the revocation effect is about to clear its state.
+  const renderedPreview =
+    preview?.document === currentDocument ? preview : null;
+  const runReceipt = buildAgentRunReceiptV1({
+    model: "gemini-3.6-flash",
+    profile: AGENT_RUN_PROFILE,
+    budget: BUDGET,
+    counts: { turns, mutations, visualObservations: visuals },
+    terminal: { stage: receiptStage, status: statusCode },
+    journal: journalRef.current,
+    readResults: readResultsRef.current,
+  });
+  const receiptText = runReceipt ? agentRunReceiptJsonV1(runReceipt) : null;
+  const receiptMarkdown = runReceipt
+    ? agentRunReceiptMarkdownV1(runReceipt)
+    : null;
+  const hasRunReceipt = Boolean(
+    runReceipt &&
+    (runReceipt.journal.length > 0 || runReceipt.inspections.length > 0),
+  );
+  const hasGoal = goal.trim().length > 0;
+  const canPrepare =
+    !spatialGoal &&
+    companionReady &&
+    executionAvailable &&
+    hasGoal &&
+    Boolean(currentDocument) &&
+    Boolean(actions) &&
+    executionOwner !== "procedure" &&
+    !controllerRef.current &&
+    !previewPreparationRef.current &&
+    (terminalStage || visuals < BUDGET.maxVisualObservations);
+  const initialMutationCapableSegment = !runIdRef.current && mutations === 0;
+  const canRun =
+    !rendererRecoveryRequired &&
+    companionReady &&
+    executionAvailable &&
+    previewAuthorityMatches(renderedPreview, previewPendingRef.current) &&
+    goal.trim().length > 0 &&
+    stage !== "idle" &&
+    stage !== "finished" &&
+    stage !== "stopped" &&
+    stage !== "requesting" &&
+    stage !== "executing" &&
+    statusCode !== "local-region-review-required" &&
+    executionOwner === null &&
+    !controllerRef.current &&
+    (!initialMutationCapableSegment || editAcknowledged);
+  const goalLocked =
+    runIdRef.current !== null &&
+    stage !== "idle" &&
+    stage !== "finished" &&
+    stage !== "stopped";
+  const updateGoal = (nextGoal: string) => {
+    invalidatePreviewAuthority();
+    readResultsRef.current = Object.freeze([]);
+    mutationCheckpointRef.current = null;
+    if (!goalLocked) {
+      runIdRef.current = null;
+      runGoalRef.current = null;
+      journalRef.current = [];
+      rejectedProposalRef.current = null;
+      rendererRecoveryRequiredRef.current = false;
+      setRendererRecoveryRequired(false);
+      mutationsRef.current = 0;
+      pauseRequestedRef.current = false;
+      stopRequestedRef.current = false;
+      setTurns(0);
+      setMutations(0);
+      setVisuals(0);
+      setTimeline([]);
+      setStage("idle");
+    }
+    setGoal(nextGoal);
+  };
+  const prepareReason = !companionReady
+    ? "Check the local Gemini companion connection before preparing a preview."
+    : !executionAvailable
+      ? "Local automation coordination is unavailable."
+      : !hasGoal
+        ? "Describe the outcome you want before preparing an Agent Run preview."
+        : !currentDocument || !actions
+          ? "Open or create a document before preparing an Agent Run preview."
+          : null;
+  const latestTimeline = timeline[timeline.length - 1] ?? null;
+  const busy =
+    stage === "requesting" ||
+    stage === "executing" ||
+    stage === "preparing-preview";
+  const showLocalRegionReview =
+    spatialGoal || statusCode === "local-region-review-required";
+  const pausePending =
+    Boolean(controllerRef.current) && pauseRequestedRef.current;
+  const primaryActionLabel =
+    rendererRecoveryRequired && !renderedPreview
+      ? "Prepare Recovery Preview"
+      : rendererRecoveryRequired
+        ? "Recovery Preview Ready"
+        : stage === "preparing-preview"
+          ? "Preview Is Preparing…"
+          : stage === "requesting"
+            ? "Waiting for Gemini…"
+            : stage === "executing"
+              ? "Applying Local Action…"
+              : stage === "paused"
+                ? "Review & Continue"
+                : runIdRef.current && stage !== "finished"
+                  ? "Review & Continue"
+                  : initialMutationCapableSegment
+                    ? "Send to Gemini & Allow 1 Edit"
+                    : "Run";
+  const selectWorkspaceTab = (next: AgentWorkspaceMode) => {
+    if (
+      (next === "gemini" && executionOwnerRef.current === "procedure") ||
+      (next === "procedure" && executionOwnerRef.current === "gemini")
+    )
+      return;
+    setWorkspaceMode(next);
+    window.requestAnimationFrame(() =>
+      (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
+    );
+  };
+  const onWorkspaceTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+  ) => {
+    const next =
+      event.key === "Home"
+        ? "gemini"
+        : event.key === "End"
+          ? "procedure"
+          : event.key === "ArrowLeft"
+            ? workspaceMode === "gemini"
+              ? "procedure"
+              : "gemini"
+            : event.key === "ArrowRight"
+              ? workspaceMode === "procedure"
+                ? "gemini"
+                : "procedure"
+              : null;
+    if (!next) return;
+    event.preventDefault();
+    selectWorkspaceTab(next);
+  };
+  const copyRunReceipt = async () => {
+    if (!receiptText || receiptCopyBusy) return;
+    setReceiptCopyBusy(true);
+    setReceiptFeedback(null);
+    try {
+      await copyTextToClipboard(receiptText);
+      setReceiptFeedback("Run receipt copied locally.");
+    } catch (error) {
+      setReceiptFeedback(
+        clipboardErrorMessage(
+          error,
+          "Could not copy the run receipt. You can download it instead.",
+        ),
+      );
+    } finally {
+      setReceiptCopyBusy(false);
+    }
+  };
+  const downloadRunReceipt = () => {
+    if (!receiptText) return;
+    try {
+      downloadBlob(
+        new Blob([receiptText], { type: "application/json" }),
+        AGENT_RUN_RECEIPT_FILENAME,
+      );
+      setReceiptFeedback("Run receipt download requested. Confirm it saved.");
+    } catch {
+      setReceiptFeedback("Could not download the run receipt.");
+    }
+  };
+
+  return (
+    <section
+      aria-busy={busy}
+      aria-label="Agent Run"
+      className="min-w-0 w-full overflow-hidden rounded border border-border bg-input p-2"
+      data-agent-run={companionState}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-[12px] font-medium text-primary">
+            Interactive Agent Run
+          </h2>
+          <p className="mt-0.5 text-[11px] leading-4 text-muted">
+            Not saved to Jobs · keep this tab open
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            aria-haspopup="dialog"
+            aria-expanded={capabilityBrowserOpen}
+            className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[11px] text-primary hover:bg-hover"
+            onClick={() => setCapabilityBrowserOpen(true)}
+            ref={capabilityBrowserButtonRef}
+            type="button"
+          >
+            Browse Capabilities
+          </button>
+          <WandSparkles aria-hidden="true" className="h-4 w-4 text-accent" />
+        </div>
+      </div>
+      <div
+        aria-label="Agent automation mode"
+        className="mt-2 grid grid-cols-2 gap-1 rounded border border-border bg-panel p-1"
+        role="tablist"
+      >
+        <p className="sr-only" id="agent-run-mode-lease-reason">
+          The other automation mode is unavailable while the current action holds the shared execution lease.
+        </p>
+        <button
+          aria-controls="agent-run-gemini-workspace"
+          aria-describedby={
+            executionOwner === "procedure"
+              ? "agent-run-mode-lease-reason"
+              : undefined
+          }
+          aria-selected={workspaceMode === "gemini"}
+          className="focus-ring min-h-11 rounded px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45 aria-selected:bg-active"
+          disabled={executionOwner === "procedure"}
+          id="agent-run-gemini-tab"
+          onClick={() => selectWorkspaceTab("gemini")}
+          onKeyDown={onWorkspaceTabKeyDown}
+          ref={geminiTabRef}
+          role="tab"
+          tabIndex={workspaceMode === "gemini" ? 0 : -1}
+          type="button"
+        >
+          Gemini Run
+        </button>
+        <button
+          aria-controls="agent-run-procedure-workspace"
+          aria-describedby={
+            executionOwner === "gemini"
+              ? "agent-run-mode-lease-reason"
+              : undefined
+          }
+          aria-selected={workspaceMode === "procedure"}
+          className="focus-ring min-h-11 rounded px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45 aria-selected:bg-active"
+          disabled={executionOwner === "gemini"}
+          id="agent-run-procedure-tab"
+          onClick={() => selectWorkspaceTab("procedure")}
+          onKeyDown={onWorkspaceTabKeyDown}
+          ref={procedureTabRef}
+          role="tab"
+          tabIndex={workspaceMode === "procedure" ? 0 : -1}
+          type="button"
+        >
+          Reviewed Procedure
+        </button>
+      </div>
+      <div
+        aria-labelledby="agent-run-procedure-tab"
+        hidden={workspaceMode !== "procedure"}
+        id="agent-run-procedure-workspace"
+        role="tabpanel"
+      >
+        <ReviewedProcedureWorkspace
+          acquireExecutionLease={acquireProcedureExecutionLease}
+          executionAvailable={executionAvailable && executionOwner !== "gemini"}
+        />
+      </div>
+      <div
+        aria-labelledby="agent-run-gemini-tab"
+        hidden={workspaceMode !== "gemini"}
+        id="agent-run-gemini-workspace"
+        role="tabpanel"
+      >
+        <AgentCapabilityBrowser
+          context={capabilityBrowserContext}
+          onOpenChange={(open) => {
+            setCapabilityBrowserOpen(open);
+            if (!open)
+              window.requestAnimationFrame(() =>
+                capabilityBrowserButtonRef.current?.focus({
+                  preventScroll: true,
+                }),
+              );
+          }}
+          open={capabilityBrowserOpen}
+        />
+        <label className="sr-only" htmlFor="agent-run-goal">
+          Agent Run goal
+        </label>
+        <textarea
+          aria-describedby={
+            spatialGoal
+              ? "agent-run-local-region-review-announcement"
+              : undefined
+          }
+          aria-readonly={goalLocked}
+          id="agent-run-goal"
+          aria-label="Agent Run goal"
+          className="mt-2 h-20 w-full resize-none rounded border border-border bg-panel p-2 text-[12px] leading-4 text-primary outline-none focus-ring placeholder:text-muted read-only:cursor-text read-only:opacity-75"
+          maxLength={2000}
+          onChange={(event) => updateGoal(event.currentTarget.value)}
+          placeholder="Describe the outcome you want"
+          readOnly={goalLocked}
+          value={goal}
+        />
+        {!spatialGoal ? (
+          <>
+            <div
+              className={
+                companionState === "ready"
+                  ? "mt-2 flex min-w-0 flex-col items-stretch gap-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
+                  : "mt-2 rounded border border-yellow-400/30 bg-yellow-400/10 p-2 text-[11px] leading-4 text-yellow-100"
+              }
+              role="status"
+            >
+              {companionState === "ready" ? (
+                <span className="font-medium text-primary">
+                  Connected · Gemini 3.6 Flash
+                </span>
+              ) : (
+                <p>{statusMessage(statusCode)}</p>
+              )}
+              <button
+                className="focus-ring min-h-11 rounded border border-border bg-panel px-3 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                disabled={
+                  companionState === "checking" ||
+                  Boolean(controllerRef.current)
+                }
+                onClick={() => void checkCompanion()}
+                type="button"
+              >
+                {companionState === "checking"
+                  ? "Checking Connection…"
+                  : "Recheck Connection"}
+              </button>
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-1 text-[10px] numeric text-muted">
+              <span>
+                Turns {turns}/{BUDGET.maxTurns}
+              </span>
+              <span>
+                Edits {mutations}/{BUDGET.maxMutations}
+              </span>
+              <span>
+                Views {visuals}/{BUDGET.maxVisualObservations}
+              </span>
+            </div>
+            {!rendererRecoveryRequired ? (
+              <button
+                aria-describedby={
+                  prepareReason ? "agent-run-prepare-reason" : undefined
+                }
+                className="focus-ring mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                disabled={!canPrepare}
+                onClick={prepareFromButton}
+                ref={prepareButtonRef}
+                type="button"
+              >
+                <Play aria-hidden="true" className="h-3.5 w-3.5" />
+                {stage === "preparing-preview"
+                  ? "Preparing Exact Preview…"
+                  : "Prepare Exact Preview"}
+              </button>
+            ) : null}
+            {prepareReason ? (
+              <p
+                className="mt-1 text-[11px] leading-4 text-muted"
+                id="agent-run-prepare-reason"
+              >
+                {prepareReason}
+              </p>
+            ) : null}
+            {rendererRecoveryRequired ? (
+              <div
+                className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
+                ref={rendererWarningRef}
+                role="alert"
+                tabIndex={-1}
+              >
+                {statusMessage("renderer-unavailable-after-commit")}
+              </div>
+            ) : null}
+            {renderedPreview ? (
+              <>
+                {stage === "paused" ||
+                statusCode === "visual-check-required" ||
+                statusCode === "final-preview-prepared-locally" ? (
+                  <h3
+                    className="mt-2 text-[12px] font-medium text-primary"
+                    ref={reviewRequiredHeadingRef}
+                    tabIndex={-1}
+                  >
+                    {mutations > 0
+                      ? "Applied — Review Result"
+                      : "Review Required"}
+                  </h3>
+                ) : null}
+                <img
+                  alt="Exact reviewed Agent Run preview"
+                  className="mt-2 max-h-44 w-full rounded border border-border bg-canvas object-contain"
+                  src={renderedPreview.dataUrl}
+                />
+                <p className="mt-1 text-[10px] leading-4 text-muted">
+                  Encoded preview: {renderedPreview.input.width} ×{" "}
+                  {renderedPreview.input.height} px. Inspect the full canvas at
+                  100% for fine artifacts.
+                </p>
+                {previewTransferState === "awaiting-consent" ? (
+                  <>
+                    <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
+                      Google Gemini receives this exact preview, your displayed
+                      goal, provider-safe observations, and bounded progress
+                      receipts for this reviewed segment. Do not send sensitive
+                      imagery.
+                    </p>
+                    <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+                      <input
+                        aria-describedby="agent-run-provider-consent-detail"
+                        checked={consented}
+                        className="h-4 w-4 shrink-0"
+                        onChange={(event) => {
+                          const approved =
+                            event.currentTarget.checked &&
+                            previewAuthorityMatches(renderedPreview, false) &&
+                            previewPendingRef.current;
+                          consentGenerationRef.current = approved
+                            ? renderedPreview.generation
+                            : null;
+                          setConsented(approved);
+                        }}
+                        ref={reviewConsentRef}
+                        type="checkbox"
+                      />
+                      I approve sending this exact preview, the displayed goal,
+                      provider-safe observations, and bounded run progress to
+                      Google Gemini for this segment of up to {BUDGET.maxTurns}{" "}
+                      turns.
+                    </label>
+                    <p
+                      className="mt-1 text-[10px] leading-4 text-muted"
+                      id="agent-run-provider-consent-detail"
+                    >
+                      Until a new exact preview is prepared, the goal is edited,
+                      you Stop, or this run ends, later turns may send the
+                      displayed goal, provider-safe observations, and sanitized
+                      progress receipts. A fresh visual preview always requires
+                      fresh consent. This does not grant edit, region,
+                      treatment, or UI authority.
+                    </p>
+                    {initialMutationCapableSegment ? (
+                      <label className="mt-1 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
+                        <input
+                          aria-describedby="agent-run-edit-acknowledgement-detail"
+                          checked={editAcknowledged}
+                          className="h-4 w-4 shrink-0"
+                          onChange={(event) =>
+                            setEditAcknowledged(event.currentTarget.checked)
+                          }
+                          type="checkbox"
+                        />
+                        I understand this click may allow at most one locally
+                        validated reversible edit before Agent Run pauses for
+                        review.
+                      </label>
+                    ) : null}
+                    {initialMutationCapableSegment ? (
+                      <p
+                        className="mt-1 text-[10px] leading-4 text-muted"
+                        id="agent-run-edit-acknowledgement-detail"
+                      >
+                        This acknowledgement is local to this reviewed segment.
+                        It does not grant provider, region, treatment, or UI
+                        authority.
+                      </p>
+                    ) : null}
+                  </>
+                ) : (
+                  <p className="mt-1 text-[10px] leading-4 text-muted">
+                    {previewTransferState === "local-only"
+                      ? "Local-only final review. These preview bytes were not sent to Google. Review the result and use Undo if you do not want to keep this local edit."
+                      : "Companion dispatch began for this bounded turn. These preview bytes were sent or may have been sent to Google."}
+                  </p>
+                )}
+              </>
+            ) : null}
+            <div className="mt-2">
+              <button
+                aria-describedby={
+                  rendererRecoveryRequired ? undefined : "agent-run-run-detail"
+                }
+                className="focus-ring min-h-11 w-full rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"
+                data-agent-run-primary-action
+                disabled={rendererRecoveryRequired ? !canPrepare : !canRun}
+                onClick={() => {
+                  if (rendererRecoveryRequired) prepareFromButton();
+                  else void run();
+                }}
+                type="button"
+              >
+                <span className="inline-flex items-center gap-1">
+                  <Play aria-hidden="true" className="h-3.5 w-3.5" />
+                  {primaryActionLabel}
+                </span>
+              </button>
+              {!rendererRecoveryRequired ? (
+                <p
+                  className="mt-1 text-[10px] leading-4 text-muted"
+                  id="agent-run-run-detail"
+                >
+                  After preview-transfer consent and this explicit
+                  acknowledgement, Agent Run may apply one reversible local
+                  edit, then pauses at Applied — Review Result. There is no
+                  separate proposal-approval screen.
+                </p>
+              ) : null}
+              <div className="mt-1 grid grid-cols-2 gap-1">
+                <button
+                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={
+                    !controllerRef.current ||
+                    pausePending ||
+                    stopRequestedRef.current
+                  }
+                  onClick={pause}
+                  type="button"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+                    {pausePending ? "Pausing…" : "Pause"}
+                  </span>
+                </button>
+                <button
+                  aria-describedby={
+                    !controllerRef.current &&
+                    (runIdRef.current || renderedPreview)
+                      ? "agent-run-clear-detail"
+                      : undefined
+                  }
+                  className="focus-ring min-h-11 rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  disabled={
+                    !controllerRef.current &&
+                    !runIdRef.current &&
+                    !renderedPreview
+                  }
+                  onClick={stopOrClear}
+                  type="button"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <Square aria-hidden="true" className="h-3.5 w-3.5" />
+                    {controllerRef.current ? "Stop" : "Clear Run & Receipts"}
+                  </span>
+                </button>
+              </div>
+            </div>
+            {!controllerRef.current && (runIdRef.current || renderedPreview) ? (
+              <p
+                className="mt-1 text-[10px] text-muted"
+                id="agent-run-clear-detail"
+              >
+                Clear Run & Receipts keeps applied edits, which remain undoable.
+                Use Undo to revert an edit.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        {!spatialGoal ? (
+          <details className="mt-2 text-[10px] leading-4 text-muted">
+            <summary className="focus-ring flex min-h-11 cursor-pointer items-center rounded">
+              Google Gemini Transfer Details
+            </summary>
+            <p className="mt-1.5">
+              The displayed goal, exact low-resolution preview, provider-safe
+              editor observation, and bounded run-progress receipts are sent
+              through your local Gemini API key. The app requests stateless
+              turns (<code>store:false</code>) and does not persist raw provider
+              output locally. After approval, this bounded run segment may send
+              the displayed goal, later provider-safe observations, and
+              sanitized progress receipts for up to {BUDGET.maxTurns} turns,
+              until a new exact preview, a goal edit, Stop, or run end. One
+              same-turn format repair may make a second Gemini request and may
+              retransmit the exact preview on its preview-bearing turn. Stop can
+              discard a late result and prevent new local actions, but it cannot
+              retract content already sent to Google. Google project/account
+              settings and paid or unpaid terms still apply; on unpaid quota,
+              content may be used to improve Google products.
+            </p>
+            <p className="mt-1.5">
+              Each turn sends a name-, text-, path-, and local-ID-free
+              observation: canvas dimensions; exact selection bounds; layer
+              counts; and an opaque graph for every layer’s order, nesting,
+              transforms, mask/clipping state, effect/style types, visibility,
+              read-only lock state, opacity, and blend mode. A local inspection
+              can add up to four bounded numeric-only read results (for example
+              luminance, channel means, clipping, contrast, noise, edge
+              sharpness, and alpha coverage); it never sends pixels,
+              coordinates, local IDs, names, paths, or inspection source
+              imagery. Up to 24 sanitized run-progress receipts may also be
+              resent; they contain only tool type, outcome, side-effect class,
+              document revision numbers, and fixed summary/error codes—not local
+              IDs, names, pixels, provider prose, or raw errors. Recognized
+              spatial goals are forced into local review before provider
+              dispatch. Maximum: {BUDGET.maxTurns} agent turns,{" "}
+              {BUDGET.maxTurns * 2} Gemini requests, {BUDGET.maxMutations} local
+              mutations, and {BUDGET.maxVisualObservations} visual observations.
+              One same-turn format repair may occur; there is no automatic
+              transport retry. Hidden reasoning and raw provider output are not
+              shown or stored.
+            </p>
+          </details>
+        ) : null}
+        {showLocalRegionReview ? (
+          <section
+            className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4"
+            aria-labelledby="agent-run-local-review-title"
+          >
+            {spatialGoal ? (
+              <p
+                aria-live="polite"
+                className="sr-only"
+                id="agent-run-local-region-review-announcement"
+                role="status"
+              >
+                This goal requires Local Region Review; nothing was sent to
+                Gemini
+              </p>
+            ) : null}
+            <h3
+              className="font-medium text-primary"
+              id="agent-run-local-review-title"
+            >
+              Continue in Local Region Review
+            </h3>
+            <p className="mt-1 text-secondary">
+              Region processing stays local. This workflow starts with no mask,
+              treatment, approval, or execution authority from Gemini.
+            </p>
+            {statusCode === "local-review-project-add-failed" ||
+            statusCode === "local-review-handoff-failed" ? (
+              <div
+                className="mt-2 rounded border border-danger/60 bg-danger/10 p-2 text-primary"
+                ref={localRegionRecoveryRef}
+                role="alert"
+                tabIndex={-1}
+              >
+                {statusMessage(statusCode)} Review the selected project and
+                current document, then try capturing the snapshot again.
+              </div>
+            ) : null}
+            {libraryProjects.length > 0 ? (
+              <>
+                <label
+                  className="mt-2 block text-secondary"
+                  htmlFor="agent-run-local-review-project"
+                >
+                  Capture the current editor state in a local project
+                </label>
+                <select
+                  className="focus-ring mt-1 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                  id="agent-run-local-review-project"
+                  onChange={(event) =>
+                    setHandoffProjectId(event.currentTarget.value)
+                  }
+                  value={handoffProjectId}
+                >
+                  {libraryProjects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-[10px] text-muted">
+                  {selectedProjectUsesCloudBackup
+                    ? "Region processing stays local. Cloud backup is on for this project; after capture, backup will be attempted asynchronously."
+                    : "Region processing stays local. Cloud backup is off for this project; this explicit snapshot stays on this device."}
+                </p>
+                <button
+                  aria-describedby={
+                    localReviewReason
+                      ? "agent-run-local-review-reason"
+                      : undefined
+                  }
+                  className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                  disabled={handoffBusy || Boolean(localReviewReason)}
+                  onClick={() =>
+                    void addCurrentToProjectAndOpen(handoffProjectId)
+                  }
+                  type="button"
+                >
+                  {handoffBusy
+                    ? "Preparing Current Snapshot…"
+                    : "Capture & Open Local Review"}
+                </button>
+                {localReviewReason ? (
+                  <p
+                    className="mt-1 text-[10px] leading-4 text-muted"
+                    id="agent-run-local-review-reason"
+                  >
+                    {localReviewReason}
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <>
+                <button
+                  aria-describedby={
+                    localReviewReason
+                      ? "agent-run-local-review-reason"
+                      : undefined
+                  }
+                  className="focus-ring mt-2 min-h-11 w-full rounded border border-border bg-panel px-2 text-[12px] text-primary hover:bg-hover disabled:opacity-45"
+                  disabled={handoffBusy || Boolean(localReviewReason)}
+                  onClick={() => void addCurrentToProjectAndOpen(null)}
+                  type="button"
+                >
+                  {handoffBusy
+                    ? "Creating Local Review Project…"
+                    : "Create Project, Capture Current Snapshot & Open Local Review"}
+                </button>
+                {localReviewReason ? (
+                  <p
+                    className="mt-1 text-[10px] leading-4 text-muted"
+                    id="agent-run-local-review-reason"
+                  >
+                    {localReviewReason}
+                  </p>
+                ) : null}
+                <p className="mt-1 text-[10px] text-muted">
+                  Region processing stays local. This creates a new local-only
+                  project and durable snapshot, then opens the human-only region
+                  and treatment workflow.
+                </p>
+              </>
+            )}
+          </section>
+        ) : null}
+        {!spatialGoal ? (
+          <div
+            {...(latestTimeline?.outcome === "failed"
+              ? { role: "alert" as const }
+              : { "aria-live": "polite", role: "status" as const })}
+            className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
+            data-agent-run-stage={stage}
+            data-agent-run-status-code={statusCode}
+          >
+            {statusMessage(statusCode)}
+          </div>
+        ) : null}
+        {hasRunReceipt && receiptMarkdown ? (
+          <section
+            aria-label="Run receipt handoff"
+            className="mt-2 rounded border border-border bg-panel p-2"
+          >
+            <p className="text-[11px] text-secondary">
+              Local, bounded handoff: {runReceipt!.journal.length} journal
+              entries and {runReceipt!.inspections.length} numeric inspections.
+              It is not saved to Jobs.
+            </p>
+            <div className="mt-1 grid grid-cols-2 gap-1">
+              <button
+                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45"
+                disabled={receiptCopyBusy}
+                onClick={() => void copyRunReceipt()}
+                type="button"
+              >
+                {receiptCopyBusy ? "Copying Run Receipt…" : "Copy Run Receipt"}
+              </button>
+              <button
+                className="focus-ring min-h-11 rounded border border-border bg-input px-2 text-[11px] text-primary hover:bg-hover"
+                onClick={downloadRunReceipt}
+                type="button"
+              >
+                Download Run Receipt
+              </button>
+            </div>
+            {receiptFeedback ? (
+              <p className="mt-1 text-[10px] text-muted" role="status">
+                {receiptFeedback}
+              </p>
+            ) : null}
+          </section>
+        ) : null}
+        {journalRef.current.length > 0 ? (
+          <ol
+            aria-label="Full bounded Agent Run journal"
+            className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
+          >
+            {journalRef.current.map((entry, index) => (
+              <li
+                className="rounded border border-border bg-panel px-2 py-1.5 text-secondary"
+                key={`${entry.turn}-${entry.kind}-${index}`}
+              >
+                <span className="font-medium text-primary">
+                  Turn {entry.turn} · {entry.kind} · {entry.tool}
+                </span>
+                <span className="mt-0.5 block">
+                  {entry.outcome} · {entry.sideEffect} · revision{" "}
+                  {entry.revisionBefore} → {entry.revisionAfter} ·{" "}
+                  {entry.summaryCode}
+                  {entry.errorCode ? ` · ${entry.errorCode}` : ""}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+        {timeline.length > 0 ? (
+          <ol
+            aria-label="Agent Run receipts"
+            className="mt-2 space-y-1 border-t border-border pt-2 text-[10px] text-muted"
+          >
+            {timeline.map((entry, index) => (
+              <li
+                className={
+                  "rounded border px-2 py-1.5 " +
+                  (entry.outcome === "failed"
+                    ? "border-danger/60 bg-danger/10 text-primary"
+                    : entry.outcome === "rejected"
+                      ? "border-yellow-400/30 bg-yellow-400/10 text-yellow-100"
+                      : "border-border bg-panel text-secondary")
+                }
+                key={index}
+              >
+                <span className="font-medium text-primary">
+                  {entry.turn ? "Turn " + entry.turn + " · " : ""}
+                  {receiptHeading(entry)}
+                </span>
+                <span className="mt-0.5 block">
+                  {entry.detail ?? statusMessage(entry.code)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
+    </section>
+  );
+}
