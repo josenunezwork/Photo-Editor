@@ -1,3 +1,5 @@
+import { dispatchAgentSelectRectProposalV2 } from './agentSelectionProposalV2';
+
 /**
  * One-shot, memory-only navigation intent from Agent Run into the existing
  * human-owned local region workflow. It carries no mask, coordinates,
@@ -8,6 +10,7 @@ export interface AgentLocalRegionHandoffV1 {
   readonly projectId: string;
   readonly documentRefId: string;
   readonly reviewedGoal: string;
+  readonly suggestion?: Readonly<{ rect: Readonly<{ x: number; y: number; width: number; height: number }>; selectionMutation: false }>;
 }
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
@@ -36,6 +39,31 @@ export function stageAgentLocalRegionHandoffV1(value: {
   if (!projectId || !documentRefId || !reviewedGoal) return false;
   pending = Object.freeze(Object.assign(Object.create(null), { projectId, documentRefId, reviewedGoal })) as AgentLocalRegionHandoffV1;
   return true;
+}
+
+/**
+ * Production bridge for a bounded provider rectangle. Its rectangle is used
+ * solely as a display-only manual-review suggestion; it never becomes
+ * selection, mask, treatment, or execution authority.
+ */
+export function stageAgentSelectRectLocalRegionReviewV2(value: {
+  readonly proposal: unknown;
+  readonly bounds: Readonly<{ width: number; height: number }>;
+  readonly projectId: unknown;
+  readonly documentRefId: unknown;
+  readonly reviewedGoal: unknown;
+}): boolean {
+  try {
+  const proposal = value.proposal !== null && typeof value.proposal === 'object'
+    ? (() => { const source = value.proposal as Record<string, unknown>; const rect = Object.getOwnPropertyDescriptor(source, 'rect')?.value; const rectSource = rect !== null && typeof rect === 'object' ? rect as Record<string, unknown> : null; return { version: Object.getOwnPropertyDescriptor(source, 'version')?.value, disposition: Object.getOwnPropertyDescriptor(source, 'disposition')?.value, rect: rectSource ? { x: Object.getOwnPropertyDescriptor(rectSource, 'x')?.value, y: Object.getOwnPropertyDescriptor(rectSource, 'y')?.value, width: Object.getOwnPropertyDescriptor(rectSource, 'width')?.value, height: Object.getOwnPropertyDescriptor(rectSource, 'height')?.value } : null }; })()
+    : value.proposal;
+  const review = dispatchAgentSelectRectProposalV2(proposal, value.bounds);
+  if (!review || review.selectionMutation !== false) return false;
+  const projectId = safeId(value.projectId), documentRefId = safeId(value.documentRefId), reviewedGoal = safeGoal(value.reviewedGoal);
+  if (!projectId || !documentRefId || !reviewedGoal) return false;
+  pending = Object.freeze(Object.assign(Object.create(null), { projectId, documentRefId, reviewedGoal, suggestion: Object.freeze({ rect: Object.freeze({ ...review.rect }), selectionMutation: false as const }) })) as AgentLocalRegionHandoffV1;
+  return true;
+  } catch { return false; }
 }
 
 export function consumeAgentLocalRegionHandoffV1(projectId: string): AgentLocalRegionHandoffV1 | null {

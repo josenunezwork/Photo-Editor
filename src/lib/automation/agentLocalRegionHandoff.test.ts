@@ -4,6 +4,7 @@ import {
   clearAgentLocalRegionHandoffV1,
   consumeAgentLocalRegionHandoffV1,
   peekAgentLocalRegionHandoffV1,
+  stageAgentSelectRectLocalRegionReviewV2,
   stageAgentLocalRegionHandoffV1,
 } from './agentLocalRegionHandoff';
 
@@ -65,5 +66,28 @@ describe('Agent Run local region handoff', () => {
     expect(consumeAgentLocalRegionHandoffV1('project-1')?.reviewedGoal).toBe(
       'Remove logos.\nPreserve the subject.',
     );
+  });
+
+  it('stages an exact provider rectangle as frozen review evidence without selecting pixels', () => {
+    expect(stageAgentSelectRectLocalRegionReviewV2({
+      bounds: { width: 100, height: 80 },
+      documentRefId: 'ref-1',
+      projectId: 'project-1',
+      proposal: {
+        disposition: 'local-region-review-required',
+        rect: { height: 24, width: 32, x: 8, y: 9 },
+        version: 'agent-select-rect-v2',
+      },
+      reviewedGoal: 'Review this bounded region locally.',
+    })).toBe(true);
+    const handoff = consumeAgentLocalRegionHandoffV1('project-1');
+    expect(handoff?.suggestion).toEqual({
+      rect: { height: 24, width: 32, x: 8, y: 9 },
+      selectionMutation: false,
+    });
+    expect(Object.isFrozen(handoff)).toBe(true);
+    expect(Object.isFrozen(handoff?.suggestion)).toBe(true);
+    expect(Object.isFrozen(handoff?.suggestion?.rect)).toBe(true);
+    expect(JSON.stringify(handoff)).not.toMatch(/mask|treatment|consent|approval|provider/i);
   });
 });

@@ -15,7 +15,7 @@ import {
 } from './recipes';
 import { extractAgentPhotoActionFromArgumentsV1, type AgentPhotoActionV1 } from './agentPhotoAction';
 import { parseAgentAddAdjustmentV1, type AgentAddAdjustmentV1 } from './agentAdjustment';
-import { parseAgentImageInspectionRequestV1 } from './agentImageInspection';
+import { parseAgentImageInspectionRequestV1, parseAgentRectInspectionRequestV2 } from './agentImageInspection';
 import { parseAgentLayerTransformV1, type AgentLayerTransformV1 } from './agentLayerTransform';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from './agentRasterTransform';
 import { getOpDefinition } from '@/engine/ops/registry';
@@ -1194,12 +1194,14 @@ export function classifyAgentExecutionCall(value: unknown, options: AgentExecuti
     if (fence) return fence;
     return result('reversible-recipe-auto-executable', 'allowed_reversible_recipe', call);
   }
-  if (canonicalName === 'gimpshop.inspect_image') {
+  if (canonicalName === 'gimpshop.inspect_image' || canonicalName === 'gimpshop.inspect_rect') {
     const call = { ...parsed.toolCall, name: canonicalName };
     if (hasProviderAuthority(call.arguments)) return result('rejected', 'provider_authority_forbidden', call);
     // Inspection is never spatial authority: a selection is a bounded read
     // scope only, and no goal language can turn it into a treatment.
-    return parseAgentImageInspectionRequestV1(call.arguments)
+    return (canonicalName === 'gimpshop.inspect_rect'
+      ? parseAgentRectInspectionRequestV2(call.arguments)
+      : parseAgentImageInspectionRequestV1(call.arguments))
       ? result('read-only-auto-executable', 'allowed_image_inspection', call)
       : result('rejected', 'malformed_call', call);
   }

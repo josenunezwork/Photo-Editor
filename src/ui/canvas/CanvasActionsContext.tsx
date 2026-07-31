@@ -12,10 +12,11 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from './spatialOpaqueCover';
 import type { SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
-import type { AgentImageInspectionMetric, AgentImageInspectionScope, AgentImageInspectionV1 } from '@/lib/automation/agentImageInspection';
+import type { AgentImageInspectionMetric, AgentImageInspectionRect, AgentImageInspectionScope, AgentImageInspectionV1 } from '@/lib/automation/agentImageInspection';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agentDocumentGraph';
 import type { ExactAgentResourceCommandResult } from '@/lib/automation/agentExactResourceCommand';
+import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agentObservationContractV2';
 
 export interface NewDocumentRequest {
   width: number;
@@ -89,6 +90,17 @@ export interface AgentImageInspectionRequest {
   expectedRevision?: number;
   metrics: readonly AgentImageInspectionMetric[];
   scope: AgentImageInspectionScope;
+  rect?: AgentImageInspectionRect;
+}
+export interface AgentCheckpointDiffRequest {
+  documentId: string;
+  expectedDocument: Document;
+  expectedRevision: number;
+  previewDigest: string;
+  samplerVersion: string;
+  /** Only document scope is implemented by the checkpoint sampler. */
+  scope: 'document';
+  mode: 'capture' | 'diff';
 }
 
 export interface SizeRequest {
@@ -229,6 +241,8 @@ export interface CanvasActions {
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;
+  /** Browser-local checkpoint baseline/diff; returns no raw sample or identity. */
+  checkpointDiff: (request: AgentCheckpointDiffRequest) => Promise<AgentCheckpointDiffResultV1 | null>;
   /**
    * Applies a closed, reviewed raster flip through Canvas-owned checked GPU
    * resources. Provider values remain limited to an opaque layer handle and

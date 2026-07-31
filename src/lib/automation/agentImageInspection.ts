@@ -9,7 +9,8 @@
 export const AGENT_IMAGE_INSPECTION_V1 = 'agent-image-inspection-v1';
 export const AGENT_IMAGE_INSPECTION_MAX_SAMPLES = 65_536;
 
-export type AgentImageInspectionScope = 'document' | 'active-layer' | 'selection';
+export type AgentImageInspectionScope = 'document' | 'active-layer' | 'selection' | 'rect';
+export interface AgentImageInspectionRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 export type AgentImageInspectionMetric =
   | 'luminance-percentiles'
   | 'channel-means'
@@ -28,6 +29,8 @@ export interface AgentImageInspectionPixels {
 export interface AgentImageInspectionRequest {
   readonly scope: AgentImageInspectionScope;
   readonly metrics: readonly AgentImageInspectionMetric[];
+  /** A local document-pixel rectangle. Valid only for the separate rect read. */
+  readonly rect?: AgentImageInspectionRect;
 }
 
 export interface AgentImageInspectionV1 {
@@ -52,7 +55,7 @@ const METRICS = new Set<AgentImageInspectionMetric>([
   'luminance-percentiles', 'channel-means', 'clipping', 'contrast',
   'noise', 'edge-sharpness', 'alpha-coverage',
 ]);
-const SCOPES = new Set<AgentImageInspectionScope>(['document', 'active-layer', 'selection']);
+const SCOPES = new Set<AgentImageInspectionScope>(['document', 'active-layer', 'selection', 'rect']);
 
 function nullRecord<T extends object>(properties: T): T {
   return Object.freeze(Object.assign(Object.create(null), properties)) as T;
@@ -87,16 +90,16 @@ function ownValue(record: unknown, key: string): unknown {
  * Strict provider DTO parser. It accepts only a plain/null-prototype object
  * with two enumerable data fields and a dense, detached metric list.
  */
-export function parseAgentImageInspectionRequestV1(input: unknown): AgentImageInspectionRequest | null {
+function parseAgentImageInspectionRequest(input: unknown, allowRect: boolean): AgentImageInspectionRequest | null {
   try {
     if (input === null || typeof input !== 'object') return null;
     const prototype = Object.getPrototypeOf(input);
     if (prototype !== Object.prototype && prototype !== null) return null;
     const inputKeys = Reflect.ownKeys(input);
-    if (inputKeys.length !== 2) return null;
+    if (inputKeys.length < 2 || inputKeys.length > 3) return null;
     for (let index = 0; index < inputKeys.length; index += 1) {
       const key = inputKeys[index];
-      if (key !== 'scope' && key !== 'metrics') return null;
+      if (key !== 'scope' && key !== 'metrics' && key !== 'rect') return null;
     }
     const scopeDescriptor = Object.getOwnPropertyDescriptor(input, 'scope');
     const metricsDescriptor = Object.getOwnPropertyDescriptor(input, 'metrics');
@@ -139,12 +142,39 @@ export function parseAgentImageInspectionRequestV1(input: unknown): AgentImageIn
         writable: true,
       });
     }
+    const rectDescriptor = Object.getOwnPropertyDescriptor(input, 'rect');
+    const rectValue = rectDescriptor && own.call(rectDescriptor, 'value') ? rectDescriptor.value : undefined;
+    if (scope === 'rect') {
+      if (!allowRect) return null;
+      const rect = rectValue !== null && typeof rectValue === 'object' ? rectValue as Record<string, unknown> : null;
+      if (!rect || !rectDescriptor?.enumerable || Reflect.ownKeys(rect).length !== 4
+        || !['x', 'y', 'width', 'height'].every((key) => own.call(rect, key))
+        || !['x', 'y', 'width', 'height'].every((key) => {
+          const descriptor = Object.getOwnPropertyDescriptor(rect, key);
+          return !!descriptor && own.call(descriptor, 'value') && descriptor.enumerable && Number.isSafeInteger(descriptor.value);
+        })) return null;
+      const x = rect.x; const y = rect.y; const width = rect.width; const height = rect.height;
+      if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number' || x < 0 || y < 0 || width < 1 || height < 1) return null;
+      return nullRecord({ scope: 'rect' as const, metrics: nullArray(parsedMetrics), rect: nullRecord({ x, y, width, height }) });
+    }
+    if (rectDescriptor) return null;
     return nullRecord({ scope: scope as AgentImageInspectionScope, metrics: nullArray(parsedMetrics) });
   } catch {
     // Provider DTOs are untrusted: Proxy reflection traps must reject, not
     // escape the local capability boundary or reach GPU readback.
     return null;
   }
+}
+
+/** V1 deliberately excludes spatial rectangles. */
+export function parseAgentImageInspectionRequestV1(input: unknown): AgentImageInspectionRequest | null {
+  return parseAgentImageInspectionRequest(input, false);
+}
+
+/** Separate V2 rect capability; it cannot be interpreted as the V1 image read. */
+export function parseAgentRectInspectionRequestV2(input: unknown): AgentImageInspectionRequest | null {
+  const parsed = parseAgentImageInspectionRequest(input, true);
+  return parsed?.scope === 'rect' && parsed.rect ? parsed : null;
 }
 
 function validPixels(input: unknown): AgentImageInspectionPixels | null {
@@ -349,6 +379,20 @@ export async function captureAgentImageInspectionV1(
   { isCurrent, readPixels }: AgentImageInspectionCapture,
 ): Promise<AgentImageInspectionV1 | null> {
   const parsedRequest = parseAgentImageInspectionRequestV1(request);
+  if (!parsedRequest || typeof isCurrent !== 'function' || typeof readPixels !== 'function' || !isCurrent()) return null;
+  let pixels: AgentImageInspectionPixels;
+  try { pixels = readPixels(); } catch { return null; }
+  if (!isCurrent()) return null;
+  const result = await inspectParsedAgentImageV1(parsedRequest, pixels);
+  return isCurrent() ? result : null;
+}
+
+/** Separate capture seam for the V2 rect tool; never calls the V1 parser. */
+export async function captureAgentRectInspectionV2(
+  request: unknown,
+  { isCurrent, readPixels }: AgentImageInspectionCapture,
+): Promise<AgentImageInspectionV1 | null> {
+  const parsedRequest = parseAgentRectInspectionRequestV2(request);
   if (!parsedRequest || typeof isCurrent !== 'function' || typeof readPixels !== 'function' || !isCurrent()) return null;
   let pixels: AgentImageInspectionPixels;
   try { pixels = readPixels(); } catch { return null; }
