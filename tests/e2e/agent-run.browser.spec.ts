@@ -1,0 +1,2318 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+
+import {
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+  fingerprintAgentProposalV1,
+  parseAgentRunBudgetV1,
+  parseAgentProposalV1,
+} from "../../src/lib/automation/agentRunProtocol";
+import {
+  canvasArtifact,
+  collectBrowserErrors,
+  expectCanvasArtifactsEqual,
+  openFreshEditor,
+  openLayeredSample,
+  settleRender,
+  sha256,
+} from "./helpers";
+import { scoreLiveAgentReceipt } from "./agent-run-live-score";
+
+const STATUS_PATH = "/__gimpshop/local-ai/agent/status";
+const PLANNING_STATUS_PATH = "/__gimpshop/local-ai/status";
+const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
+interface AgentRequest {
+  observation: {
+    documentGraph?: {
+      activeHandle: string | null;
+      layers?: readonly Record<string, unknown>[];
+    };
+    observationDigest: string;
+  };
+  readResults?: readonly {
+    actionId: string;
+    documentRevision: number;
+    observationDigest: string;
+    result: { metrics: Record<string, unknown>; scope: string };
+  }[];
+  runId: string;
+  turn: number;
+}
+
+interface AgentAutomationWindow extends Window {
+  gimpshopAutomation?: {
+    createBlankDocument: (payload: {
+      height: number;
+      name: string;
+      width: number;
+    }) => Promise<unknown>;
+  };
+}
+
+async function installReadyCompanion(
+  page: Page,
+  proposalForTurn: (
+    turn: number,
+    request: AgentRequest,
+  ) => Record<string, unknown> | Promise<Record<string, unknown>>,
+  options: {
+    readonly failOnTurn?: number;
+  } = {},
+): Promise<() => number> {
+  let turnRequests = 0;
+  await page.route("**" + STATUS_PATH, async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        model: "gemini-3.6-flash",
+        profile: "agentic-reasoning-v1",
+        ready: true,
+      }),
+      status: 200,
+    });
+  });
+  await page.route("**" + PLANNING_STATUS_PATH, async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        model: "gemini-3.6-flash",
+        planningProfiles: ["fast", "reasoning"],
+        provider: "Gemini",
+        ready: true,
+        regionSuggestionsReady: true,
+      }),
+      status: 200,
+    });
+  });
+  await page.route("**" + TURN_PATH, async (route: Route) => {
+    turnRequests += 1;
+    const request = route.request().postDataJSON() as AgentRequest;
+    if (request.turn === options.failOnTurn) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ proposal: null }),
+        status: 200,
+      });
+      return;
+    }
+    const proposal = await proposalForTurn(request.turn, request);
+    const parsedProposal = parseAgentProposalV1(proposal);
+    if (!parsedProposal)
+      throw new Error(
+        "Agent Run browser fixture returned an invalid proposal.",
+      );
+    const { actionDigest } = await fingerprintAgentProposalV1(parsedProposal);
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        proposal: {
+          actionDigest,
+          actionId: "browser-action-" + request.turn.toString(),
+          basedOnObservationDigest: request.observation.observationDigest,
+          model: "gemini-3.6-flash",
+          profile: "agentic-reasoning-v1",
+          proposal: parsedProposal,
+          runId: request.runId,
+          turn: request.turn,
+          version: "agent-run-v1",
+        },
+      }),
+      status: 200,
+    });
+  });
+  return () => turnRequests;
+}
+
+async function openAgentRun(
+  page: Page,
+  name: string,
+  layered = false,
+): Promise<void> {
+  await openFreshEditor(page);
+  if (layered) {
+    await openLayeredSample(page);
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      editor.useEditorStore.getState().setExperienceMode("pro");
+    });
+  } else
+    await page.evaluate(async (documentName) => {
+      const editor = await import("/src/state/editorStore.ts");
+      editor.useEditorStore.getState().setExperienceMode("pro");
+      const api = (window as AgentAutomationWindow).gimpshopAutomation;
+      if (!api) throw new Error("Automation bridge unavailable.");
+      await api.createBlankDocument({
+        height: 96,
+        name: documentName,
+        width: 128,
+      });
+    }, name);
+  const restore = page.getByRole("dialog", { name: "Restore previous tabs?" });
+  if (await restore.isVisible())
+    await restore.getByRole("button", { name: "Discard" }).click();
+  if (!layered) await page.getByText(name, { exact: true }).click();
+  const narrowInspectorTrigger = page.getByRole("button", {
+    name: "Open Inspector drawer",
+  });
+  if (await narrowInspectorTrigger.isVisible()) {
+    await page.evaluate(async () => {
+      const panelDock = await import("/src/lib/panelDock.ts");
+      panelDock.dispatchAutomationPanelCommand("focus");
+    });
+  } else {
+    await page.getByRole("button", { name: /Automation panel/u }).click();
+  }
+  await expect(page.getByRole("region", { name: "Agent Run" })).toBeVisible();
+}
+
+function primaryAgentAction(workspace: ReturnType<Page["getByRole"]>) {
+  // The primary action has a stable contract because its accessible name
+  // changes with the run stage and it shares labels with other controls.
+  return workspace.locator("[data-agent-run-primary-action]");
+}
+
+const AGENT_CONSENT =
+  "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.";
+const AGENT_EDIT_ACKNOWLEDGEMENT =
+  "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
+
+async function acknowledgeInitialAgentEdit(
+  workspace: ReturnType<Page["getByRole"]>,
+): Promise<void> {
+  const acknowledgement = workspace.getByRole("checkbox", {
+    name: AGENT_EDIT_ACKNOWLEDGEMENT,
+  });
+  if (await acknowledgement.isVisible()) await acknowledgement.check();
+}
+
+async function prepareAndRunAgentGoal(
+  workspace: ReturnType<Page["getByRole"]>,
+  goal: string,
+): Promise<void> {
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill(goal);
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+}
+
+async function activeAgentLayerHandle(page: Page): Promise<string> {
+  return page.evaluate(async () => {
+    const graphModule =
+      await import("/src/lib/automation/agentDocumentGraph.ts");
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    if (!document) throw new Error("Agent Run document unavailable.");
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    if (!graph?.activeHandle)
+      throw new Error("Active Agent layer handle unavailable.");
+    return graph.activeHandle;
+  });
+}
+
+function reviewedProcedureJson(
+  steps: readonly Record<string, unknown>[],
+): string {
+  return JSON.stringify({
+    version: "agent-procedure-v1",
+    title: "Two checked layer edits",
+    steps,
+  });
+}
+
+test("keeps Agent Run contained in the Pro dock at a 720 CSS-pixel viewport", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await page.setViewportSize({ height: 900, width: 720 });
+  await openAgentRun(page, "Agent Run narrow-dock proof");
+
+  const metrics = await page.evaluate(() => {
+    const dock = document.querySelector<HTMLElement>(
+      '[data-pro-panel-dock="split"]',
+    );
+    const viewport = document.querySelector<HTMLElement>(
+      '[data-pro-dock-scroll="inspector"]',
+    );
+    const workspace = document.querySelector<HTMLElement>(
+      'section[aria-label="Agent Run"]',
+    );
+    if (!dock || !viewport || !workspace)
+      throw new Error("Agent Run dock metrics unavailable.");
+    const dockRect = dock.getBoundingClientRect();
+    const workspaceRect = workspace.getBoundingClientRect();
+    return {
+      documentClientWidth: document.documentElement.clientWidth,
+      documentScrollWidth: document.documentElement.scrollWidth,
+      dockLeft: dockRect.left,
+      dockRight: dockRect.right,
+      dockWidth: dockRect.width,
+      viewportClientWidth: viewport.clientWidth,
+      viewportScrollWidth: viewport.scrollWidth,
+      workspaceClientWidth: workspace.clientWidth,
+      workspaceLeft: workspaceRect.left,
+      workspaceRight: workspaceRect.right,
+      workspaceScrollWidth: workspace.scrollWidth,
+    };
+  });
+
+  expect(metrics.documentClientWidth).toBe(720);
+  expect(metrics.documentScrollWidth).toBeLessThanOrEqual(
+    metrics.documentClientWidth,
+  );
+  expect(metrics.dockWidth).toBeGreaterThanOrEqual(287);
+  expect(metrics.dockWidth).toBeLessThanOrEqual(289);
+  expect(metrics.viewportScrollWidth).toBeLessThanOrEqual(
+    metrics.viewportClientWidth + 1,
+  );
+  expect(metrics.workspaceScrollWidth).toBeLessThanOrEqual(
+    metrics.workspaceClientWidth + 1,
+  );
+  expect(metrics.workspaceLeft).toBeGreaterThanOrEqual(metrics.dockLeft - 1);
+  expect(metrics.workspaceRight).toBeLessThanOrEqual(metrics.dockRight + 1);
+  browserErrors.assertClean();
+});
+
+test("runs an imported reviewed procedure locally with an exact review between native edits", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Reviewed procedure proof");
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
+  const procedure = workspace.getByRole("region", {
+    name: "Reviewed Procedure",
+  });
+  const initial = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    const active = state.document?.layers.find(
+      (layer) => layer.id === state.document?.activeLayerId,
+    );
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? 0,
+      visible: active?.visible ?? null,
+    };
+  });
+  expect(initial).toEqual({ history: 0, revision: 1, visible: true });
+
+  const imported = reviewedProcedureJson([
+    {
+      id: "status",
+      title: "Check document",
+      tool: "gimpshop.get_status",
+      args: {},
+    },
+    {
+      id: "hide",
+      title: "Hide active layer",
+      tool: "gimpshop.set_layer_properties",
+      target: "active-layer",
+      args: { visible: false },
+    },
+    {
+      id: "show",
+      title: "Show active layer",
+      tool: "gimpshop.set_layer_properties",
+      target: "active-layer",
+      args: { visible: true },
+    },
+  ]);
+  await procedure
+    .getByRole("textbox", { name: "Reviewed procedure JSON" })
+    .fill(imported);
+  await procedure
+    .getByRole("button", { name: "Review Imported Procedure" })
+    .click();
+  await expect(procedure).toContainText(
+    "Two checked layer edits · 2/4 edits · provider contacted: no · in-tab only",
+  );
+  await procedure
+    .getByRole("checkbox", {
+      name: "I acknowledge that mutations are local, review-gated, and undoable.",
+    })
+    .check();
+  await procedure
+    .getByRole("button", { name: "Prepare Local Preview" })
+    .click();
+  await expect(
+    procedure.getByRole("img", { name: "Exact local procedure preview" }),
+  ).toBeVisible();
+
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-local-outcome",
+    "committed",
+  );
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-result-code",
+    "review-required",
+  );
+  await expect(procedure).toHaveAttribute("data-agent-procedure-step", "2");
+  await expect(procedure).toContainText("Step hide: revision 1 → 2");
+  await expect(
+    workspace.getByRole("tab", { name: "Gemini Run" }),
+  ).toBeDisabled();
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const editor = await import("/src/state/editorStore.ts");
+        const state = editor.useEditorStore.getState();
+        const active = state.document?.layers.find(
+          (layer) => layer.id === state.document?.activeLayerId,
+        );
+        return {
+          history: state.history.undoStack.length,
+          revision: state.document?.revision ?? 0,
+          visible: active?.visible ?? null,
+        };
+      }),
+    )
+    .toEqual({ history: 1, revision: 2, visible: false });
+  expect(requestCount()).toBe(0);
+
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue Procedure" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-result-code",
+    "review-required",
+  );
+  await expect(procedure).toHaveAttribute("data-agent-procedure-step", "3");
+  await expect(procedure).toContainText("Step show: revision 2 → 3");
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const editor = await import("/src/state/editorStore.ts");
+        const state = editor.useEditorStore.getState();
+        const active = state.document?.layers.find(
+          (layer) => layer.id === state.document?.activeLayerId,
+        );
+        return {
+          history: state.history.undoStack.length,
+          revision: state.document?.revision ?? 0,
+          visible: active?.visible ?? null,
+        };
+      }),
+    )
+    .toEqual({ history: 2, revision: 3, visible: true });
+  expect(requestCount()).toBe(0);
+
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue Procedure" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-status",
+    "complete",
+  );
+  await expect(procedure).toContainText(
+    "Procedure complete. All local steps finished.",
+  );
+  await expect(
+    workspace.getByRole("tab", { name: "Gemini Run" }),
+  ).toBeEnabled();
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().undo();
+  });
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const editor = await import("/src/state/editorStore.ts");
+        const state = editor.useEditorStore.getState();
+        const active = state.document?.layers.find(
+          (layer) => layer.id === state.document?.activeLayerId,
+        );
+        return {
+          redo: state.history.redoStack.length,
+          undo: state.history.undoStack.length,
+          visible: active?.visible ?? null,
+        };
+      }),
+    )
+    .toEqual({ redo: 1, undo: 1, visible: false });
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().redo();
+  });
+  await expect
+    .poll(async () =>
+      page.evaluate(async () => {
+        const editor = await import("/src/state/editorStore.ts");
+        const state = editor.useEditorStore.getState();
+        const active = state.document?.layers.find(
+          (layer) => layer.id === state.document?.activeLayerId,
+        );
+        return {
+          redo: state.history.redoStack.length,
+          undo: state.history.undoStack.length,
+          visible: active?.visible ?? null,
+        };
+      }),
+    )
+    .toEqual({ redo: 0, undo: 2, visible: true });
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("revokes an imported procedure preview on exact-object replacement and does not resume it after reload", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Reviewed procedure replacement proof");
+
+  let workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
+  let procedure = workspace.getByRole("region", { name: "Reviewed Procedure" });
+  await procedure
+    .getByRole("textbox", { name: "Reviewed procedure JSON" })
+    .fill(
+      reviewedProcedureJson([
+        {
+          id: "hide",
+          title: "Hide active layer",
+          tool: "gimpshop.set_layer_properties",
+          target: "active-layer",
+          args: { visible: false },
+        },
+      ]),
+    );
+  await procedure
+    .getByRole("button", { name: "Review Imported Procedure" })
+    .click();
+  await procedure
+    .getByRole("checkbox", {
+      name: "I acknowledge that mutations are local, review-gated, and undoable.",
+    })
+    .check();
+  await procedure
+    .getByRole("button", { name: "Prepare Local Preview" })
+    .click();
+  await expect(
+    procedure.getByRole("img", { name: "Exact local procedure preview" }),
+  ).toBeVisible();
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Reviewed procedure document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  await expect(
+    procedure.getByRole("img", { name: "Exact local procedure preview" }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Run Until Next Review" }),
+  ).toBeDisabled();
+  await expect(procedure).toContainText(
+    "The exact local preview is stale because the document object or revision changed.",
+  );
+  expect(requestCount()).toBe(0);
+
+  await page.reload();
+  await openAgentRun(page, "Reviewed procedure reload proof");
+  workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
+  procedure = workspace.getByRole("region", { name: "Reviewed Procedure" });
+  await expect(
+    procedure.getByRole("textbox", { name: "Reviewed procedure JSON" }),
+  ).toHaveValue("");
+  await expect(procedure).toContainText(
+    "Paste a reviewed procedure JSON. No data is sent to Gemini or saved to Jobs.",
+  );
+  await expect(
+    procedure.getByRole("button", { name: "Run Until Next Review" }),
+  ).toHaveCount(0);
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("delivers Show and Focus Automation Panel commands through a closed narrow Inspector drawer", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await page.setViewportSize({ height: 900, width: 699 });
+  await openFreshEditor(page);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().setExperienceMode("pro");
+    const api = (window as AgentAutomationWindow).gimpshopAutomation;
+    if (!api) throw new Error("Automation bridge unavailable.");
+    await api.createBlankDocument({
+      height: 96,
+      name: "Narrow Automation command proof",
+      width: 128,
+    });
+  });
+  const restore = page.getByRole("dialog", { name: "Restore previous tabs?" });
+  if (await restore.isVisible())
+    await restore.getByRole("button", { name: "Discard" }).click();
+  await page
+    .getByText("Narrow Automation command proof", { exact: true })
+    .click();
+
+  const sheet = page.locator('[data-narrow-panel-sheet="open"]');
+  const trigger = page.getByRole("button", { name: "Open Inspector drawer" });
+  await expect(sheet).toHaveCount(0);
+
+  await page.evaluate(async () => {
+    const panelDock = await import("/src/lib/panelDock.ts");
+    panelDock.dispatchAutomationPanelCommand("show");
+  });
+  await expect(sheet).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { name: "Automation" }),
+  ).toHaveAttribute("aria-expanded", "true");
+
+  await sheet.getByRole("button", { name: "Close Inspector drawer" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await page.evaluate(async () => {
+    const panelDock = await import("/src/lib/panelDock.ts");
+    panelDock.dispatchAutomationPanelCommand("focus");
+  });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator('[data-pro-panel-dock="split"]')).toBeVisible();
+  await expect(
+    sheet.getByRole("button", { name: "Automation" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(sheet.getByLabel("Agent Run goal")).toBeFocused();
+  browserErrors.assertClean();
+});
+
+test("preserves a reviewed Agent Run while the narrow Inspector drawer closes for canvas work", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await page.setViewportSize({ height: 900, width: 699 });
+  await openAgentRun(page, "Narrow Agent Run preservation proof");
+
+  const sheet = page.locator('[data-narrow-panel-sheet="open"]');
+  const workspace = sheet.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+  );
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("list", { name: "Agent Run receipts" }),
+  ).toHaveCount(1);
+
+  const stateBeforeClose = await workspace.evaluate((element) => ({
+    goal:
+      element.querySelector<HTMLTextAreaElement>("#agent-run-goal")?.value ??
+      null,
+    receipts: element.querySelectorAll('[aria-label="Agent Run receipts"] li')
+      .length,
+    stage:
+      element.querySelector<HTMLElement>("[data-agent-run-stage]")?.dataset
+        .agentRunStage ?? null,
+    turns: element.textContent?.match(/Turns \d+\/8/)?.[0] ?? null,
+  }));
+  expect(stateBeforeClose).toMatchObject({
+    goal: "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+    stage: "paused",
+    turns: "Turns 1/8",
+  });
+  expect(stateBeforeClose.receipts).toBeGreaterThan(0);
+
+  await sheet.getByRole("button", { name: "Close Inspector drawer" }).click();
+  const closedSheet = page.locator('[data-narrow-panel-sheet="closed"]');
+  await expect(closedSheet).toBeAttached();
+  await expect(closedSheet).toBeHidden();
+  await expect(closedSheet).toHaveAttribute("inert", "");
+  await expect(page.getByRole("region", { name: "Agent Run" })).toHaveCount(0);
+
+  const canvas = page.locator("#canvas-workspace");
+  await canvas.focus();
+  await expect(canvas).toBeFocused();
+  await canvas.hover();
+
+  await page.getByRole("button", { name: "Open Inspector drawer" }).click();
+  await expect(sheet).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("list", { name: "Agent Run receipts" }),
+  ).toHaveCount(1);
+  const reopenedGoal = workspace.getByRole("textbox", {
+    name: "Agent Run goal",
+  });
+  await expect(reopenedGoal).toBeFocused();
+  await expect(reopenedGoal).toHaveValue(stateBeforeClose.goal ?? "");
+  await expect(workspace).toContainText(stateBeforeClose.turns ?? "");
+  await expect
+    .poll(() =>
+      workspace.evaluate(
+        (element) =>
+          element.querySelectorAll('[aria-label="Agent Run receipts"] li')
+            .length,
+      ),
+    )
+    .toBe(stateBeforeClose.receipts);
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("rejects a same-ID same-revision document replacement after exact preview review", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Agent Run exact-object proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Inspect the active photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await consent.check();
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Agent Run document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+  });
+  // Replacing the exact Document object invalidates the reviewed preview. The
+  // inspector stays mounted, but the stale consent and dispatch authority are
+  // gone before an old request could be sent.
+  await expect(consent).toHaveCount(0);
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("revokes checked preview consent synchronously while a replacement capture is deferred", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Agent Run deferred preview proof");
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await goal.fill("Inspect the active photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await consent.check();
+
+  await page.evaluate(() => {
+    const original = OffscreenCanvas.prototype.convertToBlob;
+    let holdNextPng = true;
+    let release: (() => void) | null = null;
+    OffscreenCanvas.prototype.convertToBlob =
+      function deferredAgentPreviewEncode(
+        options?: ImageEncodeOptions,
+      ): Promise<Blob> {
+        const encoded = original.call(this, options);
+        if (!holdNextPng || options?.type !== "image/png") return encoded;
+        holdNextPng = false;
+        return new Promise<Blob>((resolve, reject) => {
+          release = () => {
+            void encoded.then(resolve, reject);
+          };
+        });
+      };
+    (
+      window as Window & { releaseDeferredAgentPreview?: () => void }
+    ).releaseDeferredAgentPreview = () => release?.();
+  });
+
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(consent).toHaveCount(0);
+  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  expect(requestCount()).toBe(0);
+
+  await page.evaluate(() =>
+    (
+      window as Window & { releaseDeferredAgentPreview?: () => void }
+    ).releaseDeferredAgentPreview?.(),
+  );
+  const freshConsent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await expect(freshConsent).toBeVisible();
+  await freshConsent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("returns latest-first bounded numeric inspection receipts to the next Gemini turns without mutating", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const receivedReads: AgentRequest["readResults"][] = [];
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    receivedReads.push(request.readResults);
+    if (turn === 1 || turn === 2) {
+      return {
+        args: { metrics: ["contrast"], scope: "document" },
+        kind: "tool-call",
+        tool: "gimpshop.inspect_image",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run bounded inspection proof", true);
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Inspect the overall image contrast before deciding whether any adjustment is needed.",
+  );
+
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(3);
+  expect(receivedReads[0]).toEqual([]);
+  expect(receivedReads[1]).toHaveLength(1);
+  expect(receivedReads[2]).toHaveLength(2);
+  expect(receivedReads[2]?.map((entry) => entry.actionId)).toEqual([
+    "browser-action-2",
+    "browser-action-1",
+  ]);
+  for (const entry of receivedReads[2] ?? []) {
+    expect(entry.documentRevision).toBe(1);
+    expect(entry.observationDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(entry.result.scope).toBe("document");
+    expect(entry.result.metrics).toHaveProperty("contrast");
+    expect(JSON.stringify(entry)).not.toContain("data");
+  }
+  const history = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    return editor.useEditorStore.getState().history.undoStack.length;
+  });
+  expect(history).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("adds one explicit non-destructive adjustment and pauses on an unchecked fresh preview", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run adjustment checkpoint proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+  );
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    return {
+      history: editor.useEditorStore.getState().history.undoStack.length,
+      revision: document?.revision,
+      effects:
+        document?.layers.flatMap((layer) =>
+          layer.effects.map((effect) => effect.type),
+        ) ?? [],
+    };
+  });
+  expect(state.history).toBe(1);
+  expect(state.revision).toBe(2);
+  expect(state.effects).toContain("brightness-contrast");
+  browserErrors.assertClean();
+});
+
+test("flips the layered sample active raster through the checked resource bridge and restores exact resources", async ({
+  page,
+}, testInfo) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const providerRequests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    providerRequests.push(request);
+    if (turn !== 1)
+      throw new Error(
+        "The raster flip fixture must stop after one provider turn.",
+      );
+    return {
+      args: { layer: targetHandle, operation: "flip-horizontal" },
+      kind: "tool-call",
+      tool: "gimpshop.transform_raster_layer",
+    };
+  });
+
+  // The sample opens with its editable headline selected. Select a real,
+  // visible raster layer before mounting Agent Run so the provider observes
+  // the exact active opaque handle that the Canvas resource gateway resolves.
+  await openFreshEditor(page);
+  await openLayeredSample(page);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    const layer = document?.layers.find(
+      (candidate) =>
+        candidate.name === "Hero glass card" && candidate.type === "raster",
+    );
+    if (!layer) throw new Error("Layered sample hero raster unavailable.");
+    editor.useEditorStore.getState().setActiveLayer(layer.id);
+    editor.useEditorStore.getState().setExperienceMode("pro");
+  });
+  await settleRender(page);
+  await page.getByText("Automation", { exact: true }).click();
+  await expect(page.getByRole("region", { name: "Agent Run" })).toBeVisible();
+
+  const localPreflight = await page.evaluate(async () => {
+    const graphModule =
+      await import("/src/lib/automation/agentDocumentGraph.ts");
+    const observationModule =
+      await import("/src/lib/automation/agentObservation.ts");
+    const policyModule =
+      await import("/src/lib/automation/agentExecutionPolicy.ts");
+    const protocolModule =
+      await import("/src/lib/automation/agentRunProtocol.ts");
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    const api = (
+      window as AgentAutomationWindow & {
+        gimpshopAutomation?: { getStatus: () => Record<string, unknown> };
+      }
+    ).gimpshopAutomation;
+    if (!document || !api)
+      throw new Error("Agent Run raster preflight unavailable.");
+    const activeLayer = document.layers.find(
+      (layer) => layer.id === document.activeLayerId,
+    );
+    if (!activeLayer || activeLayer.type !== "raster")
+      throw new Error("Active sample layer is not raster.");
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    if (!graph?.activeHandle)
+      throw new Error("Active raster handle unavailable.");
+    const status = api.getStatus() as never;
+    const observation = await observationModule.buildAgentObservationV1(
+      status,
+      [],
+      undefined,
+      graph,
+    );
+    const call = {
+      arguments: { layer: graph.activeHandle, operation: "flip-horizontal" },
+      name: "gimpshop.transform_raster_layer",
+    };
+    return {
+      activeHandle: graph.activeHandle,
+      activeLayerType: activeLayer.type,
+      observationParses:
+        protocolModule.parseAgentObservationV1(observation) !== null,
+      policy: policyModule.classifyAgentExecutionCall(call, {
+        activeLayerHandle: graph.activeHandle,
+        basedOnStatus: status,
+        goal: "Flip the active layer horizontally.",
+        status,
+      }),
+    };
+  });
+  expect(localPreflight).toMatchObject({
+    activeHandle: expect.stringMatching(/^layer-/),
+    activeLayerType: "raster",
+    observationParses: true,
+    policy: {
+      code: "allowed_raster_transform",
+      disposition: "reversible-recipe-auto-executable",
+    },
+  });
+  targetHandle = localPreflight.activeHandle;
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Flip the active layer horizontally.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+  await consent.check();
+
+  await page.evaluate(async () => {
+    const compositorModule = await import("/src/engine/Compositor.ts");
+    const prototype = compositorModule.Compositor.prototype;
+    const capture = prototype.captureLayerResourceSnapshot;
+    const restore = prototype.restoreLayerResourceSnapshotChecked;
+    const evidence: { captures: unknown[]; restores: unknown[] } = {
+      captures: [],
+      restores: [],
+    };
+    prototype.captureLayerResourceSnapshot =
+      function captureAgentRasterEvidence(layerId, maxBytes) {
+        const snapshot = capture.call(this, layerId, maxBytes);
+        if (snapshot) evidence.captures.push(snapshot);
+        return snapshot;
+      };
+    prototype.restoreLayerResourceSnapshotChecked =
+      function restoreAgentRasterEvidence(snapshot, maxBytes) {
+        evidence.restores.push(snapshot);
+        return restore.call(this, snapshot, maxBytes);
+      };
+    Object.defineProperty(window, "__agentRasterEvidence", {
+      configurable: true,
+      value: evidence,
+    });
+  });
+
+  await settleRender(page);
+  const before = await canvasArtifact(page, testInfo, "agent-raster-before");
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText(
+    "Flipped the active raster layer horizontally. Undo is available.",
+  );
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  expect(requestCount()).toBe(1);
+  expect(providerRequests).toHaveLength(1);
+  const providerGraph = providerRequests[0]?.observation.documentGraph;
+  expect(providerGraph).toMatchObject({ activeHandle: targetHandle });
+  for (const layer of providerGraph?.layers ?? []) {
+    expect(Object.keys(layer)).not.toContain("id");
+    expect(Object.keys(layer)).toContain("handle");
+  }
+
+  const committed = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      labels: state.history.undoStack.map((command) => command.label),
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision,
+    };
+  });
+  expect(committed).toEqual({
+    history: 1,
+    labels: ["Agent Flip Horizontal"],
+    redo: 0,
+    revision: 2,
+  });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await workspace.getByRole("button", { name: "Copy Run Receipt" }).click();
+  const receiptValue = JSON.parse(
+    await page.evaluate(() => navigator.clipboard.readText()),
+  ) as unknown;
+  const terminalStatus =
+    receiptValue &&
+    typeof receiptValue === "object" &&
+    !Array.isArray(receiptValue) &&
+    "terminal" in receiptValue &&
+    receiptValue.terminal &&
+    typeof receiptValue.terminal === "object" &&
+    !Array.isArray(receiptValue.terminal) &&
+    "status" in receiptValue.terminal &&
+    typeof receiptValue.terminal.status === "string"
+      ? receiptValue.terminal.status
+      : null;
+  expect(terminalStatus).toBe(
+    await workspace
+      .locator("[data-agent-run-status-code]")
+      .getAttribute("data-agent-run-status-code"),
+  );
+  expect(scoreLiveAgentReceipt(receiptValue)).toEqual({
+    clean: true,
+    mutationAuthority: 1,
+    mutationCount: 1,
+    visualCount: 2,
+  });
+
+  await settleRender(page);
+  const after = await canvasArtifact(page, testInfo, "agent-raster-after");
+  const beforeCompositePixelHash = sha256(before.pixels);
+  const afterCompositePixelHash = sha256(after.pixels);
+  expect(afterCompositePixelHash).not.toBe(beforeCompositePixelHash);
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().undo();
+  });
+  await settleRender(page);
+  const undone = await canvasArtifact(page, testInfo, "agent-raster-undo");
+  expectCanvasArtifactsEqual(undone, before, {
+    maxChannelDelta: 2,
+    maxChangedPixelRatio: 0.001,
+  });
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().redo();
+  });
+  await settleRender(page);
+  const redone = await canvasArtifact(page, testInfo, "agent-raster-redo");
+  expectCanvasArtifactsEqual(redone, after, {
+    maxChannelDelta: 2,
+    maxChangedPixelRatio: 0.001,
+  });
+
+  const resourceEvidence = await page.evaluate(() => {
+    const evidence = (
+      window as Window & {
+        __agentRasterEvidence?: { captures: unknown[]; restores: unknown[] };
+      }
+    ).__agentRasterEvidence;
+    if (!evidence) throw new Error("Raster resource evidence unavailable.");
+    const byteView = (value: unknown): Uint8Array | null => {
+      if (value instanceof ArrayBuffer) return new Uint8Array(value);
+      if (ArrayBuffer.isView(value))
+        return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      return null;
+    };
+    const bytesEqual = (left: unknown, right: unknown): boolean => {
+      const a = byteView(left);
+      const b = byteView(right);
+      if (!a || !b || a.byteLength !== b.byteLength) return false;
+      for (let index = 0; index < a.length; index += 1)
+        if (a[index] !== b[index]) return false;
+      return true;
+    };
+    const snapshotEqual = (left: unknown, right: unknown): boolean => {
+      if (
+        !left ||
+        !right ||
+        typeof left !== "object" ||
+        typeof right !== "object"
+      )
+        return false;
+      const a = left as {
+        source?: {
+          width?: number;
+          height?: number;
+          storage?: string;
+          data?: ArrayBufferView;
+        };
+        mask?: {
+          width?: number;
+          height?: number;
+          storage?: string;
+          data?: ArrayBufferView;
+        } | null;
+      };
+      const b = right as {
+        source?: {
+          width?: number;
+          height?: number;
+          storage?: string;
+          data?: ArrayBufferView;
+        };
+        mask?: {
+          width?: number;
+          height?: number;
+          storage?: string;
+          data?: ArrayBufferView;
+        } | null;
+      };
+      const source = a.source;
+      const expected = b.source;
+      if (
+        !source ||
+        !expected ||
+        source.width !== expected.width ||
+        source.height !== expected.height ||
+        source.storage !== expected.storage ||
+        !source.data ||
+        !expected.data
+      )
+        return false;
+      if (!bytesEqual(source.data.buffer, expected.data.buffer)) return false;
+      if (a.mask === null || b.mask === null) return a.mask === b.mask;
+      return (
+        !!a.mask &&
+        !!b.mask &&
+        a.mask.width === b.mask.width &&
+        a.mask.height === b.mask.height &&
+        a.mask.storage === b.mask.storage &&
+        !!a.mask.data &&
+        !!b.mask.data &&
+        bytesEqual(a.mask.data.buffer, b.mask.data.buffer)
+      );
+    };
+    return {
+      captureCount: evidence.captures.length,
+      restoreCount: evidence.restores.length,
+      sourceAndAfterDiffer: !snapshotEqual(
+        evidence.captures[0],
+        evidence.captures[1],
+      ),
+      undoRestoresSource: snapshotEqual(
+        evidence.restores[0],
+        evidence.captures[0],
+      ),
+      redoRestoresAfter: snapshotEqual(
+        evidence.restores[1],
+        evidence.captures[1],
+      ),
+    };
+  });
+  expect(resourceEvidence.captureCount).toBeGreaterThanOrEqual(2);
+  expect(resourceEvidence).toMatchObject({
+    restoreCount: 2,
+    sourceAndAfterDiffer: true,
+    undoRestoresSource: true,
+    redoRestoresAfter: true,
+  });
+  browserErrors.assertClean();
+});
+
+test("adds a visible text layer through the local WebGL bridge with one undoable edit", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: { content: "Agent Text Proof" },
+    kind: "tool-call",
+    tool: "gimpshop.add_text_layer",
+  }));
+  await openAgentRun(page, "Agent Run text layer proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Add a text layer “Agent Text Proof”.",
+  );
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  expect(requestCount()).toBe(1);
+  const committed = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision,
+      text:
+        state.document?.layers
+          .filter((layer) => layer.text)
+          .map((layer) => ({
+            content: layer.text?.content,
+            visible: layer.visible,
+          })) ?? [],
+    };
+  });
+  expect(committed).toEqual({
+    history: 1,
+    revision: 2,
+    text: [{ content: "Agent Text Proof", visible: true }],
+  });
+
+  const restored = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().undo();
+    const afterUndo = editor.useEditorStore.getState();
+    const undoTextCount =
+      afterUndo.document?.layers.filter((layer) => layer.text).length ?? 0;
+    editor.useEditorStore.getState().redo();
+    const afterRedo = editor.useEditorStore.getState();
+    return {
+      redoHistory: afterRedo.history.redoStack.length,
+      redoText:
+        afterRedo.document?.layers
+          .filter((layer) => layer.text)
+          .map((layer) => layer.text?.content) ?? [],
+      undoHistory: afterUndo.history.undoStack.length,
+      undoTextCount,
+    };
+  });
+  expect(restored).toEqual({
+    redoHistory: 0,
+    redoText: ["Agent Text Proof"],
+    undoHistory: 0,
+    undoTextCount: 0,
+  });
+  browserErrors.assertClean();
+});
+
+test("admits the initial preview plus four post-edit review previews before visual budget exhaustion", () => {
+  // AgentRunWorkspace derives its displayed/captured visual budget directly
+  // from this protocol value. Keep the boundary contract close to the mounted
+  // mock suite without making five sequential WebGL resource mutations depend
+  // on a browser renderer timing race.
+  expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(5);
+  const budget = parseAgentRunBudgetV1({
+    maxMutations: 4,
+    maxTurns: 8,
+    maxVisualObservations: 5,
+  });
+  expect(budget).toEqual({
+    maxMutations: 4,
+    maxTurns: 8,
+    maxVisualObservations: 5,
+  });
+  expect(1 + 4).toBe(budget?.maxVisualObservations);
+});
+
+test("reverts the exact preceding Agent mutation and pauses for a fresh review", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) =>
+    turn === 1
+      ? {
+          args: {
+            action: "add",
+            op: "brightness-contrast",
+            params: { contrast: 0.2 },
+            target: "document",
+          },
+          kind: "tool-call",
+          tool: "gimpshop.add_adjustment",
+        }
+      : {
+          args: {},
+          kind: "tool-call",
+          tool: "gimpshop.revert_last_agent_change",
+        },
+  );
+  await openAgentRun(page, "Agent Run exact revert proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.",
+  );
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  expect(requestCount()).toBe(2);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      revision: current.document?.revision,
+      effects: current.document?.layers.flatMap((layer) => layer.effects),
+      redo: current.history.redoStack.length,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state.revision).toBe(1);
+  expect(state.effects).toHaveLength(0);
+  expect(state.undo).toBe(0);
+  expect(state.redo).toBe(1);
+  await expect(
+    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+  ).toContainText("revision 1 → 2");
+  await expect(
+    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+  ).toContainText("revision 2 → 1");
+  browserErrors.assertClean();
+});
+
+test("restores a resource-backed Agent photo action into a local-only final review", async (
+  { page },
+  testInfo,
+) => {
+  const browserErrors = collectBrowserErrors(page);
+  const providerRequests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    providerRequests.push(request);
+    if (turn === 1) {
+      return {
+        args: {
+          steps: [{ type: "apply-photo-action", action: "adaptive-equalize" }],
+        },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    if (turn === 2) {
+      return {
+        args: {},
+        kind: "tool-call",
+        tool: "gimpshop.revert_last_agent_change",
+      };
+    }
+    throw new Error("The resource restore fixture permits exactly two turns.");
+  });
+
+  // This recipe is deliberately whole-image-only. Use the stable single-raster
+  // document created by the Agent Run helper rather than a raster nested in a
+  // layered sample, which the local policy must reject.
+  await openAgentRun(page, "Agent resource revert proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Correct the overall photo exposure and contrast, then revert the last agent change.",
+    );
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await expect(consent).toBeChecked();
+  await expect(primaryAgentAction(workspace)).toBeEnabled();
+  await settleRender(page);
+  const before = await canvasArtifact(
+    page,
+    testInfo,
+    "agent-resource-revert-before",
+  );
+  await primaryAgentAction(workspace).click();
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  const afterMutation = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision,
+      undo: state.history.undoStack.length,
+    };
+  });
+  expect(afterMutation).toEqual({ redo: 0, revision: 2, undo: 1 });
+  await settleRender(page);
+  const after = await canvasArtifact(
+    page,
+    testInfo,
+    "agent-resource-revert-after",
+  );
+  // The stable whole-image policy fixture is a blank single raster. Adaptive
+  // equalize still creates a resource-backed revision/receipt, while its
+  // uniform pixels are intentionally visually unchanged; exact restoration is
+  // asserted after the resource revert below.
+  expect(sha256(after.pixels)).toBe(sha256(before.pixels));
+
+  // A resource restore intentionally publishes an undo as a new document
+  // revision. Stop synchronously at that publication so the implementation's
+  // deterministic local-only final-review path is exercised without a turn 3.
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    let stopped = false;
+    const unsubscribe = editor.useEditorStore.subscribe((state) => {
+      if (
+        stopped ||
+        state.document?.revision !== 3 ||
+        state.history.undoStack.length !== 0 ||
+        state.history.redoStack.length !== 1
+      )
+        return;
+      stopped = true;
+      unsubscribe();
+      const stop = Array.from(
+        document.querySelectorAll<HTMLButtonElement>("button"),
+      ).find(
+        (candidate) =>
+          candidate.textContent?.trim() === "Stop" &&
+          candidate.offsetParent !== null,
+      );
+      if (!stop)
+        throw new Error(
+          "Visible Agent Run Stop control unavailable at resource restore.",
+        );
+      stop.click();
+    });
+  });
+  await consent.check();
+  await primaryAgentAction(workspace).click();
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="stopped"]'),
+  ).toBeVisible();
+  await expect(workspace).toContainText(
+    "Local-only final review. These preview bytes were not sent to Google.",
+  );
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("button", { name: "Copy Run Receipt" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("button", { name: "Download Run Receipt" }),
+  ).toBeVisible();
+  const journal = workspace.getByRole("list", {
+    name: "Full bounded Agent Run journal",
+  });
+  await expect(journal).toContainText("ok · mutation · revision 1 → 2");
+  await expect(journal).toContainText("ok · mutation · revision 2 → 3");
+  expect(requestCount()).toBe(2);
+  expect(providerRequests.map((request) => request.turn)).toEqual([1, 2]);
+
+  const restored = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      redo: state.history.redoStack.length,
+      revision: state.document?.revision,
+      undo: state.history.undoStack.length,
+    };
+  });
+  expect(restored).toEqual({ redo: 1, revision: 3, undo: 0 });
+  await settleRender(page);
+  const reverted = await canvasArtifact(
+    page,
+    testInfo,
+    "agent-resource-revert-restored",
+  );
+  expectCanvasArtifactsEqual(reverted, before, {
+    maxChannelDelta: 2,
+    maxChangedPixelRatio: 0.001,
+  });
+  browserErrors.assertClean();
+});
+
+test("invalidates the Agent revert checkpoint when a human edit intervenes", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) =>
+    turn === 1
+      ? {
+          args: {
+            action: "add",
+            op: "brightness-contrast",
+            params: { contrast: 0.2 },
+            target: "document",
+          },
+          kind: "tool-call",
+          tool: "gimpshop.add_adjustment",
+        }
+      : {
+          args: {},
+          kind: "tool-call",
+          tool: "gimpshop.revert_last_agent_change",
+        },
+  );
+  await openAgentRun(page, "Agent Run intervening edit proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2, then revert the last agent change.",
+  );
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    if (!state.document?.activeLayerId)
+      throw new Error("Active layer unavailable for human edit.");
+    state.setLayerOpacity(state.document.activeLayerId, 0.7);
+  });
+
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).toHaveCount(0);
+  await expect(primaryAgentAction(workspace)).toBeDisabled();
+  expect(requestCount()).toBe(1);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      redo: current.history.redoStack.length,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state.undo).toBe(2);
+  expect(state.redo).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("stops a queued provider proposal before it can commit local work", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let releaseProposal: (() => void) | null = null;
+  let markProposalReceived: (() => void) | null = null;
+  const proposalReceived = new Promise<void>((resolve) => {
+    markProposalReceived = resolve;
+  });
+  const requestCount = await installReadyCompanion(page, async () => {
+    markProposalReceived?.();
+    await new Promise<void>((resolve) => {
+      releaseProposal = resolve;
+    });
+    return {
+      args: {
+        action: "add",
+        op: "brightness-contrast",
+        params: { contrast: 0.2 },
+        target: "document",
+      },
+      kind: "tool-call",
+      tool: "gimpshop.add_adjustment",
+    };
+  });
+  await openAgentRun(page, "Agent Run stop-before-commit proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Apply a brightness contrast adjustment to the overall photo with contrast 0.2.",
+  );
+  await proposalReceived;
+  await workspace.getByRole("button", { name: "Stop" }).click();
+  releaseProposal?.();
+
+  await expect(
+    workspace.locator('[data-agent-run-stage="stopped"]'),
+  ).toBeVisible();
+  expect(requestCount()).toBe(1);
+  const history = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    return editor.useEditorStore.getState().history.undoStack.length;
+  });
+  expect(history).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("keeps an in-flight post-commit capture as an exact local-only Stop review", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      action: "add",
+      op: "brightness-contrast",
+      params: { contrast: 0.2 },
+      target: "document",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.add_adjustment",
+  }));
+  await openAgentRun(page, "Agent Run stopped post-commit preview proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Apply a brightness contrast adjustment to the overall photo with contrast 0.2.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await page.evaluate(() => {
+    const original = OffscreenCanvas.prototype.convertToBlob;
+    let release: (() => void) | null = null;
+    OffscreenCanvas.prototype.convertToBlob = function holdPostCommitEncode(
+      options?: ImageEncodeOptions,
+    ): Promise<Blob> {
+      const encoded = original.call(this, options);
+      if (options?.type !== "image/png") return encoded;
+      return new Promise<Blob>((resolve, reject) => {
+        release = () => void encoded.then(resolve, reject);
+        (window as Window & { postCommitEncodeStarted?: boolean }).postCommitEncodeStarted = true;
+      });
+    };
+    (window as Window & { releasePostCommitEncode?: () => void }).releasePostCommitEncode = () => release?.();
+  });
+  await workspace.getByRole("checkbox", { name: AGENT_CONSENT }).check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect.poll(() =>
+    page.evaluate(() =>
+      Boolean((window as Window & { postCommitEncodeStarted?: boolean }).postCommitEncodeStarted),
+    ),
+  ).toBe(true);
+  await workspace.getByRole("button", { name: "Stop" }).click();
+  await page.evaluate(() =>
+    (window as Window & { releasePostCommitEncode?: () => void }).releasePostCommitEncode?.(),
+  );
+  await expect(workspace.locator('[data-agent-run-stage="stopped"]')).toBeVisible();
+  await expect(workspace).toContainText("Local-only final review");
+  await expect(workspace.getByRole("checkbox", { name: AGENT_CONSENT })).toHaveCount(0);
+  expect(requestCount()).toBe(1);
+  const state = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState();
+    return {
+      effects: current.document?.layers.flatMap((layer) => layer.effects).length,
+      revision: current.document?.revision,
+      undo: current.history.undoStack.length,
+    };
+  });
+  expect(state).toEqual({ effects: 1, revision: 2, undo: 1 });
+  await expect(
+    workspace.getByRole("list", { name: "Full bounded Agent Run journal" }),
+  ).toContainText("visual-observation · revision 2 → 2 · review-required");
+  await workspace.getByRole("button", { name: "Clear Run & Receipts" }).click();
+  await expect(workspace).toContainText("Run cleared.");
+  await expect(
+    workspace.getByRole("tab", { name: "Reviewed Procedure" }),
+  ).toBeEnabled();
+  browserErrors.assertClean();
+});
+
+test("runs a reversible edit through fresh consent and verifies it with a new exact preview", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: {
+          layer: targetHandle,
+          opacityBps: 4200,
+        },
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    if (turn === 2)
+      return { kind: "visual-check", reasonCode: "verify-result" };
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run browser proof", true);
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const localLayerPreflight = await page.evaluate(async () => {
+    const graphModule =
+      await import("/src/lib/automation/agentDocumentGraph.ts");
+    const observationModule =
+      await import("/src/lib/automation/agentObservation.ts");
+    const policyModule =
+      await import("/src/lib/automation/agentExecutionPolicy.ts");
+    const protocolModule =
+      await import("/src/lib/automation/agentRunProtocol.ts");
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    const api = (
+      window as AgentAutomationWindow & {
+        gimpshopAutomation?: AgentAutomationWindow["gimpshopAutomation"] & {
+          getStatus: () => Record<string, unknown>;
+        };
+      }
+    ).gimpshopAutomation;
+    if (!document || !api) throw new Error("Agent Run preflight unavailable.");
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    const activeHandle = graph?.activeHandle ?? null;
+    const status = api.getStatus() as never;
+    const observation = await observationModule.buildAgentObservationV1(
+      status,
+      [],
+      undefined,
+      graph,
+    );
+    const call = {
+      arguments: { layer: activeHandle, opacityBps: 4200 },
+      name: "gimpshop.set_layer_properties",
+    };
+    return {
+      activeHandle,
+      commandDescriptors: observation.summary.commands,
+      observationParses:
+        protocolModule.parseAgentObservationV1(observation) !== null,
+      policy: policyModule.classifyAgentExecutionCall(call, {
+        activeLayerHandle: activeHandle,
+        basedOnStatus: status,
+        goal: "Set the active layer opacity to 42%.\nPreserve the overall tone.",
+        status,
+      }),
+    };
+  });
+  expect(localLayerPreflight).toMatchObject({
+    activeHandle: expect.stringMatching(/^layer-/),
+    observationParses: true,
+    policy: {
+      code: "allowed_reversible_recipe",
+      disposition: "reversible-recipe-auto-executable",
+    },
+  });
+  targetHandle = localLayerPreflight.activeHandle;
+  await expect(
+    workspace.getByRole("button", { name: "Recheck Connection" }),
+  ).toBeVisible();
+  const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+  await goal.fill("Set the active layer opacity to 42%.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await consent.check();
+  await goal.fill(
+    "Set the active layer opacity to 42%.\nPreserve the overall tone.",
+  );
+  await expect(consent).toHaveCount(0);
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  const refreshedConsent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await expect(refreshedConsent).not.toBeChecked();
+  await refreshedConsent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText(
+    "Updated visibility, opacity, or blend mode on one opaque layer handle. Undo is available.",
+  );
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("button", { name: "Review & Continue" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(3);
+  browserErrors.assertClean();
+});
+
+test("routes a multiline spatial goal into the exact human-owned local review without a Gemini turn", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await page.unroute("**" + STATUS_PATH);
+  await page.route("**" + STATUS_PATH, async (route) => {
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ready: false, reason: "unavailable" }),
+      status: 200,
+    });
+  });
+  await openAgentRun(page, "Spatial handoff browser proof");
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill(
+      "Remove all red logos or text from the background.\nPreserve the subject.",
+    );
+  await expect(
+    workspace.getByRole("heading", { name: "Continue in Local Region Review" }),
+  ).toBeVisible();
+  await expect(
+    workspace.getByText("Google Gemini Transfer", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("button", { name: "Prepare Exact Preview" }),
+  ).toHaveCount(0);
+  await expect(
+    workspace.getByRole("checkbox", {
+      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    }),
+  ).toHaveCount(0);
+  expect(requestCount()).toBe(0);
+
+  await workspace
+    .getByRole("button", {
+      name: "Create Project, Capture Current Snapshot & Open Local Review",
+    })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Local Region Review" });
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: "Local Region Treatment" }),
+  ).toBeVisible();
+  await expect(dialog).toContainText("Target 1 of 1");
+  await dialog.getByRole("button", { name: "Load Source Locally" }).click();
+  await dialog
+    .getByText("Help Me Locate Regions With Gemini…", { exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "Optional Region Suggestions" }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("What should be located?")).toHaveValue(
+    "Remove all red logos or text from the background.\nPreserve the subject.",
+  );
+  await expect(dialog).toContainText("Carried from your reviewed local goal.");
+  await expect(
+    dialog.getByRole("button", { name: "Prepare Suggestion Preview" }),
+  ).toBeVisible();
+  browserErrors.assertClean();
+});
+
+test("pauses after the first confirmed mutation instead of dispatching an unreviewed follow-on action", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { layer: targetHandle, opacityBps: 4200 },
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    if (turn === 2) {
+      return {
+        args: { layer: targetHandle, visible: false },
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    return {
+      args: {},
+      kind: "tool-call",
+      tool: "gimpshop.get_status",
+    };
+  });
+  await openAgentRun(page, "Final turn review proof", true);
+
+  targetHandle = await page.evaluate(async () => {
+    const graphModule =
+      await import("/src/lib/automation/agentDocumentGraph.ts");
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    if (!document) throw new Error("Agent Run preflight unavailable.");
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    if (!graph?.activeHandle)
+      throw new Error("Active Agent layer handle unavailable.");
+    return graph.activeHandle;
+  });
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Set the active layer opacity to 42%, then hide the active layer.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace
+    .getByRole("checkbox", {
+      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    })
+    .check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  expect(requestCount()).toBe(1);
+  const activeLayer = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    const layer = document?.layers.find(
+      (candidate) => candidate.id === document.activeLayerId,
+    );
+    return layer ? { opacity: layer.opacity, visible: layer.visible } : null;
+  });
+  expect(activeLayer).toEqual({ opacity: 0.42, visible: true });
+  browserErrors.assertClean();
+});
+
+test("pauses before a turn-eight visual check after a confirmed mutation", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  let targetHandle = "";
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 7) {
+      return {
+        args: { layer: targetHandle, opacityBps: 4200 },
+        kind: "tool-call",
+        tool: "gimpshop.set_layer_properties",
+      };
+    }
+    if (turn === 8)
+      return { kind: "visual-check", reasonCode: "verify-result" };
+    return { args: {}, kind: "tool-call", tool: "gimpshop.get_status" };
+  });
+  await openAgentRun(page, "Turn eight finish review proof", true);
+  targetHandle = await page.evaluate(async () => {
+    const graphModule =
+      await import("/src/lib/automation/agentDocumentGraph.ts");
+    const editor = await import("/src/state/editorStore.ts");
+    const document = editor.useEditorStore.getState().document;
+    if (!document) throw new Error("Agent Run preflight unavailable.");
+    const graph = await graphModule.buildAgentDocumentGraphV1(document);
+    if (!graph?.activeHandle)
+      throw new Error("Active Agent layer handle unavailable.");
+    return graph.activeHandle;
+  });
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Set the active layer opacity to 42%.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await workspace
+    .getByRole("checkbox", {
+      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    })
+    .check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("checkbox", { name: AGENT_CONSENT }),
+  ).not.toBeChecked();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  expect(requestCount()).toBe(7);
+  browserErrors.assertClean();
+});
+
+test("runs a whole-image denoise recipe with a witnessed local edit and fresh visual consent", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1) {
+      return {
+        args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    if (turn === 2)
+      return { kind: "visual-check", reasonCode: "verify-result" };
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Denoise Agent proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Reduce noise across the whole photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("button", { name: "Review & Continue" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(3);
+  browserErrors.assertClean();
+});
+
+test("creates a fresh consent checkpoint immediately after the first local mutation", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, (turn) => {
+    if (turn === 1 || turn === 2) {
+      return {
+        args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Repeated denoise checkpoint proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Reduce noise across the whole photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("button", { name: "Review & Continue" }),
+  ).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="paused"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.locator(
+      '[data-agent-run-status-code="proposal-execution-failed"]',
+    ),
+  ).toHaveCount(0);
+  await expect(consent).not.toBeChecked();
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  const undoCountBeforeReview = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    return editor.useEditorStore.getState().history.undoStack.length;
+  });
+  expect(undoCountBeforeReview).toBe(1);
+  expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("prepares an exact local-only review when a provider turn fails after a confirmed edit", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(
+    page,
+    () => ({
+      args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+      kind: "tool-call",
+      tool: "gimpshop.apply_recipe",
+    }),
+    { failOnTurn: 2 },
+  );
+  await openAgentRun(page, "Post-mutation provider failure proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const consent = workspace.getByRole("checkbox", {
+    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+  });
+  await workspace
+    .getByRole("textbox", { name: "Agent Run goal" })
+    .fill("Reduce noise across the whole photo.");
+  await workspace
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(workspace).toContainText(
+    "A fresh exact preview and new consent are required before verification continues.",
+  );
+  await expect(
+    workspace.getByRole("button", { name: "Review & Continue" }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText(
+    "Local-only final review. These preview bytes were not sent to Google.",
+  );
+  await expect(
+    workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
+  ).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-stage="stopped"]'),
+  ).toBeVisible();
+  await expect(
+    workspace.locator('[data-agent-run-status-code="invalid-response"]'),
+  ).toBeVisible();
+  await expect(consent).toHaveCount(0);
+  expect(requestCount()).toBe(2);
+  browserErrors.assertClean();
+});
+
+for (const terminal of [
+  {
+    name: "no-safe-action finish",
+    proposal: { kind: "finish", outcomeCode: "no-safe-action" },
+    finalCopy: "Gemini found no safe next action.",
+  },
+  {
+    name: "capability gap",
+    proposal: { kind: "capability-gap", reasonCode: "unsupported-command" },
+    finalCopy:
+      "That request is not available in Agent Run. Rephrase it as a supported local edit or use the manual editor.",
+    statusCodePrefix: "capability-gap-",
+  },
+] as const) {
+  test(`requires exact post-mutation evidence before ${terminal.name}`, async ({
+    page,
+  }) => {
+    const browserErrors = collectBrowserErrors(page);
+    const requestCount = await installReadyCompanion(page, (turn) => {
+      if (turn === 1) {
+        return {
+          args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+          kind: "tool-call",
+          tool: "gimpshop.apply_recipe",
+        };
+      }
+      return terminal.proposal;
+    });
+    await openAgentRun(page, `Post-mutation ${terminal.name} proof`);
+    const workspace = page.getByRole("region", { name: "Agent Run" });
+    const consent = workspace.getByRole("checkbox", {
+      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    });
+    await workspace
+      .getByRole("textbox", { name: "Agent Run goal" })
+      .fill("Reduce noise across the whole photo.");
+    await workspace
+      .getByRole("button", { name: "Prepare Exact Preview" })
+      .click();
+    await consent.check();
+    await acknowledgeInitialAgentEdit(workspace);
+    await primaryAgentAction(workspace).click();
+
+    await expect(workspace).toContainText(
+      "Applied Denoise. Undo is available.",
+    );
+    await expect(workspace).toContainText(
+      "A fresh exact preview and new consent are required before verification continues.",
+    );
+    await expect(
+      workspace.getByRole("button", { name: "Review & Continue" }),
+    ).toBeVisible();
+    expect(requestCount()).toBe(1);
+
+    await consent.check();
+    await workspace.getByRole("button", { name: "Review & Continue" }).click();
+    const terminalStatus =
+      "statusCodePrefix" in terminal
+        ? workspace.locator(
+            `[data-agent-run-status-code^="${terminal.statusCodePrefix}"]`,
+          )
+        : workspace;
+    await expect(terminalStatus).toContainText(terminal.finalCopy);
+    expect(requestCount()).toBe(2);
+    browserErrors.assertClean();
+  });
+}

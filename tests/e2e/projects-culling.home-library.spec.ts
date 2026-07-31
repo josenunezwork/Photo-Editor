@@ -320,6 +320,7 @@ test('searches the hub across notes snippets and document titles, then jumps to 
   // Enter activates the top result and lands on the owning project's detail view.
   await search.press('Enter');
   await expect(page.locator(`[data-project-detail="${project.id}"]`)).toBeVisible();
+  await expect(page.locator(`[data-project-detail="${project.id}"] [data-project-detail-title]`)).toBeFocused();
 
   browserErrors.assertClean();
 });

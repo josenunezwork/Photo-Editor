@@ -1,0 +1,182 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import {
+  assertNoViewportOverflow,
+  collectBrowserErrors,
+  dropImagePngsOnto,
+  expectProjectHub,
+  libraryApi,
+  openFreshEditor,
+} from './helpers';
+
+const PHONE_WIDTHS = [320, 375, 480] as const;
+
+// Use a touch-capable context so the coarse-pointer media queries exercised by
+// ProjectCard, ProjectDetail, and CullMode are active in the browser rather than
+// only being inferred from class names.
+test.use({ hasTouch: true, isMobile: true });
+
+async function expectInViewport(page: Page, locator: Locator, label: string): Promise<void> {
+  await expect(locator, `${label} should be visible`).toBeVisible();
+  await locator.scrollIntoViewIfNeeded();
+  const viewport = page.viewportSize();
+  const box = await locator.boundingBox();
+  expect(viewport, `viewport should be available for ${label}`).not.toBeNull();
+  expect(box, `${label} should have a layout box`).not.toBeNull();
+
+  if (!viewport || !box) {
+    return;
+  }
+
+  expect(box.width, `${label} should have positive width`).toBeGreaterThan(0);
+  expect(box.height, `${label} should have positive height`).toBeGreaterThan(0);
+  expect(box.x, `${label} should not start left of the viewport`).toBeGreaterThanOrEqual(-1);
+  expect(box.x + box.width, `${label} should stay inside the viewport`).toBeLessThanOrEqual(viewport.width + 1);
+}
+
+async function openProjects(page: Page): Promise<Locator> {
+  const detailBack = page.locator('[data-project-detail-back]');
+  if (await detailBack.isVisible()) {
+    await detailBack.click();
+  } else {
+    // The Hub keeps separate desktop and phone rail renderings in the DOM. Role
+    // lookup excludes the CSS-hidden copy and therefore clicks the active rail at
+    // every viewport instead of waiting forever on the desktop-only data hook.
+    await page.getByRole('button', { name: 'Projects', exact: true }).click();
+  }
+  const section = page.locator('[data-hub-section="projects"]');
+  await expect(section).toBeVisible();
+  return section;
+}
+
+async function expectTouchTarget(locator: Locator, label: string): Promise<void> {
+  const box = await locator.boundingBox();
+  expect(box, `${label} should have a layout box`).not.toBeNull();
+  if (box) {
+    expect(box.width, `${label} should be at least 40px wide for touch`).toBeGreaterThanOrEqual(40);
+    expect(box.height, `${label} should be at least 40px tall for touch`).toBeGreaterThanOrEqual(40);
+  }
+}
+
+test('populated Project Hub and culling stay reachable at phone widths', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+  const api = libraryApi(page);
+  const project = await api.createProject('Responsive phone project');
+  const section = await openProjects(page);
+  await section.locator(`[data-project-card="${project.id}"]`).click();
+  const detail = section.locator(`[data-project-detail="${project.id}"]`);
+  await expect(detail).toBeVisible();
+  await dropImagePngsOnto(page, detail, ['touch-one.png', 'touch-two.png', 'touch-three.png']);
+  await expect(page.locator('[data-project-doc-tile]')).toHaveCount(3);
+
+  for (const width of PHONE_WIDTHS) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 900 });
+      await expectProjectHub(page);
+      await openProjects(page);
+      await assertNoViewportOverflow(page);
+
+      const cardWrap = page.locator(`[data-project-card-wrap="${project.id}"]`);
+      const card = cardWrap.locator(`[data-project-card="${project.id}"]`);
+      await expectInViewport(page, card, 'project card');
+
+      // The project overflow menu remains visible and touch-sized on coarse
+      // pointers instead of relying on hover to reveal the only project action.
+      const menuTrigger = cardWrap.locator(`[data-project-card-menu="${project.id}"]`);
+      await expectInViewport(page, menuTrigger, 'project actions menu trigger');
+      await expectTouchTarget(menuTrigger, 'project actions menu trigger');
+      await menuTrigger.click();
+      const menuItem = page.getByRole('menuitem', { name: 'Duplicate project' });
+      await expectInViewport(page, menuItem, 'project actions menu item');
+      await page.keyboard.press('Escape');
+      await expect(menuItem).toBeHidden();
+
+      // Search starts as an icon at phone widths; activating it expands a real
+      // combobox and keeps the result list inside the viewport.
+      const searchButton = page.getByRole('button', { name: 'Search projects and documents' });
+      await expectInViewport(page, searchButton, 'collapsed project search button');
+      await expectTouchTarget(searchButton, 'collapsed project search button');
+      await searchButton.click();
+      const search = page.locator('[data-hub-search]');
+      await expectInViewport(page, search, 'expanded project search');
+      await search.fill('responsive phone');
+      const results = page.locator('[data-hub-search-results]');
+      await expectInViewport(page, results, 'project search results');
+      await expect(results).toContainText('Responsive phone project');
+      const clearSearch = page.getByRole('button', { name: 'Clear search' });
+      await expectInViewport(page, clearSearch, 'clear project search');
+      await clearSearch.click();
+      await expect(search).toHaveValue('');
+      await search.press('Escape');
+      await expect(search).toBeHidden();
+
+      // Reopen the detail view and exercise its action bar plus the coarse
+      // pointer rating/flag controls on an actual document tile.
+      await card.click();
+      await expect(detail).toBeVisible();
+      await expectInViewport(page, detail.locator('[data-project-detail-back]'), 'detail back action');
+      await expectInViewport(page, detail.locator('[data-project-detail-title]'), 'project title editor');
+      await expectInViewport(page, detail.locator('[data-project-automation-open]'), 'automate project action');
+      await expectInViewport(page, detail.locator('[data-cull-open]'), 'cull project action');
+      await expectInViewport(page, detail.locator('[data-project-ingest-add-files]'), 'add files action');
+      await expectInViewport(page, detail.locator('[data-project-export-archive]'), 'export project action');
+
+      const tile = detail.locator('[data-project-doc-tile]').first();
+      const ratingStar = tile.locator('[data-project-doc-rating-star="4"]');
+      const flagToggle = tile.locator('[data-project-doc-flag-toggle]').first();
+      await expectInViewport(page, ratingStar, 'document rating control');
+      await expectInViewport(page, flagToggle, 'document flag control');
+      await expectTouchTarget(ratingStar, 'document rating control');
+      await expectTouchTarget(flagToggle, 'document flag control');
+      if (width === PHONE_WIDTHS[0]) {
+        await ratingStar.click();
+        await expect(tile).toHaveAttribute('data-project-doc-rating', '4');
+        await flagToggle.click();
+        await expect(tile).toHaveAttribute('data-project-doc-flag', 'pick');
+      }
+
+      // Cull mode is a full-bleed, keyboard-first surface. Verify wrapped
+      // phone headers, touch-sized rating/flag buttons, and the single-tab-stop
+      // filmstrip, then prove closing returns focus to its trigger.
+      const cullTrigger = detail.locator('[data-cull-open]');
+      await cullTrigger.focus();
+      await cullTrigger.click();
+      const cull = page.locator('[data-cull-mode]');
+      await expect(cull).toBeVisible();
+      await assertNoViewportOverflow(page);
+      await expectInViewport(page, cull.locator('[data-cull-close]'), 'cull close action');
+      await expectInViewport(page, cull.locator('[data-cull-rating]'), 'cull rating group');
+      await expectInViewport(page, cull.locator('[data-cull-flag]'), 'cull flag group');
+      await expectTouchTarget(cull.locator('[data-cull-rating-star="1"]'), 'cull rating button');
+      await expectTouchTarget(cull.locator('[data-cull-flag-pick]'), 'cull pick button');
+      await expectTouchTarget(cull.locator('[data-cull-flag-reject]'), 'cull reject button');
+      const filmstrip = cull.locator('[data-cull-film]');
+      await expectInViewport(page, filmstrip, 'cull filmstrip');
+      await expect(filmstrip.locator('[data-cull-film-item]')).toHaveCount(3);
+      await expect(filmstrip.locator('[data-cull-film-current="true"]')).toHaveAttribute('tabindex', '0');
+      await filmstrip.locator('[data-cull-film-item]').nth(1).focus();
+      await expect(filmstrip.locator('[data-cull-film-item]').nth(1)).toBeFocused();
+      if (width === PHONE_WIDTHS[0]) {
+        await cull.locator('[data-cull-rating-star="2"]').click();
+        const cullPick = cull.locator('[data-cull-flag-pick]');
+        await cullPick.click();
+        // The grid set this document to Pick immediately before opening Cull, so
+        // clicking the pressed Pick button clears it. Wait for the durable store
+        // mutation before closing/reusing the same document in the next viewport.
+        await expect(cullPick).toHaveAttribute('aria-pressed', 'false');
+      }
+      await cull.locator('[data-cull-close]').click();
+      await expect(cull).toBeHidden();
+      await expect(cullTrigger).toBeFocused();
+      await assertNoViewportOverflow(page);
+
+      // Return to the grid before the next viewport pass; the detail focus
+      // restoration is separately covered by the desktop project specs.
+      await detail.locator('[data-project-detail-back]').click();
+      await expect(card).toBeVisible();
+    });
+  }
+
+  browserErrors.assertClean();
+});
