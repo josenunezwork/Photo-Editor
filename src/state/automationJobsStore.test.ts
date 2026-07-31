@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AutomationJobsDatabase, type AutomationJobListResult, type AutomationJobPlan } from '@/lib/automation/jobs';
+import { AutomationJobsDatabase, type AutomationJobListResult, type AutomationJobPlan } from '@/lib/automation/project/jobs/index';
 
 import { createAutomationJobsStore } from './automationJobsStore';
 

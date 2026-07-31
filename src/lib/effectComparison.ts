@@ -1,6 +1,6 @@
 import type { Document } from '@/model/Document';
 import type { Layer, LayerStyle } from '@/model/Layer';
-import type { CanvasSize, Viewport } from '@/state/editorStore';
+import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { hasOp } from '@/engine/ops/registry';
 
 export const DEFAULT_EFFECT_COMPARISON_SPLIT = 0.5;

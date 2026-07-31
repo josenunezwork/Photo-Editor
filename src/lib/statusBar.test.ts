@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
-import type { ToolOptionsState } from '@/state/editorStore';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import {
   statusBarColorPipelineMeta,
   statusBarEffectComparisonMeta,

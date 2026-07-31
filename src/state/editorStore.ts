@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import { createWorkspaceSlice } from './slices/workspaceSlice';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice } from './slices/presetSlices';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
-import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agentRecipeDocumentBuilders';
+import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agent/agentRecipeDocumentBuilders';
 import {
   getLayerStylePreset,
   instantiateStylePreset,
@@ -99,8 +101,8 @@ import {
 } from '@/lib/experienceMode';
 import type { HistogramData } from '@/model/Histogram';
 import type { BenchmarkResult, PerfStats } from '@/lib/perfStats';
-import type { LiquifyMode } from '@/tools/paint/liquify';
 import type { BlendMode, Point } from '@/model/types';
+import type { RawTextureTileSnapshot } from '@/engine/gl/rawTextureTileSnapshot';
 import {
   borderSelection,
   combineSelections,
@@ -115,8 +117,7 @@ import {
   type SelectionCombineMode,
 } from '@/model/Selection';
 import type { DrawableKind } from '@/engine/Compositor';
-import type { SelectCriterion } from '@/tools/select/fuzzy';
-import { DEFAULT_GRADIENT_STOPS, type GradientBlendSpace, type GradientColorMode, type GradientShape, type GradientStop } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
 import { clearRecentFiles as clearStoredRecentFiles, loadRecentFiles, rememberRecentFile, type RecentFileEntry, type RecentFileKind } from '@/lib/recent';
 import { MAX_RECENT_COLORS } from '@/lib/recentColors';
 import {
@@ -181,34 +182,6 @@ import type {
   ToolOptionsState,
 } from '@/model/EditorValueTypes';
 
-export type {
-  ToolId,
-  Viewport,
-  CanvasSize,
-  CursorPosition,
-  NewDocumentFill,
-  LayerFill,
-  CanvasAnchor,
-  MaskFill,
-  LayerDropPosition,
-  EffectDropPosition,
-  MarqueeShape,
-  MarqueeStyle,
-  SymmetryMode,
-  LassoMode,
-  AspectRatioPreset,
-  PickerTarget,
-  MoveAutoSelect,
-  PickerSampleSource,
-  PickerSampleSize,
-  NewLayerOptions,
-  NewGroupOptions,
-  TextLayerOptions,
-  DuplicateLayerOptions,
-  PickedColorReadout,
-  ToolOptionsState,
-};
-
 export type { LayerAlignKind, LayerAlignTarget, LayerAnchor, LayerFitTarget } from '@/lib/layerAlign';
 
 export type PanelId = PanelDockPanelId;
@@ -234,6 +207,10 @@ export interface LayerResourceBridge {
   disposeLayer: (layerId: string) => void;
   /** Free an ephemeral snapshot texture (undo/redo backup) by id, with no compositor invalidation. */
   disposeBackup: (backupId: string) => void;
+  /** Exact CPU-native retained raster history tiles. */
+  captureDrawableTiles?: (layerId: string, kind: DrawableKind, sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => RawTextureTileSnapshot[];
+  restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
+  restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
   flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   clearLayer: (layerId: string) => void;
@@ -1254,6 +1231,8 @@ type DocumentStartContext = 'blank-canvas' | null;
 
 export interface DocumentMutationOptions {
   readonly consumesFreshCanvas?: boolean;
+  /** Groups only commands whose undo/resource contract is explicitly compatible. */
+  readonly coalesceKey?: string;
   /**
    * Explicit authority for a mutation performed while a transient automation
    * document is isolated. Normal editor work deliberately does not need one.
@@ -1271,6 +1250,12 @@ export interface CompletedDocumentResourceCommandOptions extends DocumentMutatio
   /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
   readonly disposeRetainedSnapshots?: () => void;
   /** Compatibility alias for a retained-command retirement hook. */
+  readonly onRetire?: () => void;
+}
+
+/** Retained CPU data for resource-only commands (for example raster tile pairs). */
+export interface CompletedResourceCommandOptions extends DocumentMutationOptions {
+  readonly disposeRetainedSnapshots?: () => void;
   readonly onRetire?: () => void;
 }
 
@@ -1510,7 +1495,7 @@ interface EditorState {
     undo: () => void,
     backupIds?: string[],
     memoryBytes?: number,
-    options?: DocumentMutationOptions,
+    options?: CompletedResourceCommandOptions,
   ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
@@ -1872,14 +1857,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
     const startContext = get().documentStartContext;
     const consumesFreshCanvas = options?.consumesFreshCanvas === true && startContext === 'blank-canvas';
 
+    const withCoalesceKey = options?.coalesceKey && command.coalesceKey !== options.coalesceKey
+      ? { ...command, coalesceKey: options.coalesceKey }
+      : command;
     if (!consumesFreshCanvas) {
-      return { command, consumesFreshCanvas: false };
+      return { command: withCoalesceKey, consumesFreshCanvas: false };
     }
 
     return {
       consumesFreshCanvas: true,
       command: {
-        ...command,
+        ...withCoalesceKey,
         do: () => {
           command.do();
           set({ documentStartContext: null });
@@ -2330,7 +2318,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           setDocumentFromCommand(before, options?.isolationToken);
         },
         memoryBytes,
-        dispose: disposeBackups(backupIds),
+        dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
       },
       options,
     );
@@ -2378,41 +2366,48 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
     appendConfiguredNode(build(histogram), label);
   };
+
+  const applyLayerStylePresetDefinition = (preset: LayerStylePreset, options?: DocumentMutationOptions) => {
+    if (preset.styles.length === 0) return;
+    const styles = instantiateStylePreset(preset);
+    runDocumentCommand('Apply ' + preset.label, (document) => {
+      const layer = activeLayer(document);
+      return !layer || layer.type === 'group'
+        ? document
+        : updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
+    }, undefined, undefined, undefined, undefined, options);
+  };
+
+  const applyTextStylePresetDefinition = (preset: TextStylePreset, options?: DocumentMutationOptions) => {
+    const renderTextLayer = (document: Document) => {
+      const layer = activeLayer(document);
+      if (layer?.text) renderTextLayerPixels(layer);
+    };
+    runDocumentCommand(
+      'Apply ' + preset.label + ' text style',
+      (document) => {
+        const layer = activeLayer(document);
+        if (!layer?.text) return document;
+        return updateLayer(document, layer.id, (current) => current.text
+          ? (() => { const sourceSize = layerSourceSize(current); return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) }; })()
+          : current);
+      },
+      (_before, after) => renderTextLayer(after),
+      (before) => renderTextLayer(before),
+      undefined,
+      undefined,
+      options,
+    );
+  };
   const panelDockLayout = loadPanelDockLayoutPrefs();
 
-  return {
+  const state: Partial<EditorState> = {
     automationDocumentIsolationActive: false,
     automationIsolationQuarantine: null,
-    activeTool: 'move',
-    appearance: loadAppearance(),
-    experienceMode: loadExperienceMode(),
-    foregroundColor: DEFAULT_FOREGROUND_COLOR,
-    backgroundColor: DEFAULT_BACKGROUND_COLOR,
-    recentColors: [],
-    savedColors: loadSavedColors(),
-    toolOptions: DEFAULT_TOOL_OPTIONS,
-    activeEssentialPanel: panelDockLayout.activeEssentialPanel,
-    collapsedPanels: { ...panelDockLayout.collapsedPanels },
-    panelWidth: loadPanelDockWidth(),
-    showRulers: true,
-    showGuides: true,
-    snapToGuides: true,
-    showPixelGrid: false,
-    showPanels: panelDockLayout.showPanels,
-    showPerfHud: false,
-    zenMode: false,
-    hubOpen: true,
-    compareEffectsEnabled: false,
-    compareEffectsSplit: 0.5,
-    compareEffectsPeek: false,
-    effectSoloTarget: null,
     documentStartContext: null,
     document: null,
     dirty: false,
     savedProjectName: null,
-    customPresets: loadCustomPresets(),
-    customLayerStylePresets: loadCustomLayerStylePresets(),
-    customTextStylePresets: loadCustomTextStylePresets(),
     recentFiles: loadRecentFiles(),
     viewport: { zoom: 1, panX: 0, panY: 0 },
     canvasSize: { width: 1, height: 1, dpr: 1 },
@@ -2430,122 +2425,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
     lastPickedColorContext: null,
     pinnedColorSamplers: loadPinnedColorSamplers(),
     resourceBridge: null,
-    setActiveTool: (tool) => set({ activeTool: tool }),
-    setAppearanceTheme: (theme) => set((state) => {
-      if (state.appearance.theme === theme) {
-        return {};
-      }
-
-      const appearance: AppearanceState = { ...state.appearance, theme };
-      saveAppearance(appearance);
-      applyAppearance(appearance);
-
-      return { appearance };
-    }),
-    toggleAppearanceTheme: () => set((state) => {
-      const appearance: AppearanceState = {
-        ...state.appearance,
-        theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light',
-      };
-      saveAppearance(appearance);
-      applyAppearance(appearance);
-
-      return { appearance };
-    }),
-    setAppearanceAccent: (accent) => set((state) => {
-      const normalized = normalizeHexColor(accent);
-
-      if (!normalized || normalized === state.appearance.accent) {
-        return {};
-      }
-
-      const appearance: AppearanceState = { ...state.appearance, accent: normalized };
-      saveAppearance(appearance);
-      applyAppearance(appearance);
-
-      return { appearance };
-    }),
-    setExperienceMode: (mode) => set((state) => {
-      if (state.experienceMode === mode) {
-        return {};
-      }
-
-      saveExperienceMode(mode);
-      applyExperienceMode(mode);
-
-      return { experienceMode: mode };
-    }),
-    toggleExperienceMode: () => set((state) => {
-      const experienceMode = nextExperienceMode(state.experienceMode);
-
-      saveExperienceMode(experienceMode);
-      applyExperienceMode(experienceMode);
-
-      return { experienceMode };
-    }),
-    setForegroundColor: (color) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      const normalized = normalizeHexColor(color);
-
-      return normalized
-        ? { foregroundColor: normalized, recentColors: recentColorsWith(state.recentColors, normalized) }
-        : {};
-    }); },
-    setBackgroundColor: (color) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      const normalized = normalizeHexColor(color);
-
-      return normalized
-        ? { backgroundColor: normalized, recentColors: recentColorsWith(state.recentColors, normalized) }
-        : {};
-    }); },
-    clearRecentColors: () => { assertIsolationWorkspaceAllowed(); set((state) => state.recentColors.length > 0 ? { recentColors: [] } : {}); },
-    addSavedColor: (color) => set((state) => {
-      const savedColors = savedColorsWith(state.savedColors, color);
-
-      if (stringListsEqual(savedColors, state.savedColors)) {
-        return {};
-      }
-
-      persistSavedColors(savedColors);
-      return { savedColors };
-    }),
-    addSavedColors: (colors) => set((state) => {
-      const savedColors = savedColorsWithMany(state.savedColors, colors);
-
-      if (stringListsEqual(savedColors, state.savedColors)) {
-        return {};
-      }
-
-      persistSavedColors(savedColors);
-      return { savedColors };
-    }),
-    clearSavedColors: () => set((state) => {
-      if (state.savedColors.length === 0) {
-        return {};
-      }
-
-      persistSavedColors([]);
-      return { savedColors: [] };
-    }),
-    deleteSavedColor: (color) => set((state) => {
-      const savedColors = savedColorsWithout(state.savedColors, color);
-
-      if (stringListsEqual(savedColors, state.savedColors)) {
-        return {};
-      }
-
-      persistSavedColors(savedColors);
-      return { savedColors };
-    }),
-    sortSavedColorsByHue: () => set((state) => {
-      const savedColors = sortSavedColorsByHueList(state.savedColors);
-
-      if (stringListsEqual(savedColors, state.savedColors)) {
-        return {};
-      }
-
-      persistSavedColors(savedColors);
-      return { savedColors };
-    }),
     recordPickedColor: (readout) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       const normalized = normalizeHexColor(readout.hex);
 
@@ -2628,213 +2507,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set({ pinnedColorSamplers });
       return true;
     },
-    swapColors: () => { assertIsolationWorkspaceAllowed(); set((state) => ({ foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor })); },
-    resetColors: () => { assertIsolationWorkspaceAllowed(); set({ foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }); },
-    updateToolOptions: (options) =>
-      set((state) => ({
-        toolOptions: {
-          ...state.toolOptions,
-          ...options,
-        },
-      })),
-    setActiveEssentialPanel: (panel) =>
-      set((state) => {
-        if (panel === state.activeEssentialPanel) {
-          return {};
-        }
-
-        persistPanelLayout(panel, state.collapsedPanels, state.showPanels);
-        return { activeEssentialPanel: panel };
-      }),
-    setAllPanelsCollapsed: (collapsed) =>
-      set((state) => {
-        if (state.experienceMode === 'essentials') {
-          return {};
-        }
-
-        const collapsedPanels = panelsCollapsedState(state.collapsedPanels, state.experienceMode, collapsed);
-        persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
-
-        return { collapsedPanels };
-      }),
-    focusPanel: (panel) => set((state) => {
-      if (state.experienceMode === 'essentials') {
-        if (!isEssentialPanelDockPanelId(panel)) {
-          return {};
-        }
-
-        const activeEssentialPanel = panel;
-
-        if (activeEssentialPanel === state.activeEssentialPanel) {
-          return {};
-        }
-
-        persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels);
-        return { activeEssentialPanel };
-      }
-
-      const collapsedPanels = focusedPanelState(state.collapsedPanels, state.experienceMode, panel);
-      persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
-
-      return { collapsedPanels };
-    }),
-    setPanelWidth: (width) =>
-      set((state) => {
-        const panelWidth = clampPanelDockWidth(width);
-
-        if (panelWidth === state.panelWidth) {
-          return {};
-        }
-
-        persistPanelDockWidth(panelWidth);
-        return { panelWidth };
-      }),
-    togglePanel: (panel) =>
-      set((state) => {
-        if (!visiblePanelDockPanelIds(state.experienceMode).includes(panel)) {
-          return {};
-        }
-
-        if (state.experienceMode === 'essentials') {
-          if (!isEssentialPanelDockPanelId(panel)) {
-            return {};
-          }
-
-          const activeEssentialPanel = panel;
-
-          if (activeEssentialPanel === state.activeEssentialPanel) {
-            return {};
-          }
-
-          persistPanelLayout(activeEssentialPanel, state.collapsedPanels, state.showPanels);
-          return { activeEssentialPanel };
-        }
-
-        const collapsedPanels = {
-          ...state.collapsedPanels,
-          [panel]: !state.collapsedPanels[panel],
-        };
-        persistPanelLayout(state.activeEssentialPanel, collapsedPanels, state.showPanels);
-
-        return { collapsedPanels };
-      }),
-    toggleRulers: () => set((state) => ({ showRulers: !state.showRulers })),
-    toggleGuides: () => set((state) => ({ showGuides: !state.showGuides })),
-    toggleGuideSnapping: () => set((state) => ({ snapToGuides: !state.snapToGuides })),
-    togglePixelGrid: () => set((state) => ({ showPixelGrid: !state.showPixelGrid })),
-    togglePanels: () => set((state) => {
-      const showPanels = !state.showPanels;
-      persistPanelLayout(state.activeEssentialPanel, state.collapsedPanels, showPanels);
-
-      return { showPanels };
-    }),
-    togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
-    toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
-    setZenMode: (zenMode) => set({ zenMode }),
-    setHubOpen: (open) => {
-      assertIsolationWorkspaceAllowed();
-      set((state) => {
-        // Guarded invariant: with no live document there is nothing to return to,
-        // so leaving the hub is a no-op.
-        if (!open && state.document === null) {
-          return {};
-        }
-        return { hubOpen: open };
-      });
-    },
-    setCompareEffectsEnabled: (enabled) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      if (enabled === state.compareEffectsEnabled) {
-        return {};
-      }
-
-      if (enabled && !effectComparisonSummary(state.document).available) {
-        return {};
-      }
-
-      return { compareEffectsEnabled: enabled };
-    }); },
-    toggleCompareEffects: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      if (state.compareEffectsEnabled) {
-        return { compareEffectsEnabled: false };
-      }
-
-      return effectComparisonSummary(state.document).available
-        ? { compareEffectsEnabled: true }
-        : {};
-    }); },
-    setCompareEffectsSplit: (split) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) {
-        return {};
-      }
-
-      const compareEffectsSplit = normalizeEffectComparisonSplit(split);
-      return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit };
-    }); },
-    setCompareEffectsPeek: (peek) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      if (peek === state.compareEffectsPeek) {
-        return {};
-      }
-
-      if (peek && !effectComparisonSummary(state.document).available) {
-        return {};
-      }
-
-      return { compareEffectsPeek: peek };
-    }); },
-    setEffectSoloTarget: (target) => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      if (target === null) {
-        return state.effectSoloTarget === null ? {} : { effectSoloTarget: null };
-      }
-
-      if (
-        state.effectSoloTarget?.documentId === target.documentId
-        && state.effectSoloTarget.layerId === target.layerId
-        && state.effectSoloTarget.nodeId === target.nodeId
-      ) {
-        return {};
-      }
-
-      return state.document
-        && state.selectedEffectId === target.nodeId
-        && effectSoloTargetAvailable(state.document, target)
-        ? { effectSoloTarget: target }
-        : {};
-    }); },
-    resetWorkspace: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
-      const collapsedPanels = state.experienceMode === 'pro'
-        ? { ...state.collapsedPanels }
-        : state.collapsedPanels;
-      const activeEssentialPanel = state.experienceMode === 'essentials'
-        ? DEFAULT_ACTIVE_ESSENTIAL_PANEL
-        : state.activeEssentialPanel;
-
-      if (state.experienceMode === 'pro') {
-        for (const panel of visiblePanelDockPanelIds(state.experienceMode)) {
-          collapsedPanels[panel] = DEFAULT_COLLAPSED_PANELS[panel];
-        }
-      }
-
-      persistPanelDockWidth(PANEL_DOCK_DEFAULT_WIDTH);
-      persistPanelLayout(activeEssentialPanel, collapsedPanels, true);
-      resetPanelDockAuxiliaryPrefs();
-
-      return {
-        activeEssentialPanel,
-        collapsedPanels,
-        panelWidth: PANEL_DOCK_DEFAULT_WIDTH,
-        showRulers: true,
-        showGuides: true,
-        snapToGuides: true,
-        showPixelGrid: false,
-        showPanels: true,
-        showPerfHud: false,
-        zenMode: false,
-        compareEffectsEnabled: false,
-        compareEffectsSplit: 0.5,
-        compareEffectsPeek: false,
-        effectSoloTarget: null,
-      };
-    }); },
     acquireDocumentTransition: () => {
       if (activeDocumentTransition !== null) {
         throw new Error('Another document tab is still loading.');
@@ -3327,6 +2999,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           },
           memoryBytes,
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+          coalesceKey: options?.coalesceKey,
         };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
       // Resource callers may already have performed a GPU mutation before
@@ -3354,7 +3027,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           });
         },
         memoryBytes,
-        dispose: disposeBackups(backupIds),
+        dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+        coalesceKey: options?.coalesceKey,
       };
       completedResourceCommandWitnesses.set(command, publication);
       return pushCompletedCommand(command, options);
@@ -4642,46 +4316,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
       });
     },
-    applyPreset: (presetId, options) => {
-      const before = get().document;
-      const layer = before ? activeLayer(before) : null;
-
-      if (!before || !layer || layer.type === 'group') {
-        return;
-      }
-
-      const preset = getPreset(presetId) ?? get().customPresets.find((entry) => entry.id === presetId);
-
-      if (!preset || preset.nodes.length === 0) {
-        return;
-      }
-
-      const nodes = instantiateOpPresetNodes(
-        preset,
-        opPresetInstanceKey(before.id, before.revision, layer.id, preset.id),
-      );
-
-      if (nodes.length === 0) {
-        return;
-      }
-      const after = updateLayer(before, layer.id, (current) => ({
-        ...current,
-        effects: [...current.effects, ...nodes],
-      }));
-      const lastId = nodes[nodes.length - 1]?.id ?? null;
-
-      executeCommand({
-        label: 'Apply ' + preset.label,
-        do: () => {
-          setDocumentFromCommand(after, options?.isolationToken);
-          set({ effectSoloTarget: null, selectedEffectId: lastId });
-        },
-        undo: () => {
-          setDocumentFromCommand(before, options?.isolationToken);
-          set({ effectSoloTarget: null, selectedEffectId: null });
-        },
-      }, options);
-    },
     applyPresetDefinition: (preset, options) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
@@ -4715,31 +4349,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
       }, options);
-    },
-    saveCurrentLayerAsPreset: (label) => {
-      const document = get().document;
-      const layer = document ? activeLayer(document) : null;
-
-      if (!document || !layer || layer.type === 'group' || layer.effects.length === 0) {
-        return;
-      }
-
-      const nodes = layer.effects.map((effect) => ({
-        type: effect.type,
-        enabled: effect.enabled,
-        opacity: effect.opacity,
-        params: JSON.parse(JSON.stringify(effect.params)) as typeof effect.params,
-      }));
-      const currentPresets = get().customPresets;
-      const preset: OpPreset = { id: createId('preset'), label: customPresetLabel(label, currentPresets), nodes };
-      const customPresets = [...currentPresets, preset];
-      persistCustomPresets(customPresets);
-      set({ customPresets });
-    },
-    deleteCustomPreset: (presetId) => {
-      const customPresets = get().customPresets.filter((preset) => preset.id !== presetId);
-      persistCustomPresets(customPresets);
-      set({ customPresets });
     },
     applyAutoLevels: () => {
       buildAutoNode('Auto Levels', (histogram) => {
@@ -4915,48 +4524,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return updateLayer(document, layer.id, (current) => ({ ...current, styles: current.styles.filter((style) => style.id !== styleId) }));
       });
     },
-    saveCurrentLayerStylesAsPreset: (label) => {
-      const document = get().document;
-      const layer = document ? activeLayer(document) : null;
-
-      if (!document || !layer || layer.type === 'group' || layer.styles.length === 0) {
-        return;
-      }
-
-      const styles = layer.styles.map((style) => ({
-        type: style.type,
-        enabled: style.enabled,
-        params: JSON.parse(JSON.stringify(style.params)) as LayerStylePreset['styles'][number]['params'],
-      }));
-      const currentPresets = get().customLayerStylePresets;
-      const preset: LayerStylePreset = { id: createId('stylepreset'), label: customPresetLabel(label, currentPresets), styles };
-      const customLayerStylePresets = [...currentPresets, preset];
-      persistCustomLayerStylePresets(customLayerStylePresets);
-      set({ customLayerStylePresets });
-    },
-    deleteCustomLayerStylePreset: (presetId) => {
-      const customLayerStylePresets = get().customLayerStylePresets.filter((preset) => preset.id !== presetId);
-      persistCustomLayerStylePresets(customLayerStylePresets);
-      set({ customLayerStylePresets });
-    },
-    applyLayerStylePreset: (presetId, options) => {
-      const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
-
-      if (!preset || preset.styles.length === 0) {
-        return;
-      }
-
-      const styles = instantiateStylePreset(preset);
-      runDocumentCommand('Apply ' + preset.label, (document) => {
-        const layer = activeLayer(document);
-
-        if (!layer || layer.type === 'group') {
-          return document;
-        }
-
-        return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
-      }, undefined, undefined, undefined, undefined, options);
-    },
     addTextLayer: (request, mutationOptions) => {
       const before = get().document;
 
@@ -5033,80 +4600,6 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
 
       set({ activeLayerId: layer.id, effectSoloTarget: null, selectedEffectId: null });
-    },
-    applyTextStylePreset: (presetId, options) => {
-      const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
-
-      if (!preset) {
-        return;
-      }
-
-      const renderTextLayer = (document: Document) => {
-        const layer = activeLayer(document);
-        if (layer?.text) {
-          renderTextLayerPixels(layer);
-        }
-      };
-
-      runDocumentCommand(
-        'Apply ' + preset.label + ' text style',
-        (document) => {
-          const layer = activeLayer(document);
-
-          if (!layer?.text) {
-            return document;
-          }
-
-          return updateLayer(document, layer.id, (current) => (
-            current.text
-              ? (() => {
-                  const sourceSize = layerSourceSize(current);
-                  return { ...current, text: normalizeTextUpdate(current.text, preset.patch, sourceSize.w, sourceSize.h) };
-                })()
-              : current
-          ));
-        },
-        (_before, after) => renderTextLayer(after),
-        (before) => renderTextLayer(before),
-        undefined,
-        undefined,
-        { ...options },
-      );
-    },
-    saveCurrentTextStyleAsPreset: (label) => {
-      const document = get().document;
-      const layer = document ? activeLayer(document) : null;
-
-      if (!layer?.text) {
-        return;
-      }
-
-      const patch: TextStylePreset['patch'] = {
-        align: layer.text.align,
-        bold: layer.text.bold,
-        color: layer.text.color,
-        fontFamily: layer.text.fontFamily,
-        fontSize: layer.text.fontSize,
-        fontWeight: layer.text.fontWeight,
-        fontStretch: layer.text.fontStretch,
-        italic: layer.text.italic,
-        letterSpacing: layer.text.letterSpacing,
-        lineHeight: layer.text.lineHeight,
-      };
-      const currentPresets = get().customTextStylePresets;
-      const preset: TextStylePreset = {
-        id: createId('textstyle'),
-        label: customPresetLabel(label, [...TEXT_STYLE_PRESETS, ...currentPresets]),
-        patch,
-      };
-      const customTextStylePresets = [...currentPresets, preset];
-      persistCustomTextStylePresets(customTextStylePresets);
-      set({ customTextStylePresets });
-    },
-    deleteCustomTextStylePreset: (presetId) => {
-      const customTextStylePresets = get().customTextStylePresets.filter((preset) => preset.id !== presetId);
-      persistCustomTextStylePresets(customTextStylePresets);
-      set({ customTextStylePresets });
     },
     rasterizeTextLayer: (layerId) => {
       const document = get().document;
@@ -5682,6 +5175,26 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
   };
+
+  return Object.assign(state, createWorkspaceSlice({ set, get, assertWorkspaceMutationAllowed: assertIsolationWorkspaceAllowed }), createOperationPresetSlice({
+      set,
+      get,
+      createId,
+      customPresetLabel,
+      applyPreset: (preset, options) => get().applyPresetDefinition(preset, options as DocumentMutationOptions),
+    }), createLayerStylePresetSlice({
+      set,
+      get,
+      createId,
+      customPresetLabel,
+      applyLayerStylePreset: (preset, options) => applyLayerStylePresetDefinition(preset, options as DocumentMutationOptions),
+    }), createTextStylePresetSlice({
+      set,
+      get,
+      createId,
+      customPresetLabel,
+      applyTextStylePreset: (preset, options) => applyTextStylePresetDefinition(preset, options as DocumentMutationOptions),
+    })) as EditorState;
 });
 
 /**

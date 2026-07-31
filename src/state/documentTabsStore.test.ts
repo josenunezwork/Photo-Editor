@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { createHistoryState } from './history';
+import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/documentTabs';
+import { activeTabSavepointMatches, useDocumentTabsStore } from './documentTabsStore';
+import { useEditorStore } from './editorStore';
+
+function tab(id: string, revision = 0): DocumentTabSession {
+  const document = { ...createBlankDocument(4, 4, id), revision };
+  return {
+    ...createEmptyDocumentTab(id), kind: 'document', title: id, dirty: true,
+    session: {
+      document, dirty: true, savedProjectName: null, viewport: { zoom: 1, panX: 0, panY: 0 },
+      activeLayerId: document.activeLayerId, history: createHistoryState(), layerThumbnails: {}, pendingInitialFit: false,
+      opacityDraft: null, effectDraft: null, selectedEffectId: null, activeEditTarget: null,
+      lastPickedColor: null, lastPickedColorContext: null, compareEffectsEnabled: false, compareEffectsSplit: .5,
+      compareEffectsPeek: false, effectSoloTarget: null, documentStartContext: null,
+    },
+  };
+}
+
+beforeEach(() => useDocumentTabsStore.setState({ tabs: [], activeTabId: null, busy: false, transitioning: false, automationLease: null, automationIsolation: null, savedDocumentByTabId: new Map() }));
+
+describe('documentTabsStore', () => {
+  it('clears only the exact inactive tab document saved by an async export', () => {
+    const first = tab('first', 4); const second = tab('second', 8);
+    useDocumentTabsStore.getState().publish([first, second], 'second');
+    expect(useDocumentTabsStore.getState().markSavedDocument('first', first.session!.document!, 'first.gimpshop')).toBe(true);
+    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, session: { dirty: false, savedProjectName: 'first.gimpshop' } });
+    expect(useDocumentTabsStore.getState().tabs[1].dirty).toBe(true);
+  });
+
+  it('does not clear a divergent branch that happens to reuse the saved revision', () => {
+    const current = tab('current', 9);
+    useDocumentTabsStore.getState().publish([current], 'current');
+    const sameRevisionDifferentBranch = { ...current.session!.document! };
+    expect(useDocumentTabsStore.getState().markSavedDocument('current', sameRevisionDifferentBranch, 'old.gimpshop')).toBe(false);
+    expect(useDocumentTabsStore.getState().tabs[0].dirty).toBe(true);
+  });
+
+  it('keeps an exact savepoint clean when a later publication recaptures stale dirty state', () => {
+    const current = tab('current', 9);
+    useDocumentTabsStore.getState().publish([current], 'current');
+    useDocumentTabsStore.getState().markSavedDocument('current', current.session!.document!, 'current.gimpshop');
+    useDocumentTabsStore.getState().publish([{ ...current, dirty: true, session: { ...current.session!, dirty: true } }], 'current');
+    expect(useDocumentTabsStore.getState().tabs[0].dirty).toBe(false);
+  });
+
+  it('recognizes undo returning to the exact savepoint object, not a same-revision branch', () => {
+    const current = tab('current', 9);
+    const saved = current.session!.document!;
+    const divergent = { ...saved };
+    useDocumentTabsStore.getState().publish([current], 'current');
+    expect(useDocumentTabsStore.getState().markSavedDocument('current', saved, 'current.gimpshop')).toBe(true);
+
+    useEditorStore.getState().setDocument(divergent, { dirty: true });
+    expect(activeTabSavepointMatches(useDocumentTabsStore.getState(), useEditorStore.getState().document)).toBe(false);
+    expect(useEditorStore.getState().dirty).toBe(true);
+
+    // This mirrors CanvasView's savepoint synchronization after undo restores
+    // the exact immutable document object from history.
+    useEditorStore.getState().setDocument(saved, { dirty: true });
+    if (activeTabSavepointMatches(useDocumentTabsStore.getState(), useEditorStore.getState().document)) {
+      useEditorStore.getState().markDocumentSaved();
+    }
+
+    expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, session: { dirty: false } });
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+});
