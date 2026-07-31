@@ -5,8 +5,8 @@
 **A Photoshop/GIMP-class photo editor that runs entirely in your browser.**
 WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selections · installable & offline.
 
-[![Tests](https://img.shields.io/badge/tests-2798_passing-22c55e)](#testing--quality)
-[![Coverage](https://img.shields.io/badge/coverage-91.6%25_statements-22c55e)](#testing--quality)
+[![Tests](https://img.shields.io/badge/tests-3013_passing-22c55e)](#testing--quality)
+[![Coverage](https://img.shields.io/badge/coverage-89.72%25_statements-22c55e)](#testing--quality)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](./tsconfig.json)
 [![PWA](https://img.shields.io/badge/PWA-installable_·_offline-7c3aed)](#install-as-an-app-pwa)
 [![Hosted](https://img.shields.io/badge/hosted_control_plane-optional-6366f1)](#hosted-production--10-free-concurrent-users)
@@ -26,7 +26,8 @@ WebGL2 compositor · non-destructive GEGL-style pipeline · layers, masks, selec
 GIMPshop Web is **not** a toy filter demo. It is a real, layered image editor — built like a
 desktop application but shipped as a static web app. The default build has no server or upload path:
 open it, drop in an image, and every pixel is processed on your GPU. An optional hosted control plane
-adds sign-in, admission, and billing metadata without receiving photos or project files.
+adds sign-in, admission, and billing; it receives project metadata and snapshot archives only when a
+signed-in user explicitly enables Cloud backup for that individual project.
 
 The image-processing core deliberately **ports GIMP / GEGL algorithms** — blend modes, tone and
 color operations, spatial filters, selections, and color management all follow documented formulas
@@ -34,12 +35,12 @@ color operations, spatial filters, selections, and color management all follow d
 
 | | |
 |---|---|
-| **54** non-destructive operations across 8 categories | **54** GIMP/GEGL blend modes (33 default-linear + 21 legacy) |
+| **59** non-destructive operations across 8 categories | **60** GIMP/GEGL blend modes (39 default-linear + 21 legacy) |
 | **8** Photoshop-parity layer styles + **11** style presets | Text Type Styles + Text/HTML/CSS/SVG handoff preview |
 | **24** live-preview look presets + histogram auto-enhance | Automation recipes + LLM/browser-agent command inbox |
 | **100%** client-side · installable PWA · works offline | Native `.gimpshop` + layered OpenRaster/PSD interchange |
 
-<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the latest full 212-file Vitest suite.</sub>
+<sub>Feature counts above are generated from the runtime registries by [`npm run stats`](#feature-stats); the test badge tracks the current full 234-file Vitest suite.</sub>
 
 The same editor can be presented as an **Essentials** workspace for a calmer first run or a **Pro**
 workspace with every precision and automation surface visible. This is progressive disclosure, not
@@ -72,15 +73,17 @@ workflow is shipped and on-device, not a roadmap promise:
 - **Cull it keyboard-first.** A full-viewport **Cull** overlay drives ratings (`1`–`5`), pick/reject
   flags (`P`/`X`), and navigation (arrows / `Space`) with Lightroom-style auto-advance, plus a grid
   filter row (All / Picks / Rejects / ★1–5), a sort control, **Export picks**, and **Remove rejects**.
-- **Keep per-document version history.** **Save version** archives the current head as a full on-device
-  copy (up to 5 per document, oldest evicted); restore or **open a copy** later, non-destructively.
+- **Keep per-document version history.** **Save version** archives the current head as an editable on-device
+  copy when its layer sources and masks fit the Library budget (up to 5 per document, oldest evicted); restore or
+  **open a copy** later, non-destructively. When only a rendered capture fits, the app asks before saving an
+  explicitly labelled flattened fallback.
 - **Find anything.** One hub search box scans every project name, note, and document title across your
   whole library and jumps straight to the hit.
-- **Move a whole project as one file.** **Export project…** writes a portable `.gimpshoproj` archive
-  (metadata, ratings/flags, and full-fidelity document bytes) that re-imports into the Library on any
-  device — no account and no cloud required.
+- **Move a whole project as one file.** **Export project…** writes a bounded portable `.gimpshoproj` archive
+  (metadata, ratings/flags, and every readable local document) that re-imports into the Library on another
+  device — no account and no cloud required. Its results identify skipped and intentionally excluded documents.
 
-That is the moat, stated honestly. **Photoshop** delivers this only by pairing you with **Adobe Bridge**
+That is the project workflow, stated honestly. **Photoshop** delivers this only by pairing you with **Adobe Bridge**
 or **Lightroom** — separate products, separate windows, a subscription. **GIMP** has no project
 management at all. GIMPshop Web ships ingest, culling, versioning, search, and single-file portable
 projects in the same 100%-client-side editor, free in both Essentials and Pro. (Cloud backup of a
@@ -182,7 +185,7 @@ estimated working-set size, so regressions are visible while you edit.
 
 ## Highlights
 
-- **WebGL2 engine** — linear-light RGBA16F compositor, 54 blend modes, ping-pong filter passes, FBO pool.
+- **WebGL2 engine** — linear-light RGBA16F compositor, 60 blend modes, ping-pong filter passes, FBO pool.
 - **Source-preserving geometry and compositing** — raster `sourceSize` remains the canonical texture grid while
   display size, offset, scale, and rotation stay metadata. Free Transform and canvas Crop preserve hidden pixels;
   Image Size is the explicit resampling boundary. Same-parent clipping runs, adjustment scopes, and transformed
@@ -236,10 +239,10 @@ estimated working-set size, so regressions are visible while you edit.
   watermark proofs, handoff exports, designer loop task packs, templated job parameters, variant queues, custom JSON imports,
   and agent-visible run reports. LLM/browser-agent workflows get the same runtime through a live
   `window.gimpshopAutomation` API, DOM event bridge, preflight status snapshots, one-command agent canvas-and-recipe runs, schema/tool manifest, agent playbook, visible bridge self-test,
-  direct task-pack run commands, creative-brief planning, a live OpenAI AI Edit harness with browser/Agent Command transport, optional visible-canvas image context, a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, and live `list` / `preview` / guarded `run` editor-command tools that expose menus, tools, tool options, and presets through stable semantic ids. Promise-returning edits are awaited and explicit no-op receipts stop a run before later exports. The toolkit also includes a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
+  direct task-pack run commands, creative-brief planning, deterministic browser AI-edit mocks, a direct `gimpshop_apply_photo_action` tool for single-step edits like denoise/dehaze/equalize, and live `list` / `preview` / guarded `run` editor-command tools that expose menus, tools, tool options, and presets through stable semantic ids. Promise-returning edits are awaited and explicit no-op receipts stop a run before later exports. The toolkit also includes a local task-pack CLI for config-file customization, queue-level job sheets, portable agent handoff bundles, local agent-kit exports, a machine-readable agent capability map, API-safe function tool definitions, local LLM tool-call conversion, ready Agent Command JSON emission, and a schema-backed Agent Command inbox with machine-readable results for sandboxes that can only type into the page.
   `npm run automation:validate` gives LLM/operator loops an offline preflight for generated recipes, commands, job sheets, creative briefs, and the shipped manifest contract.
-  Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key OpenAI AI Edit proof, then use `run-openai-edit` after a session key is present for live provider edits.
-- **54 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
+  Paste `automation-agent-kit/examples/openai-mock-edit-agent-command.json` into the Agent Command inbox for no-key deterministic browser proof. Live provider planning is available only through the external Node CLI with `--live --allow-remote-content`; the browser never accepts provider credentials or sends image context to a provider.
+- **59 operations** — tone (curves/levels/exposure…), color (hue-sat/balance/temperature/split-tone/tritone/sepia…),
   blur, sharpen/clarity/high-pass, noise, stylize (emboss, edge-detect, halftone, oil paint, comic,
   glitch, lens flare…), and distort (twirl, ripple, pinch, polar, kaleidoscope…).
 - **Live Before/After effects comparison** — drag a GPU-backed split directly over the document, nudge its accessible
@@ -435,13 +438,184 @@ npm install
 npm run dev        # start the Vite dev server
 npm run build      # tsc -b + the default offline production build
 npm test           # run the Vitest suite once
-npm run test:e2e   # run 23 Playwright checks across desktop, narrow, and hosted profiles
+npm run test:e2e   # run 34 Playwright checks across desktop, narrow, and hosted profiles
 ```
 
 To publish, `npm run build` and serve `dist/` as static files — see
 [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for the two deploy tracks (the free
 static-only build and the optional hosted control plane) and the host-portability
 caveats around `public/_headers`.
+
+### Optional local Agent Run
+
+Agent Run is a separate, local-development-only tool for a bounded
+inspect → act → inspect loop on the active document. It needs an existing
+Keychain-backed Gemini setup; do not put a credential in a shell command or
+browser configuration.
+
+```bash
+~/.config/ai-keys/run.zsh npm run automation:agent-companion
+```
+
+This starts a loopback Vite **serve** server with the normal local companion plus
+the separately gated Agent Run route. The browser keeps document/history
+authority; the companion uses the fixed `gemini-3.6-flash` /
+`agentic-reasoning-v1` medium-thinking route for one validated proposal at a
+time. **Agent Run V2** is the product surface on the validated `agent-run-v1`
+wire protocol. Its 15 canonical local proposal names cover status,
+numeric inspection, recipe validation/application, layer properties, adjustments,
+layer transforms, exact same-run revert, canvas resize, portable looks, text,
+non-destructive effect management, nonspatial selection algebra, layer-stack and
+style actions, and checked local whole-raster flips. They are internal validated
+protocol entries, not provider declarations. For each turn, Gemini receives a
+bounded, deterministic goal-relevant subset of the closed provider-function
+catalog together with review and terminal outcomes. A provider
+`gimpshop.apply_photo_action` call is converted locally to
+`gimpshop.apply_recipe`; `gimpshop.validate_recipe` and
+`gimpshop.apply_recipe` remain local protocol entries. The provider gets no
+generic browser, filesystem, or editor-command bridge. General
+`window.gimpshopAutomation` commands remain a separate operator surface and are
+not sent to or exposed by Agent Run. For discovery, read
+[`automation-agent-kit/manifest/agent-run-capabilities.json`](automation-agent-kit/manifest/agent-run-capabilities.json):
+it is a portable capability catalog, not a browser bridge or provider request
+schema. Its current availability and authority metadata distinguish ordinary
+`agent-run` operations with `agent-with-review` authority from the narrower
+`checked-local` raster flip; reviewed-local and manual-only rows remain human-led.
+
+Prepare and review the exact preview, which is bound to the same in-memory
+document object as its ID and revision, then grant consent for a bounded segment of
+up to 8 UI turns, 4 mutations, 5 visual observations, and 24 journal entries. The
+five observations are the initial reviewed preview plus one fresh exact recapture
+after each permitted mutation. The turn budget limits provider decisions; the
+separate mutation budget limits local edits, so a read-only turn does not consume
+an edit. Each UI turn can make at most two provider requests because one same-turn
+format repair is allowed; a run therefore makes at most 16 requests. Every
+provider request is capped at 4,096 output tokens.
+Later turns may also resend up to 24 sanitized run-progress receipts and the four
+most recent bounded numeric inspection results. Inspection samples at most 65,536
+pixels locally and returns only a selected scope plus numeric luminance,
+channel, clipping, contrast, noise, sharpness, or alpha-coverage measurements;
+it never returns pixels, coordinates, labels, paths, or local IDs. Undo-history
+counts, local IDs, names, pixels, provider prose, and raw errors stay out of
+receipts and results.
+The preview-bearing turn may retransmit those exact preview bytes once. There is
+no automatic transport retry, and turns are deliberately paced for the local
+one-second companion gate. Editing the goal, preparing a fresh visual preview,
+stopping, or ending the run breaks the segment and needs fresh consent. Requests
+are stateless with provider-side request storage disabled; GIMPshop Web does not
+retain raw provider output, but cannot change Google project logging or account
+terms.
+
+Agent Run permits a typed whole-image photo action only for a document with
+exactly one active, unlocked raster layer. A layered, grouped, adjustment, or
+locked document is a capability gap for that action. The local runtime rechecks
+the exact document object, resource, and layer after its yield; it verifies
+readback, makes transactional backup/final state, proves rollback on failure,
+and records a commit witness. An unverified pixel failure stops the agent.
+
+Other closed mutations each make exactly one ordinary undo command after their
+own document, revision, opaque-handle, semantic, and history witnesses pass.
+They include registry-derived scalar-safe non-destructive effects (48 current
+operations), nonspatial whole-document selection algebra, compatible layer-stack
+metadata and built-in style presets, active-layer transforms, bounded canvas
+resize, audited Vivid, Matte Fade, or Sepia looks, and exact bounded text.
+`transform_layer` supports non-destructive active-layer rotation, alignment,
+positioning, centering, fit, and fill geometry; it changes transform metadata
+rather than raster pixels. Text
+uses closed safe CSS font stacks plus explicit size, weight, stretch, tracking,
+line-height, alignment, color, and italic choices where supported. They are not a
+recipe language: the model cannot request files, exports, projects, queues,
+arbitrary presets, scripts, Python, PSD tools, provider-selected masks, or
+spatial selections. The current run can reverse only its immediately preceding,
+checkpointed mutation, exactly once, through native Undo; a human or intervening
+edit invalidates that option. Names, paths, IDs, and per-layer pixels remain local
+except for explicit text the person asked to add.
+
+An explicit whole-active-raster **Flip Horizontal** or **Flip Vertical** is a
+separate checked-local action, not arbitrary transform authority. It requires no
+active selection, an unlocked current raster layer, a live Canvas renderer, exact
+source-and-mask snapshots, and one history command. Admission is capped at 64 MiB
+per snapshot and 128 MiB retained for the command. Undo and redo restore the
+current renderer from those snapshots byte-exactly; every successful flip pauses
+for a fresh visual review. Destructive raster/pixel rotation, crop, merge, masks,
+brush work, and other destructive edits remain outside Agent Run.
+
+Natural explicit text requests use deterministic local placement; the person does
+not need to phrase a position. For an explicitly named text color, the closed
+aliases are white `#ffffff`, black `#000000`, red `#ff0000`, green `#008000`,
+blue `#0000ff`, yellow `#ffff00`, cyan `#00ffff`, magenta `#ff00ff`, and
+gray/grey `#808080`. Ambiguous, multiple, comparative, or unknown color wording
+does not guess: Agent Run stops for user input.
+
+Every explicitly requested supported text option—font size, closed named color,
+left/center/right alignment, bold/regular, or italic/roman—must appear exactly
+in the proposal. The local policy rejects an omission rather than silently
+falling back. Placement is different: when no placement is requested, the local
+default is deterministic. A requested non-default, custom, corner, or `x`/`y`
+placement is not representable by this tool, so Agent Run requires user input
+instead of defaulting it.
+
+The V1 text path is one anchored closed command, optionally preceded by one
+exact inspection before Add. Text containing ASCII or curly double quotation
+marks is unavailable because those marks delimit the exact payload; use the
+manual editor or resolve it with **Needs User Input**.
+
+Inspection is read-only. After any confirmed mutation or exact revert, Agent Run
+clears old read results, prepares a fresh exact local preview, pauses, and needs
+new consent before another Gemini turn. Every mutation therefore needs later
+exact visual evidence before completion. The final turn cannot start a mutation;
+when it lacks required visual evidence, Agent Run makes a local-only final preview
+instead of asking for unusable consent. A malformed or unavailable later provider
+turn, observation failure, or other non-user-stop error after a receipt-confirmed
+edit also prepares an exact local-only result preview before stopping, but only
+while the same document object, ID, and revision remain current. **Stop** prevents
+new local actions and discards late results, but cannot retract content already
+sent to Google. If a recipe action committed but its renderer becomes unavailable
+before confirmation, the run pauses without treating that edit as visually
+verified or sending another provider turn; it never auto-undos the durable edit,
+so restore the renderer, review the result, and use normal Undo if needed.
+Reloading also interrupts the memory-only run.
+
+Terminal outcomes and local-region capture failures provide an announced recovery
+next step—for example, update the goal and prepare a new exact preview, use the
+manual editor, or review the selected project/current document and retry capture.
+If the same locally rejected proposal appears twice, Agent Run stops rather than
+spending the remaining turns on it.
+
+For a goal such as “remove all red logos or text from the background,” Agent Run
+goes directly to human Local Region Treatment before the companion or consent.
+It always captures the current editor state as a fresh Library snapshot, including
+for an already linked document. That snapshot follows a chosen project's existing
+Cloud backup setting: after capture, backup is attempted asynchronously and the
+handoff does not claim that upload completed. A new review project stays local.
+The exact reviewed goal remains visible up to 2,000
+characters. Only a normalized goal of at most 512 characters can prefill the
+optional Gemini region-suggestion query; longer goals are explained, never
+truncated or sent as that query. Optional Gemini rectangles are individually
+added as human drafts; the person chooses Content-Aware Fill, Opaque Cover, or
+Regional Blur and approves the exact local result. Gemini never chooses the
+treatment or executes it. At capture, the handoff stages the current edited goal
+shown in the workspace, never a prior terminal run goal.
+
+Static and hosted builds omit Agent Run even if local flags are present during
+`vite build`, because the capability requires Vite `serve`. A dedicated Agent
+Playwright CI canary covers the browser boundary. Narrow live companion evidence
+also exists: a Keychain-backed isolated `gemini-3.6-flash` /
+`agentic-reasoning-v1` run made two HTTP 200 turns—local numerical inspection,
+then the exact non-destructive document Exposure adjustment (`exposure: 0.35`,
+`blackLevel: 0.02`)—and advanced revision 1 → 2 with one Undo entry before a
+fresh unchecked review. A separate authorized V3 text canary made one
+provider-backed turn for `Add a text layer “Fresh” in white at font size 48.` On
+its 1448 × 1086 document, it created canonical `#ffffff` text at deterministic
+local `x=116`, `y=413`, advanced revision 1 → 2 and history 0 → 1, then paused
+at a fresh unchecked review. Native Undo and Redo restored the exact respective
+text states; the composite changed at 1,641 pixels and recorded no browser
+errors. Redacted durable evidence is under
+`ai-treatment-runs/agentic-harness-live/canary-20260729T-live-text-v3-policy/`
+(report SHA-256 `04d111694288bc306feb4ef94e5092a9252d8a6ca06d4f64991e5d5a6b86f579`).
+These narrow inspect → Exposure and text-path proofs do not establish broad text
+quality, cost, availability, deployment, or spatial-removal behavior. See [Automation and LLM Tooling](./docs/AUTOMATION.md#bounded-local-agent-runs)
+and [ADR 0004](./docs/adr/0004-agent-runs.md).
 
 ### Useful scripts
 
@@ -454,9 +628,10 @@ caveats around `public/_headers`.
 | `npm test` | Run the unit suite once |
 | `npm run test:watch` | Vitest watch mode |
 | `npm run test:coverage` | Run with a V8 coverage report |
-| `npm run test:e2e` | Run 23 Chromium checks across desktop, narrow, and hosted profiles |
+| `npm run test:e2e` | Run 34 Chromium checks across desktop, narrow, and hosted profiles |
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
+| `npm run automation:agent-companion` | Start the separately enabled loopback Agent Run companion; run through the Keychain wrapper above |
 
 ### Feature stats
 
@@ -465,9 +640,9 @@ registries the app ships:
 
 ```bash
 $ npm run stats
-Non-destructive operations     54
+Non-destructive operations     59
 Operation categories           8
-Blend modes                    54 (33 default, 21 legacy)
+Blend modes                    60 (39 default, 21 legacy)
 One-click look presets         24
 Layer styles                   8
 Layer-style presets            11
@@ -475,7 +650,7 @@ Layer-style presets            11
 
 ## Testing & quality
 
-- **2,798 tests across 212 Vitest files** cover the pure-function core and integration contracts: color management
+- **3,013 tests across 234 Vitest files** cover the pure-function core and integration contracts: color management
   (sRGB↔linear, ICC container inspection and bounded iCCP decode), source/display transforms, clipping/scopes,
   layered `.gimpshop`/OpenRaster/PSD interchange, archive/GPU preflight limits, multi-document state, recovery,
   raw texture checkpoints, touch gestures, export sizing, custom gradients, font catalogs, history bookmarks, and
@@ -488,16 +663,18 @@ Layer-style presets            11
   harmonic solver, the **Dark Channel Prior** dehaze pipeline, the **Reinhard lαβ** colour transfer,
   the **bilateral** edge-preserving filter, the **pixel-sort** span logic, the **median-cut**
   quantizer, **Floyd–Steinberg** error diffusion, the **SLIC** superpixel clustering, and the
-  **Bowyer–Watson Delaunay** triangulation. Current coverage is **91.53% statements / 86.64% branches /
-  95.05% functions** on that core.
-- **23 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
+  **Bowyer–Watson Delaunay** triangulation. Current coverage is **89.72% statements / 85.48% branches /
+  93.29% functions** on that core.
+- **34 Playwright checks** across desktop, narrow, and hosted Chromium profiles exercise intuitive entry flows,
   responsive workspaces, rendered project round-trip, multi-document pixel/history continuity and close confirmation,
-  exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and project detail, hosted sign-in,
-  the 11th-user upgrade boundary, lease-expiry recovery, and the Cloud-backup privacy contract (no pixels, handles, or
-  local analytics on the wire). Failure artifacts retain the browser report and test results for diagnosis.
-- **61 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
-  CORS, request parsing, Stripe signatures, and subscription normalization; the 98-assertion pgTAP suite plus a
-  real 20-client race prove the database contract and ten-seat limit against local Supabase.
+  exact WebGL context restoration, lazy PSD layered import/export, the Projects hub and detail, culling at 320/375/480
+  px, durable Jobs, cross-tab locking, hosted sign-in, the 11th-user upgrade boundary, lease-expiry recovery, and the
+  Cloud-backup privacy contract (no pixels, handles, or local analytics on the wire). Failure artifacts retain the
+  browser report and test results for diagnosis.
+- **67 Edge Function tests** cover account deletion, Checkout idempotency and rate limits, exact-price drift,
+  CORS, request parsing, Stripe signatures, and subscription normalization. CI separately runs 147 pgTAP assertions
+  and the local-only 20-client capacity race; those database gates require a running local Supabase stack and are not
+  implied by a normal `npm test` run.
 - **Registry-integrity tests** assert the parallel metadata tables stay in sync — every operation is
   reachable from a menu, and every preset references a real op with valid params — catching the
   "silently dropped from the UI / project file" class of bug at build time.
@@ -549,6 +726,7 @@ supabase/      migrations, pgTAP tests, Edge Functions, local function config
 - [GIMP_ALGORITHMS.md](./GIMP_ALGORITHMS.md) — authoritative math reference for the GIMP/GEGL ops.
 - [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — contributor map of model, state, rendering, UI, file IO.
 - [docs/USER_GUIDE.md](./docs/USER_GUIDE.md) — editor walkthrough, workflows, and shortcuts.
+- [docs/CAPABILITY_MATRIX.md](./docs/CAPABILITY_MATRIX.md) — current shipped, gated, unsupported, and proposed workflow boundaries.
 - [docs/DATABASE_ARCHITECTURE.md](./docs/DATABASE_ARCHITECTURE.md) — hosted schema, admission invariants, RLS, and billing flow.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — deployment entry point: the free static-only track and a hand-off to the hosted runbook.
 - [docs/HOSTED_DEPLOYMENT.md](./docs/HOSTED_DEPLOYMENT.md) — production deployment, security, operations, rollback, and acceptance tests.
