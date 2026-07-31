@@ -6,6 +6,7 @@ import {
   runOpenAiAutomationInstruction,
   type OpenAiAutomationImageContext,
   type OpenAiAutomationMutationProof,
+  type OpenAiResponsesRequest,
   type OpenAiAutomationRunResult,
 } from './openaiHarness';
 import { openAiAutomationErrorLines } from './reports';
@@ -46,14 +47,14 @@ const MOCK_ACTION_MATCHERS: Array<{ action: AutomationPhotoActionId; patterns: R
 ];
 
 export interface OpenAiAutomationSmokeOptions {
-  apiKey?: string;
   expectedAction?: AutomationPhotoActionId;
-  fetcher?: typeof fetch;
   imageContext?: OpenAiAutomationImageContext | null;
   instruction?: string;
   maxRounds?: number;
   mode?: OpenAiAutomationSmokeMode;
   model?: string;
+  /** Required for live CLI execution; browser callers must only use mock mode. */
+  responder?: (request: OpenAiResponsesRequest) => Promise<unknown>;
   sourceImageName?: string;
 }
 
@@ -78,9 +79,8 @@ export interface OpenAiAutomationSmokeReport {
 }
 
 export function openAiAutomationSmokeInstruction(action: AutomationPhotoActionId): string {
-  return 'Use the GIMPshop function tools to edit the active image. Prefer gimpshop_apply_photo_action with action '
-    + action
-    + ', then return a short confirmation after the tool output.';
+  return 'Use the GIMPshop function tools to edit the active image. Use gimpshop_invoke_tool with tool '
+    + '"gimpshop.apply_photo_action" and arguments {"action":"' + action + '"}, then return a short confirmation after the tool output.';
 }
 
 export function openAiAutomationMockSourceImagePayload(): AutomationOpenImageDataUrlPayload {
@@ -128,9 +128,12 @@ export function mockOpenAiAutomationSmokeFetcher(action: AutomationPhotoActionId
         id: 'resp_mock_openai_smoke_1',
         output: [
           {
-            arguments: JSON.stringify({ action }),
+            arguments: JSON.stringify({
+              arguments: { action },
+              tool: 'gimpshop.apply_photo_action',
+            }),
             call_id: 'call_mock_photo_action',
-            name: 'gimpshop_apply_photo_action',
+            name: 'gimpshop_invoke_tool',
             type: 'function_call',
           },
         ],
@@ -149,6 +152,10 @@ export function mockOpenAiAutomationEditFetcher(instruction: string): typeof fet
   return mockOpenAiAutomationSmokeFetcher(openAiAutomationMockActionForInstruction(instruction));
 }
 
+export function mockOpenAiAutomationResponder(fetcher: typeof fetch): (request: OpenAiResponsesRequest) => Promise<unknown> {
+  return async () => (await fetcher('mock://gimpshop-openai', { method: 'POST' })).json() as Promise<unknown>;
+}
+
 function commandMatchesExpectedAction(commandJson: string, action: AutomationPhotoActionId): boolean {
   return commandJson.includes('"apply-photo-action"') && commandJson.includes('"' + action + '"');
 }
@@ -156,7 +163,11 @@ function commandMatchesExpectedAction(commandJson: string, action: AutomationPho
 function smokeErrors(result: OpenAiAutomationRunResult, action: AutomationPhotoActionId): string[] {
   const commandJsons = result.executions.map((execution) => execution.agentCommandJson);
   const imageEditCommandCount = commandJsons.filter((commandJson) => commandMatchesExpectedAction(commandJson, action)).length;
-  const appliedMutationCount = openAiAutomationMutationProofs(result).filter((proof) => proof.applied).length;
+  const proofs = openAiAutomationMutationProofs(result);
+  const expectedCommandValidated = result.executions.some((execution, index) => (
+    commandMatchesExpectedAction(execution.agentCommandJson, action)
+    && proofs[index]?.validationOk === true
+  ));
   const errors: string[] = [];
 
   if (result.toolCallCount === 0) {
@@ -167,8 +178,8 @@ function smokeErrors(result: OpenAiAutomationRunResult, action: AutomationPhotoA
     errors.push('OpenAI smoke expected an apply-photo-action command for ' + action + '.');
   }
 
-  if (appliedMutationCount === 0) {
-    errors.push('OpenAI smoke expected at least one applied mutation proof.');
+  if (!expectedCommandValidated) {
+    errors.push('OpenAI smoke expected a validated apply-photo-action command for ' + action + '.');
   }
 
   return errors;
@@ -215,8 +226,17 @@ function reportFromRunResult(options: {
 }): OpenAiAutomationSmokeReport {
   const agentCommandJsons = options.result.executions.map((execution) => execution.agentCommandJson);
   const imageEditCommandCount = agentCommandJsons.filter((commandJson) => commandMatchesExpectedAction(commandJson, options.expectedAction)).length;
-  const mutationProofs = openAiAutomationMutationProofs(options.result);
-  const appliedMutationCount = mutationProofs.filter((proof) => proof.applied).length;
+  // Node smoke only plans browser-ready commands. It has no editor runtime,
+  // so it must never report an applied document mutation.
+  const mutationProofs = openAiAutomationMutationProofs(options.result).map((proof) => ({
+    ...proof,
+    applied: false,
+    appliedOutcomeCount: 0,
+    mutationVerified: null,
+    outcomeCount: 0,
+    ranStepCount: 0,
+  }));
+  const appliedMutationCount = 0;
 
   return {
     agentCommandJsons,
@@ -248,13 +268,12 @@ export async function runOpenAiAutomationSmoke(options: OpenAiAutomationSmokeOpt
   const mode = options.mode ?? 'mock';
   const instruction = options.instruction?.trim() || openAiAutomationSmokeInstruction(expectedAction);
   const model = options.model?.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-  const apiKey = mode === 'live' ? options.apiKey?.trim() ?? '' : 'sk-mock-openai-smoke';
   const sourceImageName = options.sourceImageName?.trim() ?? '';
   const errors: string[] = [];
 
-  if (mode === 'live' && apiKey.length === 0) {
+  if (mode === 'live' && !options.responder) {
     return failedSmokeReport({
-      errors: ['OPENAI_API_KEY is required for --live smoke mode.'],
+      errors: ['A Node-side responder is required for --live smoke mode.'],
       expectedAction,
       instruction,
       imageContext: options.imageContext ?? null,
@@ -266,18 +285,18 @@ export async function runOpenAiAutomationSmoke(options: OpenAiAutomationSmokeOpt
 
   try {
     const runResult = await runOpenAiAutomationInstruction({
-      apiKey,
       executeToolCall: async (toolCall) => ({
         agentCommand: toolCall.agentCommand,
         ok: toolCall.validation.ok,
+        planned: true,
         status: smokeStatus(expectedAction),
         validation: toolCall.validation,
       }),
-      fetcher: mode === 'live' ? options.fetcher : options.fetcher ?? mockOpenAiAutomationSmokeFetcher(expectedAction),
       imageContext: options.imageContext ?? null,
       instruction,
       maxRounds: options.maxRounds ?? 4,
       model,
+      respond: options.responder ?? mockOpenAiAutomationResponder(mockOpenAiAutomationSmokeFetcher(expectedAction)),
       status: smokeStatus(expectedAction),
     });
 
