@@ -219,7 +219,15 @@ describe("AutomationJobCoordinator", () => {
 
   it("does not claim unsupported adaptive records even when a future capability flag is requested", async () => {
     const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-unsupported-${Math.random()}`, indexedDb: new IDBFactory() });
-    await database.submit({ id: 'adaptive-unsupported', dedupeKey: 'adaptive-unsupported', plan: adaptivePlan() });
+    const supported = adaptivePlan();
+    const unsupported: AutomationJobPlan = {
+      ...supported,
+      recipeSnapshot: {
+        ...supported.recipeSnapshot,
+        steps: [{ type: 'operator-note', note: 'No reviewed export.' }],
+      },
+    };
+    await database.submit({ id: 'adaptive-unsupported', dedupeKey: 'adaptive-unsupported', plan: unsupported });
     const result = await new AutomationJobCoordinator({
       database, ownerId: 'reader', getProject: async () => project(), getRuntime: () => runtime([]), adaptiveExecutionCapability: true,
     }).runNext();

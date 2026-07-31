@@ -14,6 +14,8 @@ import {
   type AutomationJobPlan,
   type AutomationJobSubmission,
 } from './types';
+import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
+import { resolveAdaptiveGoalEnvelope, verifyAdaptiveGoalEnvelope } from './adaptiveResolver';
 
 function plan(overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
   return {
@@ -102,6 +104,39 @@ describe('AutomationJobsDatabase', () => {
     name = `automation-jobs-${Math.random()}`;
     now = 1_000;
     database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+  });
+
+  it('persists a canonical opacity decision, verification, export, and finish boundary in order', async () => {
+    const envelope = {
+      version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64),
+      operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps', min: 1, max: 9_999, unit: 'basis-points' as const }] }],
+      requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }],
+      measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 }, maxTargets: 1, maxMutationsPerTarget: 1,
+    };
+    const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(envelope);
+    const adaptivePlan = projectBatchPlan(1, {
+      recipeId: 'adaptive-opacity-export-v1',
+      recipeSnapshot: { id: 'adaptive-opacity-export-v1', name: 'Adaptive Export', description: 'Closed opacity output.', loop: 'proofing-handoff', tags: ['adaptive'], steps: [{ type: 'export', export: { fileSuffix: 'adaptive', format: 'png', scale: 1, background: 'transparent' } }] },
+      attachments: [{ kind: 'project-document', id: 'attachment-0', projectId: 'project-1', documentRefId: 'document-0', name: 'Asset 0', approvedCanary: true }],
+      goalEnvelopeSnapshot: envelope, envelopeFingerprint: fingerprint,
+      envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1', reviewedAt: 1, approvedCanaryDocumentRefId: 'document-0' },
+    });
+    await database.submit({ id: 'adaptive-ledger', dedupeKey: 'adaptive-ledger', plan: adaptivePlan });
+    const claim = await database.claim('adaptive-ledger', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected adaptive claim');
+    await database.updateStep('adaptive-ledger', claim.fence, 'preflight', { status: 'running' });
+    await database.updateStep('adaptive-ledger', claim.fence, 'preflight', { status: 'succeeded' });
+    await database.updateStep('adaptive-ledger', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('adaptive-ledger', claim.fence, 0);
+    const decision = await resolveAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': 5_000 });
+    const failedVerification = await verifyAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': 0 });
+    const verification = await verifyAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': decision.operations[0]!.params.opacityBps! });
+    await expect(database.recordItemResolvedDecision('adaptive-ledger', claim.fence, 0, decision)).resolves.toMatchObject({ status: 'updated' });
+    await expect(database.recordItemAdaptiveVerification('adaptive-ledger', claim.fence, 0, failedVerification)).resolves.toMatchObject({ status: 'invalid-transition' });
+    await database.recordItemExport('adaptive-ledger', claim.fence, 0, { kind: 'file-export', id: 'export:adaptive-ledger:0:0', name: 'asset-adaptive.png', mimeType: 'image/png', byteLength: 1, attachmentId: 'attachment-0', createdAt: now });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+    await expect(database.recordItemAdaptiveVerification('adaptive-ledger', claim.fence, 0, verification)).resolves.toMatchObject({ status: 'updated' });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'updated' });
   });
 
   it('linearizes an expired renewal against recovery and later claims without relaxing mutation fences', async () => {

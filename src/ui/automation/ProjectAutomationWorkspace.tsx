@@ -37,6 +37,8 @@ import {
 import type { LocalRegionCleanupWorkspaceState } from "./LocalRegionCleanupWorkspace";
 import { FullProjectRequestWorkspace } from "./FullProjectRequestWorkspace";
 import { AutomationCurrentRun } from "./AutomationCurrentRun";
+import { AdaptiveBatchWorkspace } from "./AdaptiveBatchWorkspace";
+import { useAutomationRuntime } from "./useAutomationRuntime";
 
 import {
   projectAutomationDefaultVariables,
@@ -72,7 +74,7 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<AiTreatmentCanaryResult>;
 }
 
-type WorkspaceStage = "ai" | "intent" | "plan" | "queued";
+type WorkspaceStage = "ai" | "intent" | "plan" | "adaptive" | "queued";
 
 export interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;
@@ -261,6 +263,7 @@ export function ProjectAutomationWorkspace({
   onRunCanary,
   onSubmit,
 }: ProjectAutomationWorkspaceProps) {
+  const adaptiveRuntime = useAutomationRuntime();
   const project = useLibraryStore(
     (state) =>
       state.projects.find((candidate) => candidate.id === projectId) ?? null,
@@ -662,6 +665,21 @@ export function ProjectAutomationWorkspace({
     }
   };
 
+  const approveAdaptiveBatch = async (submission: ProjectAutomationSubmission): Promise<void> => {
+    if (running) throw new Error("Another automation request is already being queued.");
+    setRunning(true);
+    setError(null);
+    try {
+      automationExecutionGate.assertAvailable();
+      const submitted = await onSubmit(submission);
+      setReceipt(submitted);
+      setStage("queued");
+      announce(submitted.status === "deduped" ? `Matching Adaptive Batch Treatment is ${submitted.durableStatus}.` : "Adaptive Batch Treatment queued.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const queuedReceiptPresentation = receipt
     ? projectAutomationQueuedReceiptPresentation(receipt)
     : null;
@@ -722,6 +740,12 @@ export function ProjectAutomationWorkspace({
                   ? localCleanup.remotePreviewSuggestionAvailable
                     ? `${project ? project.name : "Project unavailable"} · Guided local region treatment review. Manual treatment and its reviewed result stay local. An optional exact preview and query may be sent only after separate consent; nothing is queued or batched.`
                     : `${project ? project.name : "Project unavailable"} · Guided local region treatment review. A new PNG download may be requested; nothing is queued, batched, or sent to a provider.`
+                  : stage === "adaptive"
+                    ? `${project ? project.name : "Project unavailable"} · Local-only adaptive opacity canary review. Inspect one disposable copy, review its exact result, then explicitly queue new browser-download exports.`
+                  : stage === "queued" && receipt
+                    ? `${project ? project.name : "Project unavailable"} · Adaptive or Batch Treatment submitted. Jobs shows its durable local progress, verification, and export results.`
+                  : stage === "plan"
+                    ? `${project ? project.name : "Project unavailable"} · Review a reusable recipe, or open Adaptive Batch Treatment for a separate local canary workflow.`
                   : stage === "intent"
                     ? `${project ? project.name : "Project unavailable"} · Planning-only review. Nothing is edited or queued here.`
                     : `${project ? project.name : "Project unavailable"} · ${PROJECT_AUTOMATION_INITIAL_DESCRIPTION}`}
@@ -869,6 +893,13 @@ export function ProjectAutomationWorkspace({
                 </div>
               </main>
             </>
+          ) : stage === "adaptive" && project ? (
+            <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+              <div className="mx-auto max-w-3xl">
+                <button className="focus-ring mb-4 h-10 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={canaryRunning} onClick={() => setStage("plan")} type="button">Back to Recipe Plan</button>
+                <AdaptiveBatchWorkspace onApprove={approveAdaptiveBatch} onBusyChange={setCanaryRunning} plan={plan} project={project} runtime={execution.available ? adaptiveRuntime : undefined} />
+              </div>
+            </main>
           ) : (
             <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-6">
@@ -1123,7 +1154,9 @@ export function ProjectAutomationWorkspace({
                     ? "Do not close this workspace while enqueueing."
                     : canaryRunning
                       ? "Wait for the disposable canary to finish before closing this workspace."
-                      : stage === "intent"
+                  : stage === "adaptive"
+                    ? `${project ? project.name : "Project unavailable"} · Review a local-only adaptive opacity canary, then explicitly queue new browser-download exports.`
+                  : stage === "intent"
                         ? "Planning-only review. Nothing is queued or edited in this stage."
                         : stage === "queued"
                           ? "The durable job continues after this workspace closes."
@@ -1148,6 +1181,9 @@ export function ProjectAutomationWorkspace({
               >
                 Close
               </button>
+              {stage === "plan" ? (
+                <button className="focus-ring inline-flex h-11 items-center justify-center rounded border border-accent-muted px-4 text-[12px] text-primary transition-colors hover:bg-accent-muted/20" onClick={() => setStage("adaptive")} type="button">Adaptive Batch Treatment…</button>
+              ) : null}
               {stage === "plan" ? (
                 <button
                   aria-describedby={

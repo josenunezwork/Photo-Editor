@@ -42,6 +42,46 @@ export function useAutomationRuntime(): AutomationRuntime {
       },
       getDocumentName: () => useEditorStore.getState().document?.name ?? null,
       hasDocument: () => useEditorStore.getState().document !== null,
+      measureAdaptiveTarget: () => {
+        const document = useEditorStore.getState().document;
+        const layer = document?.layers.find((entry) => entry.id === document.activeLayerId);
+        if (!layer) return null;
+        return { 'opacity-basis-points': Math.round(layer.opacity * 10_000), 'visibility-basis-points': layer.visible ? 10_000 : 0 };
+      },
+      applyAdaptiveDecision: (decision, authority) => {
+        authority?.assertActive();
+        const before = useEditorStore.getState().document;
+        const layer = before?.layers.find((entry) => entry.id === before.activeLayerId);
+        if (!before || !layer || layer.locked) return false;
+        let layers = before.layers;
+        for (const entry of decision) {
+          if (entry.operation === 'set-layer-opacity') {
+            const value = entry.params.opacityBps;
+            if (!Number.isInteger(value) || value < 0 || value > 10_000) return false;
+            layers = layers.map((candidate) => candidate.id === layer.id ? { ...candidate, opacity: value / 10_000 } : candidate);
+          } else if (entry.operation === 'set-layer-visibility') {
+            const value = entry.params.visibleBps;
+            if (value !== 0 && value !== 10_000) return false;
+            layers = layers.map((candidate) => candidate.id === layer.id ? { ...candidate, visible: value === 10_000 } : candidate);
+          } else {
+            const index = entry.params.effectIndex; const enabled = entry.params.enabledBps;
+            if (!Number.isInteger(index) || index < 0 || index >= layer.effects.length || (enabled !== 0 && enabled !== 10_000)) return false;
+            layers = layers.map((candidate) => candidate.id === layer.id ? { ...candidate, effects: candidate.effects.map((effect, effectIndex) => effectIndex === index ? { ...effect, enabled: enabled === 10_000 } : effect) } : candidate);
+          }
+        }
+        const after = { ...before, layers };
+        // A successful adaptive receipt is a genuine semantic mutation. A
+        // no-op is not an applied treatment and must never earn an N→N+1
+        // witness or proceed to export.
+        if (after === before || JSON.stringify(after.layers) === JSON.stringify(before.layers)) return false;
+        const witness = useEditorStore.getState().commitDocumentChange(
+          'Apply Adaptive Batch Treatment',
+          before,
+          after,
+          authority ? { isolationToken: authority.isolationToken } : undefined,
+        );
+        return witness !== null && witness.documentId === before.id && witness.revision === before.revision + 1;
+      },
       setBackgroundColor,
       setForegroundColor,
     },

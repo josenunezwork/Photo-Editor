@@ -120,7 +120,7 @@ export interface AutomationJobPlan {
    * It remains correlation material only; attachments remain execution authority.
    */
   projectMissionScope?: ProjectMissionScopeV1;
-  /** Reviewed local adaptive metadata. Reader releases may inspect but never execute it. */
+  /** Reviewed, local-only adaptive authority. It deliberately contains only a goal digest. */
   goalEnvelopeSnapshot?: AdaptiveGoalEnvelopeV1;
   envelopeFingerprint?: string;
   envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
@@ -198,9 +198,9 @@ export interface AutomationJobItem {
   /** Browser download requests observed after this target's recipe completed. */
   exportCount: number;
   skipReason: string | null;
-  /** Immutable local measurement/decision receipt from an adaptive worker. */
+  /** Immutable local measurement/decision receipt written before target execution. */
   resolvedDecision?: AutomationJobResolvedDecision;
-  /** Fenced after-state receipt from an adaptive worker. */
+  /** Fenced after-state receipt written after the local mutation and before export. */
   adaptiveVerification?: AutomationJobAdaptiveVerificationReceipt;
 }
 
@@ -599,7 +599,7 @@ function decodeResolvedDecision(value: unknown): AutomationJobResolvedDecision |
       params[key] = param;
     }
     if (Object.keys(params).length !== 1 || !Number.isInteger(params.opacityBps) || params.opacityBps < 1 || params.opacityBps > 9_999) return null;
-    operations.push({ operation: candidate.operation, params });
+    operations.push({ operation: candidate.operation as AutomationJobResolvedDecision['operations'][number]['operation'], params });
   }
   const postconditions: Array<{ metric: string; passed: boolean; observed: number }> = [];
   for (const candidate of value.postconditions) {
