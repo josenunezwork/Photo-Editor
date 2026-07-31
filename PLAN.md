@@ -113,6 +113,31 @@ onboarding/sample, about dialog, micro-interactions, status-bar readouts (zoom %
 cursor pos, doc size), error toasts, final cross-feature QA.
 **Accept:** feels cohesive & fast; no console errors; shortcuts work; demo-ready.
 
+## Current automation milestone — Procedure M and evidence ladder  ✅
+
+Literal `agent-procedure-v3` imports retain their closed audit/compiler boundary
+and now have a dedicated local Procedure M execution lane. Its default policy is
+review after every mutation and an at-most-four-mutation cap. A qualifying
+checked-local import can instead show a separately approved schedule. The
+acknowledgement permits an exact preview, not execution; the reviewed preview
+mints the one-use activation that running consumes. That path can run a milestone
+of at most four mutations and admits at most 16 in the procedure. Every mutation is
+checkpointed. Milestone boundaries, trailing reads, postconditions, and any
+document/History/publication uncertainty require exact local recovery or final
+human review. This lane is in-tab only: it sends no provider request and creates
+no Jobs/Library record, file access, project-scale, or spatial-treatment
+authority.
+
+The default `npm run automation:agent-eval-ladder` CLI is deterministic and
+provider-free R1–R5 evidence only. The separate provider-free mounted wrapper,
+`npx vite-node scripts/run-agent-ladder-mounted-evidence.ts`, validates a
+transient unique-temp source/spec-bound artifact for its exact local browser
+scenario and emits only `{ "status", "digest" }`, never its path. Live-provider
+canaries are separate commands and remain excluded from the ladder; deployment
+is unavailable unless separately evidenced. The deterministic ladder has no
+browser credit. These are reporting boundaries, not quality benchmarks or a way
+to upgrade evidence into provider, hosted, or deployment proof.
+
 ## Working agreement
 - Codex implements one milestone (or sub-chunk) per handoff at an effort matching its hardest part.
 - After each handoff: Claude inspects diffs, runs `npm run build`, smoke-tests, and either accepts

@@ -106,7 +106,7 @@ describe('AutomationJobsDatabase', () => {
     database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
   });
 
-  it('persists a canonical opacity decision, verification, export, and finish boundary in order', async () => {
+  it('rejects a canonical but mismatched adaptive verification at both receipt and settlement boundaries', async () => {
     const envelope = {
       version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64),
       operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps', min: 1, max: 9_999, unit: 'basis-points' as const }] }],
@@ -129,12 +129,76 @@ describe('AutomationJobsDatabase', () => {
     await database.updateStep('adaptive-ledger', claim.fence, 'run-batch', { status: 'running' });
     await database.beginItem('adaptive-ledger', claim.fence, 0);
     const decision = await resolveAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': 5_000 });
+    expect(decision.operations[0]?.params.opacityBps).toBe(5_001);
     const failedVerification = await verifyAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': 0 });
+    const mismatchedVerification = await verifyAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': 7_000 });
     const verification = await verifyAdaptiveGoalEnvelope(envelope, { 'opacity-basis-points': decision.operations[0]!.params.opacityBps! });
     await expect(database.recordItemResolvedDecision('adaptive-ledger', claim.fence, 0, decision)).resolves.toMatchObject({ status: 'updated' });
     await expect(database.recordItemAdaptiveVerification('adaptive-ledger', claim.fence, 0, failedVerification)).resolves.toMatchObject({ status: 'invalid-transition' });
+    await expect(database.recordItemAdaptiveVerification('adaptive-ledger', claim.fence, 0, mismatchedVerification)).resolves.toMatchObject({ status: 'invalid-transition' });
     await database.recordItemExport('adaptive-ledger', claim.fence, 0, { kind: 'file-export', id: 'export:adaptive-ledger:0:0', name: 'asset-adaptive.png', mimeType: 'image/png', byteLength: 1, attachmentId: 'attachment-0', createdAt: now });
     await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+
+    // Simulate a prior-version or hostile durable write that bypassed the
+    // receipt API. Settlement must independently retain the same
+    // decision-to-verification correlation fence.
+    const stored = (await database.listItems('adaptive-ledger')).items[0];
+    if (!stored) throw new Error('expected adaptive item');
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, { ...stored, adaptiveVerification: mismatchedVerification });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+
+    // Matching a forged postcondition to the decision is insufficient when
+    // the durable after-state measurement still reports a different value.
+    const forgedMeasurementVerification = {
+      ...mismatchedVerification,
+      postconditions: mismatchedVerification.postconditions.map((condition) => ({
+        ...condition,
+        observed: decision.operations[0]!.params.opacityBps!,
+      })),
+    };
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, { ...stored, adaptiveVerification: forgedMeasurementVerification });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+
+    // The durable decision itself cannot claim a target different from its
+    // predicted receipt and still settle against a matching after-state.
+    const forgedDecision = {
+      ...decision,
+      operations: decision.operations.map((operation) => ({
+        ...operation,
+        params: { ...operation.params, opacityBps: 7_000 },
+      })),
+    };
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, {
+      ...stored,
+      resolvedDecision: forgedDecision,
+      adaptiveVerification: verification,
+    });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+
+    // A fully correlated pair with plausible digests still cannot override
+    // the canonical decision that the persisted pre-mutation receipt derives.
+    const forgedCorrelatedDecision = {
+      ...decision,
+      digest: 'b'.repeat(64),
+      operations: decision.operations.map((operation) => ({
+        ...operation,
+        params: { ...operation.params, opacityBps: 7_000 },
+      })),
+      postconditions: decision.postconditions.map((condition) => ({ ...condition, observed: 7_000 })),
+    };
+    const forgedCorrelatedVerification = {
+      ...mismatchedVerification,
+      digest: 'c'.repeat(64),
+    };
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, {
+      ...stored,
+      resolvedDecision: forgedCorrelatedDecision,
+      adaptiveVerification: forgedCorrelatedVerification,
+    });
+    await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'invalid-transition' });
+    const { adaptiveVerification: _discardedVerification, ...withoutVerification } = stored;
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, withoutVerification);
+
     await expect(database.recordItemAdaptiveVerification('adaptive-ledger', claim.fence, 0, verification)).resolves.toMatchObject({ status: 'updated' });
     await expect(database.finishItem('adaptive-ledger', claim.fence, 0, 1)).resolves.toMatchObject({ status: 'updated' });
   });

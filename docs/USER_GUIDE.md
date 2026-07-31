@@ -619,16 +619,37 @@ CSS-pixel drawer pointer center-hit plus normal click. It asserted zero
 companion/nonlocal requests and a clean console; typecheck was green. This local
 browser proof is separate from all Gemini/live-provider evidence.
 
-**Procedure V3** is available in the same tab as a local audit-only import. It
-accepts only the literal `agent-procedure-v3` format and compiles its closed,
-bounded inspection, assertion, conditional, and static target-set iteration
-forms through the existing V2 primitive validator. The audit can show what the
-closed language would require, but Phase 1A does not bind roles, prepare a
-preview, contact Gemini, create a checkpoint or receipt, change the editor,
-create **Jobs**, or show a **Run** action. Keep the tab open if you need to
-inspect it; it is not saved. A later interpreter must define how a branch,
-postcondition, commit proof, exact preview, and human review checkpoint compose
-before V3 may execute. See [ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md).
+**Procedure V3** accepts only the literal `agent-procedure-v3` format. It first
+compiles the closed, bounded inspection, assertion, conditional, and static
+target-set iteration forms into a local audit. Bind every symbolic role to an
+exact current layer, then follow the review policy shown by that audit.
+
+The Procedure M default remains review after every mutation and admits at most
+four mutations: choose **Prepare Exact Preview**, inspect it, then run until the
+next review. This path has no schedule control. Only a V3 import that asks for
+checked-local milestones and whose compiled calls qualify shows **Approve
+Procedure M Schedule**. That separate approval permits preparation of an exact
+preview; it does not itself run anything. The reviewed preview mints a one-use
+local activation for that exact source, binding, checkpoint, cursor, document,
+revision, epoch, generation, and preview. Running consumes it, so prepare and
+review a fresh exact preview before a later milestone.
+
+The qualifying milestone path allows at most 16 mutations in one procedure and
+at most four checked-local mutations in one approved milestone span. Each
+mutation is checkpointed. At the milestone boundary, after a trailing read or
+postcondition, or when a document, History, checkpoint, or publication witness
+becomes stale, the workspace stops for exact local review. Keep or revert the
+settled result as the workspace directs; if a settlement is uncertain, use its
+recovery preview or native **Revert** path rather than treating the result as
+accepted. Final human review is always required.
+
+Procedure M is local, in-tab work only and is not saved across a reload. It does
+not contact Gemini or the companion, create **Jobs** or Library records, export
+files, run browser automation, access files/shell/Python, execute project-scale
+work, or choose/execute spatial or regional treatment. The approved schedule is
+not a provider plan or reusable authority for a changed import, binding,
+document, revision, checkpoint, or preview. See [ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md)
+and [ADR 0008](adr/0008-graduated-agent-authority.md).
 
 For a minimal valid import, replace only the reviewed title or use the exact
 local operation below:

@@ -7,6 +7,7 @@ export type AgentAuthorityProfile =
   | Readonly<{ version: typeof AGENT_AUTHORITY_PROFILE_VERSION; id: "project-l"; surface: "project-batch"; maxTargets: 1000; maxMutationsPerTarget: 16; maxMilestoneTargets: 25; proofRule: "canary-target-milestones" }>;
 
 const own = Object.prototype.hasOwnProperty;
+const defineOwnProperty = Object.defineProperty;
 
 /**
  * Validates an ordinary object without invoking a caller-controlled getter. Consumers that
@@ -50,7 +51,9 @@ export function readDenseDataArray(value: unknown, maxLength: number): unknown[]
     for (let index = 0; index < arrayLength; index += 1) {
       const key = String(index); const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor || !descriptor.enumerable || !("value" in descriptor) || !names.includes(key)) return null;
-      output.push(descriptor.value);
+      // Defining an own data property avoids Array.prototype numeric setters installed by
+      // hostile callers. `push` and assignment would invoke those setters for a fresh array.
+      defineOwnProperty(output, key, { value: descriptor.value, enumerable: true, configurable: true, writable: true });
     }
     return output;
   } catch { return null; }
