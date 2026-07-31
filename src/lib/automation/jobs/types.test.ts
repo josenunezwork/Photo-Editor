@@ -6,6 +6,7 @@ import {
   automationJobNeedsAttention,
   decodeAutomationJobArtifact,
   decodeAutomationJobAttachment,
+  decodeAutomationJobItem,
   decodeAutomationJobPlan,
   decodeAutomationJobRecord,
   hasAutomationJobAttentionCondition,
@@ -28,6 +29,24 @@ function lookPlan(lookPresetSnapshots: unknown, includeSnapshots = true): Record
     target: { kind: 'active-document', documentId: null },
     parameters: {}, attachments: [], steps: [],
     ...(includeSnapshots ? { lookPresetSnapshots } : {}),
+  };
+}
+
+function adaptiveProjectPlan(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    kind: 'project-batch-v1',
+    recipeId: 'adaptive-export',
+    recipeVersion: 'project-updated-at:1',
+    recipeSnapshot: { id: 'adaptive-export', name: 'Adaptive Export', description: 'Export an approved adaptive result.', loop: 'proofing-handoff', tags: ['adaptive'], steps: [{ type: 'export', export: { fileSuffix: 'adaptive', format: 'png', background: 'transparent', scale: 1 } }] },
+    target: { kind: 'project', projectId: 'project-1' },
+    parameters: {},
+    attachments: [{ kind: 'project-document', id: 'attachment-1', projectId: 'project-1', documentRefId: 'document-1', name: 'Asset', approvedCanary: true }],
+    steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }, { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' }],
+    goalEnvelopeSnapshot: { version: 'adaptive-goal-envelope-v1', profileId: 'project-l', goalDigest: 'a'.repeat(64), operations: [{ operation: 'set-layer-opacity', parameterBounds: [{ key: 'opacityBps', min: 1, max: 9999, unit: 'basis-points' }] }], requiredPostconditions: [{ metric: 'opacity-basis-points', comparator: 'gte', value: 1, tolerance: 0 }], measurement: { scope: 'active-layer', metrics: ['opacity-basis-points'], maxSamples: 1 }, maxTargets: 1, maxMutationsPerTarget: 1 },
+    envelopeFingerprint: 'b'.repeat(64),
+    envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1', reviewedAt: 1, approvedCanaryDocumentRefId: 'document-1' },
+    ...overrides,
   };
 }
 
@@ -106,6 +125,32 @@ describe('durable Project Mission scope', () => {
     const batch = { ...base, kind: 'project-batch-v1', target: { kind: 'project', projectId: 'project-1' }, projectMissionScope: scope };
     expect(decodeAutomationJobPlan(batch)?.projectMissionScope).toEqual(scope);
     expect(decodeAutomationJobPlan({ ...batch, projectMissionScope: { ...scope, selectedTargetCount: 2 } })).toBeNull();
+  });
+});
+
+describe('adaptive reader compatibility', () => {
+  it('preserves legacy plans and strictly decodes an optional complete adaptive envelope', () => {
+    const legacy = lookPlan([], false);
+    (legacy.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'operator-note', note: 'Legacy queued plan.' }];
+    expect(decodeAutomationJobPlan(legacy)).not.toBeNull();
+    const decoded = decodeAutomationJobPlan(adaptiveProjectPlan());
+    expect(decoded?.goalEnvelopeSnapshot?.goalDigest).toBe('a'.repeat(64));
+    expect(decoded?.envelopeFingerprint).toBe('b'.repeat(64));
+  });
+
+  it('rejects malformed, partial, and expanded adaptive persisted fields', () => {
+    expect(decodeAutomationJobPlan(adaptiveProjectPlan({ envelopeFingerprint: null }))).toBeNull();
+    expect(decodeAutomationJobPlan(adaptiveProjectPlan({ envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1', reviewedAt: 1, approvedCanaryDocumentRefId: 'document-1', extra: true } }))).toBeNull();
+    expect(decodeAutomationJobPlan(adaptiveProjectPlan({ goalEnvelopeSnapshot: { version: 'adaptive-goal-envelope-v1', profileId: 'project-l' } }))).toBeNull();
+  });
+
+  it('decodes valid optional adaptive target receipts but rejects malformed receipt fields', () => {
+    const decision = { kind: 'adaptive-resolved-decision-v1', digest: 'c'.repeat(64), measurements: { 'opacity-basis-points': 5000 }, operations: [{ operation: 'set-layer-opacity', params: { opacityBps: 6000 } }], postconditions: [{ metric: 'opacity-basis-points', passed: true, observed: 6000 }] };
+    const verification = { kind: 'adaptive-verification-v1', digest: 'd'.repeat(64), measurements: { 'opacity-basis-points': 6000 }, postconditions: [{ metric: 'opacity-basis-points', passed: true, observed: 6000 }] };
+    const item = { jobId: 'job-1', ordinal: 0, attachmentId: 'attachment-1', documentRefId: 'document-1', status: 'running', startedAt: 1, endedAt: null, exportCount: 0, skipReason: null, resolvedDecision: decision, adaptiveVerification: verification };
+    expect(decodeAutomationJobItem(item)).toMatchObject({ resolvedDecision: decision, adaptiveVerification: verification });
+    expect(decodeAutomationJobItem({ ...item, resolvedDecision: { ...decision, operations: [{ operation: 'set-layer-opacity', params: { opacityBps: 0 } }] } })).toBeNull();
+    expect(decodeAutomationJobItem({ ...item, adaptiveVerification: { ...verification, extra: true } })).toBeNull();
   });
 });
 
