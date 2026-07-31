@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  aiTreatmentPlanReplayReportMarkdown,
+  automationReportEventDetailFromUnknown,
   automationReportDetail,
+  isAiTreatmentPlanReplayProvenance,
   isAutomationReportEventDetail,
   openAiAutomationErrorLines,
   openAiAutomationPanelReportMarkdown,
@@ -36,6 +39,81 @@ describe('automation report events', () => {
     const detail = automationReportDetail('run', runResult, 'browser-api');
 
     expect(isAutomationReportEventDetail(detail)).toBe(true);
+    expect(detail).not.toHaveProperty('provenance');
+  });
+
+  it('accepts strictly validated AI Treatment replay provenance only on runs', () => {
+    const provenance = { kind: 'ai-treatment-plan-replay' as const, planFingerprint: 'fnv1a64:0123456789abcdef' };
+    const detail = automationReportDetail('run', runResult, 'browser-api', provenance);
+    const inheritedKind = Object.assign(
+      Object.create({ kind: 'ai-treatment-plan-replay' }) as Record<string, unknown>,
+      { artifact: { goal: 'sensitive' }, planFingerprint: provenance.planFingerprint },
+    );
+    const inheritedProvenance = Object.assign(
+      Object.create({ provenance }) as Record<string, unknown>,
+      { kind: 'run', result: runResult, source: 'browser-api' },
+    );
+    const accessorProvenance = Object.create(null) as Record<string, unknown>;
+    const proxyProvenance = new Proxy(provenance, {
+      get: (target, property, receiver) => property === 'planFingerprint'
+        ? 'fnv1a64:bad-report-injection'
+        : Reflect.get(target, property, receiver),
+    });
+    let getterCalls = 0;
+
+    Object.defineProperties(accessorProvenance, {
+      kind: {
+        enumerable: true,
+        get: () => {
+          getterCalls += 1;
+          return 'ai-treatment-plan-replay';
+        },
+      },
+      planFingerprint: { enumerable: true, value: provenance.planFingerprint },
+    });
+
+    expect(isAiTreatmentPlanReplayProvenance(provenance)).toBe(true);
+    expect(detail).toMatchObject({ kind: 'run', provenance });
+    expect(isAutomationReportEventDetail(detail)).toBe(true);
+    expect(isAutomationReportEventDetail({ kind: 'run', provenance: { ...provenance, planFingerprint: 'fnv1a64:UPPERCASE123456' }, result: runResult, source: 'browser-api' })).toBe(false);
+    expect(isAutomationReportEventDetail({ kind: 'run', provenance: { ...provenance, extra: 'unsafe' }, result: runResult, source: 'browser-api' })).toBe(false);
+    expect(isAiTreatmentPlanReplayProvenance(inheritedKind)).toBe(false);
+    expect(isAiTreatmentPlanReplayProvenance(accessorProvenance)).toBe(false);
+    expect(getterCalls).toBe(0);
+    expect(isAutomationReportEventDetail(inheritedProvenance)).toBe(false);
+    const parsedProxyDetail = automationReportEventDetailFromUnknown({
+      kind: 'run',
+      provenance: proxyProvenance,
+      result: runResult,
+      source: 'browser-api',
+    });
+
+    expect(parsedProxyDetail).toMatchObject({ provenance });
+
+    if (parsedProxyDetail?.kind !== 'run') {
+      throw new Error('Expected a parsed run report.');
+    }
+
+    expect(parsedProxyDetail.provenance?.planFingerprint).toBe(provenance.planFingerprint);
+    expect(() => (automationReportDetail as (...args: unknown[]) => unknown)(
+      'run',
+      runResult,
+      'browser-api',
+      null,
+    )).toThrow('provenance is invalid');
+    expect(isAutomationReportEventDetail({ kind: 'batch', provenance, result: { ...variantResult, processedFileCount: 1, files: [] }, source: 'browser-api' })).toBe(false);
+    expect(() => (automationReportDetail as (...args: unknown[]) => unknown)(
+      'batch',
+      { exportFiles: [], files: [], notes: [], processedFileCount: 0, recipeId: 'batch', recipeName: 'Batch' },
+      'browser-api',
+      provenance,
+    )).toThrow('only valid for run reports');
+    expect(() => (automationReportDetail as (...args: unknown[]) => unknown)(
+      'variants',
+      variantResult,
+      'browser-api',
+      provenance,
+    )).toThrow('only valid for run reports');
   });
 
   it('accepts valid variant queue report details', () => {
@@ -48,6 +126,27 @@ describe('automation report events', () => {
     expect(isAutomationReportEventDetail({ kind: 'run', result: variantResult, source: 'browser-api' })).toBe(false);
     expect(isAutomationReportEventDetail({ kind: 'run', result: runResult, source: 'unknown' })).toBe(false);
     expect(isAutomationReportEventDetail({ kind: 'run', result: { recipeId: 'x' }, source: 'browser-api' })).toBe(false);
+  });
+});
+
+describe('AI Treatment plan replay reports', () => {
+  it('renders a narrow correlation-only projection without artifact identity or provider data', () => {
+    const report = aiTreatmentPlanReplayReportMarkdown(runResult, {
+      kind: 'ai-treatment-plan-replay',
+      planFingerprint: 'fnv1a64:0123456789abcdef',
+    });
+
+    expect(report).toContain('# AI Treatment Plan Replay: Launch');
+    expect(report).toContain('Plan fingerprint (non-cryptographic correlation only): fnv1a64:0123456789abcdef');
+    expect(report).toContain('Validation: Embedded plan fingerprint and closed grammar verified.');
+    expect(report).toContain('This replay does not prove canary review, approval, project revision, or target identity.');
+    expect(report).toContain('## Steps');
+    expect(report).toContain('## Parameters');
+    expect(report).toContain('## Operator Notes');
+    expect(report).toContain('Review headline.');
+    expect(report).not.toContain('project-');
+    expect(report).not.toContain('target-');
+    expect(report).not.toContain('provider output');
   });
 });
 

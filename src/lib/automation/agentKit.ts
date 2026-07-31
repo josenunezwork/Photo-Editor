@@ -26,7 +26,28 @@ import {
   automationToolCallIndex,
   automationToolCallTextToAgentCommand,
 } from './toolCalls';
+import {
+  AGENT_CAPABILITY_CATALOG_V1,
+  agentProviderCapabilitySummaryV1,
+  type AgentCapabilityIntent,
+  type AgentCapabilityAuthority,
+} from './agentCapabilityCatalog';
+import {
+  agentProviderTurnToolDefinitionsForGoalV1,
+  agentProviderTurnToolDefinitionsV1,
+  MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+} from './agentProviderTurn';
+import {
+  AGENT_RUN_PROFILE,
+  AGENT_RUN_PROTOCOL_VERSION,
+  AGENT_TOOL_NAMES,
+  MAX_AGENT_JOURNAL_ENTRIES,
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+} from './agentRunProtocol';
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './openaiHarness';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
 import {
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL,
   OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME,
@@ -85,6 +106,109 @@ export interface AutomationAgentKit {
   };
 }
 
+/**
+ * Portable, provider-safe discovery metadata for the Agent Run companion.
+ * This deliberately describes capabilities and consent boundaries, rather
+ * than becoming another browser command bridge or a provider tool schema.
+ */
+export function agentRunCapabilityManifestV1() {
+  const intents: readonly AgentCapabilityIntent[] = [
+    'inspect', 'adjust', 'layers', 'selection', 'transform', 'text', 'retouch', 'canvas-and-output',
+  ];
+  const groupTitles: Readonly<Record<AgentCapabilityIntent, string>> = {
+    inspect: 'Inspect and Validate',
+    adjust: 'Adjust and Grade',
+    layers: 'Layers and Styles',
+    selection: 'Selection',
+    transform: 'Transform',
+    text: 'Text',
+    retouch: 'Retouch',
+    'canvas-and-output': 'Canvas and Output',
+  };
+  const catalogItems = AGENT_CAPABILITY_CATALOG_V1.map((item) => Object.freeze({
+    id: item.id,
+    intent: item.intent,
+    title: item.title,
+    description: item.description,
+    availability: item.availability,
+    authority: item.authority,
+    ...(item.operations ? { operations: [...item.operations] } : {}),
+  }));
+  const authorityBoundaries: Readonly<Record<AgentCapabilityAuthority, { id: string; rule: string }>> = {
+    'agent-with-review': {
+      id: 'agentWithReview',
+      rule: 'The companion may propose only listed protocol tools. Each accepted mutation remains locally reviewed before the next step.',
+    },
+    'checked-local': {
+      id: 'checkedLocal',
+      rule: 'The companion may propose this bounded action only after the local checker proves its preconditions. A fresh visual review is required after it runs.',
+    },
+    'human-target-and-review': {
+      id: 'humanTargetAndReview',
+      rule: 'A person chooses the spatial target or source and approves the exact local preview. The companion cannot choose either.',
+    },
+    'human-gesture-required': {
+      id: 'humanGestureRequired',
+      rule: 'A person performs browser picker, save, download, or editability-changing actions. The companion may explain a handoff but cannot perform it.',
+    },
+  };
+  const boundaries = Object.fromEntries((Object.keys(authorityBoundaries) as AgentCapabilityAuthority[]).map((authority) => {
+    const boundary = authorityBoundaries[authority];
+    return [boundary.id, Object.freeze({
+      authority,
+      catalogIds: Object.freeze(catalogItems.filter((item) => item.authority === authority).map((item) => item.id)),
+      rule: boundary.rule,
+    })];
+  }));
+  const providerFunctionCatalogNames = Object.freeze(agentProviderTurnToolDefinitionsV1().map((definition) => definition.name));
+  const rasterLayerFlipFunctionNames = Object.freeze(agentProviderTurnToolDefinitionsForGoalV1('Flip the active layer horizontally').map((definition) => definition.name));
+
+  return Object.freeze({
+    version: 'agent-run-v2',
+    surfaceVersion: 'agent-run-v2',
+    protocolVersion: AGENT_RUN_PROTOCOL_VERSION,
+    profile: AGENT_RUN_PROFILE,
+    budgets: Object.freeze({
+      maxTurns: MAX_AGENT_TURNS,
+      maxMutations: MAX_AGENT_MUTATIONS,
+      maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
+      maxJournalEntries: MAX_AGENT_JOURNAL_ENTRIES,
+    }),
+    /** Typed local proposal protocol names; these are not provider function declarations. */
+    protocolToolNames: Object.freeze([...AGENT_TOOL_NAMES]),
+    /** Every API-safe function declaration available to the companion selector. */
+    providerFunctionCatalogNames,
+    /**
+     * Per-request declarations are a deterministic, goal-relevant subset of
+     * providerFunctionCatalogNames. The representative flip set makes that
+     * reduced request contract inspectable without exposing user goal text.
+     */
+    providerFunctionSelection: Object.freeze({
+      strategy: 'deterministic-goal-relevant',
+      maxDeclarationsPerRequest: MAX_AGENT_PROVIDER_TOOL_DECLARATIONS_V1,
+      rasterLayerFlipFunctionNames,
+    }),
+    /** @deprecated Use providerFunctionCatalogNames and providerFunctionSelection. */
+    providerFunctionNames: providerFunctionCatalogNames,
+    /** @deprecated Use protocolToolNames. Retained for v1 artifact consumers. */
+    toolNames: Object.freeze([...AGENT_TOOL_NAMES]),
+    remoteProvider: Object.freeze({
+      model: 'gemini-3.6-flash',
+      thinking: 'medium',
+      maxProviderRequestsPerUiTurn: 2,
+      maxProviderRequestsPerRun: 16,
+      maxOutputTokensPerRequest: 4096,
+    }),
+    providerCapabilitySummary: agentProviderCapabilitySummaryV1(),
+    groups: Object.freeze(intents.map((intent) => Object.freeze({
+      id: intent,
+      title: groupTitles[intent],
+      items: Object.freeze(catalogItems.filter((item) => item.intent === intent)),
+    })).filter((group) => group.items.length > 0)),
+    boundaries: Object.freeze(boundaries),
+  });
+}
+
 function prettyJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
@@ -107,18 +231,16 @@ export function automationManifestPayload(generatedAt?: string): AutomationManif
       files: [
         'README.md',
         'manifest/agent-capabilities.json',
+        'manifest/agent-run-capabilities.json',
         'manifest/openai-tools.json',
         'manifest/gimpshop-automation-tools.json',
         'playbook/agent-playbook.md',
         'prompts/llm-automation-prompt.md',
         'browser/README.md',
         'browser/window-api-plan-creative-brief.js',
-        'browser/openai-edit-preflight.js',
         'browser/openai-mock-ai-edit-smoke.js',
         'browser/openai-mock-source-image-ai-edit-smoke.js',
         'browser/openai-mock-run-ai-edit.js',
-        'browser/openai-live-ai-edit-smoke.js',
-        'browser/openai-run-ai-edit.js',
         'browser/dom-event-plan-creative-brief.js',
         'browser/visible-fallback-plan-creative-brief.js',
         'schemas/automation-creative-brief.schema.json',
@@ -130,7 +252,6 @@ export function automationManifestPayload(generatedAt?: string): AutomationManif
         'examples/tool-call-apply-photo-action.json',
         'examples/photo-action-agent-command.json',
         'examples/creative-brief-agent-command.json',
-        'examples/openai-edit-agent-command.json',
         'examples/openai-mock-edit-agent-command.json',
         'examples/automation-job-sheet.json',
         'examples/social-launch-agent-command.json',
@@ -174,22 +295,6 @@ function creativeBriefCommandJson(): string {
   return prettyJson({
     command: 'plan-creative-brief',
     payload: automationCreativeBriefExample(),
-  });
-}
-
-function openAiEditCommandJson(): string {
-  return prettyJson({
-    command: 'run-openai-edit',
-    payload: {
-      instruction: 'Create a polished social proof with crisp contrast, editable headline text, and a web proof export.',
-      includeImageContext: true,
-      maxRounds: 4,
-      sourceImage: {
-        dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAAAXNSR0IArs4c6QAAAERlWElmTU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAAAaADAAQAAAABAAAAAQAAAAD5Ip3+AAAADElEQVQIHWOY2loPAANMAZrhlbjBAAAAAElFTkSuQmCC',
-        mode: 'open',
-        name: 'openai-source.png',
-      },
-    },
   });
 }
 
@@ -241,16 +346,13 @@ function browserReadmeMarkdown(): string {
     'Use these snippets inside a browser automation context after opening GIMPshop Web.',
     '',
     '1. Prefer window-api-plan-creative-brief.js when window.gimpshopAutomation is reachable.',
-    '2. Use openai-edit-preflight.js before any live OpenAI AI Edit run to check session key presence, model, capabilities, recommended next action, source-image import support, and image-context readiness without mutating pixels.',
-    '3. Use openai-mock-ai-edit-smoke.js when proving the OpenAI AI Edit loop without sending a network request or storing a real key.',
-    '4. Use openai-mock-source-image-ai-edit-smoke.js when proving source-image import plus the no-key OpenAI AI Edit loop.',
-    '5. Use openai-mock-run-ai-edit.js to send an arbitrary instruction payload through window.gimpshopAutomation.runOpenAiMockEdit without a provider key; it defaults to an embedded PNG source image, and payload.sourceImage can override it with a PNG/JPEG/WebP data URL.',
-    '6. Use openai-live-ai-edit-smoke.js, or the visible AI Edit Live Smoke control, when a session key is present and you need browser-level proof of the real OpenAI provider path.',
-    '7. Use openai-run-ai-edit.js to send an arbitrary instruction payload through window.gimpshopAutomation.runOpenAiEdit after a session key is set; payload.sourceImage can embed a PNG/JPEG/WebP data URL.',
-    '8. Use dom-event-plan-creative-brief.js when page globals are hidden but CustomEvent dispatch is available.',
-    '9. Use visible-fallback-plan-creative-brief.js when the agent can only interact with visible controls.',
+    '2. Use openai-mock-ai-edit-smoke.js when proving the deterministic image-edit loop without sending a network request or storing a provider key.',
+    '3. Use openai-mock-source-image-ai-edit-smoke.js when proving source-image import plus the no-key image-edit loop.',
+    '4. Use openai-mock-run-ai-edit.js to send an arbitrary instruction payload through window.gimpshopAutomation.runOpenAiMockEdit without a provider key; it defaults to an embedded PNG source image, and payload.sourceImage can override it with a PNG/JPEG/WebP data URL.',
+    '5. Use dom-event-plan-creative-brief.js when page globals are hidden but CustomEvent dispatch is available.',
+    '6. Use visible-fallback-plan-creative-brief.js when the agent can only interact with visible controls.',
     '',
-    'The creative-brief snippets plan the same brief into a job sheet and first Agent Command without mutating pixels. The OpenAI preflight snippet calls window.gimpshopAutomation.getOpenAiEditStatus(), reports readiness.capabilities plus readiness.recommendedNextAction, and mirrors the visible AI Edit data attributes so a browser agent can decide whether a live run is ready. The OpenAI mock smoke calls window.gimpshopAutomation.runOpenAiMockSmoke(), creates a tiny document when needed, and runs the image-edit bridge path with a deterministic mocked Responses payload. The OpenAI mock source-image smoke calls window.gimpshopAutomation.runOpenAiMockSourceImageSmoke(), opens an embedded PNG through the normal decoder, and proves the source-image report path without a provider key. The OpenAI mock arbitrary edit snippet calls window.gimpshopAutomation.runOpenAiMockEdit(), routes instruction keywords to a deterministic photo action, opens an embedded PNG or payload.sourceImage before the mocked edit run, and mirrors sourceImageName in the visible report. The OpenAI live smoke calls window.gimpshopAutomation.runOpenAiLiveSmoke(), uses the pasted session key, and succeeds only after the real provider call returns and the editor bridge applies the denoise command. The arbitrary AI edit snippet reads window.GIMPSHOP_OPENAI_EDIT_PAYLOAD, window.GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE, or window.GIMPSHOP_OPENAI_EDIT_INSTRUCTION when present, then calls runOpenAiEdit with includeImageContext enabled; a payload.sourceImage data URL is opened before the provider call and mirrored as the panel run source image. Successful browser API OpenAI runs emit gimpshop:openai-automation-run, which updates the visible AI Edit report and verification badges. If maxRounds is exhausted after one or more tool calls, treat the run as incomplete: inspect the current document or rerun with a larger maxRounds value.',
+    'The creative-brief snippets plan the same brief into a job sheet and first Agent Command without mutating pixels. The mock smoke calls window.gimpshopAutomation.runOpenAiMockSmoke(), creates a tiny document when needed, and runs the image-edit bridge path with a deterministic mocked Responses payload. The mock source-image smoke calls window.gimpshopAutomation.runOpenAiMockSourceImageSmoke(), opens an embedded PNG through the normal decoder, and proves the source-image report path without a provider key. The mock arbitrary edit snippet calls window.gimpshopAutomation.runOpenAiMockEdit(), routes instruction keywords to a deterministic photo action, opens an embedded PNG or payload.sourceImage before the mocked edit run, and mirrors sourceImageName in the visible report. Browser API mock runs emit gimpshop:openai-automation-run, which updates the visible report and verification badges. Use the external Node CLI handoff for provider-backed work.',
   ].join('\n');
 }
 
@@ -275,41 +377,6 @@ function windowApiPlanCreativeBriefSnippet(): string {
   ].join('\n');
 }
 
-function openAiEditPreflightSnippet(): string {
-  return [
-    'const api = window.gimpshopAutomation;',
-    '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.getOpenAiEditStatus !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.getOpenAiEditStatus is not available. Refresh the app and try again.\');',
-    '}',
-    '',
-    'const readiness = api.getOpenAiEditStatus();',
-    'const panel = document.querySelector(\'[data-automation-openai-harness="ready"]\');',
-    '',
-    'console.log(JSON.stringify({',
-    '  ok: readiness.browserBridge.ready && readiness.capabilities.canRunMockSmoke,',
-    '  canRunLiveSmoke: readiness.capabilities.canRunLiveSmoke,',
-    '  canRunSourceImageEdit: readiness.capabilities.canRunSourceImageEdit,',
-    '  recommendedNextAction: readiness.recommendedNextAction,',
-    '  readiness,',
-    '  visiblePanel: {',
-    '    imageContext: panel?.getAttribute(\'data-automation-openai-image-context\') ?? null,',
-    '    key: panel?.getAttribute(\'data-automation-openai-key\') ?? null,',
-    '    model: panel?.getAttribute(\'data-automation-openai-model\') ?? null,',
-    '    readiness: panel?.getAttribute(\'data-automation-openai-readiness\') ?? null,',
-    '    runSourceImageName: panel?.getAttribute(\'data-automation-openai-run-source-image-name\') ?? null,',
-    '    sourceFile: panel?.getAttribute(\'data-automation-openai-source-file\') ?? null,',
-    '    sourceFileName: panel?.getAttribute(\'data-automation-openai-source-file-name\') ?? null,',
-    '    sourceImage: panel?.getAttribute(\'data-automation-openai-source-image\') ?? null,',
-    '  },',
-    '}, null, 2));',
-  ].join('\n');
-}
-
 function openAiMockAiEditSmokeSnippet(): string {
   return [
     'const api = window.gimpshopAutomation;',
@@ -322,7 +389,6 @@ function openAiMockAiEditSmokeSnippet(): string {
     '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockSmoke is not available. Refresh the app and try again.\');',
     '}',
     '',
-    'const readiness = typeof api.getOpenAiEditStatus === \'function\' ? api.getOpenAiEditStatus() : null;',
     'const result = await api.runOpenAiMockSmoke();',
     'await new Promise((resolve) => window.setTimeout(resolve, 50));',
     'const status = api.getStatus();',
@@ -337,7 +403,6 @@ function openAiMockAiEditSmokeSnippet(): string {
     '  imageContextIncluded: result.imageContextIncluded,',
     '  ok: result.toolCallCount === 1 && toolNames.includes(\'gimpshop_apply_photo_action\') && commandJson.includes(\'apply-photo-action\'),',
     '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
-    '  readinessStatus: readiness?.status ?? null,',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
     '  toolCallCount: result.toolCallCount,',
@@ -358,7 +423,6 @@ function openAiMockSourceImageAiEditSmokeSnippet(): string {
     '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockSourceImageSmoke is not available. Refresh the app and try again.\');',
     '}',
     '',
-    'const readiness = typeof api.getOpenAiEditStatus === \'function\' ? api.getOpenAiEditStatus() : null;',
     'const result = await api.runOpenAiMockSourceImageSmoke();',
     'await new Promise((resolve) => window.setTimeout(resolve, 50));',
     'const status = api.getStatus();',
@@ -376,116 +440,11 @@ function openAiMockSourceImageAiEditSmokeSnippet(): string {
     '  ok: result.toolCallCount === 1 && panelRunSourceImageName === \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\' && panelReportText.includes(\'Source image: ' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\'),',
     '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
     '  panelRunSourceImageName,',
-    '  readinessStatus: readiness?.status ?? null,',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
     '  sourceImageName: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\',',
     '  toolCallCount: result.toolCallCount,',
     '  toolNames,',
-    '}, null, 2));',
-  ].join('\n');
-}
-
-function openAiLiveAiEditSmokeSnippet(): string {
-  return [
-    'const api = window.gimpshopAutomation;',
-    '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.runOpenAiLiveSmoke !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.runOpenAiLiveSmoke is not available. Refresh the app and try again.\');',
-    '}',
-    '',
-    'const readiness = typeof api.getOpenAiEditStatus === \'function\' ? api.getOpenAiEditStatus() : null;',
-    'if (readiness && !readiness.apiKeyPresent) {',
-    '  throw new Error(\'OpenAI API key is not set for this browser session. Paste a key into the AI Edit panel first.\');',
-    '}',
-    '',
-    'const result = await api.runOpenAiLiveSmoke();',
-    'await new Promise((resolve) => window.setTimeout(resolve, 50));',
-    'const status = api.getStatus();',
-    'const commandJson = result.executions[0]?.agentCommandJson ?? \'\';',
-    'const panelReportText = document.querySelector(\'[data-automation-openai-report-text="ready"]\')?.value ?? \'\';',
-    'const toolNames = result.executions.map((execution) => execution.toolCall.name);',
-    '',
-    'console.log(JSON.stringify({',
-    '  commandIncludesPhotoAction: commandJson.includes(\'apply-photo-action\') && commandJson.includes(\'denoise\'),',
-    '  documentName: status.document?.name ?? null,',
-    '  hasDocument: status.hasDocument,',
-    '  imageContextIncluded: result.imageContextIncluded,',
-    '  ok: result.toolCallCount >= 1 && toolNames.includes(\'gimpshop_apply_photo_action\') && commandJson.includes(\'apply-photo-action\'),',
-    '  panelReportUpdated: panelReportText.includes(\'Source: live-smoke\') && panelReportText.includes(\'Live verification: verified\'),',
-    '  provider: \'openai\',',
-    '  readinessStatus: readiness?.status ?? null,',
-    '  responseIds: result.responseIds,',
-    '  rounds: result.rounds,',
-    '  toolCallCount: result.toolCallCount,',
-    '  toolNames,',
-    '}, null, 2));',
-  ].join('\n');
-}
-
-function openAiRunAiEditSnippet(): string {
-  return [
-    'const api = window.gimpshopAutomation;',
-    '',
-    'if (!api) {',
-    '  throw new Error(\'window.gimpshopAutomation is not available. Open GIMPshop Web and wait for the automation bridge.\');',
-    '}',
-    '',
-    'if (typeof api.runOpenAiEdit !== \'function\') {',
-    '  throw new Error(\'window.gimpshopAutomation.runOpenAiEdit is not available. Refresh the app and try again.\');',
-    '}',
-    '',
-    'const readiness = typeof api.getOpenAiEditStatus === \'function\' ? api.getOpenAiEditStatus() : null;',
-    'if (readiness && !readiness.apiKeyPresent) {',
-    '  throw new Error(\'OpenAI API key is not set for this browser session. Paste a key into the AI Edit panel first.\');',
-    '}',
-    '',
-    'const sourceImage = window.GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE || {',
-    '  dataUrl: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL + '\',',
-    '  mode: \'open\',',
-    '  name: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_NAME + '\',',
-    '};',
-    'const defaultPayload = {',
-    '  document: { width: 1080, height: 1080, name: \'OpenAI instructed edit\', dpi: 72 },',
-    '  includeImageContext: true,',
-    '  instruction: window.GIMPSHOP_OPENAI_EDIT_INSTRUCTION || \'Create a polished social proof with crisp contrast, editable headline text, and a web proof export.\',',
-    '  maxRounds: 4,',
-    '  ...(sourceImage ? { sourceImage } : {}),',
-    '};',
-    'const payload = window.GIMPSHOP_OPENAI_EDIT_PAYLOAD || defaultPayload;',
-    'const result = await api.runOpenAiEdit(payload);',
-    'await new Promise((resolve) => window.setTimeout(resolve, 50));',
-    'const status = api.getStatus();',
-    'const panel = document.querySelector(\'[data-automation-openai-harness="ready"]\');',
-    'const panelReportText = document.querySelector(\'[data-automation-openai-report-text="ready"]\')?.value ?? \'\';',
-    'const panelRunSourceImageName = panel?.getAttribute(\'data-automation-openai-run-source-image-name\') ?? null;',
-    'const commandJsons = result.executions.map((execution) => execution.agentCommandJson);',
-    'const toolNames = result.executions.map((execution) => execution.toolCall.name);',
-    'const sourceImageName = payload.sourceImage?.name ?? null;',
-    'const sourceImageVerified = sourceImageName',
-    '  ? panelRunSourceImageName === sourceImageName && panelReportText.includes(\'Source image: \' + sourceImageName)',
-    '  : panelRunSourceImageName === null || panelRunSourceImageName === \'\';',
-    '',
-    'console.log(JSON.stringify({',
-    '  documentName: status.document?.name ?? null,',
-    '  hasDocument: status.hasDocument,',
-    '  imageContextIncluded: result.imageContextIncluded,',
-    '  instruction: payload.instruction,',
-    '  ok: result.toolCallCount >= 1 && sourceImageVerified && panelReportText.includes(\'Source: live\'),',
-    '  panelReportUpdated: sourceImageVerified && panelReportText.includes(\'Source: live\'),',
-    '  panelRunSourceImageName,',
-    '  provider: \'openai\',',
-    '  readinessStatus: readiness?.status ?? null,',
-    '  responseIds: result.responseIds,',
-    '  rounds: result.rounds,',
-    '  sourceImageName,',
-    '  toolCallCount: result.toolCallCount,',
-    '  toolNames,',
-    '  commandJsons,',
     '}, null, 2));',
   ].join('\n');
 }
@@ -502,7 +461,6 @@ function openAiMockRunAiEditSnippet(): string {
     '  throw new Error(\'window.gimpshopAutomation.runOpenAiMockEdit is not available. Refresh the app and try again.\');',
     '}',
     '',
-    'const readiness = typeof api.getOpenAiEditStatus === \'function\' ? api.getOpenAiEditStatus() : null;',
     'const sourceImage = window.GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE || {',
     '  dataUrl: \'' + OPENAI_AUTOMATION_MOCK_SOURCE_IMAGE_DATA_URL + '\',',
     '  mode: \'open\',',
@@ -535,7 +493,6 @@ function openAiMockRunAiEditSnippet(): string {
     '  ok: result.toolCallCount >= 1 && panelRunSourceImageName === sourceImageName && panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\'),',
     '  panelReportUpdated: panelReportText.includes(\'Source: mock\') && panelReportText.includes(\'Mock verification: verified\') && panelReportText.includes(\'Source image: \' + sourceImageName),',
     '  panelRunSourceImageName,',
-    '  readinessStatus: readiness?.status ?? null,',
     '  responseIds: result.responseIds,',
     '  rounds: result.rounds,',
     '  sourceImageName,',
@@ -585,6 +542,12 @@ function visibleFallbackPlanCreativeBriefSnippet(): string {
   return [
     'const command = ' + creativeBriefCommandJson().replace(/^/gm, '  ') + ';',
     'const panel = document.querySelector(\'[data-automation-agent-command="ready"]\');',
+    'const disclosure = panel?.closest(\'details\');',
+    '',
+    'if (disclosure instanceof HTMLDetailsElement) {',
+    '  disclosure.open = true;',
+    '}',
+    '',
     'const textarea = panel?.querySelector(\'textarea[aria-label="Automation agent command"]\');',
     'const runButton = Array.from(panel?.querySelectorAll(\'button\') ?? [])',
     '  .find((button) => button.textContent?.trim() === \'Run Agent Command\');',
@@ -607,10 +570,7 @@ function validateBrowserSnippets(snippets: AutomationAgentKitFile[]): { errors: 
 
   [
     'window.gimpshopAutomation',
-    'getOpenAiEditStatus',
-    'runOpenAiEdit',
     'runOpenAiMockEdit',
-    'runOpenAiLiveSmoke',
     'runOpenAiMockSmoke',
     'runOpenAiMockSourceImageSmoke',
     'gimpshop_apply_photo_action',
@@ -642,21 +602,20 @@ function validationCommandsMarkdown(): string {
     'npm run automation:validate -- --recipe ./client-launch-square.gimpshop-recipe.json',
     'npm run automation:validate -- --command ./agent-command.json',
     'npm run automation:validate -- --command ./creative-brief-agent-command.json',
-    'npm run automation:validate -- --command ./openai-edit-agent-command.json',
     'npm run automation:validate -- --command ./openai-mock-edit-agent-command.json',
     'npm run automation:validate -- --command ./photo-action-agent-command.json',
     'npm run automation:validate -- --job-sheet ./automation-job-sheet.json',
     'npm run automation:validate -- --brief ./creative-brief.json',
     'npm run automation:tool-call -- --call ./tool-call.json --out ./agent-command.json',
     'npm run automation:tool-call -- --call ./tool-call-apply-photo-action.json --out ./photo-action-agent-command.json',
-    'npm run automation:openai-smoke -- --mock',
-    'npm run automation:openai-smoke -- --mock --out ./openai-smoke-report.json',
-    'npm run automation:openai-edit -- --mock --instruction-file ./edit-instructions.txt --out ./mock-openai-edit-report.json --command-out ./mock-openai-edit-agent-command.json',
-    'npm run automation:openai-edit -- --mock --queue ./openai-edit-queue.json --out-dir ./openai-edit-runs',
-    'OPENAI_API_KEY=... npm run automation:openai-smoke -- --live --action denoise',
-    'OPENAI_API_KEY=... npm run automation:openai-edit -- --image ./sample.png --instruction "Denoise this image" --out ./openai-edit-report.json --command-out ./openai-edit-agent-command.json',
-    'OPENAI_API_KEY=... npm run automation:openai-edit -- --image ./sample.png --instruction-file ./edit-instructions.txt --out ./openai-edit-report.json',
-    'npm run automation:openai-edit -- --image ./sample.png --instruction "Denoise this image" --browser-command-out ./browser-openai-edit-command.json',
+    'npm run automation:ai-smoke -- --mock',
+    'npm run automation:ai-smoke -- --mock --out ./ai-smoke-report.json',
+    'npm run automation:ai-edit -- --mock --instruction-file ./edit-instructions.txt --out ./mock-ai-edit-report.json --command-out ./mock-ai-edit-agent-command.json',
+    'npm run automation:ai-edit -- --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs',
+    '~/.config/ai-keys/run.zsh npm run automation:ai-edit -- --live --allow-remote-content --image ./sample.png --instruction "Denoise this image" --out ./gemini-edit-report.json --command-out ./gemini-edit-agent-command.json',
+    'OPENAI_API_KEY=... npm run automation:ai-edit -- --live --provider openai --allow-remote-content --image ./sample.png --instruction "Denoise this image"',
+    '~/.config/ai-keys/run.zsh npm run automation:ai-smoke -- --live --allow-remote-content --action denoise',
+    'OPENAI_API_KEY=... npm run automation:ai-smoke -- --live --provider openai --allow-remote-content --action denoise',
     'npm run automation:brief -- --config ./creative-brief.json --out ./automation-job-sheet.json',
     'npm run automation:brief -- --config ./creative-brief.json --bundle-dir ./automation-handoff-queue',
     'npm run automation:job-sheet -- --config ./automation-job-sheet.json --out-dir ./automation-handoff-queue',
@@ -675,24 +634,23 @@ function readmeMarkdown(manifest: AutomationManifestPayload): string {
     '1. Read prompts/llm-automation-prompt.md for the recipe-writing rules.',
     '2. Read playbook/agent-playbook.md for browser transport order and report checks.',
     '3. Read manifest/agent-capabilities.json to choose the safest command, required input, and validation path.',
-    '4. Load manifest/openai-tools.json when an LLM API needs function tool definitions with API-safe names.',
-    '5. Use schemas/*.json before generating creative briefs, recipes, visible Agent Command JSON, or job sheets.',
-    '6. Validate generated files with validation/commands.md before opening the browser.',
-    '7. Convert LLM function-call JSON with examples/tool-call-plan-creative-brief.json and npm run automation:tool-call when the agent emits tool calls.',
-    '8. Use examples/tool-call-apply-photo-action.json for a one-step image edit tool call such as denoise.',
-    '9. Paste examples/photo-action-agent-command.json into the visible Agent Command inbox for a no-secret browser smoke of the image-action runtime path.',
-    '10. Run browser/openai-mock-ai-edit-smoke.js in the app page to prove the OpenAI AI Edit loop mutates the editor through the browser bridge without a real network request.',
-    '11. Run browser/openai-mock-source-image-ai-edit-smoke.js to prove source-image import plus the no-key OpenAI AI Edit loop.',
-    '12. Run browser/openai-mock-run-ai-edit.js to prove an arbitrary natural-language edit instruction and optional source image without a provider key.',
-    '13. Run browser/openai-live-ai-edit-smoke.js after pasting a session key, or click Live Smoke in the AI Edit panel, for browser provider proof.',
-    '14. Run npm run automation:openai-smoke -- --mock for local harness verification, compare the shape with validation/openai-smoke-report.example.json, or use --image ./sample.png and --live with OPENAI_API_KEY for CLI image-context/provider proof.',
-    '15. Run npm run automation:openai-edit with --mock to verify arbitrary instruction-file plumbing and instruction-keyword photo-action routing without a provider key, then rerun with OPENAI_API_KEY and --command-out when an agent needs live instruction-to-Agent-Command planning outside the browser.',
-    '16. Run npm run automation:openai-edit with --mock --queue ./openai-edit-queue.json --out-dir ./openai-edit-runs when an agent needs a repeatable batch of instruction-image jobs; each job folder gets report.json and a replayable agent-command.json when a tool call validates.',
-    '17. Run npm run automation:openai-edit with --browser-command-out to create a browser-owned OpenAI edit command without putting the key in Node; it embeds a local source image when --image is present, otherwise it includes a blank document fallback, and --instruction-file works there too.',
+    '4. Read manifest/agent-run-capabilities.json when using the typed Agent Run companion. It is a capability and consent catalog, not a browser command bridge or provider tool schema.',
+    '5. Load manifest/openai-tools.json when an LLM API needs function tool definitions with API-safe names.',
+    '6. Use schemas/*.json before generating creative briefs, recipes, visible Agent Command JSON, or job sheets.',
+    '7. Validate generated files with validation/commands.md before opening the browser.',
+    '8. Convert LLM function-call JSON with examples/tool-call-plan-creative-brief.json and npm run automation:tool-call when the agent emits tool calls.',
+    '9. Use examples/tool-call-apply-photo-action.json for a one-step image edit tool call such as denoise.',
+    '10. Paste examples/photo-action-agent-command.json into the visible Agent Command inbox for a no-secret browser smoke of the image-action runtime path.',
+    '11. Run browser/openai-mock-ai-edit-smoke.js in the app page to prove the OpenAI AI Edit loop mutates the editor through the browser bridge without a real network request.',
+    '12. Run browser/openai-mock-source-image-ai-edit-smoke.js to prove source-image import plus the no-key OpenAI AI Edit loop.',
+    '13. Run browser/openai-mock-run-ai-edit.js to prove an arbitrary natural-language edit instruction and optional source image without a provider key.',
+    '14. Run npm run automation:ai-smoke -- --mock for local harness verification, compare the shape with validation/openai-smoke-report.example.json, or use --image ./sample.png and --live with ~/.config/ai-keys/run.zsh for the Gemini-first smoke proof.',
+    '15. Run npm run automation:ai-edit with --mock to verify arbitrary instruction-file plumbing and instruction-keyword photo-action routing without a provider key, then rerun it through ~/.config/ai-keys/run.zsh with --live --allow-remote-content when an agent needs Gemini-first instruction-to-Agent-Command planning outside the browser.',
+    '16. Gemini live planning defaults to ' + GEMINI_AUTOMATION_DEFAULT_MODEL + ' and reads GEMINI_API_KEY, then GOOGLE_API_KEY. Use --provider openai for an explicit OpenAI run; browser commands never read either key.',
+    '17. Run npm run automation:ai-edit with --mock --queue ./ai-edit-queue.json --out-dir ./ai-edit-runs when an agent needs a repeatable batch of instruction-image jobs; each job folder gets report.json and a replayable agent-command.json when a tool call validates.',
     '18. Paste examples/openai-mock-edit-agent-command.json into the visible Agent Command inbox when a browser agent needs a no-key arbitrary instruction proof through the same panel path.',
-    '19. Use browser/openai-run-ai-edit.js or examples/openai-edit-agent-command.json for a natural-language AI edit after a session key is set.',
-    '20. Prefer examples/creative-brief-agent-command.json for client or campaign intake, or paste examples/social-launch-agent-command.json when you already know the exact task pack.',
-    '21. Use browser/*.js snippets for direct page API, DOM event, or visible fallback browser control.',
+    '19. Prefer examples/creative-brief-agent-command.json for client or campaign intake, or paste examples/social-launch-agent-command.json when you already know the exact task pack.',
+    '20. Use browser/*.js snippets for direct page API, DOM event, or visible fallback browser control.',
     '',
     '## Included',
     '',
@@ -701,10 +659,10 @@ function readmeMarkdown(manifest: AutomationManifestPayload): string {
     '- Agent capabilities: ' + manifest.agentCapabilities.length.toString(),
     '- API tool definitions: ' + manifest.apiToolDefinitions.length.toString(),
     '- Tool-call adapter: ' + manifest.localToolCalls.command,
-    '- Browser snippets: 9 helpers',
+    '- Browser snippets: 6 helpers',
     '- Local validation modes: ' + manifest.localValidation.modes.join(', '),
     '',
-    'No backend is required. All commands are local npm scripts or browser-page automation surfaces. Live OpenAI AI Edit commands read the API key from the browser session field, while mock OpenAI edit commands never read a provider key; never put API keys in Agent Command JSON. The generated OpenAI default model is ' + OPENAI_AUTOMATION_DEFAULT_MODEL + '; override it only when the target key/account supports another Responses API model.',
+    'No backend is required. Browser commands are deterministic and never read provider credentials. Use the local Node CLI handoff for provider-backed work, and never put API keys in Agent Command JSON. Live ai-edit defaults to Gemini model ' + GEMINI_AUTOMATION_DEFAULT_MODEL + ' (GEMINI_API_KEY, then GOOGLE_API_KEY); use --provider openai for OpenAI. The browser mock remains based on the OpenAI-shaped compatibility harness with default model ' + OPENAI_AUTOMATION_DEFAULT_MODEL + '.',
   ].join('\n');
 }
 
@@ -734,13 +692,13 @@ function openAiSmokeReportExampleJson(): string {
 
 export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
   const manifest = automationManifestPayload(generatedAt);
+  const agentRunCapabilities = agentRunCapabilityManifestV1();
   const prompt = automationLlmPrompt();
   const creativeBrief = automationCreativeBriefExample();
   const toolCall = automationToolCallExample();
   const photoActionToolCall = automationPhotoActionToolCallExample();
   const jobSheet = automationJobSheetExample();
   const creativeBriefCommand = creativeBriefCommandJson();
-  const openAiEditCommand = openAiEditCommandJson();
   const openAiMockEditCommand = openAiMockEditCommandJson();
   const photoActionAgentCommand = photoActionAgentCommandJson();
   const socialCommand = socialLaunchCommandJson();
@@ -748,7 +706,6 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
   const photoActionToolCallConversion = automationToolCallTextToAgentCommand(prettyJson(photoActionToolCall));
   const briefValidation = validateAutomationBriefText(prettyJson(creativeBrief));
   const creativeBriefCommandValidation = validateAutomationCommandText(creativeBriefCommand);
-  const openAiEditCommandValidation = validateAutomationCommandText(openAiEditCommand);
   const openAiMockEditCommandValidation = validateAutomationCommandText(openAiMockEditCommand);
   const photoActionAgentCommandValidation = validateAutomationCommandText(photoActionAgentCommand);
   const socialCommandValidation = validateAutomationCommandText(socialCommand);
@@ -757,12 +714,9 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
   const browserSnippetFiles: AutomationAgentKitFile[] = [
     { path: 'browser/README.md', content: browserReadmeMarkdown() },
     { path: 'browser/window-api-plan-creative-brief.js', content: windowApiPlanCreativeBriefSnippet() },
-    { path: 'browser/openai-edit-preflight.js', content: openAiEditPreflightSnippet() },
     { path: 'browser/openai-mock-ai-edit-smoke.js', content: openAiMockAiEditSmokeSnippet() },
     { path: 'browser/openai-mock-source-image-ai-edit-smoke.js', content: openAiMockSourceImageAiEditSmokeSnippet() },
     { path: 'browser/openai-mock-run-ai-edit.js', content: openAiMockRunAiEditSnippet() },
-    { path: 'browser/openai-live-ai-edit-smoke.js', content: openAiLiveAiEditSmokeSnippet() },
-    { path: 'browser/openai-run-ai-edit.js', content: openAiRunAiEditSnippet() },
     { path: 'browser/dom-event-plan-creative-brief.js', content: domEventPlanCreativeBriefSnippet() },
     { path: 'browser/visible-fallback-plan-creative-brief.js', content: visibleFallbackPlanCreativeBriefSnippet() },
   ];
@@ -772,7 +726,6 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
     creativeBriefCommandValidation,
     jobSheetValidation,
     manifestValidation,
-    openAiEditCommandValidation,
     openAiMockEditCommandValidation,
     photoActionAgentCommandValidation,
     photoActionToolCallConversionValidation: photoActionToolCallConversion.result?.validation ?? { errors: photoActionToolCallConversion.errors, ok: false, summary: 'Photo action tool-call conversion failed.' },
@@ -782,6 +735,7 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
   const files: AutomationAgentKitFile[] = [
     { path: 'README.md', content: readmeMarkdown(manifest) },
     { path: 'manifest/agent-capabilities.json', content: prettyJson(manifest.agentCapabilities) },
+    { path: 'manifest/agent-run-capabilities.json', content: prettyJson(agentRunCapabilities) },
     { path: 'manifest/openai-tools.json', content: prettyJson(manifest.apiToolDefinitions) },
     { path: 'manifest/gimpshop-automation-tools.json', content: prettyJson(manifest) },
     { path: 'playbook/agent-playbook.md', content: automationAgentPlaybookMarkdown() },
@@ -796,7 +750,6 @@ export function automationAgentKit(generatedAt?: string): AutomationAgentKit {
     { path: 'examples/tool-call-apply-photo-action.json', content: prettyJson(photoActionToolCall) },
     { path: 'examples/photo-action-agent-command.json', content: photoActionAgentCommand },
     { path: 'examples/creative-brief-agent-command.json', content: creativeBriefCommand },
-    { path: 'examples/openai-edit-agent-command.json', content: openAiEditCommand },
     { path: 'examples/openai-mock-edit-agent-command.json', content: openAiMockEditCommand },
     { path: 'examples/automation-job-sheet.json', content: prettyJson(jobSheet) },
     { path: 'examples/social-launch-agent-command.json', content: socialCommand },

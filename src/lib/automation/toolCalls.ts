@@ -1,6 +1,11 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
+import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from './aiTreatmentPlan';
 import { automationCreativeBriefExample } from './briefs';
+import {
+  AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME,
+  AUTOMATION_CONTINUATION_SCHEMA_TOOL_NAME,
+} from './toolCatalog';
 import {
   AUTOMATION_AGENT_CAPABILITIES,
   AUTOMATION_LLM_TOOL_MANIFEST,
@@ -29,6 +34,78 @@ export interface AutomationToolCallAdapterResult {
   } | null;
   toolCall: AutomationToolCall;
   validation: AutomationValidationReport;
+}
+
+/**
+ * The complete set of canonical manifest tools the adapter can turn into a
+ * visible Agent Command. Keeping this explicit makes manifest additions fail
+ * contract validation until they gain a browser transport.
+ */
+export const AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES = [
+  'gimpshop.get_status',
+  'gimpshop.list_editor_commands',
+  'gimpshop.preview_editor_command',
+  'gimpshop.run_editor_command',
+  'gimpshop.get_creative_brief_example',
+  'gimpshop.plan_creative_brief',
+  'gimpshop.list_task_packs',
+  'gimpshop.get_task_pack_command',
+  'gimpshop.run_task_pack',
+  'gimpshop.create_blank_document',
+  'gimpshop.create_and_apply_recipe',
+  'gimpshop.create_and_apply_recipe_variant_queue',
+  'gimpshop.validate_recipe',
+  'gimpshop.import_recipe',
+  'gimpshop.apply_recipe',
+  'gimpshop.apply_photo_action',
+  'gimpshop.apply_recipe_with_variables',
+  'gimpshop.apply_recipe_variant_queue',
+  'gimpshop.run_project_batch',
+] as const;
+
+function isContinuationRouterName(name: string): boolean {
+  return name === AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME
+    || name === automationApiSafeToolName(AUTOMATION_CONTINUATION_ROUTER_TOOL_NAME);
+}
+
+function isContinuationSchemaName(name: string): boolean {
+  return name === AUTOMATION_CONTINUATION_SCHEMA_TOOL_NAME
+    || name === automationApiSafeToolName(AUTOMATION_CONTINUATION_SCHEMA_TOOL_NAME);
+}
+
+function resolveContinuationToolCall(call: AutomationToolCall): { errors: string[]; toolCall: AutomationToolCall | null } {
+  if (!isContinuationRouterName(call.name)) {
+    return { errors: [], toolCall: call };
+  }
+
+  const requestedName = typeof call.arguments.tool === 'string' ? call.arguments.tool.trim() : '';
+  const requestedArguments = call.arguments.arguments;
+
+  if (requestedName.length === 0) {
+    return { errors: ['gimpshop.invoke_tool requires a canonical tool name.'], toolCall: null };
+  }
+
+  if (isContinuationRouterName(requestedName)) {
+    return { errors: ['gimpshop.invoke_tool cannot invoke itself.'], toolCall: null };
+  }
+
+  const canonicalName = automationCanonicalToolName(requestedName);
+
+  if (!AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES.some((name) => name === canonicalName)) {
+    return { errors: ['gimpshop.invoke_tool does not support tool: ' + requestedName], toolCall: null };
+  }
+
+  if (!isRecord(requestedArguments)) {
+    return { errors: ['gimpshop.invoke_tool arguments must be an object.'], toolCall: null };
+  }
+
+  return {
+    errors: [],
+    toolCall: {
+      arguments: requestedArguments,
+      name: canonicalName,
+    },
+  };
 }
 
 function prettyJson(value: unknown): string {
@@ -104,6 +181,58 @@ function recipePayload(args: Record<string, unknown>): unknown {
   return args.recipe ?? args.json ?? args;
 }
 
+const PROVIDER_RECIPE_EXECUTION_TOOL_NAMES = new Set<string>([
+  'gimpshop.create_and_apply_recipe',
+  'gimpshop.create_and_apply_recipe_variant_queue',
+  'gimpshop.apply_recipe',
+  'gimpshop.apply_recipe_with_variables',
+  'gimpshop.apply_recipe_variant_queue',
+  'gimpshop.run_project_batch',
+]);
+
+function providerRecipePayloadSafetyErrors(payload: unknown): string[] {
+  let recipe = payload;
+
+  if (typeof recipe === 'string') {
+    try {
+      recipe = JSON.parse(recipe) as unknown;
+    } catch {
+      // Normal command validation owns malformed JSON. This gate only refuses
+      // a recognized context-sensitive action before it can become executable.
+      return [];
+    }
+  }
+
+  if (!isRecord(recipe) || !Array.isArray(recipe.steps)) return [];
+
+  const unsafeAction = recipe.steps.find((step) => isRecord(step)
+    && step.type === 'apply-photo-action'
+    && typeof step.action === 'string'
+    && AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS.includes(step.action as typeof AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS[number]));
+
+  return unsafeAction && typeof unsafeAction.action === 'string'
+    ? ['Provider recipe calls cannot execute ' + unsafeAction.action + ' without reviewed local spatial authority.']
+    : [];
+}
+
+function providerToolCallSafetyErrors(call: AutomationToolCall): string[] {
+  const toolName = automationCanonicalToolName(call.name);
+
+  if (toolName === 'gimpshop.apply_photo_action') {
+    const action = typeof call.arguments.action === 'string' ? call.arguments.action.trim() : '';
+
+    if (AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS.includes(action as typeof AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS[number])) {
+      return ['Provider tool calls cannot execute ' + action + ' without reviewed local spatial authority.'];
+    }
+  }
+
+  if (PROVIDER_RECIPE_EXECUTION_TOOL_NAMES.has(toolName)) {
+    return providerRecipePayloadSafetyErrors(recipePayload(call.arguments));
+  }
+
+  return [];
+}
+
 function photoActionRecipeFromArgs(args: Record<string, unknown>): { errors: string[]; recipe: AutomationRecipe | null } {
   const actionId = typeof args.action === 'string' ? args.action.trim() : '';
   const action = AUTOMATION_PHOTO_ACTIONS.find((candidate) => candidate.id === actionId);
@@ -137,6 +266,18 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
   const args = call.arguments;
   const toolName = automationCanonicalToolName(call.name);
 
+  if (isContinuationSchemaName(call.name)) {
+    const requestedTool = typeof args.tool === 'string' ? automationCanonicalToolName(args.tool) : '';
+
+    if (!AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES.some((name) => name === requestedTool)) {
+      return { agentCommand: null, errors: ['gimpshop.describe_tool requires one originally advertised canonical tool name.'] };
+    }
+
+    // The bridge's manifest response is the source of truth for the selected
+    // typed schema. Do not convert this discovery call into an editor action.
+    return { agentCommand: { command: 'get-manifest' }, errors: [] };
+  }
+
   if (toolName === 'gimpshop.get_status') {
     return { agentCommand: { command: 'get-status' }, errors: [] };
   }
@@ -150,6 +291,10 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
   }
 
   if (toolName === 'gimpshop.run_editor_command') {
+    if (Object.prototype.hasOwnProperty.call(args, 'confirmed') || Object.prototype.hasOwnProperty.call(args, 'allowUi')) {
+      return { agentCommand: null, errors: ['Model tool calls cannot supply confirmation or UI authority.'] };
+    }
+
     return { agentCommand: { command: 'run-editor-command', payload: args }, errors: [] };
   }
 
@@ -232,11 +377,38 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
     };
   }
 
+  if (toolName === 'gimpshop.run_project_batch') {
+    return {
+      agentCommand: {
+        command: 'run-project-batch',
+        payload: {
+          projectId: args.projectId,
+          recipe: args.recipe ?? args.json,
+          idempotencyKey: args.idempotencyKey,
+          variables: args.variables,
+        },
+      },
+      errors: [],
+    };
+  }
+
   return { agentCommand: null, errors: ['Unsupported GIMPshop tool call: ' + call.name] };
 }
 
 export function automationToolCallToAgentCommand(call: AutomationToolCall): { errors: string[]; result: AutomationToolCallAdapterResult | null } {
-  const mapped = agentCommandFromToolCall(call);
+  const resolved = resolveContinuationToolCall(call);
+
+  if (!resolved.toolCall) {
+    return { errors: resolved.errors, result: null };
+  }
+
+  const safetyErrors = providerToolCallSafetyErrors(resolved.toolCall);
+
+  if (safetyErrors.length > 0) {
+    return { errors: safetyErrors, result: null };
+  }
+
+  const mapped = agentCommandFromToolCall(resolved.toolCall);
 
   if (!mapped.agentCommand) {
     return { errors: mapped.errors, result: null };
@@ -262,7 +434,7 @@ export function automationToolCallToAgentCommand(call: AutomationToolCall): { er
           validatesWith: capability.validatesWith,
         }
         : null,
-      toolCall: call,
+      toolCall: resolved.toolCall,
       validation,
     },
   };

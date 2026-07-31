@@ -1,0 +1,1275 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  AUTOMATION_JOB_EVENTS_STORE,
+  AUTOMATION_JOB_ITEMS_STORE,
+  AUTOMATION_JOBS_DB_VERSION,
+  AUTOMATION_JOBS_STORE,
+  AutomationJobsDatabase,
+} from './database';
+import {
+  decodeAutomationJobArtifact,
+  decodeAutomationJobRecord,
+  type AutomationJobPlan,
+  type AutomationJobSubmission,
+} from './types';
+
+function plan(overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
+  return {
+    schemaVersion: 1,
+    kind: 'generic-v1',
+    recipeId: 'export-web',
+    recipeVersion: '1.0.0',
+    recipeSnapshot: {
+      id: 'export-web',
+      name: 'Export Web',
+      description: 'Test recipe snapshot.',
+      loop: 'proofing-handoff',
+      tags: ['test'],
+      steps: [{ type: 'operator-note', note: 'Run the export.' }],
+    },
+    target: { kind: 'attachments' },
+    parameters: { format: 'webp', quality: 85 },
+    attachments: [
+      {
+        kind: 'file-handle',
+        id: 'input-1',
+        name: 'hero.psd',
+        mimeType: 'image/vnd.adobe.photoshop',
+        byteLength: 1234,
+        lastModified: 10,
+        relativePath: null,
+      },
+    ],
+    steps: [{ id: 'export', label: 'Export for web', sideEffect: 'external' }],
+    ...overrides,
+  };
+}
+
+function submission(dedupeKey: string, overrides: Partial<AutomationJobSubmission> = {}): AutomationJobSubmission {
+  return { id: `job-${dedupeKey}`, dedupeKey, plan: plan(), ...overrides };
+}
+
+function projectBatchPlan(documentCount = 2, overrides: Partial<AutomationJobPlan> = {}): AutomationJobPlan {
+  return plan({
+    kind: 'project-batch-v1',
+    recipeVersion: 'project-updated-at:100',
+    target: { kind: 'project', projectId: 'project-1', projectName: 'Campaign' },
+    attachments: Array.from({ length: documentCount }, (_, ordinal) => ({
+      kind: 'project-document' as const,
+      id: `attachment-${ordinal}`,
+      projectId: 'project-1',
+      documentRefId: `document-${ordinal}`,
+      name: `Asset ${ordinal}`,
+    })),
+    steps: [
+      { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+      { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+      { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+    ],
+    ...overrides,
+  });
+}
+
+function openRaw(factory: IDBFactory, name: string, version = AUTOMATION_JOBS_DB_VERSION): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = factory.open(name, version);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('raw open failed'));
+  });
+}
+
+async function putRaw(factory: IDBFactory, name: string, storeName: string, value: unknown): Promise<void> {
+  const db = await openRaw(factory, name);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('raw put failed'));
+  });
+  db.close();
+}
+
+describe('AutomationJobsDatabase', () => {
+  let factory: IDBFactory;
+  let name: string;
+  let now: number;
+  let database: AutomationJobsDatabase;
+
+  beforeEach(() => {
+    factory = new IDBFactory();
+    name = `automation-jobs-${Math.random()}`;
+    now = 1_000;
+    database = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+  });
+
+  it('linearizes an expired renewal against recovery and later claims without relaxing mutation fences', async () => {
+    await database.submit(submission('renewal-first'));
+    const first = await database.claim('job-renewal-first', 'worker-a', 10);
+    if (first.status !== 'claimed') throw new Error('expected first claim');
+    now += 10;
+
+    // If renewal commits first, recovery sees the renewed durable deadline and
+    // backs off. The original owner remains the only current fence.
+    await expect(database.renewLease('job-renewal-first', first.fence, 1_000)).resolves.toMatchObject({ status: 'updated' });
+    await database.recoverStaleRunning();
+    expect((await database.load('job-renewal-first')).job).toMatchObject({ status: 'running', lease: { ownerId: 'worker-a', fencingEpoch: first.fence.fencingEpoch } });
+    await expect(database.updateStep('job-renewal-first', first.fence, 'export', { status: 'running' })).resolves.toMatchObject({ status: 'updated' });
+    await expect(database.transition('job-renewal-first', first.fence, { status: 'failed', error: 'Completed renewal-race assertion.' })).resolves.toMatchObject({ status: 'updated' });
+
+    await database.submit(submission('recovery-first'));
+    const stale = await database.claim('job-recovery-first', 'worker-a', 10);
+    if (stale.status !== 'claimed') throw new Error('expected stale claim');
+    now += 10;
+
+    // If recovery claims the expired record first, the old fence cannot renew
+    // it or mutate it. A resumed/new claimant gets a different epoch.
+    await database.recoverStaleRunning();
+    await expect(database.renewLease('job-recovery-first', stale.fence, 1_000)).resolves.toMatchObject({ status: 'fenced' });
+    await expect(database.updateStep('job-recovery-first', stale.fence, 'export', { status: 'running' })).resolves.toMatchObject({ status: 'fenced' });
+    expect((await database.requestControl('job-recovery-first', 'resume', 'operator')).status).toBe('updated');
+    const reclaimed = await database.claim('job-recovery-first', 'worker-b', 1_000);
+    if (reclaimed.status !== 'claimed') throw new Error('expected reclaimed job');
+    expect(reclaimed.fence.fencingEpoch).toBeGreaterThan(stale.fence.fencingEpoch);
+    await expect(database.renewLease('job-recovery-first', stale.fence, 1_000)).resolves.toMatchObject({ status: 'fenced' });
+  });
+
+  it('bounds a dead lease after wall-clock rollback without immediately fencing a live owner', async () => {
+    now = 1_000_000;
+    await database.submit(submission('clock-rollback-owner'));
+    await database.submit(submission('clock-rollback-waiter'));
+    const owner = await database.claim('job-clock-rollback-owner', 'worker-a', 12_000);
+    if (owner.status !== 'claimed') throw new Error('expected rollback owner claim');
+    const originalDeadline = owner.job.lease?.expiresAt;
+    if (originalDeadline === undefined) throw new Error('expected rollback owner lease');
+
+    now = 1_000;
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 0, corruptCount: 0 });
+    const reanchored = (await database.load('job-clock-rollback-owner')).job;
+    expect(reanchored).toMatchObject({
+      status: 'running',
+      lease: {
+        ownerId: owner.fence.ownerId,
+        fencingEpoch: owner.fence.fencingEpoch,
+        expiresAt: 61_000,
+      },
+    });
+    expect(reanchored?.lease?.expiresAt).toBeLessThan(originalDeadline);
+    expect(await database.claim('job-clock-rollback-waiter', 'worker-b', 12_000)).toMatchObject({
+      status: 'blocked',
+      blockingJobId: 'job-clock-rollback-owner',
+    });
+
+    // The same durable fence remains authoritative throughout the grace
+    // window. A live owner's renewal wins normally and re-anchors the deadline
+    // to the current wall clock.
+    now = 2_000;
+    expect(await database.renewLease('job-clock-rollback-owner', owner.fence, 12_000)).toMatchObject({
+      status: 'updated',
+      job: { status: 'running', lease: { expiresAt: 14_000 } },
+    });
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 0, corruptCount: 0 });
+    expect(await database.updateStep('job-clock-rollback-owner', owner.fence, 'export', { status: 'running' }))
+      .toMatchObject({ status: 'updated' });
+  });
+
+  it('recovers a dead rollback-reanchored lease after one grace window and unblocks origin-wide claims', async () => {
+    now = 1_000_000;
+    await database.submit(submission('dead-clock-rollback'));
+    await database.submit(submission('after-dead-clock-rollback'));
+    const dead = await database.claim('job-dead-clock-rollback', 'dead-worker', 12_000);
+    if (dead.status !== 'claimed') throw new Error('expected dead rollback claim');
+
+    now = 1_000;
+    expect((await database.claim('job-after-dead-clock-rollback', 'worker-b', 12_000)).status).toBe('blocked');
+    const boundedDeadline = (await database.load('job-dead-clock-rollback')).job?.lease?.expiresAt;
+    expect(boundedDeadline).toBe(61_000);
+
+    now = boundedDeadline ?? 61_000;
+    const claimed = await database.claim('job-after-dead-clock-rollback', 'worker-b', 12_000);
+    expect(claimed.status).toBe('claimed');
+    expect((await database.load('job-dead-clock-rollback')).job).toMatchObject({
+      status: 'interrupted',
+      lease: null,
+    });
+    expect(await database.renewLease('job-dead-clock-rollback', dead.fence, 12_000)).toMatchObject({ status: 'fenced' });
+  });
+
+  it('does not shorten an ordinary long lease while the wall clock remains monotonic', async () => {
+    await database.submit(submission('ordinary-long-lease'));
+    await database.submit(submission('ordinary-long-waiter'));
+    const owner = await database.claim('job-ordinary-long-lease', 'worker-a', 120_000);
+    if (owner.status !== 'claimed') throw new Error('expected ordinary long claim');
+
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 0, corruptCount: 0 });
+    expect((await database.load('job-ordinary-long-lease')).job?.lease?.expiresAt).toBe(121_000);
+    expect(await database.claim('job-ordinary-long-waiter', 'worker-b', 12_000)).toMatchObject({
+      status: 'blocked',
+      blockingJobId: 'job-ordinary-long-lease',
+    });
+  });
+
+  it('allows safe project-batch resume only while its item ledger remains certain', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'project-document:project-1:doc-1', projectId: 'project-1', documentRefId: 'doc-1', name: 'asset.png' }],
+      steps: [
+        { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+        { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+        { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+      ],
+    };
+    await database.submit({ id: 'project-resume', dedupeKey: 'project-resume', plan: projectPlan });
+    await database.requestControl('project-resume', 'pause', 'operator');
+    expect((await database.requestControl('project-resume', 'resume', 'operator')).status).toBe('updated');
+    expect((await database.load('project-resume')).job?.status).toBe('queued');
+    const claimed = await database.claim('project-resume', 'worker', 1_000);
+    if (claimed.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.requestControl('project-resume', 'pause', 'operator');
+    await database.transition('project-resume', claimed.fence, { status: 'paused' });
+    expect((await database.requestControl('project-resume', 'resume', 'operator')).status).toBe('updated');
+    expect((await database.load('project-resume')).job?.status).toBe('queued');
+
+    await database.submit(submission('generic-resume'));
+    await database.requestControl('job-generic-resume', 'pause', 'operator');
+    expect((await database.requestControl('job-generic-resume', 'resume', 'operator')).status).toBe('updated');
+    expect((await database.load('job-generic-resume')).job?.status).toBe('queued');
+  });
+
+  it('atomically finalizes a paused project batch from its durable ledger and replaces the canonical report at the artifact cap', async () => {
+    database = new AutomationJobsDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now,
+      policy: { maxArtifactsPerJob: 2 },
+    });
+    const batchPlan = projectBatchPlan(6, {
+      plannerProvenance: {
+        kind: 'ai-treatment-plan-v1',
+        providerLabel: 'Gemini',
+        modelLabel: 'gemini-3.5-flash-lite',
+        planFingerprint: 'fnv1a64:0123456789abcdef',
+        plannedAt: '2026-07-28T12:00:00.000Z',
+        planSource: 'local-companion',
+        intentMode: 'describe-goal',
+        plannerRole: 'fast',
+      },
+    });
+    await database.submit({ id: 'paused-ledger-cancel', dedupeKey: 'paused-ledger-cancel', plan: batchPlan });
+    const claim = await database.claim('paused-ledger-cancel', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('paused-ledger-cancel', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('paused-ledger-cancel', claim.fence, 0);
+    await database.recordItemExport('paused-ledger-cancel', claim.fence, 0, {
+      kind: 'file-export',
+      id: 'export:paused-ledger-cancel:0:0',
+      name: 'Asset-0-web.png',
+      mimeType: 'image/png',
+      byteLength: null,
+      attachmentId: 'attachment-0',
+      createdAt: now,
+    });
+    await database.finishItem('paused-ledger-cancel', claim.fence, 0, 1);
+    for (const [ordinal, reason] of ['Skip one.', 'Skip two.', 'Skip three.', 'Skip four.'].entries()) {
+      await database.beginItem('paused-ledger-cancel', claim.fence, ordinal + 1);
+      await database.skipItem('paused-ledger-cancel', claim.fence, ordinal + 1, reason);
+    }
+    await database.appendArtifact('paused-ledger-cancel', claim.fence, {
+      kind: 'report',
+      id: 'report:paused-ledger-cancel',
+      name: 'Project Batch Report',
+      summary: 'A completion report that must not survive cancellation.',
+      metrics: { processed: 1, skipped: 4, exported: 1 },
+      createdAt: now,
+    });
+    await database.requestControl('paused-ledger-cancel', 'pause', 'operator');
+    await database.transition('paused-ledger-cancel', claim.fence, { status: 'paused' });
+
+    const cancelled = await database.requestControl('paused-ledger-cancel', 'cancel', 'operator');
+    expect(cancelled.status).toBe('updated');
+    if (cancelled.status !== 'updated') throw new Error('expected cancelled project batch');
+    expect(cancelled.job).toMatchObject({
+      status: 'cancelled',
+      batchSummary: { processed: 1, skipped: 4, exported: 1, completed: 5, nextOrdinal: 5, resumeSafety: 'safe' },
+      outcome: { kind: 'cancelled', completedAt: now },
+    });
+    expect(cancelled.job.artifacts).toHaveLength(2);
+    expect(cancelled.job.artifacts[0]).toMatchObject({ kind: 'file-export', id: 'export:paused-ledger-cancel:0:0' });
+    const report = cancelled.job.artifacts[1];
+    expect(report).toMatchObject({
+      kind: 'report',
+      id: 'report:paused-ledger-cancel',
+      name: 'Project Batch Cancellation Report',
+      metrics: { processed: 1, skipped: 4, exported: 1 },
+      summary: expect.stringContaining('Cancelled outcome: 1 processed; 4 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 1.'),
+    });
+    if (report?.kind !== 'report') throw new Error('expected cancellation report');
+    expect(report.summary).toContain('Skip one. | Skip two. | Skip three. | Additional reasons omitted.');
+    expect(report.summary).not.toContain('Skip four.');
+    expect(report.summary).toContain('Reported planner (unverified): Gemini · gemini-3.5-flash-lite');
+    expect(report.summary).toContain('Outputs are not retained; this record cannot confirm local filesystem persistence.');
+    expect(report.summary).not.toContain('confirmed export');
+    expect(report.summary.length).toBeLessThanOrEqual(800);
+    expect(decodeAutomationJobArtifact(report)).toEqual(report);
+    expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
+  });
+
+  it('reports exact remaining work when cancelling before progress, after an unreclaimed resume, and at a safe interrupted boundary', async () => {
+    const submitBatch = async (id: string): Promise<void> => {
+      await database.submit({ id, dedupeKey: id, plan: projectBatchPlan(2) });
+    };
+    const reportSummary = async (id: string): Promise<string> => {
+      const artifact = (await database.load(id)).job?.artifacts.find((entry) => entry.id === `report:${id}`);
+      if (artifact?.kind !== 'report') throw new Error('expected project batch cancellation report');
+      return artifact.summary;
+    };
+
+    await submitBatch('paused-before-progress');
+    await database.requestControl('paused-before-progress', 'pause', 'operator');
+    await database.requestControl('paused-before-progress', 'cancel', 'operator');
+    expect(await reportSummary('paused-before-progress')).toContain(
+      'Cancelled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
+    );
+
+    await submitBatch('resumed-unreclaimed');
+    await database.requestControl('resumed-unreclaimed', 'pause', 'operator');
+    await database.requestControl('resumed-unreclaimed', 'resume', 'operator');
+    expect((await database.load('resumed-unreclaimed')).job?.status).toBe('queued');
+    await database.requestControl('resumed-unreclaimed', 'cancel', 'operator');
+    expect(await reportSummary('resumed-unreclaimed')).toContain(
+      'Cancelled outcome: 0 processed; 0 skipped; 2 remaining; 0 uncertain; browser download requests initiated: 0.',
+    );
+
+    await submitBatch('safe-interrupted');
+    const claim = await database.claim('safe-interrupted', 'worker', 10);
+    if (claim.status !== 'claimed') throw new Error('expected safe interrupted claim');
+    await database.updateStep('safe-interrupted', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('safe-interrupted', claim.fence, 0);
+    await database.finishItem('safe-interrupted', claim.fence, 0, 0);
+    now += 11;
+    await database.recoverStaleRunning();
+    expect((await database.load('safe-interrupted')).job).toMatchObject({
+      status: 'interrupted',
+      batchSummary: { completed: 1, nextOrdinal: 1, resumeSafety: 'safe' },
+    });
+    await database.requestControl('safe-interrupted', 'cancel', 'operator');
+    expect(await reportSummary('safe-interrupted')).toContain(
+      'Cancelled outcome: 1 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.',
+    );
+  });
+
+  it('preserves an uncertain active-target boundary and its initiated download count when cancellation follows interruption', async () => {
+    await database.submit({ id: 'uncertain-interrupted', dedupeKey: 'uncertain-interrupted', plan: projectBatchPlan(2) });
+    const claim = await database.claim('uncertain-interrupted', 'worker', 10);
+    if (claim.status !== 'claimed') throw new Error('expected uncertain interrupted claim');
+    await database.updateStep('uncertain-interrupted', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('uncertain-interrupted', claim.fence, 0);
+    await database.recordItemExport('uncertain-interrupted', claim.fence, 0, {
+      kind: 'file-export',
+      id: 'export:uncertain-interrupted:0:0',
+      name: 'Asset-0-web.png',
+      mimeType: 'image/png',
+      byteLength: null,
+      attachmentId: 'attachment-0',
+      createdAt: now,
+    });
+    now += 11;
+    await database.recoverStaleRunning();
+    expect((await database.load('uncertain-interrupted')).job).toMatchObject({
+      status: 'interrupted',
+      batchSummary: { activeOrdinal: null, completed: 0, nextOrdinal: 0, exported: 1, resumeSafety: 'uncertain' },
+    });
+    expect((await database.listItems('uncertain-interrupted')).items).toMatchObject([
+      { ordinal: 0, status: 'uncertain', exportCount: 1 },
+      { ordinal: 1, status: 'pending', exportCount: 0 },
+    ]);
+
+    const cancelled = await database.requestControl('uncertain-interrupted', 'cancel', 'operator');
+    if (cancelled.status !== 'updated') throw new Error('expected uncertain cancellation');
+    const report = cancelled.job.artifacts.find((artifact) => artifact.id === 'report:uncertain-interrupted');
+    expect(report).toMatchObject({
+      kind: 'report',
+      metrics: { processed: 0, skipped: 0, exported: 1 },
+      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 1.'),
+    });
+    expect(report?.kind === 'report' ? report.summary : '').toContain('Uncertain reasons: Lease expired; targ…');
+    expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
+  });
+
+  it('linearizes repeated and concurrent cancellation, including cancel versus claim and lease expiry', async () => {
+    await database.submit({ id: 'concurrent-cancel', dedupeKey: 'concurrent-cancel', plan: projectBatchPlan(1) });
+    await database.requestControl('concurrent-cancel', 'pause', 'operator');
+    const other = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+    const concurrent = await Promise.all([
+      database.requestControl('concurrent-cancel', 'cancel', 'operator-a'),
+      other.requestControl('concurrent-cancel', 'cancel', 'operator-b'),
+    ]);
+    expect(concurrent.every((result) => result.status === 'updated')).toBe(true);
+    const once = (await database.load('concurrent-cancel')).job;
+    expect(once?.artifacts.filter((artifact) => artifact.id === 'report:concurrent-cancel')).toHaveLength(1);
+    const repeated = await database.requestControl('concurrent-cancel', 'cancel', 'operator-c');
+    expect(repeated).toMatchObject({ status: 'updated', job: once });
+
+    await database.submit({ id: 'cancel-claim-race', dedupeKey: 'cancel-claim-race', plan: projectBatchPlan(1) });
+    const [claim, cancel] = await Promise.all([
+      database.claim('cancel-claim-race', 'worker', 10),
+      other.requestControl('cancel-claim-race', 'cancel', 'operator'),
+    ]);
+    expect(cancel.status).toBe('updated');
+    if (claim.status === 'claimed') {
+      expect(cancel.status === 'updated' ? cancel.job.control.kind : null).toBe('cancel');
+      now += 11;
+      await database.recoverStaleRunning();
+    } else {
+      expect(claim.status).toBe('ineligible');
+    }
+    const raced = (await database.load('cancel-claim-race')).job;
+    expect(raced?.status).toBe('cancelled');
+    expect(raced?.artifacts.filter((artifact) => artifact.id === 'report:cancel-claim-race')).toHaveLength(1);
+    expect(raced?.artifacts.find((artifact) => artifact.id === 'report:cancel-claim-race')).toMatchObject({
+      kind: 'report',
+      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
+    });
+
+    await database.submit({ id: 'cancel-active-expiry', dedupeKey: 'cancel-active-expiry', plan: projectBatchPlan(2) });
+    const active = await database.claim('cancel-active-expiry', 'worker', 10);
+    if (active.status !== 'claimed') throw new Error('expected active cancellation claim');
+    await database.beginItem('cancel-active-expiry', active.fence, 0);
+    await database.requestControl('cancel-active-expiry', 'cancel', 'operator');
+    now += 11;
+    await database.recoverStaleRunning();
+    const expired = (await database.load('cancel-active-expiry')).job;
+    expect(expired).toMatchObject({
+      status: 'cancelled',
+      batchSummary: { activeOrdinal: null, resumeSafety: 'uncertain' },
+    });
+    expect(expired?.artifacts.find((artifact) => artifact.id === 'report:cancel-active-expiry')).toMatchObject({
+      kind: 'report',
+      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 1 uncertain; browser download requests initiated: 0.'),
+    });
+    expect((await database.listItems('cancel-active-expiry')).items[0]).toMatchObject({ status: 'uncertain' });
+  });
+
+  it('atomically replaces a stale same-name cancellation report under concurrent running finalizers', async () => {
+    await database.submit({ id: 'running-finalizer-race', dedupeKey: 'running-finalizer-race', plan: projectBatchPlan(1) });
+    const claim = await database.claim('running-finalizer-race', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected running finalizer claim');
+    await database.appendArtifact('running-finalizer-race', claim.fence, {
+      kind: 'report',
+      id: 'report:running-finalizer-race',
+      name: 'Project Batch Cancellation Report',
+      summary: 'Stale cancellation counts.',
+      metrics: { processed: 99, skipped: 99, exported: 99 },
+      createdAt: now,
+    });
+    await database.requestControl('running-finalizer-race', 'cancel', 'operator');
+    const other = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+    const results = await Promise.all([
+      database.finalizeProjectBatchCancellation('running-finalizer-race', claim.fence, 'Cancelled concurrently.'),
+      other.finalizeProjectBatchCancellation('running-finalizer-race', claim.fence, 'Cancelled concurrently.'),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(['fenced', 'updated']);
+    const cancelled = (await database.load('running-finalizer-race')).job;
+    const reports = cancelled?.artifacts.filter((artifact) => artifact.id === 'report:running-finalizer-race') ?? [];
+    expect(cancelled?.status).toBe('cancelled');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
+      metrics: { processed: 0, skipped: 0, exported: 0 },
+      summary: expect.stringContaining('Cancelled outcome: 0 processed; 0 skipped; 1 remaining; 0 uncertain; browser download requests initiated: 0.'),
+    });
+    expect(reports[0]?.kind === 'report' ? reports[0].summary : '').not.toContain('Stale cancellation counts.');
+  });
+
+  it('leaves a running cancellation request pending when its report cannot be derived', async () => {
+    await database.submit({ id: 'finalizer-corrupt-ledger', dedupeKey: 'finalizer-corrupt-ledger', plan: projectBatchPlan(1) });
+    const claim = await database.claim('finalizer-corrupt-ledger', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected corrupt-ledger claim');
+    await database.requestControl('finalizer-corrupt-ledger', 'cancel', 'operator');
+    const item = (await database.listItems('finalizer-corrupt-ledger')).items[0]!;
+    await putRaw(factory, name, AUTOMATION_JOB_ITEMS_STORE, { ...item, attachmentId: 'wrong-attachment' });
+
+    await expect(database.finalizeProjectBatchCancellation(
+      'finalizer-corrupt-ledger',
+      claim.fence,
+      'Cancellation report must be durable.',
+    )).resolves.toMatchObject({ status: 'corrupt' });
+    expect((await database.load('finalizer-corrupt-ledger')).job).toMatchObject({
+      status: 'running',
+      control: { kind: 'cancel' },
+      artifacts: [],
+    });
+    expect((await database.listItems('finalizer-corrupt-ledger')).items[0]).toMatchObject({
+      status: 'pending',
+      attachmentId: 'wrong-attachment',
+    });
+  });
+
+  it('cancels a valid legacy project batch with an explicit counts-unavailable receipt', async () => {
+    await database.submit({ id: 'legacy-project-cancel', dedupeKey: 'legacy-project-cancel', plan: projectBatchPlan(1) });
+    const current = (await database.load('legacy-project-cancel')).job;
+    if (!current) throw new Error('expected legacy seed');
+    const { batchSummary: _batchSummary, ...legacy } = current;
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, legacy);
+
+    const cancelled = await database.requestControl('legacy-project-cancel', 'cancel', 'operator');
+    if (cancelled.status !== 'updated') throw new Error('expected legacy cancellation');
+    const report = cancelled.job.artifacts.find((artifact) => artifact.id === 'report:legacy-project-cancel');
+    expect(cancelled.job.status).toBe('cancelled');
+    expect(report).toMatchObject({
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
+      summary: expect.stringContaining('Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable for this legacy record.'),
+    });
+    expect(report?.kind === 'report' ? report.summary : '').toContain(
+      'Skipped and uncertain reasons are unavailable for this legacy record.',
+    );
+    expect(report?.kind === 'report' ? report.metrics : undefined).toBeUndefined();
+    expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
+  });
+
+  it('keeps direct generic-job cancellation compatible without inventing a project report', async () => {
+    await database.submit(submission('generic-direct-cancel'));
+    const cancelled = await database.requestControl('job-generic-direct-cancel', 'cancel', 'operator');
+    expect(cancelled).toMatchObject({ status: 'updated', job: { status: 'cancelled', artifacts: [] } });
+    if (cancelled.status !== 'updated') throw new Error('expected generic cancellation');
+    expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
+  });
+
+  it('creates the v3 jobs, events, and target-ledger schema with required indexes', async () => {
+    await database.list();
+    const db = await openRaw(factory, name);
+    expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
+    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE]);
+    const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE]);
+    expect([...tx.objectStore(AUTOMATION_JOBS_STORE).indexNames]).toEqual(['byDedupeKey', 'byStatus', 'byUpdatedAt']);
+    expect([...tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).indexNames]).toEqual(['byJobId']);
+    expect([...tx.objectStore(AUTOMATION_JOB_ITEMS_STORE).indexNames]).toEqual(['byJobId', 'byStatus']);
+    db.close();
+  });
+
+  it('seeds ordered target checkpoints atomically and makes a stale active target unsafe', async () => {
+    const projectPlan: AutomationJobPlan = { ...plan(), kind: 'project-batch-v1', recipeVersion: 'project-updated-at:100', target: { kind: 'project', projectId: 'project-1' }, attachments: [
+      { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' },
+      { kind: 'project-document', id: 'b', projectId: 'project-1', documentRefId: 'b', name: 'B' },
+    ], steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }, { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' }] };
+    await database.submit({ id: 'ledger', dedupeKey: 'ledger', plan: projectPlan });
+    expect((await database.listItems('ledger')).items.map((item) => [item.ordinal, item.status])).toEqual([[0, 'pending'], [1, 'pending']]);
+    const claim = await database.claim('ledger', 'worker', 1); if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.beginItem('ledger', claim.fence, 0); now += 2;
+    await database.recoverStaleRunning();
+    expect((await database.load('ledger')).job?.batchSummary?.resumeSafety).toBe('uncertain');
+    expect((await database.listItems('ledger')).items[0]).toMatchObject({ status: 'uncertain' });
+    expect((await database.requestControl('ledger', 'resume', 'operator')).status).toBe('invalid-transition');
+  });
+
+  it('durably counts a running target export before settlement and preserves it when the target becomes uncertain', async () => {
+    const projectPlan: AutomationJobPlan = { ...plan(), kind: 'project-batch-v1', recipeVersion: 'project-updated-at:100', target: { kind: 'project', projectId: 'project-1' }, attachments: [
+      { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' },
+    ], steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }, { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' }] };
+    await database.submit({ id: 'partial-export', dedupeKey: 'partial-export', plan: projectPlan });
+    const claim = await database.claim('partial-export', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.beginItem('partial-export', claim.fence, 0);
+    const artifact = { kind: 'file-export' as const, id: 'export:partial-export:0:0', name: 'A-web.png', mimeType: 'image/png', byteLength: null, attachmentId: 'a', createdAt: now };
+    await expect(database.recordItemExport('partial-export', claim.fence, 0, artifact)).resolves.toMatchObject({ status: 'updated' });
+    // A duplicated observer callback is a no-op, not a second export count.
+    await expect(database.recordItemExport('partial-export', claim.fence, 0, artifact)).resolves.toMatchObject({ status: 'updated' });
+    expect((await database.load('partial-export')).job?.batchSummary).toMatchObject({ exported: 1, activeOrdinal: 0 });
+    expect((await database.listItems('partial-export')).items[0]).toMatchObject({ status: 'running', exportCount: 1 });
+    await database.markItemUncertain('partial-export', claim.fence, 0, 'The later operator note failed.');
+    expect((await database.load('partial-export')).job?.batchSummary).toMatchObject({ exported: 1, resumeSafety: 'uncertain' });
+    expect((await database.listItems('partial-export')).items[0]).toMatchObject({ status: 'uncertain', exportCount: 1 });
+    expect((await database.load('partial-export')).job?.artifacts.filter((entry) => entry.kind === 'file-export')).toHaveLength(1);
+  });
+
+  it('makes an expired batch unsafe when another queued job claims past its stale lease', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [
+        { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+        { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+        { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+      ],
+    };
+    await database.submit({ id: 'expired-batch', dedupeKey: 'expired-batch', plan: projectPlan });
+    const batchClaim = await database.claim('expired-batch', 'worker-a', 10);
+    if (batchClaim.status !== 'claimed') throw new Error('expected batch claim');
+    await database.beginItem('expired-batch', batchClaim.fence, 0);
+
+    await database.submit(submission('unrelated-queued'));
+    now += 20;
+    const unrelatedClaim = await database.claim('job-unrelated-queued', 'worker-b', 1_000);
+    expect(unrelatedClaim.status).toBe('claimed');
+
+    const expired = (await database.load('expired-batch')).job;
+    expect(expired).toMatchObject({
+      status: 'interrupted',
+      batchSummary: { activeOrdinal: null, activeTimeMs: null, resumeSafety: 'uncertain' },
+    });
+    expect((await database.listItems('expired-batch')).items[0]).toMatchObject({ status: 'uncertain' });
+    expect((await database.requestControl('expired-batch', 'resume', 'operator')).status).toBe('invalid-transition');
+  });
+
+  it('keeps coarse phases resumable when a stale lease expires between safe targets', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [
+        { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' },
+        { kind: 'project-document', id: 'b', projectId: 'project-1', documentRefId: 'b', name: 'B' },
+      ],
+      steps: [
+        { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+        { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+        { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+      ],
+    };
+    await database.submit({ id: 'safe-boundary', dedupeKey: 'safe-boundary', plan: projectPlan });
+    const claim = await database.claim('safe-boundary', 'worker', 10);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('safe-boundary', claim.fence, 'preflight', { status: 'running' });
+    await database.updateStep('safe-boundary', claim.fence, 'preflight', { status: 'succeeded' });
+    await database.updateStep('safe-boundary', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('safe-boundary', claim.fence, 0);
+    await database.finishItem('safe-boundary', claim.fence, 0, 1);
+
+    now += 11;
+    await database.recoverStaleRunning();
+    const interrupted = (await database.load('safe-boundary')).job;
+    expect(interrupted).toMatchObject({
+      status: 'interrupted',
+      batchSummary: { completed: 1, nextOrdinal: 1, resumeSafety: 'safe' },
+    });
+    expect(interrupted?.steps.find((step) => step.id === 'run-batch')?.status).toBe('pending');
+
+    expect((await database.requestControl('safe-boundary', 'resume', 'operator')).status).toBe('updated');
+    const resumed = (await database.load('safe-boundary')).job;
+    expect(resumed).toMatchObject({
+      status: 'queued',
+      batchSummary: { completed: 1, nextOrdinal: 1, resumeSafety: 'safe' },
+    });
+    expect(resumed?.steps.find((step) => step.id === 'preflight')?.status).toBe('succeeded');
+    expect(resumed?.steps.find((step) => step.id === 'run-batch')?.status).toBe('pending');
+    expect((await database.listItems('safe-boundary')).items.map((item) => item.status))
+      .toEqual(['succeeded', 'pending']);
+  });
+
+  it('recovers an expired safe boundary during another job claim without making completed targets uncertain', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [
+        { kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' },
+        { kind: 'project-document', id: 'b', projectId: 'project-1', documentRefId: 'b', name: 'B' },
+      ],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'claim-safe-boundary', dedupeKey: 'claim-safe-boundary', plan: projectPlan });
+    const batchClaim = await database.claim('claim-safe-boundary', 'worker-a', 10);
+    if (batchClaim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('claim-safe-boundary', batchClaim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('claim-safe-boundary', batchClaim.fence, 0);
+    await database.finishItem('claim-safe-boundary', batchClaim.fence, 0, 1);
+
+    await database.submit(submission('claim-safe-boundary-other'));
+    now += 11;
+    expect((await database.claim('job-claim-safe-boundary-other', 'worker-b', 1_000)).status).toBe('claimed');
+    const interrupted = (await database.load('claim-safe-boundary')).job;
+    expect(interrupted).toMatchObject({
+      status: 'interrupted',
+      batchSummary: { completed: 1, nextOrdinal: 1, activeOrdinal: null, resumeSafety: 'safe' },
+    });
+    expect(interrupted?.steps[0]).toMatchObject({ status: 'pending' });
+    expect(interrupted?.steps.some((step) => step.status === 'uncertain')).toBe(false);
+
+    expect((await database.requestControl('claim-safe-boundary', 'resume', 'operator')).status).toBe('updated');
+    expect((await database.listItems('claim-safe-boundary')).items.map((item) => item.status)).toEqual(['succeeded', 'pending']);
+  });
+
+  it('keeps cancellation dominant and skips coarse work when stale recovery finds a safe project-batch boundary', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'stale-cancel-safe', dedupeKey: 'stale-cancel-safe', plan: projectPlan });
+    const claim = await database.claim('stale-cancel-safe', 'worker', 10);
+    if (claim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('stale-cancel-safe', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('stale-cancel-safe', claim.fence, 0);
+    await database.finishItem('stale-cancel-safe', claim.fence, 0, 1);
+    await database.requestControl('stale-cancel-safe', 'cancel', 'operator');
+
+    now += 11;
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 1, corruptCount: 0 });
+    const cancelled = (await database.load('stale-cancel-safe')).job;
+    expect(cancelled).toMatchObject({
+      status: 'cancelled',
+      batchSummary: { activeOrdinal: null, resumeSafety: 'safe' },
+      outcome: { kind: 'cancelled' },
+    });
+    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Cancelled at a completed target boundary while the worker lease expired.' });
+    expect(cancelled?.steps.some((step) => step.status === 'uncertain')).toBe(false);
+  });
+
+  it('recovers a safely cancelled expired batch while another job claims without creating uncertainty', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'claim-cancel-safe', dedupeKey: 'claim-cancel-safe', plan: projectPlan });
+    const batchClaim = await database.claim('claim-cancel-safe', 'worker-a', 10);
+    if (batchClaim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('claim-cancel-safe', batchClaim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('claim-cancel-safe', batchClaim.fence, 0);
+    await database.finishItem('claim-cancel-safe', batchClaim.fence, 0, 1);
+    await database.requestControl('claim-cancel-safe', 'cancel', 'operator');
+
+    await database.submit(submission('claim-cancel-safe-other'));
+    now += 11;
+    expect((await database.claim('job-claim-cancel-safe-other', 'worker-b', 1_000)).status).toBe('claimed');
+    const cancelled = (await database.load('claim-cancel-safe')).job;
+    expect(cancelled).toMatchObject({ status: 'cancelled', batchSummary: { activeOrdinal: null, resumeSafety: 'safe' } });
+    expect(cancelled?.steps[0]).toMatchObject({ status: 'skipped', error: 'Cancelled at a completed target boundary while the worker lease expired.' });
+    expect(cancelled?.steps.some((step) => step.status === 'uncertain')).toBe(false);
+  });
+
+  it('skips a running coarse phase when cancellation lands at a safe project-batch boundary', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [
+        { id: 'preflight', label: 'Verify Project', sideEffect: 'none' },
+        { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' },
+        { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' },
+      ],
+    };
+    await database.submit({ id: 'cancel-safe-boundary', dedupeKey: 'cancel-safe-boundary', plan: projectPlan });
+    const claim = await database.claim('cancel-safe-boundary', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('cancel-safe-boundary', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('cancel-safe-boundary', claim.fence, 0);
+    await database.finishItem('cancel-safe-boundary', claim.fence, 0, 1);
+
+    await database.requestControl('cancel-safe-boundary', 'cancel', 'operator');
+    expect((await database.finalizeProjectBatchCancellation('cancel-safe-boundary', claim.fence, 'Cancelled by operator.')).status).toBe('updated');
+    const cancelled = (await database.load('cancel-safe-boundary')).job;
+    expect(cancelled).toMatchObject({
+      status: 'cancelled',
+      batchSummary: { activeOrdinal: null, resumeSafety: 'safe' },
+    });
+    expect(cancelled?.steps.find((step) => step.id === 'run-batch')).toMatchObject({
+      status: 'skipped', error: 'Cancelled by operator.',
+    });
+    expect(cancelled?.steps.some((step) => step.status === 'uncertain')).toBe(false);
+  });
+
+  it('keeps cancellation uncertain while a project-batch target is active', async () => {
+    const projectPlan: AutomationJobPlan = {
+      ...plan(),
+      kind: 'project-batch-v1',
+      recipeVersion: 'project-updated-at:100',
+      target: { kind: 'project', projectId: 'project-1' },
+      attachments: [{ kind: 'project-document', id: 'a', projectId: 'project-1', documentRefId: 'a', name: 'A' }],
+      steps: [{ id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }],
+    };
+    await database.submit({ id: 'cancel-active-target', dedupeKey: 'cancel-active-target', plan: projectPlan });
+    const claim = await database.claim('cancel-active-target', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected project batch claim');
+    await database.updateStep('cancel-active-target', claim.fence, 'run-batch', { status: 'running' });
+    await database.beginItem('cancel-active-target', claim.fence, 0);
+
+    await database.requestControl('cancel-active-target', 'cancel', 'operator');
+    expect((await database.finalizeProjectBatchCancellation('cancel-active-target', claim.fence, 'Cancelled by operator.')).status).toBe('updated');
+    const cancelled = (await database.load('cancel-active-target')).job;
+    expect(cancelled).toMatchObject({ status: 'cancelled', batchSummary: { activeOrdinal: null, resumeSafety: 'uncertain' } });
+    expect(cancelled?.steps[0]).toMatchObject({ status: 'uncertain', error: 'Cancelled by operator.' });
+    expect((await database.listItems('cancel-active-target')).items[0]).toMatchObject({
+      status: 'uncertain',
+      skipReason: 'Cancellation was requested while target completion remained uncertain.',
+    });
+    expect(cancelled?.artifacts.find((artifact) => artifact.id === 'report:cancel-active-target')).toMatchObject({
+      kind: 'report',
+      name: 'Project Batch Cancellation Report',
+    });
+  });
+
+  it('round-trips an explicit empty reviewed-look authority marker through IndexedDB', async () => {
+    const reviewedNoLook = plan({ lookPresetSnapshots: [] });
+    await database.submit(submission('reviewed-no-look', { plan: reviewedNoLook }));
+    const loaded = (await database.load('job-reviewed-no-look')).job;
+    expect(loaded?.plan).toHaveProperty('lookPresetSnapshots', []);
+    expect(Object.prototype.hasOwnProperty.call(loaded?.plan ?? {}, 'lookPresetSnapshots')).toBe(true);
+
+    await database.submit(submission('legacy-no-look'));
+    const legacy = (await database.load('job-legacy-no-look')).job;
+    expect(legacy?.plan.lookPresetSnapshots).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(legacy?.plan ?? {}, 'lookPresetSnapshots')).toBe(false);
+  });
+
+  it('upgrades v1 ledgers without rewriting stores or discarding legacy rows', async () => {
+    await new Promise<void>((resolve, reject) => {
+      const request = factory.open(name, 1);
+      request.onupgradeneeded = () => {
+        const jobs = request.result.createObjectStore(AUTOMATION_JOBS_STORE, { keyPath: 'id' });
+        jobs.createIndex('byDedupeKey', 'dedupeKey', { unique: true }); jobs.createIndex('byUpdatedAt', 'updatedAt'); jobs.createIndex('byStatus', 'status');
+        const events = request.result.createObjectStore(AUTOMATION_JOB_EVENTS_STORE, { keyPath: ['jobId', 'sequence'] });
+        events.createIndex('byJobId', 'jobId');
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const transaction = db.transaction(AUTOMATION_JOBS_STORE, 'readwrite');
+        transaction.objectStore(AUTOMATION_JOBS_STORE).put({ id: 'legacy-row', dedupeKey: 'legacy-row', status: 'queued' });
+        transaction.oncomplete = () => { db.close(); resolve(); };
+        transaction.onerror = () => reject(transaction.error ?? new Error('legacy write failed'));
+      };
+      request.onerror = () => reject(request.error ?? new Error('legacy open failed'));
+    });
+    await database.list();
+    const upgraded = await openRaw(factory, name);
+    expect(upgraded.version).toBe(AUTOMATION_JOBS_DB_VERSION);
+    await new Promise<void>((resolve, reject) => {
+      const get = upgraded.transaction(AUTOMATION_JOBS_STORE).objectStore(AUTOMATION_JOBS_STORE).get('legacy-row');
+      get.onsuccess = () => { expect(get.result).toMatchObject({ id: 'legacy-row', dedupeKey: 'legacy-row' }); resolve(); };
+      get.onerror = () => reject(get.error ?? new Error('legacy read failed'));
+    });
+    upgraded.close();
+  });
+
+  it('quarantines an expired corrupt running index row without deleting it', async () => {
+    await database.submit(submission('quarantine-target'));
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, {
+      id: 'corrupt-running', dedupeKey: 'corrupt-running', status: 'running', lease: { expiresAt: now + 20 },
+    });
+    expect((await database.claim('job-quarantine-target', 'worker', 1_000)).status).toBe('blocked');
+    now += 21;
+    expect((await database.claim('job-quarantine-target', 'worker', 1_000)).status).toBe('claimed');
+    const raw = await new Promise<unknown>((resolve, reject) => {
+      const request = factory.open(name, AUTOMATION_JOBS_DB_VERSION);
+      request.onsuccess = () => {
+        const db = request.result;
+        const get = db.transaction(AUTOMATION_JOBS_STORE).objectStore(AUTOMATION_JOBS_STORE).get('corrupt-running');
+        get.onsuccess = () => { resolve(get.result); db.close(); };
+        get.onerror = () => reject(get.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    expect(raw).toMatchObject({ id: 'corrupt-running', status: 'corrupt-quarantined' });
+    expect((await database.list()).corruptCount).toBeGreaterThan(0);
+  });
+
+  it('treats cross-field attempt, step, and artifact tampering as corrupt', async () => {
+    await database.submit(submission('tamper'));
+    const valid = (await database.load('job-tamper')).job;
+    if (!valid) throw new Error('expected job');
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, {
+      ...valid,
+      steps: [{ ...valid.steps[0]!, label: 'Forged label' }],
+      artifacts: [{ kind: 'report', id: 'duplicate', name: 'One', summary: 'One.', createdAt: 1 }, { kind: 'report', id: 'duplicate', name: 'Two', summary: 'Two.', createdAt: 1 }],
+    });
+    expect(await database.load('job-tamper')).toMatchObject({ job: null, corrupt: true });
+  });
+
+  it('surfaces blocked and timeout opens through the injectable open seam', async () => {
+    let blockedRequest: IDBOpenDBRequest | null = null;
+    const blocked = new AutomationJobsDatabase({
+      openDatabase: () => {
+        const request = { onblocked: null, onerror: null, onsuccess: null, onupgradeneeded: null } as unknown as IDBOpenDBRequest;
+        blockedRequest = request;
+        queueMicrotask(() => request.onblocked?.(new Event('blocked') as IDBVersionChangeEvent));
+        return request;
+      },
+      openTimeoutMs: 100,
+    });
+    await expect(blocked.list()).rejects.toThrow('blocked');
+    expect(blockedRequest).not.toBeNull();
+
+    const timeout = new AutomationJobsDatabase({
+      openDatabase: () => ({ onblocked: null, onerror: null, onsuccess: null, onupgradeneeded: null } as unknown as IDBOpenDBRequest),
+      openTimeoutMs: 1,
+    });
+    await expect(timeout.list()).rejects.toThrow('Timed out');
+  });
+
+  it('atomically deduplicates concurrent submissions', async () => {
+    const [left, right] = await Promise.all([
+      database.submit(submission('same')),
+      database.submit({ ...submission('same'), id: 'different-id' }),
+    ]);
+    expect([left.status, right.status].sort()).toEqual(['created', 'deduped']);
+    expect(left.job.id).toBe(right.job.id);
+    expect((await database.list()).jobs).toHaveLength(1);
+  });
+
+  it('dedupes canonical plan key order but reports a changed-plan conflict', async () => {
+    await database.submit(submission('canonical', { plan: plan({ parameters: { quality: 85, format: 'webp' } }) }));
+    const reordered = await database.submit(submission('canonical', { plan: plan({ parameters: { format: 'webp', quality: 85 } }) }));
+    expect(reordered.status).toBe('deduped');
+    const changed = await database.submit(submission('canonical', { plan: plan({ parameters: { format: 'png', quality: 85 } }) }));
+    expect(changed.status).toBe('conflict');
+  });
+
+  it('allows exactly one winner in a two-instance claim race', async () => {
+    await database.submit(submission('claim-race'));
+    const other = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+    const results = await Promise.all([
+      database.claim('job-claim-race', 'worker-a', 1_000),
+      other.claim('job-claim-race', 'worker-b', 1_000),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(['busy', 'claimed']);
+  });
+
+  it('allows only one origin-wide winner when two tabs claim different queued jobs', async () => {
+    await database.submit(submission('job-a'));
+    await database.submit(submission('job-b'));
+    const other = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+    const results = await Promise.all([
+      database.claim('job-job-a', 'worker-a', 1_000),
+      other.claim('job-job-b', 'worker-b', 1_000),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(['blocked', 'claimed']);
+    expect((await database.list()).jobs.filter((job) => job.status === 'running')).toHaveLength(1);
+  });
+
+  it('interrupts expired external work without replay until explicit resume', async () => {
+    await database.submit(submission('fence'));
+    const first = await database.claim('job-fence', 'worker-a', 50);
+    expect(first.status).toBe('claimed');
+    if (first.status !== 'claimed') return;
+    await database.updateStep('job-fence', first.fence, 'export', { status: 'running' });
+    now += 51;
+    const second = await database.claim('job-fence', 'worker-b', 50);
+    expect(second.status).toBe('ineligible');
+    expect(second.status === 'ineligible' ? second.job.status : null).toBe('interrupted');
+    expect(second.status === 'ineligible' ? second.job.steps[0]?.status : null).toBe('uncertain');
+    expect((await database.claim('job-fence', 'worker-b', 50)).status).toBe('ineligible');
+    expect(await database.transition('job-fence', first.fence, { status: 'succeeded' })).toEqual({ status: 'fenced' });
+    await database.requestControl('job-fence', 'resume', 'operator');
+    expect((await database.load('job-fence')).job?.steps[0]?.status).toBe('pending');
+    const resumed = await database.claim('job-fence', 'worker-b', 50);
+    expect(resumed.status).toBe('claimed');
+    if (resumed.status !== 'claimed') return;
+    expect(resumed.fence.fencingEpoch).toBe(first.fence.fencingEpoch + 1);
+  });
+
+  it('preserves cancellation dominance when a claimed lease expires', async () => {
+    await database.submit(submission('cancel-expired'));
+    const claim = await database.claim('job-cancel-expired', 'worker-a', 10);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('job-cancel-expired', claim.fence, 'export', { status: 'running' });
+    await database.requestControl('job-cancel-expired', 'cancel', 'operator');
+    now += 11;
+    const recovery = await database.recoverStaleRunning();
+    expect(recovery.recovered).toBe(1);
+    const loaded = await database.load('job-cancel-expired');
+    expect(loaded.job).toMatchObject({ status: 'cancelled', control: { kind: 'none' }, outcome: { kind: 'cancelled' } });
+    expect(loaded.job?.steps[0]).toMatchObject({ status: 'uncertain' });
+    expect(loaded.job?.attempts[loaded.job.attempts.length - 1]).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('preserves cancellation dominance when claim recovers an expired running job', async () => {
+    await database.submit(submission('cancel-claim'));
+    const first = await database.claim('job-cancel-claim', 'worker-a', 10);
+    if (first.status !== 'claimed') throw new Error('expected claim');
+    await database.updateStep('job-cancel-claim', first.fence, 'export', { status: 'running' });
+    await database.requestControl('job-cancel-claim', 'cancel', 'operator');
+    now += 11;
+    const second = await database.claim('job-cancel-claim', 'worker-b', 10);
+    expect(second.status).toBe('ineligible');
+    expect(second.status === 'ineligible' ? second.job.status : null).toBe('cancelled');
+    expect(second.status === 'ineligible' ? second.job.steps[0]?.status : null).toBe('uncertain');
+  });
+
+  it('marks stale running records interrupted during startup recovery', async () => {
+    await database.submit(submission('stale'));
+    const claim = await database.claim('job-stale', 'worker-a', 10);
+    expect(claim.status).toBe('claimed');
+    if (claim.status !== 'claimed') return;
+    await database.updateStep('job-stale', claim.fence, 'export', { status: 'running' });
+    now += 11;
+    expect(await database.recoverStaleRunning()).toEqual({ recovered: 1, corruptCount: 0 });
+    const loaded = await database.load('job-stale');
+    expect(loaded.job?.status).toBe('interrupted');
+    expect(loaded.job?.attempts[loaded.job.attempts.length - 1]?.status).toBe('interrupted');
+    expect(loaded.job?.lease).toBeNull();
+    expect(loaded.job?.steps[0]?.status).toBe('uncertain');
+  });
+
+  it('counts corrupt records without failing list, recovery, or load', async () => {
+    await database.submit(submission('valid'));
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, { id: 'corrupt', dedupeKey: 'corrupt' });
+    expect(await database.list()).toMatchObject({ corruptCount: 1, jobs: [{ id: 'job-valid' }] });
+    expect(await database.load('corrupt')).toEqual({ job: null, corrupt: true });
+    expect((await database.recoverStaleRunning()).corruptCount).toBe(1);
+  });
+
+  it('enforces lifecycle transitions and cooperative control requests', async () => {
+    await database.submit(submission('lifecycle'));
+    expect((await database.requestControl('job-lifecycle', 'pause', 'operator')).status).toBe('updated');
+    expect((await database.load('job-lifecycle')).job?.status).toBe('paused');
+    expect((await database.requestControl('job-lifecycle', 'resume', 'operator')).status).toBe('updated');
+    const claim = await database.claim('job-lifecycle', 'worker', 1_000);
+    expect(claim.status).toBe('claimed');
+    if (claim.status !== 'claimed') return;
+    const pause = await database.requestControl('job-lifecycle', 'pause', 'operator');
+    expect(pause.status === 'updated' ? pause.job.control.kind : null).toBe('pause');
+    expect((await database.transition('job-lifecycle', claim.fence, { status: 'paused' })).status).toBe('updated');
+    expect((await database.transition('job-lifecycle', claim.fence, { status: 'succeeded' })).status).toBe('fenced');
+    await database.requestControl('job-lifecycle', 'resume', 'operator');
+    expect((await database.requestControl('job-lifecycle', 'cancel', 'operator')).status).toBe('updated');
+    expect((await database.load('job-lifecycle')).job?.status).toBe('cancelled');
+  });
+
+  it('gives cancellation monotonic precedence over pause across two instances', async () => {
+    await database.submit(submission('control-race'));
+    const claim = await database.claim('job-control-race', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    const other = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now });
+    await Promise.all([
+      database.requestControl('job-control-race', 'pause', 'operator-a'),
+      other.requestControl('job-control-race', 'cancel', 'operator-b'),
+    ]);
+    const loaded = await database.load('job-control-race');
+    expect(loaded.job?.control.kind).toBe('cancel');
+    const repeated = await database.requestControl('job-control-race', 'cancel', 'operator-c');
+    expect(repeated.status === 'updated' ? repeated.job.control : null).toEqual(loaded.job?.control);
+    expect((await database.requestControl('job-control-race', 'pause', 'operator-a')).status).toBe('updated');
+    expect((await database.load('job-control-race')).job?.control.kind).toBe('cancel');
+    expect((await database.transition('job-control-race', claim.fence, { status: 'paused' })).status).toBe('invalid-transition');
+    expect((await database.transition('job-control-race', claim.fence, { status: 'cancelled' })).status).toBe('updated');
+  });
+
+  it('fences step progress and artifact metadata updates', async () => {
+    await database.submit(submission('work-products'));
+    const claim = await database.claim('job-work-products', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    expect((await database.updateStep('job-work-products', claim.fence, 'export', { status: 'running' })).status).toBe('updated');
+    expect((await database.updateStep('job-work-products', claim.fence, 'export', { status: 'succeeded' })).status).toBe('updated');
+    expect((await database.updateStep('job-work-products', claim.fence, 'export', { status: 'running' })).status).toBe('invalid-transition');
+    expect((await database.appendArtifact('job-work-products', claim.fence, {
+      kind: 'file-export',
+      id: 'artifact-1',
+      name: 'hero.webp',
+      mimeType: 'image/webp',
+      byteLength: 4321,
+      attachmentId: null,
+      createdAt: now,
+    })).status).toBe('updated');
+    expect((await database.load('job-work-products')).job?.artifacts).toHaveLength(1);
+    await expect(database.appendArtifact('job-work-products', claim.fence, {
+      kind: 'file-export',
+      id: 'artifact-unsafe',
+      name: 'data:image/png;base64,iVBORw0KGgo',
+      mimeType: 'image/png',
+      byteLength: 20,
+      attachmentId: null,
+      createdAt: now,
+    })).rejects.toThrow('invalid');
+    expect((await database.load('job-work-products')).job?.artifacts.map((artifact) => artifact.id)).toEqual(['artifact-1']);
+  });
+
+  it('keeps event sequence allocation atomic and enforces count and byte caps', async () => {
+    database = new AutomationJobsDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now,
+      policy: { maxEventsPerJob: 2, maxEventBytes: 300 },
+    });
+    await database.submit(submission('events'));
+    const claim = await database.claim('job-events', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    const events = await Promise.all([
+      database.appendEvent('job-events', claim.fence, { type: 'info', message: 'one' }),
+      database.appendEvent('job-events', claim.fence, { type: 'info', message: 'two' }),
+    ]);
+    expect(events.map((event) => event.sequence).sort()).toEqual([1, 2]);
+    await expect(database.appendEvent('job-events', claim.fence, { type: 'info', message: 'three' })).rejects.toThrow('maximum 2');
+    expect((await database.listEvents('job-events')).events.map((event) => event.sequence)).toEqual([1, 2]);
+
+    const roomyCount = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now, policy: { maxEventsPerJob: 3, maxEventBytes: 150 } });
+    await expect(roomyCount.appendEvent('job-events', claim.fence, { type: 'info', message: 'x'.repeat(200) })).rejects.toThrow('exceeds 150');
+  });
+
+  it('counts corrupt event records without hiding valid events', async () => {
+    await database.submit(submission('corrupt-events'));
+    await database.appendSystemEvent('job-corrupt-events', { type: 'lifecycle', from: null, to: 'queued' });
+    await putRaw(factory, name, AUTOMATION_JOB_EVENTS_STORE, {
+      jobId: 'job-corrupt-events',
+      sequence: 99,
+      createdAt: now,
+      payload: { type: 'unexpected' },
+    });
+    expect(await database.listEvents('job-corrupt-events')).toMatchObject({
+      corruptCount: 1,
+      events: [{ sequence: 1 }],
+    });
+  });
+
+  it('garbage-collects old/excess terminal jobs while retaining pinned and nonterminal jobs', async () => {
+    database = new AutomationJobsDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now,
+      policy: { maxUnpinnedTerminalJobs: 1, terminalRetentionMs: 100 },
+    });
+    const finish = async (key: string, pinned = false): Promise<void> => {
+      await database.submit(submission(key, { pinned }));
+      const claim = await database.claim(`job-${key}`, 'worker', 10);
+      if (claim.status !== 'claimed') throw new Error('expected claim');
+      await database.appendEvent(`job-${key}`, claim.fence, { type: 'info', message: key });
+      await database.updateStep(`job-${key}`, claim.fence, 'export', { status: 'running' });
+      await database.updateStep(`job-${key}`, claim.fence, 'export', { status: 'succeeded' });
+      await database.transition(`job-${key}`, claim.fence, { status: 'succeeded' });
+    };
+    await finish('old');
+    await finish('pinned', true);
+    now += 200;
+    await finish('new');
+    await database.submit(submission('queued'));
+    const gc = await database.garbageCollect();
+    expect(gc).toMatchObject({ deletedJobs: 1, deletedEvents: 1, corruptCount: 0 });
+    expect((await database.list()).jobs.map((job) => job.id).sort()).toEqual(['job-new', 'job-pinned', 'job-queued']);
+  });
+
+  it('rejects forbidden attachment content, image payloads, credentials, and oversized plans', async () => {
+    const unsafeAttachment = {
+      ...plan(),
+      attachments: [{ ...plan().attachments[0], content: 'data:image/png;base64,AAAA' }],
+    } as unknown as AutomationJobPlan;
+    await expect(database.submit(submission('unsafe-attachment', { plan: unsafeAttachment }))).rejects.toThrow('invalid');
+
+    const credential = plan({ parameters: { apiKey: 'sk-definitely-not-allowed' } });
+    await expect(database.submit(submission('credential', { plan: credential }))).rejects.toThrow('invalid');
+
+    const geminiCredential = plan({ parameters: { label: 'AIza' + 'A'.repeat(35) } });
+    await expect(database.submit(submission('gemini-credential', { plan: geminiCredential }))).rejects.toThrow('invalid');
+
+    const imagePayload = plan({ parameters: { preview: 'data:image/png;base64,AAAA' } });
+    await expect(database.submit(submission('image', { plan: imagePayload }))).rejects.toThrow('invalid');
+
+    const numericPixels = plan({ parameters: { values: [255, 0, 0, 255] } as unknown as AutomationJobPlan['parameters'] });
+    await expect(database.submit(submission('numeric-pixels', { plan: numericPixels }))).rejects.toThrow('invalid');
+
+    const shortImage = plan({ parameters: { preview: 'iVBORw0KGgoAAAANSUhEUg' } });
+    await expect(database.submit(submission('short-image', { plan: shortImage }))).rejects.toThrow('invalid');
+
+    const thumbnailKey = plan({ parameters: { thumbnailHint: 'none' } });
+    await expect(database.submit(submission('thumbnail-key', { plan: thumbnailKey }))).rejects.toThrow('invalid');
+
+    const mismatchedRecipe = plan({ recipeSnapshot: { ...plan().recipeSnapshot, id: 'different-recipe' } });
+    await expect(database.submit(submission('mismatched-recipe', { plan: mismatchedRecipe }))).rejects.toThrow('invalid');
+
+    const tunneledRecipe = plan({
+      recipeSnapshot: { ...plan().recipeSnapshot, opaquePayload: [255, 0, 0, 255] } as unknown as AutomationJobPlan['recipeSnapshot'],
+    });
+    await expect(database.submit(submission('tunneled-recipe', { plan: tunneledRecipe }))).rejects.toThrow('invalid');
+
+    const misroutedBatch = plan({ kind: 'project-batch-v1', target: { kind: 'attachments' } });
+    await expect(database.submit(submission('misrouted-batch', { plan: misroutedBatch }))).rejects.toThrow('invalid');
+
+    await expect(database.submit({ ...submission('bad-id'), id: 'data:image/png;base64,AAAA' })).rejects.toThrow('forbidden');
+    await expect(database.submit({ ...submission('bad-pinned'), pinned: 'yes' as unknown as boolean })).rejects.toThrow('boolean');
+
+    const tiny = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, policy: { maxPlanBytes: 100 } });
+    await expect(tiny.submit(submission('large'))).rejects.toThrow('exceeds 100');
+  });
+
+  it('rejects events that look like secrets or opaque image payloads', async () => {
+    await database.submit(submission('safe-events'));
+    const claim = await database.claim('job-safe-events', 'worker', 1_000);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await expect(database.appendEvent('job-safe-events', claim.fence, { type: 'info', message: 'Bearer not-a-log-value' })).rejects.toThrow('forbidden');
+    await expect(database.appendEvent('job-safe-events', claim.fence, { type: 'info', message: 'data:image/png;base64,AAAA' })).rejects.toThrow('forbidden');
+  });
+
+  it('requires a live fence for worker events and keeps system events explicit', async () => {
+    await database.submit(submission('event-fence'));
+    const claim = await database.claim('job-event-fence', 'worker', 10);
+    if (claim.status !== 'claimed') throw new Error('expected claim');
+    await expect(database.appendEvent('job-event-fence', { ownerId: 'other', fencingEpoch: claim.fence.fencingEpoch }, { type: 'info', message: 'wrong worker' })).rejects.toThrow('no longer current');
+    await database.updateStep('job-event-fence', claim.fence, 'export', { status: 'running' });
+    await database.updateStep('job-event-fence', claim.fence, 'export', { status: 'succeeded' });
+    await database.transition('job-event-fence', claim.fence, { status: 'succeeded' });
+    await expect(database.appendEvent('job-event-fence', claim.fence, { type: 'info', message: 'late log' })).rejects.toThrow('no longer current');
+    await expect(database.appendSystemEvent('job-event-fence', { type: 'lifecycle', from: 'queued', to: 'running' })).rejects.toThrow('does not match');
+    await expect(database.appendSystemEvent('job-event-fence', { type: 'lifecycle', from: 'running', to: 'succeeded' })).resolves.toMatchObject({ sequence: 1 });
+  });
+
+  it('marks an attention record once without changing its execution evidence, and safely linearizes concurrent reviewers', async () => {
+    await database.submit(submission('reviewable'));
+    await database.requestControl('job-reviewable', 'pause', 'operator');
+    const before = (await database.load('job-reviewable')).job;
+    if (!before) throw new Error('expected reviewable job');
+    const secondDatabase = new AutomationJobsDatabase({ databaseName: name, indexedDb: factory, now: () => now + 10 });
+    const [first, second] = await Promise.all([
+      database.markAttentionReviewed('job-reviewable'),
+      secondDatabase.markAttentionReviewed('job-reviewable'),
+    ]);
+    expect(first.status).toBe('updated');
+    expect(second.status).toBe('updated');
+    const reviewed = (await database.load('job-reviewable')).job;
+    expect(reviewed).toMatchObject({ status: 'paused', attentionReviewedAt: expect.any(Number) });
+    expect(reviewed?.attentionReviewedAt).toBeGreaterThanOrEqual(before.updatedAt + 1);
+    const { attentionReviewedAt: _reviewedAt, updatedAt: _reviewedUpdatedAt, ...reviewedFacts } = reviewed!;
+    const { updatedAt: _beforeUpdatedAt, ...beforeFacts } = before;
+    expect(reviewedFacts).toEqual(beforeFacts);
+    const idempotent = await database.markAttentionReviewed('job-reviewable');
+    expect(idempotent).toMatchObject({ status: 'updated', job: reviewed });
+  });
+
+  it('rejects review markers for non-attention or corrupt records, and clears acknowledgement on safe resume', async () => {
+    await database.submit(submission('queued-review'));
+    await expect(database.markAttentionReviewed('job-queued-review')).resolves.toMatchObject({ status: 'invalid-transition' });
+    await expect(database.markAttentionReviewed('missing-review')).resolves.toMatchObject({ status: 'missing' });
+    await putRaw(factory, name, AUTOMATION_JOBS_STORE, { id: 'corrupt-review' });
+    await expect(database.markAttentionReviewed('corrupt-review')).resolves.toMatchObject({ status: 'corrupt' });
+
+    await database.submit(submission('resume-review'));
+    await database.requestControl('job-resume-review', 'pause', 'operator');
+    await database.markAttentionReviewed('job-resume-review');
+    await database.requestControl('job-resume-review', 'resume', 'operator');
+    const resumed = (await database.load('job-resume-review')).job;
+    expect(resumed).toMatchObject({ status: 'queued' });
+    expect(Object.prototype.hasOwnProperty.call(resumed ?? {}, 'attentionReviewedAt')).toBe(false);
+  });
+
+  it('retains newly reviewed attention records by their acknowledgement timestamp then removes expired unpinned records with their items and events', async () => {
+    const shortRetention = new AutomationJobsDatabase({
+      databaseName: name,
+      indexedDb: factory,
+      now: () => now,
+      policy: { terminalRetentionMs: 10, maxUnpinnedTerminalJobs: 100 },
+    });
+    await shortRetention.submit(submission('review-gc'));
+    await shortRetention.requestControl('job-review-gc', 'pause', 'operator');
+    await shortRetention.markAttentionReviewed('job-review-gc');
+    expect((await shortRetention.garbageCollect()).deletedJobs).toBe(0);
+    now += 20;
+    expect((await shortRetention.garbageCollect()).deletedJobs).toBe(1);
+    expect((await shortRetention.load('job-review-gc')).job).toBeNull();
+  });
+});

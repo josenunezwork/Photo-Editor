@@ -23,10 +23,10 @@ describe('automation bridge contract', () => {
     expect(AUTOMATION_MANIFEST_ELEMENT_ID).toBe('gimpshop-automation-manifest');
     expect(AUTOMATION_READY_ATTRIBUTE).toBe('data-gimpshop-automation');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('getStatus()');
-    expect(AUTOMATION_BROWSER_API_METHODS).toContain('getOpenAiEditStatus()');
-    expect(AUTOMATION_BROWSER_API_METHODS).toContain('runOpenAiEdit(payload)');
+    expect(AUTOMATION_BROWSER_API_METHODS).not.toContain('getOpenAiEditStatus()');
+    expect(AUTOMATION_BROWSER_API_METHODS).not.toContain('runOpenAiEdit(payload)');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runOpenAiMockEdit(payload)');
-    expect(AUTOMATION_BROWSER_API_METHODS).toContain('runOpenAiLiveSmoke()');
+    expect(AUTOMATION_BROWSER_API_METHODS).not.toContain('runOpenAiLiveSmoke()');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runOpenAiMockSmoke()');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runOpenAiMockSourceImageSmoke()');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('getCreativeBriefExample()');
@@ -38,10 +38,11 @@ describe('automation bridge contract', () => {
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('createAndRunRecipeJson(payload)');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('createAndRunRecipeJsonVariants(payload)');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runRecipeJson(json, variables?)');
+    expect(AUTOMATION_BROWSER_API_METHODS).toContain('runAiTreatmentArtifact(artifactJson)');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runTaskPackById(id)');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('get-status');
-    expect(AUTOMATION_EVENT_COMMANDS).toContain('get-openai-edit-status');
-    expect(AUTOMATION_EVENT_COMMANDS).toContain('run-openai-edit');
+    expect(AUTOMATION_EVENT_COMMANDS).not.toContain('get-openai-edit-status');
+    expect(AUTOMATION_EVENT_COMMANDS).not.toContain('run-openai-edit');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('run-openai-mock-edit');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('get-creative-brief-example');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('plan-creative-brief');
@@ -52,8 +53,11 @@ describe('automation bridge contract', () => {
     expect(AUTOMATION_EVENT_COMMANDS).toContain('create-and-run-recipe-json');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('create-and-run-recipe-json-variants');
     expect(AUTOMATION_BROWSER_API_METHODS).toContain('runRecipeVariantsById(id, jobs)');
+    expect(AUTOMATION_BROWSER_API_METHODS).toContain('runProjectBatch(payload)');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('run-recipe-json');
+    expect(AUTOMATION_EVENT_COMMANDS).toContain('run-ai-treatment-artifact');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('run-recipe-variants-by-id');
+    expect(AUTOMATION_EVENT_COMMANDS).toContain('run-project-batch');
     expect(AUTOMATION_EVENT_COMMANDS).toContain('run-task-pack-by-id');
   });
 

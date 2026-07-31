@@ -16,10 +16,7 @@ export const AUTOMATION_BROWSER_API_METHODS = [
   'listEditorCommands(request?)',
   'previewEditorCommand(request)',
   'runEditorCommand(request)',
-  'getOpenAiEditStatus()',
-  'runOpenAiEdit(payload)',
   'runOpenAiMockEdit(payload)',
-  'runOpenAiLiveSmoke()',
   'runOpenAiMockSmoke()',
   'runOpenAiMockSourceImageSmoke()',
   'getCreativeBriefExample()',
@@ -35,8 +32,10 @@ export const AUTOMATION_BROWSER_API_METHODS = [
   'deleteCustomRecipe(id)',
   'runRecipeById(id, variables?)',
   'runRecipeJson(json, variables?)',
+  'runAiTreatmentArtifact(artifactJson)',
   'runRecipeVariantsById(id, jobs)',
   'runRecipeJsonVariants(json, jobs)',
+  'runProjectBatch(payload)',
   'runTaskPackById(id)',
 ] as const;
 
@@ -48,8 +47,6 @@ export const AUTOMATION_EVENT_COMMANDS = [
   'list-editor-commands',
   'preview-editor-command',
   'run-editor-command',
-  'get-openai-edit-status',
-  'run-openai-edit',
   'run-openai-mock-edit',
   'get-creative-brief-example',
   'plan-creative-brief',
@@ -64,8 +61,10 @@ export const AUTOMATION_EVENT_COMMANDS = [
   'delete-custom-recipe',
   'run-recipe-by-id',
   'run-recipe-json',
+  'run-ai-treatment-artifact',
   'run-recipe-variants-by-id',
   'run-recipe-json-variants',
+  'run-project-batch',
   'run-task-pack-by-id',
 ] as const;
 

@@ -5,6 +5,9 @@ import type { SelectionBounds } from '@/model/Selection';
 import type { HistoryState } from '@/state/history';
 import type { ExperienceMode } from '@/lib/experienceMode';
 import { normalizeEffectComparisonSplit } from '@/lib/effectComparison';
+import { automationExecutionGate, type AutomationExecutionCapability } from './executionGate';
+
+export const AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE = 'Automation is unavailable because this browser session cannot coordinate edits across tabs. Use a current browser over HTTPS or localhost, or continue editing manually.';
 
 export interface AutomationStatusViewport {
   panX: number;
@@ -36,6 +39,8 @@ export interface AutomationStatusSelection {
 
 export interface AutomationEditorStatusInput {
   activeTool: string;
+  /** Injectable for deterministic callers/tests; defaults to the shared gate. */
+  automationExecution?: AutomationExecutionCapability;
   backgroundColor: string;
   builtInRecipeCount: number;
   customRecipeCount: number;
@@ -56,6 +61,7 @@ export interface AutomationEditorStatusInput {
 export interface AutomationEditorStatus {
   activeLayer: AutomationStatusLayer | null;
   activeTool: string;
+  automationExecution: AutomationExecutionCapability;
   canRunRecipes: boolean;
   colors: {
     background: string;
@@ -152,11 +158,13 @@ export function automationEditorStatus(input: AutomationEditorStatusInput): Auto
   const memoryBytes = estimateDocumentMemoryBytes(document, input.history);
   const visibleLayerCount = layers.filter((layer) => layer.visible).length;
   const recipeTotal = input.builtInRecipeCount + input.customRecipeCount;
+  const automationExecution = input.automationExecution ?? automationExecutionGate.getCapability();
 
   return {
     activeLayer: layerStatus(activeLayer),
     activeTool: input.activeTool,
-    canRunRecipes: document !== null,
+    automationExecution,
+    canRunRecipes: document !== null && automationExecution.available,
     colors: {
       background: input.backgroundColor,
       foreground: input.foregroundColor,

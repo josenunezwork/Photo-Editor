@@ -1,0 +1,1281 @@
+import {
+  DEFAULT_AUTOMATION_JOBS_POLICY,
+  assertDurableAutomationMetadataSafe,
+  decodeAutomationJobArtifact,
+  decodeAutomationJobEvent,
+  decodeAutomationJobItem,
+  decodeAutomationJobPlan,
+  decodeAutomationJobRecord,
+  hasAutomationJobAttentionCondition,
+  isTerminalAutomationJob,
+  utf8AutomationBytes,
+  type AutomationJobEventPayload,
+  type AutomationJobEventRecord,
+  type AutomationJobArtifact,
+  type AutomationJobFence,
+  type AutomationJobOutcome,
+  type AutomationJobRecord,
+  type AutomationJobItem,
+  type AutomationJobsPolicy,
+  type AutomationJobStatus,
+  type AutomationJobSubmission,
+  type AutomationJobSystemEventPayload,
+  type AutomationJobWorkerEventPayload,
+} from './types';
+import {
+  buildProjectBatchCancellationReport,
+  buildProjectBatchUnavailableCancellationReport,
+  upsertProjectBatchCancellationReport as upsertCancellationReportArtifact,
+} from './projectBatchReport';
+
+export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
+export const AUTOMATION_JOBS_DB_VERSION = 3;
+export const AUTOMATION_JOBS_STORE = 'jobs';
+export const AUTOMATION_JOB_EVENTS_STORE = 'events';
+export const AUTOMATION_JOB_ITEMS_STORE = 'jobItems';
+
+const DEFAULT_OPEN_TIMEOUT_MS = 8_000;
+const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
+// A durable wall-clock deadline can appear arbitrarily far in the future when
+// the system clock moves backward. Do not immediately fence the recorded
+// owner: re-anchor an implausible deadline to one full grace window so a live
+// owner can renew with the same fence. A dead owner can then block origin-wide
+// claims for at most this additional interval.
+const MAX_RUNNING_LEASE_FUTURE_HORIZON_MS = 60_000;
+
+export interface AutomationJobsDatabaseOptions {
+  databaseName?: string;
+  indexedDb?: IDBFactory;
+  openTimeoutMs?: number;
+  now?: () => number;
+  policy?: Partial<AutomationJobsPolicy>;
+  /** Test seam for deterministic blocked/timeout behavior. */
+  openDatabase?: (name: string, version: number) => IDBOpenDBRequest;
+}
+
+export interface AutomationJobListResult {
+  jobs: AutomationJobRecord[];
+  corruptCount: number;
+}
+
+export interface AutomationJobLoadResult {
+  job: AutomationJobRecord | null;
+  corrupt: boolean;
+}
+
+export interface AutomationJobEventsResult {
+  events: AutomationJobEventRecord[];
+  corruptCount: number;
+}
+
+export type AutomationJobSubmitResult =
+  | { status: 'created'; job: AutomationJobRecord }
+  | { status: 'deduped'; job: AutomationJobRecord }
+  | { status: 'conflict'; job: AutomationJobRecord };
+
+export type AutomationJobClaimResult =
+  | { status: 'claimed'; job: AutomationJobRecord; fence: AutomationJobFence }
+  | { status: 'busy'; job: AutomationJobRecord }
+  | { status: 'blocked'; job: AutomationJobRecord; blockingJobId: string }
+  | { status: 'ineligible'; job: AutomationJobRecord }
+  | { status: 'missing' | 'corrupt' };
+
+export type AutomationJobMutationResult =
+  | { status: 'updated'; job: AutomationJobRecord }
+  | { status: 'missing' | 'corrupt' | 'fenced' | 'invalid-transition' };
+
+export type AutomationJobControlAction = 'pause' | 'cancel' | 'resume';
+
+export type AutomationJobCompletion =
+  | { status: 'succeeded' }
+  | { status: 'failed'; error: string }
+  | { status: 'cancelled'; reason?: string | null }
+  | { status: 'paused' }
+  | { status: 'interrupted'; error?: string | null };
+
+export type AutomationJobStepUpdate =
+  | { status: 'running' }
+  | { status: 'succeeded' }
+  | { status: 'failed'; error: string }
+  | { status: 'uncertain'; error: string }
+  | { status: 'skipped'; reason?: string | null };
+
+export interface AutomationJobRecoveryResult {
+  recovered: number;
+  corruptCount: number;
+}
+
+export interface AutomationJobGcResult {
+  deletedJobs: number;
+  deletedEvents: number;
+  deletedItems: number;
+  corruptCount: number;
+}
+
+export interface AutomationJobItemsResult { items: AutomationJobItem[]; corruptCount: number; }
+
+interface TransactionContext {
+  tx: IDBTransaction;
+  store: (name: string) => IDBObjectStore;
+}
+
+function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('Automation jobs database request failed.'));
+  });
+}
+
+function createJobId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `automation-job-${crypto.randomUUID()}`;
+  }
+  return `automation-job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function bumpedTime(record: AutomationJobRecord, now: number): number {
+  return Math.max(now, record.updatedAt + 1);
+}
+
+function closeRunningAttempt(
+  record: AutomationJobRecord,
+  status: 'succeeded' | 'failed' | 'cancelled' | 'interrupted',
+  endedAt: number,
+  error: string | null,
+): AutomationJobRecord['attempts'] {
+  return record.attempts.map((attempt, index) => {
+    if (index !== record.attempts.length - 1 || attempt.status !== 'running') return attempt;
+    return { ...attempt, status, endedAt, error };
+  });
+}
+
+function resetInterruptedSteps(record: AutomationJobRecord): AutomationJobRecord['steps'] {
+  return record.steps.map((step) => {
+    if (step.status !== 'uncertain' && step.status !== 'failed') return step;
+    return { status: 'pending', id: step.id, label: step.label, sideEffect: step.sideEffect, startedAt: null, endedAt: null, error: null };
+  });
+}
+
+function resetRunningSteps(record: AutomationJobRecord): AutomationJobRecord['steps'] {
+  return record.steps.map((step) => step.status === 'running'
+    ? { status: 'pending', id: step.id, label: step.label, sideEffect: step.sideEffect, startedAt: null, endedAt: null, error: null }
+    : step);
+}
+
+function markRunningStepsUncertain(
+  record: AutomationJobRecord,
+  endedAt: number,
+  error: string,
+): AutomationJobRecord['steps'] {
+  return record.steps.map((step) => step.status === 'running'
+    ? { ...step, status: 'uncertain', endedAt, error }
+    : step);
+}
+
+function closeRunningSteps(
+  record: AutomationJobRecord,
+  status: 'failed' | 'skipped',
+  endedAt: number,
+  error: string | null,
+): AutomationJobRecord['steps'] {
+  return record.steps.map((step) => step.status === 'running'
+    ? { ...step, status, endedAt, error }
+    : step);
+}
+
+function cancelRunningRecord(
+  record: Extract<AutomationJobRecord, { status: 'running' }>,
+  now: number,
+  reason: string | null,
+): AutomationJobRecord {
+  const uncertainty = reason ?? 'Running step completion is uncertain.';
+  const safeBatchCancellation = hasSafeProjectBatchBoundary(record);
+  return {
+    ...record,
+    status: 'cancelled',
+    updatedAt: bumpedTime(record, now),
+    lease: null,
+    outcome: { kind: 'cancelled', completedAt: now, reason },
+    control: { kind: 'none' },
+    steps: safeBatchCancellation
+      ? closeRunningSteps(record, 'skipped', now, reason ?? 'Cancelled at a completed target boundary.')
+      : markRunningStepsUncertain(record, now, uncertainty),
+    attempts: closeRunningAttempt(record, 'cancelled', now, reason),
+  };
+}
+
+function assertTextSafe(value: string, field: string, maxBytes = 16 * 1024): void {
+  assertDurableAutomationMetadataSafe(value, field);
+  if (utf8AutomationBytes(value) > maxBytes) {
+    throw new Error(`${field} exceeds its ${maxBytes}-byte limit.`);
+  }
+}
+
+function assertSubmissionValid(submission: AutomationJobSubmission, policy: AutomationJobsPolicy): AutomationJobSubmission {
+  if (typeof submission.dedupeKey !== 'string' || submission.dedupeKey.length === 0 || submission.dedupeKey.length > 512) {
+    throw new Error('Automation job dedupeKey must contain 1–512 characters.');
+  }
+  assertTextSafe(submission.dedupeKey, 'dedupeKey', 2 * 1024);
+  const plan = decodeAutomationJobPlan(submission.plan);
+  if (!plan) throw new Error('Automation job plan is invalid or contains forbidden content.');
+  if (utf8AutomationBytes(plan) > policy.maxPlanBytes) {
+    throw new Error(`Automation job plan exceeds ${policy.maxPlanBytes} bytes.`);
+  }
+  if (submission.id !== undefined && (typeof submission.id !== 'string' || submission.id.length === 0 || submission.id.length > 512)) {
+    throw new Error('Automation job id must contain 1–512 characters.');
+  }
+  if (submission.id !== undefined) assertTextSafe(submission.id, 'job id', 2 * 1024);
+  if (submission.pinned !== undefined && typeof submission.pinned !== 'boolean') {
+    throw new Error('Automation job pinned must be a boolean.');
+  }
+  return { ...submission, plan };
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function assertRecordStorable(record: AutomationJobRecord, policy: AutomationJobsPolicy): AutomationJobRecord {
+  const decoded = decodeAutomationJobRecord(record);
+  if (!decoded) throw new Error('Refusing to persist an invalid automation job record.');
+  if (utf8AutomationBytes(decoded.plan) > policy.maxPlanBytes) throw new Error('Refusing to persist an oversized automation job plan.');
+  if (decoded.attempts.length > policy.maxAttemptsPerJob || decoded.artifacts.length > policy.maxArtifactsPerJob) {
+    throw new Error('Refusing to persist an automation job over its record limits.');
+  }
+  for (const artifact of decoded.artifacts) {
+    if (utf8AutomationBytes(artifact) > 32 * 1024) throw new Error('Automation job artifact metadata exceeds 32 KiB.');
+  }
+  return decoded;
+}
+
+function hasSafeProjectBatchBoundary(record: AutomationJobRecord): boolean {
+  return record.plan.kind === 'project-batch-v1'
+    && record.batchSummary?.activeOrdinal === null
+    && record.batchSummary.resumeSafety === 'safe';
+}
+
+function interruptExpiredJob(record: Extract<AutomationJobRecord, { status: 'running' }>, now: number): AutomationJobRecord {
+  const message = 'Lease expired; running work may have produced an external side effect.';
+  // A persisted cancellation request is monotonic.  Lease recovery must not
+  // erase it and turn a user-requested cancellation into a generic interrupt.
+  if (record.control.kind === 'cancel') {
+    return {
+      ...record,
+      status: 'cancelled',
+      updatedAt: bumpedTime(record, now),
+      lease: null,
+      outcome: { kind: 'cancelled', completedAt: now, reason: 'Cancelled while the worker lease expired; any running effects are not confirmed.' },
+      control: { kind: 'none' },
+      steps: hasSafeProjectBatchBoundary(record)
+        ? closeRunningSteps(record, 'skipped', now, 'Cancelled at a completed target boundary while the worker lease expired.')
+        : markRunningStepsUncertain(record, now, message),
+      attempts: closeRunningAttempt(record, 'cancelled', now, message),
+    };
+  }
+  return {
+    ...record,
+    status: 'interrupted',
+    updatedAt: bumpedTime(record, now),
+    lease: null,
+    outcome: null,
+    control: { kind: 'none' },
+    // A checkpointed project batch only claims an item while that item is
+    // executing. With no active item and a safe ledger, the lease ended at a
+    // confirmed target boundary, so the coarse phase can safely be resumed.
+    steps: hasSafeProjectBatchBoundary(record)
+      ? resetRunningSteps(record)
+      : markRunningStepsUncertain(record, now, message),
+    attempts: closeRunningAttempt(record, 'interrupted', now, message),
+  };
+}
+
+function interruptActiveBatchSummary(record: AutomationJobRecord): AutomationJobRecord {
+  if (!record.batchSummary || record.batchSummary.activeOrdinal === null) return record;
+  return { ...record, batchSummary: { ...record.batchSummary, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'uncertain' } } as AutomationJobRecord;
+}
+
+function isLeaseCurrent(
+  record: AutomationJobRecord,
+  fence: AutomationJobFence,
+  now: number,
+): record is Extract<AutomationJobRecord, { status: 'running' }> {
+  return record.status === 'running'
+    && record.lease.ownerId === fence.ownerId
+    && record.lease.fencingEpoch === fence.fencingEpoch
+    && record.lease.expiresAt > now;
+}
+
+function needsLeaseDeadlineReanchor(
+  record: Extract<AutomationJobRecord, { status: 'running' }>,
+  now: number,
+): boolean {
+  // A materially future `updatedAt` is persisted evidence that this clock is
+  // behind a timestamp already observed for the record. The tolerance avoids
+  // mistaking `bumpedTime`'s same-tick monotonic increment for clock rollback.
+  // Without rollback evidence, a deliberately long ordinary lease remains
+  // valid and is never shortened.
+  return record.updatedAt - now > RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS
+    && record.lease.expiresAt - now > MAX_RUNNING_LEASE_FUTURE_HORIZON_MS;
+}
+
+function reanchorLeaseDeadline(
+  record: Extract<AutomationJobRecord, { status: 'running' }>,
+  now: number,
+): Extract<AutomationJobRecord, { status: 'running' }> {
+  return {
+    ...record,
+    updatedAt: bumpedTime(record, now),
+    lease: {
+      ...record.lease,
+      expiresAt: now + MAX_RUNNING_LEASE_FUTURE_HORIZON_MS,
+    },
+  };
+}
+
+function rawCorruptRunningLeaseExpiresAt(value: unknown): number | null {
+  if (!value || typeof value !== 'object') return null;
+  const lease = (value as { lease?: unknown }).lease;
+  if (!lease || typeof lease !== 'object') return null;
+  const expiresAt = (lease as { expiresAt?: unknown }).expiresAt;
+  return typeof expiresAt === 'number' && Number.isFinite(expiresAt) ? expiresAt : null;
+}
+
+function quarantineCorruptRunning(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return { ...(value as Record<string, unknown>), status: 'corrupt-quarantined' };
+}
+
+export class AutomationJobsDatabase {
+  readonly policy: AutomationJobsPolicy;
+  private readonly options: AutomationJobsDatabaseOptions;
+
+  constructor(options: AutomationJobsDatabaseOptions = {}) {
+    this.options = options;
+    this.policy = { ...DEFAULT_AUTOMATION_JOBS_POLICY, ...options.policy };
+  }
+
+  private get now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  private open(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const factory = this.options.indexedDb ?? globalThis.indexedDB;
+      if (!this.options.openDatabase && !factory) {
+        reject(new Error('IndexedDB is unavailable; automation jobs cannot be persisted.'));
+        return;
+      }
+      const open = this.options.openDatabase ?? ((name: string, version: number) => factory.open(name, version));
+      const request = open(this.options.databaseName ?? AUTOMATION_JOBS_DB_NAME, AUTOMATION_JOBS_DB_VERSION);
+      let settled = false;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const finish = (): void => {
+        settled = true;
+        if (timeout !== undefined) clearTimeout(timeout);
+      };
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(AUTOMATION_JOBS_STORE)) {
+          const jobs = db.createObjectStore(AUTOMATION_JOBS_STORE, { keyPath: 'id' });
+          jobs.createIndex('byDedupeKey', 'dedupeKey', { unique: true });
+          jobs.createIndex('byUpdatedAt', 'updatedAt');
+          jobs.createIndex('byStatus', 'status');
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_JOB_EVENTS_STORE)) {
+          const events = db.createObjectStore(AUTOMATION_JOB_EVENTS_STORE, { keyPath: ['jobId', 'sequence'] });
+          events.createIndex('byJobId', 'jobId');
+        }
+        if (!db.objectStoreNames.contains(AUTOMATION_JOB_ITEMS_STORE)) {
+          const items = db.createObjectStore(AUTOMATION_JOB_ITEMS_STORE, { keyPath: ['jobId', 'ordinal'] });
+          items.createIndex('byJobId', 'jobId');
+          items.createIndex('byStatus', ['jobId', 'status']);
+        }
+      };
+      request.onsuccess = () => {
+        if (settled) {
+          request.result.close();
+          return;
+        }
+        finish();
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
+      request.onerror = () => {
+        if (settled) return;
+        finish();
+        reject(request.error ?? new Error('Failed to open automation jobs database.'));
+      };
+      request.onblocked = () => {
+        if (settled) return;
+        finish();
+        reject(new Error('Automation jobs database upgrade blocked by another open connection.'));
+      };
+      timeout = setTimeout(() => {
+        if (settled) return;
+        finish();
+        reject(new Error('Timed out opening automation jobs database.'));
+      }, this.options.openTimeoutMs ?? DEFAULT_OPEN_TIMEOUT_MS);
+    });
+  }
+
+  private async transact<T>(
+    stores: string | string[],
+    mode: IDBTransactionMode,
+    work: (context: TransactionContext) => Promise<T>,
+  ): Promise<T> {
+    const db = await this.open();
+    const tx = db.transaction(stores, mode);
+    const completion = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('Automation jobs transaction aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Automation jobs transaction failed.'));
+    });
+    try {
+      const result = await work({ tx, store: (name) => tx.objectStore(name) });
+      await completion;
+      return result;
+    } catch (error) {
+      try {
+        tx.abort();
+      } catch {
+        // A request/transaction error may already have completed the abort.
+      }
+      void completion.catch(() => undefined);
+      throw error;
+    } finally {
+      db.close();
+    }
+  }
+
+  async submit(submission: AutomationJobSubmission): Promise<AutomationJobSubmitResult> {
+    const valid = assertSubmissionValid(submission, this.policy);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const existingRaw = await requestResult(jobs.index('byDedupeKey').get(valid.dedupeKey));
+      if (existingRaw !== undefined) {
+        const existing = decodeAutomationJobRecord(existingRaw);
+        if (!existing) throw new Error('The matching automation job record is corrupt.');
+        return canonicalJson(existing.plan) === canonicalJson(valid.plan)
+          ? { status: 'deduped', job: existing }
+          : { status: 'conflict', job: existing };
+      }
+      const now = this.now;
+      const record: AutomationJobRecord = {
+        schemaVersion: 1,
+        id: valid.id ?? createJobId(),
+        dedupeKey: valid.dedupeKey,
+        createdAt: now,
+        updatedAt: now,
+        pinned: valid.pinned ?? false,
+        plan: valid.plan,
+        attempts: [],
+        steps: valid.plan.steps.map((step) => ({ status: 'pending', ...step, startedAt: null, endedAt: null, error: null })),
+        artifacts: [],
+        control: { kind: 'none' },
+        nextEventSequence: 0,
+        fencingEpoch: 0,
+        ...(valid.plan.kind === 'project-batch-v1' ? { batchSummary: {
+          total: valid.plan.attachments.length, completed: 0, processed: 0, skipped: 0, exported: 0,
+          nextOrdinal: 0, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' as const,
+        } } : {}),
+        status: 'queued',
+        lease: null,
+        outcome: null,
+      };
+      const storable = assertRecordStorable(record, this.policy);
+      await requestResult(jobs.add(storable));
+      if (storable.batchSummary) {
+        const itemStore = store(AUTOMATION_JOB_ITEMS_STORE);
+        for (const [ordinal, attachment] of valid.plan.attachments.entries()) {
+          if (attachment.kind !== 'project-document') continue;
+          await requestResult(itemStore.add({ jobId: storable.id, ordinal, attachmentId: attachment.id, documentRefId: attachment.documentRefId, status: 'pending', startedAt: null, endedAt: null, exportCount: 0, skipReason: null } satisfies AutomationJobItem));
+        }
+      }
+      return { status: 'created', job: storable };
+    });
+  }
+
+  async list(): Promise<AutomationJobListResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) => {
+      const raw = await requestResult(store(AUTOMATION_JOBS_STORE).getAll());
+      const jobs: AutomationJobRecord[] = [];
+      let corruptCount = 0;
+      for (const value of raw) {
+        const job = decodeAutomationJobRecord(value);
+        if (job) jobs.push(job);
+        else corruptCount += 1;
+      }
+      jobs.sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
+      return { jobs, corruptCount };
+    });
+  }
+
+  async load(jobId: string): Promise<AutomationJobLoadResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) => {
+      const raw = await requestResult(store(AUTOMATION_JOBS_STORE).get(jobId));
+      if (raw === undefined) return { job: null, corrupt: false };
+      const job = decodeAutomationJobRecord(raw);
+      return job ? { job, corrupt: false } : { job: null, corrupt: true };
+    });
+  }
+
+  async claim(jobId: string, ownerId: string, leaseMs: number): Promise<AutomationJobClaimResult> {
+    if (!ownerId || !Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('A claim requires an owner and positive lease duration.');
+    assertTextSafe(ownerId, 'lease owner', 2 * 1024);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const now = this.now;
+      if (record.status === 'running') {
+        if (needsLeaseDeadlineReanchor(record, now)) {
+          const reanchored = assertRecordStorable(reanchorLeaseDeadline(record, now), this.policy);
+          await requestResult(jobs.put(reanchored));
+          return { status: 'busy', job: reanchored };
+        }
+        if (record.lease.expiresAt > now) return { status: 'busy', job: record };
+        const items = store(AUTOMATION_JOB_ITEMS_STORE);
+        await this.markExpiredActiveItem(items, record, now);
+        let interrupted = interruptActiveBatchSummary(interruptExpiredJob(record, now));
+        if (interrupted.status === 'cancelled') {
+          try {
+            interrupted = await this.withProjectBatchCancellationReport(interrupted, items, now);
+          } catch {
+            interrupted = this.withCorruptLedgerCancellationReport(record, now);
+          }
+        }
+        const storable = assertRecordStorable(interrupted, this.policy);
+        await requestResult(jobs.put(storable));
+        return { status: 'ineligible', job: storable };
+      }
+      if (record.status !== 'queued' || record.attempts.length >= this.policy.maxAttemptsPerJob) {
+        return { status: 'ineligible', job: record };
+      }
+      const runningRaw = await requestResult(jobs.index('byStatus').getAll('running'));
+      for (const candidateRaw of runningRaw) {
+        const candidate = decodeAutomationJobRecord(candidateRaw);
+        if (!candidate || candidate.status !== 'running') {
+          const expiresAt = rawCorruptRunningLeaseExpiresAt(candidateRaw);
+          if (expiresAt !== null && expiresAt > now && expiresAt - now <= MAX_RUNNING_LEASE_FUTURE_HORIZON_MS) {
+            const blocker = candidateRaw && typeof candidateRaw === 'object' && 'id' in candidateRaw
+              ? String((candidateRaw as { id: unknown }).id) : 'corrupt-running-record';
+            return { status: 'blocked', job: record, blockingJobId: blocker };
+          }
+          const quarantined = quarantineCorruptRunning(candidateRaw);
+          if (quarantined) await requestResult(jobs.put(quarantined));
+          // A non-indexed corrupt row is retained for forensic inspection but
+          // cannot indefinitely deadlock unrelated queued work.
+          continue;
+        }
+        if (needsLeaseDeadlineReanchor(candidate, now)) {
+          const reanchored = assertRecordStorable(reanchorLeaseDeadline(candidate, now), this.policy);
+          await requestResult(jobs.put(reanchored));
+          return { status: 'blocked', job: record, blockingJobId: candidate.id };
+        }
+        if (candidate.lease.expiresAt <= now) {
+          // This is the same recovery boundary used when claiming the job
+          // itself or during startup recovery.  Claiming another queued job
+          // must not leave an expired batch's active target marked running:
+          // that would make its durable ledger falsely resume-safe.
+          const items = store(AUTOMATION_JOB_ITEMS_STORE);
+          await this.markExpiredActiveItem(items, candidate, now);
+          let interrupted = interruptActiveBatchSummary(interruptExpiredJob(candidate, now));
+          if (interrupted.status === 'cancelled') {
+            try {
+              interrupted = await this.withProjectBatchCancellationReport(interrupted, items, now);
+            } catch {
+              interrupted = this.withCorruptLedgerCancellationReport(candidate, now);
+            }
+          }
+          await requestResult(jobs.put(assertRecordStorable(interrupted, this.policy)));
+          continue;
+        }
+        return { status: 'blocked', job: record, blockingJobId: candidate.id };
+      }
+      const fencingEpoch = record.fencingEpoch + 1;
+      const fence = { ownerId, fencingEpoch };
+      const next: AutomationJobRecord = {
+        ...record,
+        status: 'running',
+        updatedAt: bumpedTime(record, now),
+        lease: { ...fence, expiresAt: now + leaseMs },
+        outcome: null,
+        control: { kind: 'none' },
+        fencingEpoch,
+        attempts: [...record.attempts, { status: 'running', number: record.attempts.length + 1, ...fence, startedAt: now, endedAt: null, error: null }],
+      };
+      const storable = assertRecordStorable(next, this.policy);
+      await requestResult(jobs.put(storable));
+      return { status: 'claimed', job: storable, fence };
+    });
+  }
+
+  private async markExpiredActiveItem(items: IDBObjectStore, record: AutomationJobRecord, now: number): Promise<void> {
+    const ordinal = record.batchSummary?.activeOrdinal;
+    if (ordinal === null || ordinal === undefined) return;
+    const item = decodeAutomationJobItem(await requestResult(items.get([record.id, ordinal])));
+    if (item?.status === 'running') await requestResult(items.put({ ...item, status: 'uncertain', endedAt: now, skipReason: 'Lease expired; target completion is uncertain.' } satisfies AutomationJobItem));
+  }
+
+  private async loadTransactionItems(items: IDBObjectStore, jobId: string): Promise<AutomationJobItemsResult> {
+    const raw = await requestResult(items.index('byJobId').getAll(jobId));
+    const decoded: AutomationJobItem[] = [];
+    let corruptCount = 0;
+    for (const value of raw) {
+      const item = decodeAutomationJobItem(value);
+      if (item) decoded.push(item);
+      else corruptCount += 1;
+    }
+    decoded.sort((left, right) => left.ordinal - right.ordinal);
+    return { items: decoded, corruptCount };
+  }
+
+  /**
+   * Adds or replaces the canonical cancellation report using only durable
+   * record/item metadata already visible in the caller's transaction.
+   */
+  private async withProjectBatchCancellationReport(
+    record: AutomationJobRecord,
+    itemsStore: IDBObjectStore,
+    cancelledAt: number,
+    projectName?: string,
+  ): Promise<AutomationJobRecord> {
+    if (record.plan.kind !== 'project-batch-v1') return record;
+    const ledger = await this.loadTransactionItems(itemsStore, record.id);
+    if (record.batchSummary && ledger.corruptCount > 0) throw new Error('The project batch cancellation ledger contains corrupt targets.');
+    const report = buildProjectBatchCancellationReport(record, ledger.items, cancelledAt, projectName);
+    if (!report) throw new Error('The project batch cancellation report could not be built.');
+    const artifacts = upsertCancellationReportArtifact(record.artifacts, report, this.policy.maxArtifactsPerJob);
+    return { ...record, artifacts } as AutomationJobRecord;
+  }
+
+  private withCorruptLedgerCancellationReport(
+    record: Extract<AutomationJobRecord, { status: 'running' }>,
+    cancelledAt: number,
+  ): AutomationJobRecord {
+    const reason = 'Cancelled after lease expiry, but the checkpoint ledger is corrupt; counts are unavailable.';
+    const uncertainRecord = record.batchSummary
+      ? {
+          ...record,
+          batchSummary: {
+            ...record.batchSummary,
+            activeOrdinal: null,
+            activeTimeMs: null,
+            resumeSafety: 'uncertain' as const,
+          },
+        }
+      : record;
+    let cancelled = cancelRunningRecord(uncertainRecord, cancelledAt, reason);
+    const report = buildProjectBatchUnavailableCancellationReport(
+      cancelled,
+      cancelledAt,
+      'checkpoint-ledger-corrupt',
+    );
+    if (!report) throw new Error('The corrupt project batch cancellation report could not be built.');
+    cancelled = {
+      ...cancelled,
+      artifacts: upsertCancellationReportArtifact(cancelled.artifacts, report, this.policy.maxArtifactsPerJob),
+    } as AutomationJobRecord;
+    return assertRecordStorable(cancelled, this.policy);
+  }
+
+  async renewLease(jobId: string, fence: AutomationJobFence, leaseMs: number): Promise<AutomationJobMutationResult> {
+    if (!Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('Lease duration must be positive.');
+    // Renewal is the one operation which may linearize *after* its previous
+    // deadline. It must still see the exact durable owner/fence: recovery or
+    // a later claimant winning first changes one of those fields and fences
+    // this stale worker. All side-effecting mutations remain expiry-fenced by
+    // `mutateFenced`/`isLeaseCurrent`.
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      if (record.status !== 'running'
+        || record.lease.ownerId !== fence.ownerId
+        || record.lease.fencingEpoch !== fence.fencingEpoch) {
+        return { status: 'fenced' };
+      }
+      const now = this.now;
+      const next = assertRecordStorable({
+        ...record,
+        updatedAt: bumpedTime(record, now),
+        lease: { ...record.lease, expiresAt: now + leaseMs },
+      }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  async transition(jobId: string, fence: AutomationJobFence, completion: AutomationJobCompletion): Promise<AutomationJobMutationResult> {
+    return this.mutateFenced(jobId, fence, (record, now) => {
+      if (record.control.kind === 'cancel' && completion.status !== 'cancelled') return null;
+      if (completion.status === 'cancelled') {
+        if (record.plan.kind === 'project-batch-v1') return null;
+        const reason = completion.reason ?? null;
+        if (reason !== null) assertTextSafe(reason, 'cancellation reason');
+        return cancelRunningRecord(record, now, reason);
+      }
+      let status: AutomationJobStatus;
+      let attemptStatus: 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
+      let outcome: AutomationJobOutcome | null = null;
+      let error: string | null = null;
+      if (completion.status === 'succeeded') {
+        if (record.steps.some((step) => step.status !== 'succeeded' && step.status !== 'skipped')) return null;
+        status = attemptStatus = 'succeeded';
+        outcome = { kind: 'succeeded', completedAt: now };
+      } else if (completion.status === 'failed') {
+        assertTextSafe(completion.error, 'failure error');
+        status = attemptStatus = 'failed';
+        error = completion.error;
+        outcome = { kind: 'failed', completedAt: now, error: completion.error };
+      } else if (completion.status === 'paused') {
+        if (record.control.kind !== 'pause') return null;
+        if (record.batchSummary && record.batchSummary.activeOrdinal !== null) return null;
+        status = 'paused';
+        attemptStatus = 'interrupted';
+        error = 'Paused by request.';
+      } else {
+        error = completion.error ?? null;
+        if (error !== null) assertTextSafe(error, 'interruption error');
+        status = attemptStatus = 'interrupted';
+      }
+      const uncertainty = error ?? (completion.status === 'paused' ? 'Paused while a step was running.' : 'Running step completion is uncertain.');
+      const steps = completion.status === 'paused' && record.batchSummary
+        ? resetRunningSteps(record)
+        : completion.status === 'paused' || completion.status === 'interrupted'
+          ? markRunningStepsUncertain(record, now, uncertainty)
+        : completion.status === 'failed'
+          ? closeRunningSteps(record, 'failed', now, error)
+          : record.steps;
+      return {
+        ...record,
+        status,
+        updatedAt: bumpedTime(record, now),
+        lease: null,
+        outcome,
+        control: { kind: 'none' },
+        steps,
+        attempts: closeRunningAttempt(record, attemptStatus, now, error),
+      } as AutomationJobRecord;
+    });
+  }
+
+  async updateStep(
+    jobId: string,
+    fence: AutomationJobFence,
+    stepId: string,
+    update: AutomationJobStepUpdate,
+  ): Promise<AutomationJobMutationResult> {
+    return this.mutateFenced(jobId, fence, (record, now) => {
+      const index = record.steps.findIndex((step) => step.id === stepId);
+      if (index < 0) return null;
+      const current = record.steps[index];
+      let nextStep: AutomationJobRecord['steps'][number] | null = null;
+      if (update.status === 'running' && current.status === 'pending') {
+        nextStep = { ...current, status: 'running', startedAt: now, endedAt: null, error: null };
+      } else if (update.status === 'skipped' && current.status === 'pending') {
+        const reason = update.reason ?? null;
+        if (reason !== null) assertTextSafe(reason, 'step skip reason');
+        nextStep = { ...current, status: 'skipped', startedAt: null, endedAt: now, error: reason };
+      } else if (current.status === 'running' && (update.status === 'succeeded' || update.status === 'failed' || update.status === 'uncertain')) {
+        if (update.status === 'uncertain') {
+          assertTextSafe(update.error, 'step uncertainty error');
+          nextStep = { ...current, status: 'uncertain', endedAt: now, error: update.error };
+        } else {
+          const error = update.status === 'failed' ? update.error : null;
+          if (error !== null) assertTextSafe(error, 'step failure error');
+          nextStep = { ...current, status: update.status, endedAt: now, error };
+        }
+      }
+      if (!nextStep) return null;
+      const steps = [...record.steps];
+      steps[index] = nextStep;
+      return { ...record, steps, updatedAt: bumpedTime(record, now) };
+    });
+  }
+
+  async appendArtifact(
+    jobId: string,
+    fence: AutomationJobFence,
+    artifact: AutomationJobArtifact,
+  ): Promise<AutomationJobMutationResult> {
+    if (!decodeAutomationJobArtifact(artifact)) {
+      throw new Error('Automation job artifact is invalid or contains forbidden content.');
+    }
+    return this.mutateFenced(jobId, fence, (record, now) => {
+      if (record.artifacts.length >= this.policy.maxArtifactsPerJob || record.artifacts.some((item) => item.id === artifact.id)) {
+        return null;
+      }
+      return { ...record, artifacts: [...record.artifacts, artifact], updatedAt: bumpedTime(record, now) };
+    });
+  }
+
+  private async mutateFenced(
+    jobId: string,
+    fence: AutomationJobFence,
+    mutate: (record: Extract<AutomationJobRecord, { status: 'running' }>, now: number) => AutomationJobRecord | null,
+  ): Promise<AutomationJobMutationResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const now = this.now;
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const next = mutate(record, now);
+      if (!next) return { status: 'invalid-transition' };
+      const storable = assertRecordStorable(next, this.policy);
+      await requestResult(jobs.put(storable));
+      return { status: 'updated', job: storable };
+    });
+  }
+
+  async listItems(jobId: string): Promise<AutomationJobItemsResult> {
+    return this.transact(AUTOMATION_JOB_ITEMS_STORE, 'readonly', async ({ store }) => {
+      const raw = await requestResult(store(AUTOMATION_JOB_ITEMS_STORE).index('byJobId').getAll(jobId));
+      const items: AutomationJobItem[] = [];
+      let corruptCount = 0;
+      for (const value of raw) { const item = decodeAutomationJobItem(value); if (item) items.push(item); else corruptCount += 1; }
+      items.sort((a, b) => a.ordinal - b.ordinal);
+      return { items, corruptCount };
+    });
+  }
+
+  /** Atomically claims the next pending target and records its durable boundary. */
+  async beginItem(jobId: string, fence: AutomationJobFence, ordinal: number): Promise<AutomationJobMutationResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId));
+      const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      if (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe') return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const rawItem = await requestResult(itemStore.get([jobId, ordinal])); const item = decodeAutomationJobItem(rawItem);
+      if (!item) return { status: 'invalid-transition' };
+      if (item.status !== 'pending' || record.batchSummary.activeOrdinal !== null || ordinal !== record.batchSummary.nextOrdinal) return { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, status: 'running', startedAt: now };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...record.batchSummary, activeOrdinal: ordinal, activeTimeMs: now } }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
+    });
+  }
+
+  async finishItem(jobId: string, fence: AutomationJobFence, ordinal: number, exportCount: number): Promise<AutomationJobMutationResult> {
+    if (!Number.isInteger(exportCount) || exportCount < 0) throw new Error('Item export count must be non-negative.');
+    return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null);
+  }
+
+  /**
+   * Records one confirmed browser export while its target is still running.
+   * The target counter, batch counter, and (when space remains) sampled
+   * receipt are committed in one fenced transaction. `artifact.id` is also
+   * the idempotency key for a repeated observer callback in the same attempt.
+   */
+  async recordItemExport(
+    jobId: string,
+    fence: AutomationJobFence,
+    ordinal: number,
+    artifact: AutomationJobArtifact | null,
+  ): Promise<AutomationJobMutationResult> {
+    if (artifact !== null && (artifact.kind !== 'file-export' || !decodeAutomationJobArtifact(artifact))) {
+      throw new Error('Automation job export artifact is invalid or contains forbidden content.');
+    }
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const summary = record.batchSummary;
+      if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running') return { status: 'invalid-transition' };
+      // A sampled receipt from this target/step proves this callback was
+      // already accepted. Do not count it a second time.
+      if (artifact !== null && record.artifacts.some((entry) => entry.id === artifact.id)) return { status: 'updated', job: record };
+      const nextItem: AutomationJobItem = { ...item, exportCount: item.exportCount + 1 };
+      const artifacts = artifact !== null && record.artifacts.length < this.policy.maxArtifactsPerJob
+        ? [...record.artifacts, artifact]
+        : record.artifacts;
+      const next = assertRecordStorable({
+        ...record,
+        artifacts,
+        updatedAt: bumpedTime(record, now),
+        batchSummary: { ...summary, exported: summary.exported + 1 },
+      }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+  async skipItem(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
+    assertTextSafe(reason, 'item skip reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'skipped', 0, reason);
+  }
+  async markItemUncertain(jobId: string, fence: AutomationJobFence, ordinal: number, reason: string): Promise<AutomationJobMutationResult> {
+    assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
+  }
+  private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null): Promise<AutomationJobMutationResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' }; if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      const summary = record.batchSummary; if (!summary || summary.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal]))); if (!item || item.status !== 'running') return { status: 'invalid-transition' };
+      // Streaming observers commit exports as they happen. A final result can
+      // only fill in exports the observer did not expose; it must never erase
+      // an already confirmed receipt from a later failure/uncertainty path.
+      const nextExportCount = status === 'succeeded' ? Math.max(item.exportCount, exportCount) : item.exportCount;
+      const additionalExports = nextExportCount - item.exportCount;
+      const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason };
+      const completed = status === 'uncertain' ? summary.completed : summary.completed + 1;
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now), batchSummary: { ...summary, completed, processed: summary.processed + (status === 'succeeded' ? 1 : 0), skipped: summary.skipped + (status === 'skipped' ? 1 : 0), exported: summary.exported + additionalExports, nextOrdinal: status === 'uncertain' ? summary.nextOrdinal : ordinal + 1, activeOrdinal: null, activeTimeMs: null, resumeSafety: status === 'uncertain' ? 'uncertain' as const : summary.resumeSafety } }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next)); return { status: 'updated', job: next };
+    });
+  }
+
+  /**
+   * Atomically settles any active target as uncertain, upserts the canonical
+   * report, closes the attempt, and terminalizes a running project batch.
+   */
+  async finalizeProjectBatchCancellation(
+    jobId: string,
+    fence: AutomationJobFence,
+    reason: string | null,
+    projectName?: string,
+  ): Promise<AutomationJobMutationResult> {
+    if (reason !== null) assertTextSafe(reason, 'cancellation reason');
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const now = this.now;
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      if (record.plan.kind !== 'project-batch-v1' || record.control.kind !== 'cancel') return { status: 'invalid-transition' };
+      const items = store(AUTOMATION_JOB_ITEMS_STORE);
+      const ledger = await this.loadTransactionItems(items, jobId);
+      if (record.batchSummary && ledger.corruptCount > 0) return { status: 'corrupt' };
+      let settled: Extract<AutomationJobRecord, { status: 'running' }> = record;
+      let settledItems = ledger.items;
+      let itemToPut: AutomationJobItem | null = null;
+      const activeOrdinal = record.batchSummary?.activeOrdinal;
+      let storable: AutomationJobRecord;
+      try {
+        if (activeOrdinal !== null && activeOrdinal !== undefined) {
+          const item = ledger.items[activeOrdinal];
+          if (!item || item.status !== 'running' || !record.batchSummary) return { status: 'corrupt' };
+          itemToPut = {
+            ...item,
+            status: 'uncertain',
+            endedAt: now,
+            skipReason: 'Cancellation was requested while target completion remained uncertain.',
+          };
+          settledItems = ledger.items.map((entry, ordinal) => ordinal === activeOrdinal ? itemToPut! : entry);
+          settled = {
+            ...record,
+            batchSummary: {
+              ...record.batchSummary,
+              activeOrdinal: null,
+              activeTimeMs: null,
+              resumeSafety: 'uncertain',
+            },
+          };
+        }
+        let next = cancelRunningRecord(settled, now, reason);
+        const report = buildProjectBatchCancellationReport(next, settledItems, now, projectName);
+        if (!report) return { status: 'corrupt' };
+        next = {
+          ...next,
+          artifacts: upsertCancellationReportArtifact(next.artifacts, report, this.policy.maxArtifactsPerJob),
+        } as AutomationJobRecord;
+        storable = assertRecordStorable(next, this.policy);
+      } catch {
+        return { status: 'corrupt' };
+      }
+      // Write errors are intentionally outside the validation catch so
+      // `transact` aborts both stores rather than committing only one side.
+      if (itemToPut !== null) await requestResult(items.put(itemToPut));
+      await requestResult(jobs.put(storable));
+      return { status: 'updated', job: storable };
+    });
+  }
+
+  async requestControl(jobId: string, action: AutomationJobControlAction, requestedBy: string): Promise<AutomationJobMutationResult> {
+    if (!requestedBy) throw new Error('Control requests require an actor.');
+    assertTextSafe(requestedBy, 'control actor', 2 * 1024);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const now = this.now;
+      let next: AutomationJobRecord | null = null;
+      if (action === 'pause') {
+        if (record.status === 'paused') {
+          return { status: 'updated', job: record };
+        }
+        if (record.status === 'queued' || record.status === 'interrupted') {
+          next = { ...record, status: 'paused', updatedAt: bumpedTime(record, now), control: { kind: 'none' } };
+        } else if (record.status === 'running') {
+          if (record.control.kind === 'cancel' || record.control.kind === 'pause') return { status: 'updated', job: record };
+          next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'pause', requestedAt: now, requestedBy } };
+        }
+      } else if (action === 'cancel') {
+        if (record.status === 'running') {
+          if (record.control.kind === 'cancel') return { status: 'updated', job: record };
+          next = { ...record, updatedAt: bumpedTime(record, now), control: { kind: 'cancel', requestedAt: now, requestedBy } };
+        } else if (record.status === 'cancelled') {
+          if (record.plan.kind !== 'project-batch-v1') return { status: 'updated', job: record };
+          try {
+            const withReport = await this.withProjectBatchCancellationReport(
+              record,
+              store(AUTOMATION_JOB_ITEMS_STORE),
+              record.outcome.completedAt,
+            );
+            if (withReport.artifacts.every((artifact, index) => artifact === record.artifacts[index])) {
+              return { status: 'updated', job: record };
+            }
+            next = { ...withReport, updatedAt: bumpedTime(record, now) } as AutomationJobRecord;
+          } catch {
+            return { status: 'corrupt' };
+          }
+        } else if (!isTerminalAutomationJob(record.status)) {
+          next = { ...record, status: 'cancelled', updatedAt: bumpedTime(record, now), control: { kind: 'none' }, lease: null, outcome: { kind: 'cancelled', completedAt: now, reason: `Cancelled by ${requestedBy}.` } } as AutomationJobRecord;
+          if (next.plan.kind === 'project-batch-v1') {
+            try {
+              next = await this.withProjectBatchCancellationReport(next, store(AUTOMATION_JOB_ITEMS_STORE), now);
+            } catch {
+              return { status: 'corrupt' };
+            }
+          }
+        }
+      } else if (action === 'resume' && (record.status === 'paused' || record.status === 'interrupted')) {
+        // Project batches can have uncertain external exports or partially
+        // materialized sources. A pause before the first claim is harmless;
+        // after any attempt or step progress, recovery requires review.
+        if (record.plan.kind === 'project-batch-v1'
+          && (!record.batchSummary || record.batchSummary.resumeSafety !== 'safe')) {
+          return { status: 'invalid-transition' };
+        }
+        // For checkpointed batches the item ledger is the authority. A safe
+        // summary proves no target is ambiguous, so coarse phase failures from
+        // a stale lease may be reset without replaying completed items.
+        const { attentionReviewedAt: _attentionReviewedAt, ...unreviewedRecord } = record;
+        next = {
+          ...unreviewedRecord,
+          status: 'queued',
+          updatedAt: bumpedTime(record, now),
+          control: { kind: 'none' },
+          steps: resetInterruptedSteps(record),
+        };
+      } else if (action === 'resume' && record.status === 'queued') {
+        return { status: 'updated', job: record };
+      }
+      if (!next) return { status: 'invalid-transition' };
+      const storable = assertRecordStorable(next, this.policy);
+      await requestResult(jobs.put(storable));
+      return { status: 'updated', job: storable };
+    });
+  }
+
+  async recoverStaleRunning(): Promise<AutomationJobRecoveryResult> {
+    const scan = await this.transact(AUTOMATION_JOBS_STORE, 'readonly', async ({ store }) => {
+      const raw = await requestResult(store(AUTOMATION_JOBS_STORE).getAll());
+      const recoveryCandidateIds: string[] = [];
+      let corruptCount = 0;
+      const now = this.now;
+      for (const value of raw) {
+        const record = decodeAutomationJobRecord(value);
+        if (!record) {
+          corruptCount += 1;
+          continue;
+        }
+        if (record.status === 'running'
+          && (record.lease.expiresAt <= now || needsLeaseDeadlineReanchor(record, now))) {
+          recoveryCandidateIds.push(record.id);
+        }
+      }
+      return { recoveryCandidateIds, corruptCount };
+    });
+    let recovered = 0;
+    let corruptCount = scan.corruptCount;
+    for (const jobId of scan.recoveryCandidateIds) {
+      try {
+        const result = await this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+          const jobs = store(AUTOMATION_JOBS_STORE);
+          const raw = await requestResult(jobs.get(jobId));
+          const record = decodeAutomationJobRecord(raw);
+          if (!record) return { recovered: 0, corrupt: raw === undefined ? 0 : 1 };
+          const now = this.now;
+          // Renewal or another recovery may have won after the read-only scan.
+          if (record.status !== 'running') return { recovered: 0, corrupt: 0 };
+          if (needsLeaseDeadlineReanchor(record, now)) {
+            await requestResult(jobs.put(assertRecordStorable(reanchorLeaseDeadline(record, now), this.policy)));
+            return { recovered: 0, corrupt: 0 };
+          }
+          if (record.lease.expiresAt > now) return { recovered: 0, corrupt: 0 };
+          const items = store(AUTOMATION_JOB_ITEMS_STORE);
+          await this.markExpiredActiveItem(items, record, now);
+          let next = interruptActiveBatchSummary(interruptExpiredJob(record, now));
+          if (next.status === 'cancelled') {
+            try {
+              next = await this.withProjectBatchCancellationReport(next, items, now);
+            } catch {
+              next = this.withCorruptLedgerCancellationReport(record, now);
+            }
+          }
+          await requestResult(jobs.put(assertRecordStorable(next, this.policy)));
+          return { recovered: 1, corrupt: 0 };
+        });
+        recovered += result.recovered;
+        corruptCount += result.corrupt;
+      } catch {
+        // Recovery is deliberately isolated per record. A damaged row or
+        // transaction must not keep unrelated queued jobs origin-wide blocked.
+        corruptCount += 1;
+      }
+    }
+    return { recovered, corruptCount };
+  }
+
+  async appendEvent(jobId: string, fence: AutomationJobFence, payload: AutomationJobWorkerEventPayload): Promise<AutomationJobEventRecord> {
+    if (!['progress', 'warning', 'error', 'info'].includes(payload.type)) throw new Error('Worker event type requires the worker event API.');
+    return this.appendEventRecord(jobId, payload, fence);
+  }
+
+  async appendSystemEvent(jobId: string, payload: AutomationJobSystemEventPayload): Promise<AutomationJobEventRecord> {
+    if (!['lifecycle', 'control'].includes(payload.type)) throw new Error('Only lifecycle and control events may be appended without a worker fence.');
+    return this.appendEventRecord(jobId, payload, null);
+  }
+
+  private async appendEventRecord(
+    jobId: string,
+    payload: AutomationJobEventPayload,
+    fence: AutomationJobFence | null,
+  ): Promise<AutomationJobEventRecord> {
+    assertDurableAutomationMetadataSafe(payload, 'event');
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) throw new Error('Cannot append an event to a missing automation job.');
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) throw new Error('Cannot append an event to a corrupt automation job.');
+      const now = this.now;
+      if (fence !== null && !isLeaseCurrent(record, fence, now)) {
+        throw new Error('Worker event rejected because its lease or fencing token is no longer current.');
+      }
+      if (fence === null && payload.type === 'lifecycle' && payload.to !== record.status) {
+        throw new Error('Lifecycle event does not match the job’s durable status.');
+      }
+      if (fence === null && payload.type === 'control') {
+        const matchesControl = payload.request === 'pause'
+          ? record.status === 'paused' || record.control.kind === 'pause'
+          : payload.request === 'cancel'
+            ? record.status === 'cancelled' || record.control.kind === 'cancel'
+            : record.status === 'queued' && record.attempts.length > 0;
+        if (!matchesControl) throw new Error('Control event does not match the job’s durable control state.');
+      }
+      if (record.nextEventSequence >= this.policy.maxEventsPerJob) {
+        throw new Error(`Automation job already has the maximum ${this.policy.maxEventsPerJob} events.`);
+      }
+      const event: AutomationJobEventRecord = { jobId, sequence: record.nextEventSequence + 1, createdAt: now, payload };
+      if (!decodeAutomationJobEvent(event)) throw new Error('Automation job event is invalid.');
+      if (utf8AutomationBytes(event) > this.policy.maxEventBytes) throw new Error(`Automation job event exceeds ${this.policy.maxEventBytes} bytes.`);
+      await requestResult(store(AUTOMATION_JOB_EVENTS_STORE).add(event));
+      const next = assertRecordStorable({ ...record, nextEventSequence: event.sequence, updatedAt: bumpedTime(record, now) }, this.policy);
+      await requestResult(jobs.put(next));
+      return event;
+    });
+  }
+
+  async listEvents(jobId: string): Promise<AutomationJobEventsResult> {
+    return this.transact(AUTOMATION_JOB_EVENTS_STORE, 'readonly', async ({ store }) => {
+      const raw = await requestResult(store(AUTOMATION_JOB_EVENTS_STORE).index('byJobId').getAll(jobId));
+      const events: AutomationJobEventRecord[] = [];
+      let corruptCount = 0;
+      for (const value of raw) {
+        const event = decodeAutomationJobEvent(value);
+        if (event) events.push(event);
+        else corruptCount += 1;
+      }
+      events.sort((left, right) => left.sequence - right.sequence);
+      return { events, corruptCount };
+    });
+  }
+
+  async setPinned(jobId: string, pinned: boolean): Promise<AutomationJobMutationResult> {
+    if (typeof pinned !== 'boolean') throw new Error('Automation job pinned must be a boolean.');
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      const next = assertRecordStorable({ ...record, pinned, updatedAt: bumpedTime(record, this.now) }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /** Acknowledge an existing attention condition without changing job execution facts. */
+  async markAttentionReviewed(jobId: string): Promise<AutomationJobMutationResult> {
+    return this.transact(AUTOMATION_JOBS_STORE, 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE);
+      const raw = await requestResult(jobs.get(jobId));
+      if (raw === undefined) return { status: 'missing' };
+      const record = decodeAutomationJobRecord(raw);
+      if (!record) return { status: 'corrupt' };
+      if (record.attentionReviewedAt !== undefined) return { status: 'updated', job: record };
+      if (!hasAutomationJobAttentionCondition(record)) return { status: 'invalid-transition' };
+      const now = bumpedTime(record, this.now);
+      const next = assertRecordStorable({ ...record, attentionReviewedAt: now, updatedAt: now }, this.policy);
+      await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  async garbageCollect(): Promise<AutomationJobGcResult> {
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobsStore = store(AUTOMATION_JOBS_STORE);
+      const eventsStore = store(AUTOMATION_JOB_EVENTS_STORE);
+      const rawJobs = await requestResult(jobsStore.getAll());
+      const retained: AutomationJobRecord[] = [];
+      let corruptCount = 0;
+      for (const value of rawJobs) {
+        const record = decodeAutomationJobRecord(value);
+        if (!record) corruptCount += 1;
+        else if (!record.pinned && (isTerminalAutomationJob(record.status) || record.attentionReviewedAt !== undefined)) retained.push(record);
+      }
+      const retentionAnchor = (record: AutomationJobRecord): number => record.attentionReviewedAt ?? record.outcome?.completedAt ?? record.updatedAt;
+      retained.sort((left, right) => retentionAnchor(right) - retentionAnchor(left));
+      const cutoff = this.now - this.policy.terminalRetentionMs;
+      const deleteIds = new Set(retained
+        .filter((record, index) => retentionAnchor(record) < cutoff || index >= this.policy.maxUnpinnedTerminalJobs)
+        .map((record) => record.id));
+      if (deleteIds.size === 0) return { deletedJobs: 0, deletedEvents: 0, deletedItems: 0, corruptCount };
+      const rawEventKeys = await requestResult(eventsStore.getAllKeys());
+      let deletedEvents = 0;
+      for (const key of rawEventKeys) {
+        if (Array.isArray(key) && typeof key[0] === 'string' && deleteIds.has(key[0])) {
+          await requestResult(eventsStore.delete(key));
+          deletedEvents += 1;
+        }
+      }
+      for (const id of deleteIds) await requestResult(jobsStore.delete(id));
+      const itemsStore = store(AUTOMATION_JOB_ITEMS_STORE);
+      const keys = await requestResult(itemsStore.getAllKeys()); let deletedItems = 0;
+      for (const key of keys) if (Array.isArray(key) && typeof key[0] === 'string' && deleteIds.has(key[0])) { await requestResult(itemsStore.delete(key)); deletedItems += 1; }
+      return { deletedJobs: deleteIds.size, deletedEvents, deletedItems, corruptCount };
+    });
+  }
+}
+
+export const automationJobsDatabase = new AutomationJobsDatabase();

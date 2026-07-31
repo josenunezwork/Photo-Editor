@@ -28,6 +28,7 @@ import {
 } from './recipes';
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';
 import { automationTaskPackIndex } from './taskPacks';
+import { AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES } from './toolCalls';
 
 export interface AutomationValidationReport {
   bundleCount?: number;
@@ -166,6 +167,14 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
 
   const command = parsed.command;
 
+  if (command.command === 'run-openai-edit' || command.command === 'get-openai-edit-status') {
+    return invalidReport(
+      ['Browser provider commands were removed. Use run-openai-mock-edit for deterministic browser work or the external Node CLI handoff for provider-backed work.'],
+      'Agent command uses a retired browser provider path.',
+      command.command,
+    );
+  }
+
   if (command.command === 'get-task-pack-command' || command.command === 'run-task-pack-by-id') {
     const pack = AUTOMATION_DESIGNER_LOOP_TASK_PACKS.find((candidate) => candidate.id === command.id);
 
@@ -205,7 +214,6 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
     || command.command === 'list-task-packs'
     || command.command === 'get-creative-brief-example'
     || command.command === 'get-manifest'
-    || command.command === 'get-openai-edit-status'
     || command.command === 'get-prompt'
     || command.command === 'get-status'
   ) {
@@ -243,14 +251,25 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
     };
   }
 
-  if (command.command === 'run-openai-edit' || command.command === 'run-openai-mock-edit') {
+  if (command.command === 'run-openai-mock-edit') {
     return {
       command: command.command,
       errors: [],
       ok: true,
-      summary: command.command === 'run-openai-edit'
-        ? 'OpenAI AI edit command is valid; browser runtime requires a session API key.'
-        : 'OpenAI mock AI edit command is valid and can run without a provider key.',
+      summary: 'OpenAI mock AI edit command is valid and can run without a provider key.',
+    };
+  }
+
+  if (command.command === 'run-project-batch') {
+    const recipe = parseAutomationRecipeJson(command.recipe);
+
+    if (!recipe.recipe) {
+      return invalidReport(recipe.errors, 'Agent command project batch recipe is invalid.', command.command);
+    }
+
+    return {
+      ...recipeReport(recipe.recipe, 'Agent command project batch is valid; the referenced project must exist in the browser Library.'),
+      command: command.command,
     };
   }
 
@@ -359,6 +378,20 @@ export function validateAutomationManifestContract(): AutomationValidationReport
     }
   }
 
+  const converterToolNames = new Set<string>(AUTOMATION_TOOL_CALL_CONVERTER_TOOL_NAMES);
+
+  for (const tool of AUTOMATION_LLM_TOOL_MANIFEST.tools) {
+    if (!converterToolNames.has(tool.name)) {
+      errors.push('Tool-call adapter must convert advertised tool ' + tool.name + '.');
+    }
+  }
+
+  for (const toolName of converterToolNames) {
+    if (!AUTOMATION_LLM_TOOL_MANIFEST.tools.some((tool) => tool.name === toolName)) {
+      errors.push('Tool-call adapter must not advertise unknown tool ' + toolName + '.');
+    }
+  }
+
   const agentCapabilities: readonly AutomationAgentCapability[] = AUTOMATION_AGENT_CAPABILITIES;
   const capabilityCommands = agentCapabilities.map((capability) => capability.command);
   const uniqueCapabilityCommands = new Set(capabilityCommands);
@@ -415,8 +448,8 @@ export function validateAutomationManifestContract(): AutomationValidationReport
     errors.push('Visible fallback command schema must include get-status.');
   }
 
-  if (!JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST.browserApi.visibleFallback.commandSchema).includes('get-openai-edit-status')) {
-    errors.push('Visible fallback command schema must include get-openai-edit-status.');
+  if (JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST.browserApi.visibleFallback.commandSchema).includes('get-openai-edit-status')) {
+    errors.push('Visible fallback command schema must not expose get-openai-edit-status.');
   }
 
   if (!JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST.browserApi.visibleFallback.commandSchema).includes('create-blank-document')) {

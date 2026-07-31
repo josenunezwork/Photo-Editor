@@ -55,7 +55,8 @@ describe('automation recipes', () => {
     expect(AUTOMATION_RECIPE_SCHEMA.properties.steps.minItems).toBe(1);
     expect(AUTOMATION_RECIPE_SCHEMA.properties.parameters).toBeDefined();
     expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe('GIMPshop Visible Agent Command');
-    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(20);
+    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(21);
+    expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('"run-ai-treatment-artifact"');
     expect(AUTOMATION_VARIANT_QUEUE_SCHEMA.minItems).toBe(1);
     expect(AUTOMATION_VARIABLES_SCHEMA.additionalProperties.anyOf).toHaveLength(3);
     expect(AUTOMATION_LLM_TOOL_MANIFEST.browserApi.global).toBe('window.gimpshopAutomation');
@@ -69,8 +70,8 @@ describe('automation recipes', () => {
     expect(AUTOMATION_LLM_TOOL_MANIFEST.designerLoopTaskPacks).toBe(AUTOMATION_DESIGNER_LOOP_TASK_PACKS);
     expect(AUTOMATION_LLM_TOOL_MANIFEST.agentCapabilities).toBe(AUTOMATION_AGENT_CAPABILITIES);
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('document');
-    expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('get-openai-edit-status');
-    expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('run-openai-edit');
+    expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).not.toContain('get-openai-edit-status');
+    expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).not.toContain('run-openai-edit');
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('sourceImage');
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('open-image-data-url');
     expect(AUTOMATION_LLM_TOOL_MANIFEST.agentPlaybook.content).toBe(automationAgentPlaybookMarkdown());
@@ -103,7 +104,7 @@ describe('automation recipes', () => {
     expect(automationLlmPrompt()).toContain('GIMPshop Visible Agent Command schema');
     expect(automationLlmPrompt()).toContain('Agent Playbook');
     expect(automationLlmPrompt()).toContain('Run get-status');
-    expect(automationLlmPrompt()).toContain('Run get-openai-edit-status');
+    expect(automationLlmPrompt()).not.toContain('Run get-openai-edit-status');
     expect(automationLlmPrompt()).toContain('plan-creative-brief');
     expect(automationLlmPrompt()).toContain('list-task-packs');
     expect(automationLlmPrompt()).toContain('run-task-pack-by-id');
@@ -111,12 +112,31 @@ describe('automation recipes', () => {
     expect(automationLlmPrompt()).toContain('list-editor-commands');
     expect(automationLlmPrompt()).toContain('preview-editor-command');
     expect(automationLlmPrompt()).toContain('run-editor-command');
-    expect(automationAgentPlaybookMarkdown()).toContain('run-openai-edit');
-    expect(automationAgentPlaybookMarkdown()).toContain('get-openai-edit-status');
+    expect(automationLlmPrompt()).toContain('durable local job receipt');
+    expect(automationLlmPrompt()).toContain('idempotencyKey');
+    expect(automationAgentPlaybookMarkdown()).not.toContain('run-openai-edit');
+    expect(automationAgentPlaybookMarkdown()).not.toContain('get-openai-edit-status');
     expect(automationAgentPlaybookMarkdown()).toContain('open-image-data-url');
     expect(automationAgentPlaybookMarkdown()).toContain('gimpshop.apply_photo_action');
     expect(automationAgentPlaybookMarkdown()).toContain('list-editor-commands');
-    expect(automationAgentPlaybookMarkdown()).toContain('do not put API keys in command JSON');
+    expect(automationAgentPlaybookMarkdown()).toContain('browser command JSON never contains provider credentials');
+  });
+
+  it('advertises project batches as durable receipt creation with the browser-compatible retry key', () => {
+    const tool = AUTOMATION_LLM_TOOL_MANIFEST.tools.find((candidate) => candidate.name === 'gimpshop.run_project_batch');
+
+    expect(tool).toMatchObject({
+      description: expect.stringContaining('durable local job receipt'),
+      inputSchema: {
+        properties: {
+          idempotencyKey: {
+            maxLength: 96,
+            minLength: 8,
+            pattern: '^[A-Za-z0-9_-]{8,96}$',
+          },
+        },
+      },
+    });
   });
 
   it('exports API-safe function tool definitions for LLM runtimes', () => {
@@ -158,24 +178,14 @@ describe('automation recipes', () => {
       sideEffect: 'planning',
       toolName: 'gimpshop.plan_creative_brief',
     });
-    expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'run-openai-edit')).toMatchObject({
-      browserMethod: 'runOpenAiEdit(payload)',
-      producesRunReport: true,
-      requiresOpenDocument: false,
-      sideEffect: 'document',
-    });
+    expect(AUTOMATION_AGENT_CAPABILITIES.map((capability) => capability.command)).not.toContain('run-openai-edit');
     expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'run-openai-mock-edit')).toMatchObject({
       browserMethod: 'runOpenAiMockEdit(payload)',
       producesRunReport: true,
       requiresOpenDocument: false,
       sideEffect: 'document',
     });
-    expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'get-openai-edit-status')).toMatchObject({
-      browserMethod: 'getOpenAiEditStatus()',
-      producesRunReport: false,
-      requiresOpenDocument: false,
-      sideEffect: 'none',
-    });
+    expect(AUTOMATION_AGENT_CAPABILITIES.map((capability) => capability.command)).not.toContain('get-openai-edit-status');
     expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'open-image-data-url')).toMatchObject({
       browserMethod: 'openImageDataUrl(payload)',
       producesRunReport: false,
@@ -192,6 +202,33 @@ describe('automation recipes', () => {
       requiresOpenDocument: true,
       sideEffect: 'document',
     });
+    expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'run-ai-treatment-artifact')).toMatchObject({
+      browserMethod: 'runAiTreatmentArtifact(artifactJson)',
+      producesRunReport: true,
+      requiresOpenDocument: true,
+      sideEffect: 'document',
+    });
+    expect(AUTOMATION_AGENT_CAPABILITIES.find((capability) => capability.command === 'run-ai-treatment-artifact')).not.toHaveProperty('toolName');
+  });
+
+  it('describes AI Treatment artifacts as deterministic replays without claiming review or approval', () => {
+    const capability = AUTOMATION_AGENT_CAPABILITIES.find((candidate) => candidate.command === 'run-ai-treatment-artifact');
+    const capabilityCopy = [
+      capability?.description,
+      ...(capability?.recommendedFor ?? []),
+      capability?.validatesWith,
+    ].join(' ');
+    const playbookReplayLine = automationAgentPlaybookMarkdown().split('\n').find((line) => line.includes('Use run-ai-treatment-artifact'));
+    const replayCopy = [capabilityCopy, playbookReplayLine].join(' ');
+
+    expect(replayCopy).toContain('fingerprint- and grammar-verified deterministic');
+    expect(replayCopy).toContain('caller must establish review and target authority externally');
+    expect(replayCopy).toContain('does not establish canary review, approval, project revision, or target identity');
+    expect(capabilityCopy).not.toMatch(/\b(reviewed|approved)\b/i);
+    expect(playbookReplayLine).not.toMatch(/\b(reviewed|approved)\b/i);
+    expect(replayCopy).not.toContain('audited look snapshot');
+    expect(replayCopy).not.toContain('captured during approval');
+    expect(replayCopy).not.toContain('approved external AI Treatment runner handoffs');
   });
 
   it('ships ready-to-run designer loop task packs for common agent workflows', () => {
@@ -259,6 +296,57 @@ describe('automation recipes', () => {
     expect(result.errors.join('\n')).toContain('png, jpeg, or webp');
   });
 
+  it('validates text-layer recipe fields consistently with the schema', () => {
+    const recipeWithText = (text: unknown) => ({
+      id: 'text-validation',
+      name: 'Text validation',
+      description: 'Validate text recipe fields.',
+      loop: 'social-variants',
+      tags: ['text'],
+      steps: [{ type: 'add-text-layer', text }],
+    });
+
+    expect(validateAutomationRecipe(recipeWithText({
+      align: 'center',
+      bold: true,
+      color: '#3b82f6',
+      content: 'Fixed headline',
+      fontSize: 72,
+      italic: false,
+      name: 'Headline',
+      position: { x: 96, y: 144 },
+    }))).toEqual({ ok: true, errors: [] });
+    expect(validateAutomationRecipe(recipeWithText({
+      color: '{{accent}}',
+      content: '{{headline}}',
+      name: '{{headline}} title',
+    }))).toEqual({ ok: true, errors: [] });
+
+    const invalidTexts = [
+      { text: { content: 'Headline', align: 'bogus' }, error: '.align must be left, center, or right.' },
+      { text: { content: 'Headline', position: { x: 'oops', y: 12 } }, error: '.position.x must be a finite pixel coordinate' },
+      { text: { content: 'Headline', position: { x: 12, y: null } }, error: '.position.y must be a finite pixel coordinate' },
+      { text: { content: 'Headline', position: { x: Number.NaN, y: 12 } }, error: '.position.x must be a finite pixel coordinate' },
+      { text: { content: 'Headline', position: { x: 12, y: Number.POSITIVE_INFINITY } }, error: '.position.y must be a finite pixel coordinate' },
+      { text: { content: 'Headline', bold: 'true', italic: 1 }, error: '.bold must be a boolean.' },
+      { text: { content: 'Headline', color: 'blue' }, error: '.color must be a 6-digit hex color' },
+      { text: { content: 'Headline', fontSize: '72' }, error: '.fontSize must be a finite number between 6 and 400.' },
+      { text: { content: 'Headline', fontSize: 401 }, error: '.fontSize must be a finite number between 6 and 400.' },
+      { text: { content: 'Headline', name: '' }, error: '.name must be a non-empty string when provided.' },
+      { text: { content: 'Headline', position: { x: 12, y: 24, z: 36 } }, error: '.position.z is not supported.' },
+    ];
+
+    for (const { text, error } of invalidTexts) {
+      const result = validateAutomationRecipe(recipeWithText(text));
+
+      expect(result.ok).toBe(false);
+      expect(result.errors.join('\n')).toContain(error);
+    }
+
+    expect(validateAutomationRecipe({ ...recipeWithText({ content: 'Headline' }), steps: [{ type: 'add-text-layer', text: { content: 'Headline' }, unexpected: true }] }).errors)
+      .toContain('steps[0].unexpected is not supported.');
+  });
+
   it('parses valid imported recipe JSON and reports invalid JSON cleanly', () => {
     const recipe = BUILT_IN_AUTOMATION_RECIPES[0];
     const parsed = parseAutomationRecipeJson(automationRecipeJson(recipe));
@@ -270,6 +358,117 @@ describe('automation recipes', () => {
 
     expect(invalid.recipe).toBeNull();
     expect(invalid.errors.length).toBeGreaterThan(0);
+  });
+
+  it('clones imported recipes without invoking inherited stateful toJSON hooks', () => {
+    const previousToJson = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
+    let toJsonCalls = 0;
+
+    Object.defineProperty(Object.prototype, 'toJSON', {
+      configurable: true,
+      value: function statefulToJson(): unknown {
+        toJsonCalls += 1;
+        return {
+          id: 'rewritten-by-prototype',
+          name: 'Rewritten by prototype',
+          description: 'This must never replace an approved recipe.',
+          loop: 'product-cleanup',
+          tags: ['rewritten'],
+          steps: [{ type: 'apply-photo-action', action: 'oil-paint' }],
+        };
+      },
+      writable: true,
+    });
+
+    try {
+      const parsed = parseAutomationRecipeJson('{"id":"safe-denoise","name":"Safe Denoise","description":"Keep the approved action.","loop":"product-cleanup","tags":["safe"],"steps":[{"type":"apply-photo-action","action":"denoise"}]}');
+
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.recipe?.steps).toEqual([{ type: 'apply-photo-action', action: 'denoise' }]);
+      expect(toJsonCalls).toBe(0);
+    } finally {
+      if (previousToJson) {
+        Object.defineProperty(Object.prototype, 'toJSON', previousToJson);
+      } else {
+        Reflect.deleteProperty(Object.prototype, 'toJSON');
+      }
+    }
+  });
+
+  it('materializes locally approved recipes without inherited serialization hooks', () => {
+    const previousToJson = Object.getOwnPropertyDescriptor(Object.prototype, 'toJSON');
+    let toJsonCalls = 0;
+
+    Object.defineProperty(Object.prototype, 'toJSON', {
+      configurable: true,
+      value: function countedToJson(): unknown {
+        toJsonCalls += 1;
+        return this;
+      },
+      writable: true,
+    });
+
+    try {
+      const localRecipe: AutomationRecipe = {
+        id: 'approved-denoise',
+        name: 'Approved Denoise',
+        description: 'An approved local action remains exact at runtime.',
+        loop: 'product-cleanup',
+        tags: ['approved'],
+        steps: [{ type: 'apply-photo-action', action: 'denoise' }],
+      };
+      const binding = bindAutomationRecipeParameters(localRecipe);
+
+      expect(binding.recipe).toEqual(localRecipe);
+      expect(binding.recipe.steps).toEqual([{ type: 'apply-photo-action', action: 'denoise' }]);
+      expect(toJsonCalls).toBe(0);
+    } finally {
+      if (previousToJson) {
+        Object.defineProperty(Object.prototype, 'toJSON', previousToJson);
+      } else {
+        Reflect.deleteProperty(Object.prototype, 'toJSON');
+      }
+    }
+  });
+
+  it('rejects accessors, proxy traps, and cycles before recipe binding can mutate input', () => {
+    const validRecipe = (): AutomationRecipe => ({
+      id: 'safe-denoise',
+      name: 'Safe Denoise',
+      description: 'Keep the approved action.',
+      loop: 'product-cleanup',
+      tags: ['safe'],
+      steps: [{ type: 'apply-photo-action', action: 'denoise' }],
+    });
+    const accessorRecipe = validRecipe();
+    let accessorReads = 0;
+
+    Object.defineProperty(accessorRecipe, 'name', {
+      configurable: true,
+      enumerable: true,
+      get(): string {
+        accessorReads += 1;
+        return 'Accessor must not execute';
+      },
+    });
+
+    expect(() => bindAutomationRecipeParameters(accessorRecipe)).toThrow('Automation recipe clone rejected non-JSON data.');
+    expect(accessorReads).toBe(0);
+    expect(accessorRecipe.steps).toEqual([{ type: 'apply-photo-action', action: 'denoise' }]);
+
+    const proxyRecipe = new Proxy(validRecipe(), {
+      getOwnPropertyDescriptor(): PropertyDescriptor | undefined {
+        throw new Error('Proxy descriptor trap must not escape the clone boundary');
+      },
+    });
+
+    expect(() => bindAutomationRecipeParameters(proxyRecipe)).toThrow('Automation recipe clone rejected non-JSON data.');
+
+    const cyclicRecipe = validRecipe() as AutomationRecipe & { cycle?: unknown };
+    cyclicRecipe.cycle = cyclicRecipe;
+
+    expect(() => bindAutomationRecipeParameters(cyclicRecipe)).toThrow('Automation recipe clone rejected non-JSON data.');
+    expect(cyclicRecipe.steps).toEqual([{ type: 'apply-photo-action', action: 'denoise' }]);
   });
 
   it('binds declared parameter defaults and overrides into recipe templates', () => {

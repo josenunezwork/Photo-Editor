@@ -1,17 +1,31 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   automationBatchReportMarkdown,
   automationExportFileName,
   automationRunReportMarkdown,
   automationVariantReportMarkdown,
+  materializeProjectDocuments,
   runAutomationBatch,
+  runAutomationProjectBatch,
   runAutomationRecipe,
   runAutomationVariantQueue,
+  withAutomationRuntimeSession,
   type AutomationRuntime,
+  type AutomationRunGuard,
+  type AutomationRuntimeSession,
 } from './runtime';
+import { automationExecutionGate } from './executionGate';
 import type { AutomationRecipe } from './recipes';
+import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 import type { CanvasActionOutcome } from '@/ui/canvas/CanvasActionsContext';
+import type { AutomationDocumentMutationAuthority } from '@/ui/canvas/CanvasActionsContext';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+const runtimeSource = readFileSync(resolve(import.meta.dirname, 'runtime.ts'), 'utf8');
 
 function appliedPhotoOutcome(historyLabel: string): CanvasActionOutcome {
   return {
@@ -21,6 +35,13 @@ function appliedPhotoOutcome(historyLabel: string): CanvasActionOutcome {
     sideEffect: 'document',
     status: 'applied',
   };
+}
+
+function testMutationAuthority(): AutomationDocumentMutationAuthority {
+  return Object.freeze({
+    assertActive: () => undefined,
+    isolationToken: Object.freeze({}) as never,
+  });
 }
 
 function makeRuntime(calls: string[]): AutomationRuntime {
@@ -46,9 +67,26 @@ function makeRuntime(calls: string[]): AutomationRuntime {
         return appliedPhotoOutcome('Anisotropic Kuwahara');
       },
       fitToWindow: () => calls.push('fit'),
-      openImageFile: async (file) => {
+      withTransientImageDocument: async (file, callback) => {
         calls.push('open:' + file.name);
+        return callback({
+          assertActive: () => undefined,
+          documentId: 'document-' + file.name,
+          leaseId: 'lease-' + file.name,
+          mutationAuthority: testMutationAuthority(),
+          sourceDocumentId: 'source-document',
+          sourceTabId: 'source-tab',
+          tabId: 'tab-' + file.name,
+        });
       },
+      withRevertedDocumentState: async (callback) => callback({
+        assertActive: () => undefined,
+        documentId: 'source-document',
+        leaseId: 'variant-lease',
+        sourceDocumentId: 'source-document',
+        sourceTabId: 'source-tab',
+        tabId: 'source-tab',
+      }),
       resizeCanvas: (request) => {
         calls.push('resize:' + request.width.toString() + 'x' + request.height.toString() + ':' + (request.anchor ?? 'none'));
       },
@@ -70,6 +108,206 @@ function makeRuntime(calls: string[]): AutomationRuntime {
 }
 
 describe('automation runtime', () => {
+  it('checkpoints after mutations and both before and after export work, before publishing its receipt', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions) throw new Error('Expected canvas actions.');
+    runtime.actions.exportComposite = async (request) => {
+      calls.push('encode');
+      await request.beforeDownload?.();
+      calls.push('download');
+    };
+    const checkpoint = vi.fn(async () => undefined);
+    await runAutomationRecipe({
+      id: 'checkpoint-boundaries', name: 'Checkpoint Boundaries', description: 'Fence side effects.', loop: 'proofing-handoff', tags: [],
+      steps: [
+        { type: 'apply-look-preset', presetId: 'clarity-pop' },
+        { type: 'export', export: { format: 'png', fileSuffix: 'proof' } },
+      ],
+    }, runtime, {}, { assertActive: () => undefined, checkpoint });
+    expect(checkpoint).toHaveBeenCalledTimes(4);
+    expect(checkpoint.mock.calls[checkpoint.mock.calls.length - 1]).toEqual([{ afterExternalSideEffect: true }]);
+    expect(calls).toEqual(['look:clarity-pop', 'encode', 'download']);
+  });
+
+  it('prevents the external export commit when the post-encode checkpoint loses its fence', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions) throw new Error('Expected canvas actions.');
+    runtime.actions.exportComposite = async (request) => {
+      calls.push('encoded');
+      await request.beforeDownload?.();
+      calls.push('download');
+    };
+    let checkpoints = 0;
+    await expect(runAutomationRecipe({
+      id: 'checkpoint-encode-loss', name: 'Checkpoint Encode Loss', description: 'Reject stale commit.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'export', export: { format: 'png', fileSuffix: 'proof' } }],
+    }, runtime, {}, {
+      assertActive: () => undefined,
+      checkpoint: async () => {
+        checkpoints += 1;
+        if (checkpoints === 2) throw new Error('Automation job lease expired.');
+      },
+    })).rejects.toThrow('lease expired');
+    expect(calls).toEqual(['encoded']);
+  });
+
+  it('records a completed export before surfacing cancellation and never starts a later step', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions) throw new Error('Expected canvas actions.');
+    runtime.actions.exportComposite = async (request) => {
+      calls.push('encode');
+      await request.beforeDownload?.();
+      calls.push('download');
+    };
+    let cancelled = false;
+    const observed: string[] = [];
+    await expect(runAutomationBatch({
+      id: 'export-cancel-receipt', name: 'Export Cancel Receipt', description: 'Keep known output receipts.', loop: 'proofing-handoff', tags: [],
+      steps: [
+        { type: 'export', export: { format: 'png', fileSuffix: 'proof' } },
+        { type: 'apply-look-preset', presetId: 'clarity-pop' },
+      ],
+    }, [new File(['bytes'], 'cancel.png', { type: 'image/png' })], runtime, {}, {
+      assertActive: () => { if (cancelled) throw new Error('Automation job was cancelled.'); },
+      checkpoint: async (options) => { if (options?.afterExternalSideEffect) cancelled = true; },
+    }, undefined, async (completed) => { if (completed.step.artifact) observed.push(completed.step.artifact.fileName); })).rejects.toThrow('cancelled');
+    expect(calls).toEqual(['open:cancel.png', 'encode', 'download']);
+    expect(observed).toHaveLength(1);
+  });
+
+  it('runs sequential session methods through one gate acquisition without hanging', async () => {
+    const calls: string[] = [];
+    const recipe: AutomationRecipe = {
+      id: 'session-sequential', name: 'Session Sequential', description: 'Run twice under one capability.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    };
+    const spy = vi.spyOn(automationExecutionGate, 'runExclusive');
+    let gateCalls = 0;
+
+    try {
+      await withAutomationRuntimeSession(async (session) => {
+        await session.runRecipe(recipe, makeRuntime(calls));
+        await session.runRecipe(recipe, makeRuntime(calls));
+      });
+      gateCalls = spy.mock.calls.length;
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(gateCalls).toBe(1);
+    expect(calls).toEqual(['look:clarity-pop', 'look:clarity-pop']);
+  });
+
+  it('keeps public runs queued until an active session completes', async () => {
+    const calls: string[] = [];
+    const recipe: AutomationRecipe = {
+      id: 'session-queue', name: 'Session Queue', description: 'Keep the capability exclusive.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    };
+    let releaseSession: (() => void) | undefined;
+    let enteredSession: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => { enteredSession = resolve; });
+    const held = new Promise<void>((resolve) => { releaseSession = resolve; });
+
+    const activeSession = withAutomationRuntimeSession(async (session) => {
+      await session.runRecipe(recipe, makeRuntime(calls));
+      enteredSession?.();
+      await held;
+      await session.runRecipe(recipe, makeRuntime(calls));
+    });
+    await entered;
+    const queuedPublicRun = runAutomationRecipe(recipe, makeRuntime(calls));
+
+    await Promise.resolve();
+    expect(calls).toEqual(['look:clarity-pop']);
+    if (!releaseSession) throw new Error('Session did not start.');
+    releaseSession();
+    await Promise.all([activeSession, queuedPublicRun]);
+
+    expect(calls).toEqual(['look:clarity-pop', 'look:clarity-pop', 'look:clarity-pop']);
+  });
+
+  it('abandons a queued session on AbortSignal before the active holder releases', async () => {
+    let releaseHolder: (() => void) | undefined;
+    let enteredHolder: (() => void) | undefined;
+    const entered = new Promise<void>((resolve) => { enteredHolder = resolve; });
+    const held = new Promise<void>((resolve) => { releaseHolder = resolve; });
+    const holder = withAutomationRuntimeSession(async () => {
+      enteredHolder?.();
+      await held;
+    });
+    await entered;
+
+    const controller = new AbortController();
+    let queuedStarted = false;
+    const queued = withAutomationRuntimeSession(() => { queuedStarted = true; }, { signal: controller.signal });
+    controller.abort();
+    await expect(queued).rejects.toThrow();
+    expect(queuedStarted).toBe(false);
+
+    if (!releaseHolder) throw new Error('Holder did not start.');
+    releaseHolder();
+    await holder;
+
+    let laterStarted = false;
+    await withAutomationRuntimeSession(() => { laterStarted = true; });
+    expect(laterStarted).toBe(true);
+  });
+
+  it('settles a guarded queued recipe before the holder releases and never starts its mutation', async () => {
+    let markHolderEntered: (() => void) | undefined;
+    let releaseHolder: (() => void) | undefined;
+    const holderEntered = new Promise<void>((resolve) => { markHolderEntered = resolve; });
+    const holderRelease = new Promise<void>((resolve) => { releaseHolder = resolve; });
+    const holder = withAutomationRuntimeSession(async () => {
+      markHolderEntered?.();
+      await holderRelease;
+    });
+    await holderEntered;
+
+    const controller = new AbortController();
+    const calls: string[] = [];
+    const guardedRecipe = runAutomationRecipe({
+      id: 'queued-guarded-recipe', name: 'Queued Guarded Recipe', description: 'Stop before gate admission.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, makeRuntime(calls), {}, { assertActive: () => undefined, signal: controller.signal });
+
+    controller.abort();
+    await expect(guardedRecipe).rejects.toThrow();
+    expect(calls).toEqual([]);
+
+    if (!releaseHolder) throw new Error('Holder did not start.');
+    releaseHolder();
+    await holder;
+  });
+
+  it('forwards guarded batch and project entry points into abortable runtime sessions', () => {
+    expect(runtimeSource).toContain('session.runBatch(recipe, files, runtime, variables, guard, observer, stepObserver),\n    { signal: guard?.signal },');
+    expect(runtimeSource).toContain('session.runProjectBatch(recipe, documents, runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots),\n    { signal: guard?.signal },');
+  });
+
+  it('releases a rejected session and rejects escaped session calls', async () => {
+    const calls: string[] = [];
+    const recipe: AutomationRecipe = {
+      id: 'session-cleanup', name: 'Session Cleanup', description: 'Close the capability on failure.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    };
+    let escapedSession: AutomationRuntimeSession | undefined;
+
+    await expect(withAutomationRuntimeSession(async (session) => {
+      escapedSession = session;
+      await session.runRecipe(recipe, makeRuntime(calls));
+      throw new Error('session failure');
+    })).rejects.toThrow('session failure');
+
+    await expect(runAutomationRecipe(recipe, makeRuntime(calls))).resolves.toMatchObject({ recipeId: 'session-cleanup' });
+    if (!escapedSession) throw new Error('Expected a session to escape for this test.');
+    await expect(escapedSession.runRecipe(recipe, makeRuntime(calls))).rejects.toThrow('no longer active');
+  });
+
   it('builds stable export file names from document names and suffixes', () => {
     expect(automationExportFileName('Client launch.png', 'social square', 'jpg')).toBe('Client launch-social-square.jpg');
     expect(automationExportFileName('  ', '  ', 'png')).toBe('Untitled-automation.png');
@@ -125,6 +363,228 @@ describe('automation runtime', () => {
     ]);
   });
 
+  it('forwards a run-local cancellation fence into a queued photo action and refuses the next step', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions) throw new Error('Expected canvas actions.');
+    let release: (() => void) | undefined;
+    let started: (() => void) | undefined;
+    const deferred = new Promise<void>((resolve) => { release = resolve; });
+    const began = new Promise<void>((resolve) => { started = resolve; });
+    let active = true;
+    const controller = new AbortController();
+    runtime.actions.denoiseImage = async (options) => {
+      started?.();
+      await deferred;
+      options?.assertActive?.();
+      if (options?.signal?.aborted) throw new Error('cancelled');
+      calls.push('photo:denoise-committed');
+      return appliedPhotoOutcome('Non-local means denoise');
+    };
+
+    const running = runAutomationRecipe({
+      id: 'queued-stop', name: 'Queued Stop', description: 'Stop before deferred pixels run.', loop: 'product-cleanup', tags: [],
+      steps: [
+        { type: 'apply-photo-action', action: 'denoise' },
+        { type: 'operator-note', note: 'must not run' },
+      ],
+    }, runtime, {}, {
+      assertActive: () => { if (!active) throw new Error('agent-run-stopped'); },
+      signal: controller.signal,
+    });
+    await began;
+    active = false;
+    controller.abort();
+    release?.();
+
+    await expect(running).rejects.toThrow('agent-run-stopped');
+    expect(calls).not.toContain('photo:denoise-committed');
+    expect(calls).not.toContain('note:must not run');
+  });
+
+  it('emits same-document revision proofs for text and canvas-size mutations', async () => {
+    const calls: string[] = [];
+    const value = makeRuntime(calls);
+    let revision = 7;
+    value.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision });
+    const addTextLayer = value.editor.addTextLayer;
+    value.editor.addTextLayer = (request) => { addTextLayer(request); revision += 1; };
+    if (!value.actions) throw new Error('Expected canvas actions.');
+    const resizeCanvas = value.actions.resizeCanvas;
+    value.actions.resizeCanvas = (request) => { resizeCanvas(request); revision += 1; };
+    const recipe: AutomationRecipe = {
+      id: 'witnessed-mutations', name: 'Witnessed Mutations', description: 'Produce evidence.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'add-text-layer', text: { content: 'Sale' } }, { type: 'resize-canvas', width: 1000, height: 1000 }],
+    };
+    const result = await runAutomationRecipe(recipe, value);
+    expect(result.steps.map((step) => step.outcome)).toEqual([
+      expect.objectContaining({ documentRevisionBefore: 7, documentRevisionAfter: 8, sideEffect: 'document', status: 'applied' }),
+      expect.objectContaining({ documentRevisionBefore: 8, documentRevisionAfter: 9, sideEffect: 'document', status: 'applied' }),
+    ]);
+    expect(result.steps[1]?.documentWitnessAfter).toEqual({ documentId: 'active-document', revision: 9 });
+  });
+
+  it('emits an applied revision receipt for a live look preset', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let revision = 7;
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision });
+    const applyLookPreset = runtime.editor.applyLookPreset;
+    runtime.editor.applyLookPreset = (presetId) => {
+      applyLookPreset(presetId);
+      revision += 1;
+    };
+
+    const result = await runAutomationRecipe({
+      id: 'witnessed-live-look', name: 'Witnessed Live Look', description: 'Record a live preset mutation.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, runtime);
+
+    expect(result.steps[0]).toMatchObject({
+      documentWitnessAfter: { documentId: 'active-document', revision: 8 },
+      documentWitnessBefore: { documentId: 'active-document', revision: 7 },
+      outcome: { documentRevisionAfter: 8, documentRevisionBefore: 7, historyLabel: 'Apply look preset', sideEffect: 'document', status: 'applied' },
+    });
+    expect(calls).toEqual(['look:clarity-pop']);
+  });
+
+  it('emits an applied revision receipt for a captured look preset', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let revision = 3;
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision });
+    runtime.editor.applyCapturedLookPreset = (preset) => {
+      calls.push('captured:' + preset.id);
+      revision += 1;
+    };
+
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'captured-look-source', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'captured-look-source-tiles' }, thumbnail: null, title: 'Captured look source', width: 100,
+    };
+    const captured = captureLookPresetSnapshotV1({ id: 'clarity-pop', label: 'Captured Clarity', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.2 } }] });
+    const result = await runAutomationProjectBatch({
+      id: 'witnessed-captured-look', name: 'Witnessed Captured Look', description: 'Record a captured preset mutation.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [document], runtime, {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'captured-look-source.png', { type: 'image/png' }),
+    }, undefined, undefined, undefined, [captured]);
+
+    expect(result.result.files[0]?.result.steps[0]).toMatchObject({
+      documentWitnessAfter: { documentId: 'active-document', revision: 4 },
+      documentWitnessBefore: { documentId: 'active-document', revision: 3 },
+      outcome: { documentRevisionAfter: 4, documentRevisionBefore: 3, historyLabel: 'Apply look preset', sideEffect: 'document', status: 'applied' },
+    });
+    expect(calls).toEqual(['open:captured-look-source.png', 'captured:clarity-pop']);
+  });
+
+  it('uses an exact captured look for a direct recipe run and never resolves the live registry', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let revision = 10;
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision });
+    runtime.editor.applyLookPreset = () => { throw new Error('live look registry must not be read'); };
+    runtime.editor.applyCapturedLookPreset = (preset) => {
+      calls.push(`captured:${preset.id}:${preset.label}:${preset.nodes[0]?.params?.contrast}`);
+      revision += 1;
+    };
+    const snapshot = captureLookPresetSnapshotV1({
+      id: 'vivid', label: 'Reviewed Vivid', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.31 } }],
+    });
+
+    const result = await runAutomationRecipe({
+      id: 'captured-direct-look', name: 'Captured Direct Look', description: 'Apply reviewed snapshot.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
+    }, runtime, {}, undefined, [snapshot]);
+
+    expect(result.steps[0]?.outcome).toMatchObject({ documentRevisionBefore: 10, documentRevisionAfter: 11, status: 'applied' });
+    expect(calls).toEqual(['captured:vivid:Reviewed Vivid:0.31']);
+  });
+
+  it('rejects supplied look snapshots before a direct recipe mutation or export', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const recipe: AutomationRecipe = {
+      id: 'captured-direct-reject', name: 'Captured Direct Reject', description: 'Reject stale snapshot.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }, { type: 'export', export: { fileSuffix: 'proof', format: 'png' } }],
+    };
+    const mismatched = captureLookPresetSnapshotV1({ id: 'matte-fade', label: 'Wrong Look', nodes: [{ type: 'brightness-contrast' }] });
+
+    await expect(runAutomationRecipe(recipe, runtime, {}, undefined, [mismatched])).rejects.toThrow(/cover each referenced preset/i);
+    await expect(runAutomationRecipe({ ...recipe, steps: [recipe.steps[1]!] }, runtime, {}, undefined, [mismatched])).rejects.toThrow(/cover each referenced preset/i);
+    expect(calls).toEqual([]);
+  });
+
+  it('fails before mutation when a supplied look snapshot needs an unavailable captured adapter', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const snapshot = captureLookPresetSnapshotV1({ id: 'vivid', label: 'Reviewed Vivid', nodes: [{ type: 'brightness-contrast' }] });
+    await expect(runAutomationRecipe({
+      id: 'captured-adapter-missing', name: 'Captured Adapter Missing', description: 'Reject missing adapter.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
+    }, runtime, {}, undefined, [snapshot])).rejects.toThrow(/cannot apply the captured/i);
+    expect(calls).toEqual([]);
+  });
+
+  it('records a no-op receipt when a look preset does not change the revision', async () => {
+    const runtime = makeRuntime([]);
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'active-document', revision: 7 });
+
+    const result = await runAutomationRecipe({
+      id: 'unchanged-look', name: 'Unchanged Look', description: 'Record a no-op look preset.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, runtime);
+
+    expect(result.steps[0]?.outcome).toMatchObject({
+      documentRevisionAfter: 7,
+      documentRevisionBefore: 7,
+      historyLabel: 'Apply look preset',
+      sideEffect: 'document',
+      status: 'no-op',
+    });
+  });
+
+  it('records a no-op receipt when a look preset swaps the active document', async () => {
+    const runtime = makeRuntime([]);
+    let documentId = 'active-document';
+    runtime.editor.getDocumentWitness = () => ({ documentId, revision: 7 });
+    runtime.editor.applyLookPreset = () => { documentId = 'other-document'; };
+
+    const result = await runAutomationRecipe({
+      id: 'swapped-look', name: 'Swapped Look', description: 'Record document drift.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, runtime);
+
+    expect(result.steps[0]).toMatchObject({
+      documentWitnessAfter: { documentId: 'other-document', revision: 7 },
+      documentWitnessBefore: { documentId: 'active-document', revision: 7 },
+      outcome: {
+        documentRevisionAfter: 7,
+        documentRevisionBefore: 7,
+        historyLabel: 'Apply look preset',
+        reason: 'Treatment mutation changed the active document.',
+        sideEffect: 'document',
+        status: 'no-op',
+      },
+    });
+  });
+
+  it('keeps look presets compatible with adapters that do not provide a witness', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+
+    const result = await runAutomationRecipe({
+      id: 'legacy-look-adapter', name: 'Legacy Look Adapter', description: 'Keep generic adapters supported.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, runtime);
+
+    expect(result.steps[0]).toMatchObject({ type: 'apply-look-preset' });
+    expect(result.steps[0]?.outcome).toBeUndefined();
+    expect(result.steps[0]?.documentWitnessBefore).toBeUndefined();
+    expect(result.steps[0]?.documentWitnessAfter).toBeUndefined();
+    expect(calls).toEqual(['look:clarity-pop']);
+  });
+
   it('awaits deferred photo actions before advancing to later steps', async () => {
     const calls: string[] = [];
     const runtime = makeRuntime(calls);
@@ -169,6 +629,40 @@ describe('automation runtime', () => {
       'photo:denoise:finish',
       'export:Client launch-after-denoise.png:png:none',
     ]);
+  });
+
+  it('serializes direct recipe runs so editing steps cannot overlap', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const originalApplyLookPreset = runtime.editor.applyLookPreset;
+    let finishFirst: (() => void) | undefined;
+
+    runtime.editor.applyLookPreset = (presetId) => {
+      calls.push('look:start:' + presetId);
+      if (presetId === 'clarity-pop') {
+        return originalApplyLookPreset(presetId);
+      }
+    };
+    runtime.actions!.denoiseImage = () => new Promise<CanvasActionOutcome>((resolve) => {
+      calls.push('first:pending');
+      finishFirst = () => resolve(appliedPhotoOutcome('Non-local means denoise'));
+    });
+
+    const first = runAutomationRecipe({
+      id: 'first-run', name: 'First Run', description: 'Blocks the gate.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-photo-action', action: 'denoise' }],
+    }, runtime);
+    const second = runAutomationRecipe({
+      id: 'second-run', name: 'Second Run', description: 'Must wait.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, runtime);
+
+    await Promise.resolve();
+    expect(calls).toEqual(['first:pending']);
+    if (!finishFirst) throw new Error('First recipe did not begin.');
+    finishFirst();
+    await Promise.all([first, second]);
+    expect(calls).toEqual(['first:pending', 'look:start:clarity-pop', 'look:clarity-pop']);
   });
 
   it('stops a recipe before export when a photo action reports a no-op', async () => {
@@ -289,7 +783,15 @@ describe('automation runtime', () => {
     };
     const firstFile = new File(['a'], 'first.png', { type: 'image/png' });
     const secondFile = new File(['b'], 'second.png', { type: 'image/png' });
-    const result = await runAutomationBatch(recipe, [firstFile, secondFile], makeRuntime(calls));
+    const runtime = makeRuntime(calls);
+    const lifecycleOptions: Array<{ isolateDocument?: boolean } | undefined> = [];
+    if (!runtime.actions?.withTransientImageDocument) throw new Error('Expected transient lifecycle.');
+    const transient = runtime.actions.withTransientImageDocument;
+    runtime.actions.withTransientImageDocument = async (file, callback, options) => {
+      lifecycleOptions.push(options);
+      return transient(file, callback, options);
+    };
+    const result = await runAutomationBatch(recipe, [firstFile, secondFile], runtime);
 
     expect(result.processedFileCount).toBe(2);
     expect(result.exportFiles).toEqual(['Client launch-proof.png', 'Client launch-proof.png']);
@@ -297,6 +799,190 @@ describe('automation runtime', () => {
     expect(automationBatchReportMarkdown(result)).toContain('- Source files: 2');
     expect(automationBatchReportMarkdown(result)).toContain('- first.png: 1 steps, 1 exports');
     expect(calls.filter((call) => call.startsWith('open:'))).toEqual(['open:first.png', 'open:second.png']);
+    expect(lifecycleOptions).toEqual([{ isolateDocument: true }, { isolateDocument: true }]);
+  });
+
+  it('forwards the transient lease authority to every reviewed photo mutation', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const authority = Object.freeze({
+      assertActive: () => undefined,
+      isolationToken: Object.freeze({}),
+    }) as unknown as AutomationDocumentMutationAuthority;
+    if (!runtime.actions?.withTransientImageDocument) throw new Error('Expected transient lifecycle.');
+    runtime.actions.withTransientImageDocument = async (_file, callback) => callback({
+      assertActive: () => undefined,
+      documentId: 'reviewed-document', leaseId: 'reviewed-lease', sourceDocumentId: null,
+      sourceTabId: 'source-tab', tabId: 'reviewed-tab', mutationAuthority: authority,
+    });
+    const photo = vi.fn(async () => appliedPhotoOutcome('Adaptive Equalize'));
+    runtime.actions.adaptiveEqualize = photo;
+    await runAutomationBatch({
+      id: 'authority-forwarding', name: 'Authority Forwarding', description: 'Fence reviewed pixels.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-photo-action', action: 'adaptive-equalize' }],
+    }, [new File(['pixels'], 'reviewed.png', { type: 'image/png' })], runtime);
+    expect(photo).toHaveBeenCalledWith(expect.objectContaining({
+      assertActive: expect.any(Function),
+      mutationAuthority: authority,
+    }));
+  });
+
+  it('fails before mutation or export when a strict transient lease omits authority', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions?.withTransientImageDocument) throw new Error('Expected transient lifecycle.');
+    runtime.actions.withTransientImageDocument = async (_file, callback) => callback({
+      assertActive: () => undefined,
+      documentId: 'malformed-document',
+      leaseId: 'malformed-lease',
+      sourceDocumentId: null,
+      sourceTabId: 'source-tab',
+      tabId: 'malformed-tab',
+    } as never);
+
+    await expect(runAutomationBatch({
+      id: 'missing-authority',
+      name: 'Missing Authority',
+      description: 'Fail before reviewed effects.',
+      loop: 'product-cleanup',
+      tags: [],
+      steps: [
+        { type: 'apply-look-preset', presetId: 'clarity-pop' },
+        { type: 'export', export: { format: 'png', fileSuffix: 'reviewed' } },
+      ],
+    }, [new File(['pixels'], 'reviewed.png', { type: 'image/png' })], runtime))
+      .rejects.toThrow(/mutation authority is unavailable/i);
+    expect(calls).toEqual([]);
+  });
+
+  it('runs a project batch through unlocked nested helpers without deadlocking', async () => {
+    const calls: string[] = [];
+    const document: LibraryDocumentRef = {
+      addedAt: 1,
+      height: 100,
+      id: 'project-document',
+      layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-project-document' },
+      thumbnail: null,
+      title: 'Project source',
+      width: 100,
+    };
+    const result = await runAutomationProjectBatch({
+      id: 'project-batch', name: 'Project Batch', description: 'Prove no nested gate wait.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [document], makeRuntime(calls), {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'project-source.png', { type: 'image/png' }),
+    });
+
+    expect(result.result.processedFileCount).toBe(1);
+    expect(calls).toEqual(['open:project-source.png', 'look:clarity-pop']);
+  });
+
+  it('rejects a captured project look without an immutable adapter before source reconstruction or transient open', async () => {
+    const calls: string[] = [];
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'captured-project-document', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-captured-project-document' }, thumbnail: null, title: 'Captured project source', width: 100,
+    };
+    const loadSnapshotFile = vi.fn(async () => new File(['pixels'], 'captured-project-source.png', { type: 'image/png' }));
+    const snapshot = captureLookPresetSnapshotV1({ id: 'vivid', label: 'Reviewed Vivid', nodes: [{ type: 'brightness-contrast' }] });
+
+    await expect(runAutomationProjectBatch({
+      id: 'captured-project-adapter-missing', name: 'Captured Project Adapter Missing', description: 'Reject before source I/O.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'vivid' }],
+    }, [document], makeRuntime(calls), {}, { loadSnapshotFile }, undefined, undefined, undefined, [snapshot]))
+      .rejects.toThrow(/cannot apply the captured/i);
+
+    expect(loadSnapshotFile).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it('permits a same-size resize only when a later witnessed mutation changes the project document', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let revision = 5;
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'project-document', revision });
+    runtime.editor.addTextLayer = () => { revision += 1; };
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'normalized-project-document', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'tile-normalized-project-document' }, thumbnail: null, title: 'Normalized project source', width: 100,
+    };
+    const recipe: AutomationRecipe = {
+      id: 'normalized-project', name: 'Normalized Project', description: 'Resize then label.', loop: 'product-cleanup', tags: [],
+      steps: [
+        { type: 'resize-canvas', width: 100, height: 100 },
+        { type: 'add-text-layer', text: { content: 'Ready' } },
+        { type: 'export', export: { fileSuffix: 'normalized', format: 'png' } },
+      ],
+    };
+    const result = await runAutomationProjectBatch(recipe, [document], runtime, {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'normalized-project.png', { type: 'image/png' }),
+    });
+    expect(result.result.exportFiles).toEqual(['Client launch-normalized.png']);
+
+    revision = 5;
+    const exportsBeforeRejectedRun = calls.filter((call) => call.startsWith('export:')).length;
+    await expect(runAutomationProjectBatch({ ...recipe, id: 'resize-only-normalized', steps: [recipe.steps[0]!, recipe.steps[2]!] }, [document], runtime, {}, {
+      loadSnapshotFile: async () => new File(['pixels'], 'normalized-project.png', { type: 'image/png' }),
+    })).rejects.toThrow(/did not produce a changed document revision/i);
+    expect(calls.filter((call) => call.startsWith('export:'))).toHaveLength(exportsBeforeRejectedRun);
+  });
+
+  it('stops project materialization at a cooperative guard boundary', async () => {
+    const calls: string[] = [];
+    let active = true;
+    const guard: AutomationRunGuard = {
+      assertActive: () => {
+        if (!active) throw new Error('Automation job was canceled.');
+      },
+    };
+    const documents: LibraryDocumentRef[] = ['one', 'two'].map((id) => ({
+      addedAt: 1,
+      height: 100,
+      id,
+      layerCount: 1,
+      source: { kind: 'snapshot' as const, tileDocumentId: 'tile-' + id },
+      thumbnail: null,
+      title: id,
+      width: 100,
+    }));
+
+    await expect(materializeProjectDocuments(documents, {
+      loadSnapshotFile: async (ref) => {
+        calls.push(ref.id);
+        active = false;
+        return new File(['pixels'], ref.title + '.png', { type: 'image/png' });
+      },
+    }, guard)).rejects.toThrow('canceled');
+
+    expect(calls).toEqual(['one']);
+  });
+
+  it('renews after source materialization before opening the transient editor document', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    if (!runtime.actions?.withTransientImageDocument) throw new Error('Expected transient document lifecycle.');
+    const open = runtime.actions.withTransientImageDocument;
+    let renewed = false;
+    runtime.actions.withTransientImageDocument = async (file, callback) => {
+      if (!renewed) throw new Error('Source opened before its durable renewal.');
+      calls.push('open-after-renewal');
+      return open(file, callback);
+    };
+    const document: LibraryDocumentRef = {
+      addedAt: 1, height: 100, id: 'long-materialization', layerCount: 1,
+      source: { kind: 'snapshot', tileDocumentId: 'private-tile' }, thumbnail: null, title: 'source.png', width: 100,
+    };
+    await runAutomationProjectBatch({
+      id: 'materialization-renewal', name: 'Materialization Renewal', description: 'Renew before opening.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [document], runtime, {}, {
+      loadSnapshotFile: async (ref) => { calls.push('materialized:' + ref.title); return new File(['pixels'], ref.title, { type: 'image/png' }); },
+    }, {
+      assertActive: () => undefined,
+      checkpoint: async () => { calls.push('renewed-after-materialization'); renewed = true; },
+    });
+    expect(calls.slice(0, 3)).toEqual(['materialized:source.png', 'renewed-after-materialization', 'open-after-renewal']);
   });
 
   it('runs variant queues with different parameter sets on the active document', async () => {
@@ -331,5 +1017,120 @@ describe('automation runtime', () => {
     expect(report).toContain('### Blue\n- accent: #3b82f6\n- headline: Blue sale');
     expect(report).toContain('### Red\n- accent: #ef4444\n- headline: Red sale');
     expect(calls.filter((call) => call.startsWith('text:'))).toEqual(['text:Blue sale:Blue sale', 'text:Red sale:Red sale']);
+  });
+
+  it('never begins a recipe when opening a transient batch document fails', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+
+    if (!runtime.actions) throw new Error('Expected automation actions.');
+    runtime.actions.withTransientImageDocument = async () => {
+      throw new Error('Document tab capacity reached.');
+    };
+
+    await expect(runAutomationBatch({
+      id: 'never-run', name: 'Never Run', description: 'Open must succeed first.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [new File(['pixels'], 'blocked.png', { type: 'image/png' })], runtime)).rejects.toThrow('capacity');
+
+    expect(calls).not.toContain('look:clarity-pop');
+  });
+
+  it('uses one disposable lease per sequential batch file, including batches larger than the tab cap', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let resident = 1;
+    let peakResident = resident;
+
+    if (!runtime.actions) throw new Error('Expected automation actions.');
+    runtime.actions.withTransientImageDocument = async (file, callback) => {
+      resident += 1;
+      peakResident = Math.max(peakResident, resident);
+      try {
+        return await callback({
+          assertActive: () => undefined, documentId: file.name, leaseId: file.name,
+          mutationAuthority: testMutationAuthority(),
+          sourceDocumentId: 'source', sourceTabId: 'source-tab', tabId: 'tab-' + file.name,
+        });
+      } finally {
+        resident -= 1;
+      }
+    };
+    const files = Array.from({ length: 9 }, (_, index) => new File(['pixels'], 'file-' + index.toString() + '.png', { type: 'image/png' }));
+
+    const result = await runAutomationBatch({
+      id: 'nine-files', name: 'Nine Files', description: 'Lease every file.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, files, runtime);
+
+    expect(result.processedFileCount).toBe(9);
+    expect(peakResident).toBe(2);
+    expect(resident).toBe(1);
+  });
+
+  it('stops before the next batch source and still cleans up its transient document when canceled', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let active = true;
+    let cleanupCount = 0;
+    const guard: AutomationRunGuard = {
+      assertActive: () => {
+        if (!active) throw new Error('Automation job was canceled.');
+      },
+    };
+
+    if (!runtime.actions) throw new Error('Expected automation actions.');
+    runtime.actions.withTransientImageDocument = async (file, callback) => {
+      calls.push('open:' + file.name);
+      try {
+        return await callback({
+          assertActive: () => undefined,
+          documentId: file.name,
+          leaseId: file.name,
+          mutationAuthority: testMutationAuthority(),
+          sourceDocumentId: 'source',
+          sourceTabId: 'source-tab',
+          tabId: 'tab-' + file.name,
+        });
+      } finally {
+        cleanupCount += 1;
+        active = false;
+      }
+    };
+
+    await expect(runAutomationBatch({
+      id: 'guarded-batch', name: 'Guarded Batch', description: 'Stop between files.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'clarity-pop' }],
+    }, [
+      new File(['pixels'], 'first.png', { type: 'image/png' }),
+      new File(['pixels'], 'second.png', { type: 'image/png' }),
+    ], runtime, {}, guard)).rejects.toThrow('canceled');
+
+    expect(cleanupCount).toBe(1);
+    expect(calls).toEqual(['open:first.png', 'look:clarity-pop']);
+  });
+
+  it('fails closed when a leased document identity changes during an awaited step', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+
+    if (!runtime.actions) throw new Error('Expected automation actions.');
+    runtime.actions.withTransientImageDocument = async (_file, callback) => {
+      let active = true;
+      const result = callback({
+        assertActive: () => {
+          if (!active) throw new Error('Automation lost its leased document tab.');
+        },
+        documentId: 'leased', leaseId: 'lease', mutationAuthority: testMutationAuthority(),
+        sourceDocumentId: 'source', sourceTabId: 'source-tab', tabId: 'lease-tab',
+      });
+      active = false;
+      return result;
+    };
+
+    await expect(runAutomationBatch({
+      id: 'identity', name: 'Identity', description: 'Reject tab drift.', loop: 'proofing-handoff', tags: [],
+      steps: [{ type: 'fit-to-window' }],
+    }, [new File(['pixels'], 'identity.png', { type: 'image/png' })], runtime)).rejects.toThrow('lost its leased document tab');
   });
 });
