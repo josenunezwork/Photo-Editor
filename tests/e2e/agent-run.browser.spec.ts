@@ -34,6 +34,18 @@ interface AgentRequest {
     observationDigest: string;
     result: { metrics: Record<string, unknown>; scope: string };
   }[];
+  checkpointDiffResults?: readonly {
+    actionId: string;
+    observationDigest: string;
+    result: {
+      algorithm: string;
+      baselinePreviewDigest: string;
+      metrics: Record<string, number>;
+      previewDigest: string;
+      revision: number;
+      scope: string;
+    };
+  }[];
   runId: string;
   turn: number;
 }
@@ -95,7 +107,16 @@ async function installReadyCompanion(
       return;
     }
     const proposal = await proposalForTurn(request.turn, request);
-    const parsedProposal = parseAgentProposalV1(proposal);
+    // `select_rect` is a V2-only provider declaration. The browser response
+    // carries its validated payload alongside the generic V1 review proposal;
+    // do not admit it into the V1 tool-name union just to make this fixture
+    // parse.
+    const isSelectRectProposal = proposal.tool === "gimpshop.select_rect";
+    const parsedProposal = parseAgentProposalV1(
+      isSelectRectProposal
+        ? { kind: "local-region-review", reasonCode: "human-choice-required" }
+        : proposal,
+    );
     if (!parsedProposal)
       throw new Error(
         "Agent Run browser fixture returned an invalid proposal.",
@@ -114,6 +135,7 @@ async function installReadyCompanion(
           runId: request.runId,
           turn: request.turn,
           version: "agent-run-v1",
+          ...(isSelectRectProposal ? { reviewProposalV2: proposal.args } : {}),
         },
       }),
       status: 200,
@@ -851,6 +873,121 @@ test("returns latest-first bounded numeric inspection receipts to the next Gemin
     return editor.useEditorStore.getState().history.undoStack.length;
   });
   expect(history).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("reads a bounded rect through the mounted Canvas and preserves document history", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    requests.push(request);
+    if (turn === 1) {
+      return {
+        args: {
+          metrics: ["channel-means", "contrast"],
+          rect: { height: 24, width: 32, x: 8, y: 8 },
+          scope: "rect",
+        },
+        kind: "tool-call",
+        tool: "gimpshop.inspect_rect",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run mounted rect inspection proof", true);
+  const before = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
+  });
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Inspect the bounded rectangle at x 8 y 8 with width 32 and height 24 before deciding whether any edit is needed.",
+  );
+  await expect(workspace).toContainText(
+    "Gemini reported completion against the latest verified observation.",
+  );
+  expect(requestCount()).toBe(2);
+  expect(requests[1]?.readResults).toHaveLength(1);
+  const read = requests[1]?.readResults?.[0];
+  expect(read?.result.scope).toBe("rect");
+  expect(read?.result.metrics).toHaveProperty("channel-means");
+  expect(read?.result.metrics).toHaveProperty("contrast");
+  expect(JSON.stringify(read)).not.toContain("data");
+  const after = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
+  });
+  expect(after).toEqual(before);
+  browserErrors.assertClean();
+});
+
+test("routes a provider rectangle selection to Local Region Review without mutating selection", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    args: {
+      disposition: "local-region-review-required",
+      rect: { height: 24, width: 32, x: 8, y: 8 },
+      version: "agent-select-rect-v2",
+    },
+    kind: "tool-call",
+    tool: "gimpshop.select_rect",
+  }));
+  await openAgentRun(page, "Agent Run spatial selection review proof", true);
+  const before = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
+  });
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await prepareAndRunAgentGoal(
+    workspace,
+    "Select the rectangle at x 8 y 8 with width 32 and height 24 for a local region review.",
+  );
+  await expect(workspace).toContainText(
+    "This goal requires human-marked regions and an explicit local treatment choice. Nothing spatial was selected or executed by Gemini.",
+  );
+  await expect(workspace.getByTestId("agent-select-rect-suggestion")).toHaveText(
+    "Suggested review outline: x 8, y 8, width 32, height 24. Redraw or explicitly accept it in Local Region Review before any selection or treatment.",
+  );
+  expect(requestCount()).toBe(1);
+  const after = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return {
+      history: state.history.undoStack.length,
+      revision: state.document?.revision ?? null,
+      selection: state.document?.selection ?? null,
+    };
+  });
+  expect(after).toEqual(before);
+  await workspace
+    .getByRole("button", {
+      name: "Create Project, Capture Current Snapshot & Open Local Review",
+    })
+    .click();
+  const localReview = page.getByRole("dialog", { name: "Local Region Review" });
+  await expect(localReview).toBeVisible();
+  await expect(localReview).toContainText("Target 1 of 1");
+  expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
 
@@ -2191,6 +2328,53 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   });
   expect(undoCountBeforeReview).toBe(1);
   expect(requestCount()).toBe(1);
+  browserErrors.assertClean();
+});
+
+test("sends exactly one numeric checkpoint diff after native commit and fresh consent", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requests: AgentRequest[] = [];
+  const requestCount = await installReadyCompanion(page, (turn, request) => {
+    requests.push(request);
+    if (turn === 1) {
+      return {
+        args: { steps: [{ action: "denoise", type: "apply-photo-action" }] },
+        kind: "tool-call",
+        tool: "gimpshop.apply_recipe",
+      };
+    }
+    return { kind: "finish", outcomeCode: "completed" };
+  });
+  await openAgentRun(page, "Agent Run checkpoint diff payload proof");
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const consent = workspace.getByRole("checkbox", { name: AGENT_CONSENT });
+  await workspace.getByRole("textbox", { name: "Agent Run goal" }).fill("Reduce noise across the whole photo.");
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  await consent.check();
+  await acknowledgeInitialAgentEdit(workspace);
+  await primaryAgentAction(workspace).click();
+  await expect(workspace).toContainText("Applied Denoise. Undo is available.");
+  await expect(workspace.getByRole("button", { name: "Review & Continue" })).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await workspace.getByRole("button", { name: "Review & Continue" }).click();
+  await expect(workspace).toContainText("Gemini reported completion against the latest verified observation.");
+  expect(requestCount()).toBe(2);
+  expect(requests[1]?.checkpointDiffResults).toHaveLength(1);
+  const checkpoint = requests[1]?.checkpointDiffResults?.[0];
+  expect(checkpoint?.actionId).toBe("checkpoint-2");
+  expect(checkpoint?.result.algorithm).toBe("srgb8-rgba-absolute-v1");
+  expect(checkpoint?.result.scope).toBe("document");
+  expect(checkpoint?.result.revision).toBe(2);
+  expect(checkpoint?.result.metrics).toEqual({
+    "changed-pixel-coverage": expect.any(Number),
+    "mean-absolute-rgba-delta": expect.any(Number),
+    "max-absolute-rgba-delta": expect.any(Number),
+  });
+  expect(JSON.stringify(checkpoint)).not.toContain("pixels");
+  expect(JSON.stringify(checkpoint)).not.toContain("data");
   browserErrors.assertClean();
 });
 

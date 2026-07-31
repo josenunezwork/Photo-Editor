@@ -90,6 +90,26 @@ interface CheckpointProof {
 const checkpointProof = new WeakMap<AgentMutationCheckpoint, CheckpointProof>();
 
 /**
+ * Narrow local-only successor proof for another in-process safety primitive.
+ * It returns only a boolean and never exposes document, command, history, or
+ * action identities from the private checkpoint proof.
+ */
+export function verifyAgentMutationCheckpointTransition(
+  checkpoint: AgentMutationCheckpoint | null,
+  beforeDocument: Document,
+  afterDocument: Document,
+  history: HistoryState,
+): boolean {
+  if (!checkpoint || checkpointStatus.get(checkpoint) !== 'active') return false;
+  const proof = checkpointProof.get(checkpoint);
+  return Boolean(proof
+    && proof.beforeDocument === beforeDocument
+    && proof.afterDocument === afterDocument
+    && topUndoCommand(history) === proof.command
+    && isCheckpointHistoryCurrent(history, proof));
+}
+
+/**
  * Captures only an already-confirmed commit. The caller must provide the exact
  * document objects observed before and after the commit, plus the state from
  * the same synchronous observation as the after document.

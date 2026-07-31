@@ -227,7 +227,9 @@ import {
   openRasterWarningSummary,
   parseOpenRasterFile,
 } from '@/lib/project/openRaster';
-import { captureAgentImageInspectionV1 } from '@/lib/automation/agentImageInspection';
+import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agentImageInspection';
+import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agentObservationContractV2';
+import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agentCheckpointDiff';
 import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agentRasterTransform';
 import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agentDocumentGraph';
 import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agentExactResourceCommand';
@@ -5418,7 +5420,7 @@ export function CanvasView() {
   );
 
   const inspectImage = useCallback(
-    async ({ documentId, expectedDocument, expectedRevision, metrics, scope }: AgentImageInspectionRequest) => {
+    async ({ documentId, expectedDocument, expectedRevision, metrics, scope, rect }: AgentImageInspectionRequest) => {
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
       const capturedDocument = expectedDocument ?? currentDocument;
@@ -5428,15 +5430,21 @@ export function CanvasView() {
       // Bind the local observation to the exact live object, ID, and committed
       // revision before the single GPU readback. This prevents ABA tab/document
       // replacement from becoming a valid inspection input.
-      if (!compositor || !currentDocument || !capturedDocument || !compositeSnapshotIdentityMatches(currentDocument, capturedDocument, capturedDocumentId, capturedRevision)) {
+      const rectData = rect !== null && typeof rect === 'object'
+        ? (() => { const source = rect as unknown as Record<string, unknown>; const x = Object.getOwnPropertyDescriptor(source, 'x')?.value; const y = Object.getOwnPropertyDescriptor(source, 'y')?.value; const width = Object.getOwnPropertyDescriptor(source, 'width')?.value; const height = Object.getOwnPropertyDescriptor(source, 'height')?.value; return { x, y, width, height }; })()
+        : rect;
+      const trustedRect = scope === 'rect'
+        ? parseAgentDocumentPixelRectV2(rectData, { width: currentDocument?.width ?? 0, height: currentDocument?.height ?? 0 })
+        : undefined;
+      if (!compositor || !currentDocument || !capturedDocument || (scope === 'rect' && !trustedRect) || !compositeSnapshotIdentityMatches(currentDocument, capturedDocument, capturedDocumentId, capturedRevision)) {
         return null;
       }
 
       try {
         const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
         if (maxEdge === null) return null;
-        return await captureAgentImageInspectionV1(
-          { metrics, scope },
+        return await (scope === 'rect' ? captureAgentRectInspectionV2 : captureAgentImageInspectionV1)(
+          { metrics, scope, ...(trustedRect ? { rect: trustedRect } : {}) },
           {
             isCurrent: () => compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, capturedDocumentId, capturedRevision),
             readPixels: () => {
@@ -5457,8 +5465,11 @@ export function CanvasView() {
                   selection: null,
                 };
               }
-              const sampled = compositor.captureCompositeSample(sampledDocument, maxEdge);
+              const sampled = scope === 'rect'
+                ? compositor.captureCompositeRectSample(sampledDocument, trustedRect!, 65_536)
+                : compositor.captureCompositeSample(sampledDocument, maxEdge);
               if (!agentImageInspectionReadbackIsBounded(sampled)) throw new Error('Image inspection sample exceeded its local readback limit.');
+              if (scope === 'rect') return sampled;
               if (scope !== 'selection') return sampled;
               const selection = currentDocument.selection;
               if (!selection?.bounds) throw new Error('Make a selection before inspecting the selection.');
@@ -5474,6 +5485,24 @@ export function CanvasView() {
     },
     [],
   );
+
+  const agentCheckpointDiffRef = useRef(new AgentCheckpointDiffBaselineStoreV1());
+  const agentCheckpointCapabilityRef = useRef<AgentCheckpointDiffCapabilityV1 | null>(null);
+  const checkpointDiff = useCallback(async ({ documentId, expectedDocument, expectedRevision, previewDigest, samplerVersion, scope, mode }: import('./CanvasActionsContext').AgentCheckpointDiffRequest) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+    if (scope !== 'document' || !compositor || !currentDocument || !compositeSnapshotIdentityMatches(currentDocument, expectedDocument, documentId, expectedRevision)) return null;
+    try {
+      const maxEdge = agentImageInspectionMaxEdge(currentDocument.width, currentDocument.height);
+      if (maxEdge === null) return null;
+      const pixels = compositor.captureCompositeSample(currentDocument, maxEdge);
+      if (!agentImageInspectionReadbackIsBounded(pixels)) return null;
+      const input = { document: currentDocument, documentId, revision: currentDocument.revision, previewDigest, samplerVersion, scope, documentWidth: currentDocument.width, documentHeight: currentDocument.height, pixels } as const;
+      if (!compositeSnapshotIdentityMatches(useEditorStore.getState().document, currentDocument, documentId, expectedRevision)) return null;
+      if (mode === 'capture') { const captured = agentCheckpointDiffRef.current.captureWithCapability(input); agentCheckpointCapabilityRef.current = captured?.capability ?? null; return null; }
+      return agentCheckpointCapabilityRef.current ? agentCheckpointDiffRef.current.diffWithCapability(agentCheckpointCapabilityRef.current, input) : null;
+    } catch { return null; }
+  }, []);
 
   // This is the sole Canvas gateway for the first agent-owned raster resource
   // command. It translates the provider-safe DTO into a local plan without
@@ -7640,6 +7669,7 @@ export function CanvasView() {
       exportComposite,
       snapshotComposite,
       inspectImage,
+      checkpointDiff,
       executeAgentRasterTransform,
       assessAgentCanvasCapability,
       quickExportPng,
@@ -7765,6 +7795,7 @@ export function CanvasView() {
     setCanvasActions,
     showToast,
     inspectImage,
+    checkpointDiff,
     executeAgentRasterTransform,
     assessAgentCanvasCapability,
     snapshotComposite,

@@ -12,6 +12,7 @@ import {
 import {
   AGENT_IMAGE_INSPECTION_V1,
   parseAgentImageInspectionRequestV1,
+  parseAgentRectInspectionRequestV2,
   type AgentImageInspectionMetric,
   type AgentImageInspectionScope,
   type AgentImageInspectionV1,
@@ -27,6 +28,8 @@ import {
   parseAgentResizeCanvasV1,
 } from './agentRecipeActions';
 import { parseAgentManageSelectionV1 } from './agentSelection';
+import { parseAgentCheckpointDiffResultV1, type AgentCheckpointDiffResultV1 } from './agentObservationContractV2';
+import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 
 export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
 export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
@@ -67,9 +70,11 @@ export interface AgentReadResultV1 {
   readonly documentRevision: number;
   readonly result: AgentImageInspectionV1;
 }
-export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; allowRemoteContent: true; }
+/** A local checkpoint receipt contains only scope, digests, and bounded numbers. */
+export interface AgentCheckpointDiffReceiptV1 { readonly actionId: string; readonly observationDigest: string; readonly result: AgentCheckpointDiffResultV1; }
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; /** Latest first, local-only numerical checkpoint receipts. */ checkpointDiffResults?: readonly AgentCheckpointDiffReceiptV1[]; allowRemoteContent: true; }
 
-export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_RASTER_TRANSFORM_TOOL_V1] as const;
+export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_RASTER_TRANSFORM_TOOL_V1] as const;
 export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
 export type AgentProposalV1 =
   | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
@@ -77,7 +82,7 @@ export type AgentProposalV1 =
   | { kind: 'local-region-review'; reasonCode: 'sensitive-location' | 'ambiguous-region' | 'human-choice-required' }
   | { kind: 'finish'; outcomeCode: 'completed' | 'no-safe-action' | 'needs-user-input' | 'budget-exhausted' }
   | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' };
-export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; }
+export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; reviewProposalV2?: AgentSelectRectProposalV2; }
 
 const HASH = /^[a-f0-9]{64}$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
@@ -251,12 +256,13 @@ function singleRecipeArgs(value: unknown): Readonly<Record<string, unknown>> | n
 const INSPECTION_METRICS = [
   'luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage',
 ] as const satisfies readonly AgentImageInspectionMetric[];
-const INSPECTION_SCOPES = ['document', 'active-layer', 'selection'] as const satisfies readonly AgentImageInspectionScope[];
+const INSPECTION_SCOPES_V1 = ['document', 'active-layer', 'selection'] as const satisfies readonly AgentImageInspectionScope[];
+const INSPECTION_SCOPES_V2 = ['rect'] as const satisfies readonly AgentImageInspectionScope[];
 
 /** Strict request parser paired with the local numerical inspection primitive. */
 function parseAgentInspectImageArgsV1(value: unknown): Readonly<{ scope: AgentImageInspectionScope; metrics: readonly AgentImageInspectionMetric[] }> | null {
   const parsed = parseAgentImageInspectionRequestV1(value);
-  if (!parsed) return null;
+  if (!parsed || parsed.scope === 'rect') return null;
   const metrics: AgentImageInspectionMetric[] = [];
   for (let index = 0; index < parsed.metrics.length; index += 1) {
     const descriptor = ownDescriptor(parsed.metrics, String(index));
@@ -264,6 +270,11 @@ function parseAgentInspectImageArgsV1(value: unknown): Readonly<{ scope: AgentIm
     appendArrayItem(metrics, descriptor.value as AgentImageInspectionMetric);
   }
   return freeze({ scope: parsed.scope, metrics: freeze(metrics) });
+}
+function parseAgentInspectRectArgsV2(value: unknown): Readonly<{ scope: 'rect'; metrics: readonly AgentImageInspectionMetric[]; rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } }> | null {
+  const parsed = parseAgentRectInspectionRequestV2(value);
+  if (!parsed?.rect) return null;
+  return freeze({ scope: 'rect', metrics: parsed.metrics, rect: freeze({ ...parsed.rect }) });
 }
 
 function emptyArgs(value: unknown): Readonly<Record<string, never>> | null {
@@ -286,10 +297,10 @@ function parseInspectionMetricValue(metric: AgentImageInspectionMetric, value: u
 }
 
 /** Exact safe result parser. It intentionally admits only numeric measurements, never pixels or identity. */
-export function parseAgentImageInspectionResultV1(value: unknown): AgentImageInspectionV1 | null {
+function parseAgentImageInspectionResult(value: unknown, scopes: readonly AgentImageInspectionScope[]): AgentImageInspectionV1 | null {
   const r = exact(value, ['version', 'scope', 'sampleCount', 'metrics', 'digest']);
   if (!r || r.version !== AGENT_IMAGE_INSPECTION_V1) return null;
-  const scope = enumValue(r.scope, INSPECTION_SCOPES), sampleCount = int(r.sampleCount, 1, 65_536), digest = hash(r.digest);
+  const scope = enumValue(r.scope, scopes), sampleCount = int(r.sampleCount, 1, 65_536), digest = hash(r.digest);
   const metricsRecord = ownRecord(r.metrics);
   if (!scope || sampleCount === null || !digest || !metricsRecord || objectKeys(metricsRecord).length < 1 || objectKeys(metricsRecord).length > INSPECTION_METRICS.length) return null;
   const metrics: Record<string, unknown> = Object.create(null);
@@ -304,6 +315,14 @@ export function parseAgentImageInspectionResultV1(value: unknown): AgentImageIns
   }
   return freeze({ version: AGENT_IMAGE_INSPECTION_V1, scope, sampleCount, metrics: freeze(metrics), digest });
 }
+/** V1 inspection receipts are explicitly non-spatial. */
+export function parseAgentImageInspectionResultV1(value: unknown): AgentImageInspectionV1 | null {
+  return parseAgentImageInspectionResult(value, INSPECTION_SCOPES_V1);
+}
+/** Separate V2 rect receipt parser; it is never admitted as a V1 image read. */
+export function parseAgentRectInspectionResultV2(value: unknown): AgentImageInspectionV1 | null {
+  return parseAgentImageInspectionResult(value, INSPECTION_SCOPES_V2);
+}
 
 function parseReadResults(value: unknown): readonly AgentReadResultV1[] | null {
   if (value === undefined) return freeze([]);
@@ -314,16 +333,35 @@ function parseReadResults(value: unknown): readonly AgentReadResultV1[] | null {
     const r = descriptor && 'value' in descriptor ? exact(descriptor.value, ['actionId', 'observationDigest', 'documentRevision', 'result']) : null;
     const actionId = r ? id(r.actionId) : null, observationDigest = r ? hash(r.observationDigest) : null;
     const documentRevision = r ? int(r.documentRevision, 0, 2 ** 31 - 1) : null;
-    const result = r ? parseAgentImageInspectionResultV1(r.result) : null;
+    const result = r ? (ownRecord(r.result)?.scope === 'rect' ? parseAgentRectInspectionResultV2(r.result) : parseAgentImageInspectionResultV1(r.result)) : null;
     if (!descriptor?.enumerable || !r || !actionId || !observationDigest || documentRevision === null || !result) return null;
     for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null;
     appendArrayItem(parsed, freeze({ actionId, observationDigest, documentRevision, result }));
   }
   return freeze(parsed);
 }
+function parseCheckpointDiffResults(value: unknown): readonly AgentCheckpointDiffReceiptV1[] | null {
+  if (value === undefined) return freeze([]);
+  if (!denseDataArray(value, 4)) return null;
+  const parsed: AgentCheckpointDiffReceiptV1[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = exact(value[index], ['actionId', 'observationDigest', 'result']);
+    const actionId = entry ? id(entry.actionId) : null;
+    const observationDigest = entry ? hash(entry.observationDigest) : null;
+    const rawResult = entry?.result;
+    const source = ownRecord(rawResult);
+    const width = source ? int(source.documentWidth, 1, 100_000) : null;
+    const height = source ? int(source.documentHeight, 1, 100_000) : null;
+    const result = width !== null && height !== null ? parseAgentCheckpointDiffResultV1(rawResult, { width, height }) : null;
+    if (!entry || !actionId || !observationDigest || !result) return null;
+    for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null;
+    appendArrayItem(parsed, freeze({ actionId, observationDigest, result }));
+  }
+  return freeze(parsed);
+}
 export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   const r = ownRecord(value); if (!r || typeof r.kind !== 'string') return null;
-  if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool === 'gimpshop.set_layer_properties' ? parseAgentSetLayerPropertiesV1(x.args) : tool === 'gimpshop.inspect_image' ? parseAgentInspectImageArgsV1(x.args) : tool === 'gimpshop.add_adjustment' ? parseAgentAddAdjustmentV1(x.args) : tool === 'gimpshop.transform_layer' ? parseAgentLayerTransformV1(x.args) : tool === AGENT_RASTER_TRANSFORM_TOOL_V1 ? parseAgentRasterTransformV1(x.args) : tool === 'gimpshop.resize_canvas' ? parseAgentResizeCanvasV1(x.args) : tool === 'gimpshop.apply_portable_look' ? parseAgentApplyPortableLookV1(x.args) : tool === 'gimpshop.add_text_layer' ? parseAgentAddTextLayerV1(x.args) : tool === 'gimpshop.manage_effect' ? parseAgentManageEffectV1(x.args) : tool === 'gimpshop.manage_selection' ? parseAgentManageSelectionV1(x.args) : tool === 'gimpshop.manage_layer_stack' ? parseAgentManageLayerStackV1(x.args) : tool === 'gimpshop.revert_last_agent_change' || tool === 'gimpshop.get_status' ? emptyArgs(x.args) : tool === 'gimpshop.apply_recipe' || tool === 'gimpshop.validate_recipe' ? singleRecipeArgs(x.args) : tool ? plainArgs(x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
+  if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; if (x.tool === 'gimpshop.select_rect') { const a = ownRecord(x.args), rect = a ? ownRecord(a.rect) : null; if (!a || a.version !== 'agent-select-rect-v2' || a.disposition !== 'local-region-review-required' || !rect || !['x','y','width','height'].every((key) => int(rect[key], key === 'width' || key === 'height' ? 1 : 0, 100_000) !== null)) return null; return freeze({ kind: 'local-region-review', reasonCode: 'human-choice-required' }); } const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool === 'gimpshop.set_layer_properties' ? parseAgentSetLayerPropertiesV1(x.args) : tool === 'gimpshop.inspect_image' ? parseAgentInspectImageArgsV1(x.args) : tool === 'gimpshop.inspect_rect' ? parseAgentInspectRectArgsV2(x.args) : tool === 'gimpshop.add_adjustment' ? parseAgentAddAdjustmentV1(x.args) : tool === 'gimpshop.transform_layer' ? parseAgentLayerTransformV1(x.args) : tool === AGENT_RASTER_TRANSFORM_TOOL_V1 ? parseAgentRasterTransformV1(x.args) : tool === 'gimpshop.resize_canvas' ? parseAgentResizeCanvasV1(x.args) : tool === 'gimpshop.apply_portable_look' ? parseAgentApplyPortableLookV1(x.args) : tool === 'gimpshop.add_text_layer' ? parseAgentAddTextLayerV1(x.args) : tool === 'gimpshop.manage_effect' ? parseAgentManageEffectV1(x.args) : tool === 'gimpshop.manage_selection' ? parseAgentManageSelectionV1(x.args) : tool === 'gimpshop.manage_layer_stack' ? parseAgentManageLayerStackV1(x.args) : tool === 'gimpshop.revert_last_agent_change' || tool === 'gimpshop.get_status' ? emptyArgs(x.args) : tool === 'gimpshop.apply_recipe' || tool === 'gimpshop.validate_recipe' ? singleRecipeArgs(x.args) : tool ? plainArgs(x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
   if (r.kind === 'visual-check') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['verify-preview','verify-result','inspect-state'] as const); return reasonCode ? freeze({ kind: 'visual-check', reasonCode }) : null; }
   if (r.kind === 'local-region-review') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['sensitive-location','ambiguous-region','human-choice-required'] as const); return reasonCode ? freeze({ kind: 'local-region-review', reasonCode }) : null; }
   if (r.kind === 'finish') { const x = exact(r, ['kind','outcomeCode']); const outcomeCode = x && enumValue(x.outcomeCode, ['completed','no-safe-action','needs-user-input','budget-exhausted'] as const); return outcomeCode ? freeze({ kind: 'finish', outcomeCode }) : null; }
@@ -349,11 +387,11 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
   const candidate = ownRecord(value);
   if (!candidate) return null;
   const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
-  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults'];
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults','checkpointDiffResults'];
   if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
   const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
-  const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults);
-  if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || turn > budget.maxTurns) return null;
+  const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults), checkpointDiffResults = parseCheckpointDiffResults(r.checkpointDiffResults);
+  if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || !checkpointDiffResults || turn > budget.maxTurns) return null;
   let mutations = 0;
   let visuals = 0;
   for (let index = 0; index < journal.length; index += 1) {
@@ -362,13 +400,14 @@ export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): A
     if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
     if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
   }
-  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, allowRemoteContent: true });
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, checkpointDiffResults, allowRemoteContent: true });
 }
-export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string): AgentTurnResponseV1 | null {
-  const r = exact(value, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest']); if (!r || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
+export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string, bounds?: { width: number; height: number }): AgentTurnResponseV1 | null {
+  const r = ownRecord(value); if (!r || !hasRequiredAndOnlyKeys(r, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest'], ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest','reviewProposalV2']) || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
   const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), model = safeText(r.model, 1, 100), proposal = parseAgentProposalV1(r.proposal), actionId = id(r.actionId), actionDigest = hash(r.actionDigest), basedOnObservationDigest = hash(r.basedOnObservationDigest);
-  if (!runId || turn === null || !model || !proposal || !actionId || !actionDigest || !basedOnObservationDigest || (localDocumentId && containsExactString(value, localDocumentId))) return null;
-  return freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, model, profile: AGENT_RUN_PROFILE, proposal, actionId, actionDigest, basedOnObservationDigest });
+  const reviewProposalV2 = r.reviewProposalV2 === undefined ? undefined : bounds ? parseAgentSelectRectProposalV2(r.reviewProposalV2, bounds) : null;
+  if (!runId || turn === null || !model || !proposal || !actionId || !actionDigest || !basedOnObservationDigest || (r.reviewProposalV2 !== undefined && !reviewProposalV2) || (reviewProposalV2 && proposal.kind !== 'local-region-review') || (localDocumentId && containsExactString(value, localDocumentId))) return null;
+  return freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, model, profile: AGENT_RUN_PROFILE, proposal, actionId, actionDigest, basedOnObservationDigest, ...(reviewProposalV2 ? { reviewProposalV2 } : {}) });
 }
 
 function containsExactString(value: unknown, needle: string, depth = 0): boolean {

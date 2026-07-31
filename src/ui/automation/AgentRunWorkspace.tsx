@@ -24,9 +24,9 @@ import {
   classifyAgentExecutionCall,
   type AgentObservedEffectStateV1,
 } from "@/lib/automation/agentExecutionPolicy";
-import { stageAgentLocalRegionHandoffV1 } from "@/lib/automation/agentLocalRegionHandoff";
+import { stageAgentLocalRegionHandoffV1, stageAgentSelectRectLocalRegionReviewV2 } from "@/lib/automation/agentLocalRegionHandoff";
 import { executeAgentLocalToolV1 } from "@/lib/automation/agentLocalToolExecution";
-import type { AgentMutationCheckpoint } from "@/lib/automation/agentMutationCheckpoint";
+import { verifyAgentMutationCheckpointTransition, type AgentMutationCheckpoint } from "@/lib/automation/agentMutationCheckpoint";
 import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
@@ -44,6 +44,7 @@ import {
   proposalConsumesMutationV1,
   type AgentJournalEntryV1,
   type AgentReadResultV1,
+  type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
 } from "@/lib/automation/agentRunProtocol";
 import {
@@ -66,6 +67,12 @@ import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
 import { addCurrentDocument } from "@/ui/projects/addCurrentDocument";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
+import {
+  createAgentSelectRectAdvisoryBindingV2,
+  resolveAgentSelectRectAdvisoryBindingV2,
+  type AgentSelectRectAdvisoryBindingV2,
+  type AgentSelectRectAdvisoryLiveContextV2,
+} from "./agentSelectRectAdvisoryBinding";
 import { AgentCapabilityBrowser } from "./AgentCapabilityBrowser";
 import {
   ReviewedProcedureWorkspace,
@@ -582,6 +589,12 @@ export function AgentRunWorkspace({
   const journalRef = useRef<readonly AgentJournalEntryV1[]>([]);
   /** Latest-first, safe numerical reads only; never pixels or local identities. */
   const readResultsRef = useRef<readonly AgentReadResultV1[]>([]);
+  /** Local numerical checkpoint receipts only; no pixel buffers enter React state. */
+  const checkpointDiffResultsRef = useRef<readonly AgentCheckpointDiffReceiptV1[]>([]);
+  const pendingCheckpointDiffRef = useRef(false);
+  const checkpointBaselineDocumentRef = useRef<EditorDocument | null>(null);
+  const selectRectReviewProposalRef = useRef<AgentSelectRectAdvisoryBindingV2 | null>(null);
+  const selectRectReviewLiveRef = useRef<Pick<AgentSelectRectAdvisoryLiveContextV2, "actionId" | "actionDigest" | "observationDigest"> | null>(null);
   /** In-memory object-identity proof for the one immediately preceding Agent edit. */
   const mutationCheckpointRef = useRef<AgentMutationCheckpoint | null>(null);
   /**
@@ -747,6 +760,8 @@ export function AgentRunWorkspace({
     preserveLocalRecovery?: boolean;
     preserveGeneration?: boolean;
   }) => {
+    selectRectReviewProposalRef.current = null;
+    selectRectReviewLiveRef.current = null;
     const generation = options?.preserveGeneration
       ? previewGenerationRef.current
       : previewGenerationRef.current + 1;
@@ -810,6 +825,8 @@ export function AgentRunWorkspace({
       previewGenerationRef.current += 1;
       consentGenerationRef.current = null;
       localReviewRecoveryRef.current = null;
+      selectRectReviewProposalRef.current = null;
+      selectRectReviewLiveRef.current = null;
       controllerRef.current?.abort();
       providerExecutionGenerationRef.current += 1;
       procedureExecutionGenerationRef.current += 1;
@@ -1107,11 +1124,11 @@ export function AgentRunWorkspace({
       // JSON arrays, so detach this one closed read DTO into ordinary containers
       // before policy classification. The strict parser below remains authority.
       const rawInspectionMetrics =
-        proposal.tool === "gimpshop.inspect_image"
+        proposal.tool === "gimpshop.inspect_image" || proposal.tool === "gimpshop.inspect_rect"
           ? proposal.args.metrics
           : undefined;
       const inspectionArguments =
-        proposal.tool === "gimpshop.inspect_image"
+        proposal.tool === "gimpshop.inspect_image" || proposal.tool === "gimpshop.inspect_rect"
           ? {
               metrics: Array.isArray(rawInspectionMetrics)
                 ? Array.from(
@@ -1120,6 +1137,7 @@ export function AgentRunWorkspace({
                   )
                 : rawInspectionMetrics,
               scope: proposal.args.scope,
+              ...(proposal.tool === "gimpshop.inspect_rect" ? { rect: proposal.args.rect } : {}),
             }
           : null;
       const call =
@@ -1322,7 +1340,7 @@ export function AgentRunWorkspace({
           );
         } else {
           consumeRemainingMutationAuthority();
-          readResultsRef.current = Object.freeze([]);
+          readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
           addTimeline("reentrant-mutation-needs-attention", "failed", turn);
           await prepareLocalOnlyRecovery(
             "reentrant-review-" + turn.toString(),
@@ -1341,9 +1359,10 @@ export function AgentRunWorkspace({
       if (result.kind === "committed") {
         if (!result.priorCheckpointConsumed)
           mutationCheckpointRef.current = result.checkpoint;
-        readResultsRef.current = Object.freeze([]);
+        readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
         recordOneMutation();
         mutationCounted = true;
+        pendingCheckpointDiffRef.current = true;
         rejectedProposalRef.current = null;
         journalRef.current = appendJournal(
           journalRef.current,
@@ -1499,7 +1518,7 @@ export function AgentRunWorkspace({
       runIdRef.current = nowRunId();
       runGoalRef.current = runGoal;
       journalRef.current = [];
-      readResultsRef.current = Object.freeze([]);
+      readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
       mutationCheckpointRef.current = null;
       rejectedProposalRef.current = null;
       rendererRecoveryRequiredRef.current = false;
@@ -1704,6 +1723,14 @@ export function AgentRunWorkspace({
         setStage("requesting");
         // This is progress, not a confirmed local/provider receipt.
         setStatusCode("provider-turn-requested");
+        const checkpointTransitionProven = verifyAgentMutationCheckpointTransition(mutationCheckpointRef.current, checkpointBaselineDocumentRef.current ?? observedDocument, observedDocument, useEditorStore.getState().history);
+        if (pendingCheckpointDiffRef.current && checkpointTransitionProven && actions?.checkpointDiff && observation.preview?.sha256 && useEditorStore.getState().document === observedDocument) {
+          const diff = await actions.checkpointDiff({ documentId: observedDocument.id, expectedDocument: observedDocument, expectedRevision: observedDocument.revision, previewDigest: observation.preview.sha256, samplerVersion: "canvas-sample-v1", scope: "document", mode: "diff" });
+          if (!diff) { pendingCheckpointDiffRef.current = false; checkpointDiffResultsRef.current = Object.freeze([]); checkpointBaselineDocumentRef.current = null; }
+          else { checkpointDiffResultsRef.current = Object.freeze([Object.freeze({ actionId: `checkpoint-${turn}`, observationDigest: observation.observationDigest, result: diff }), ...checkpointDiffResultsRef.current].slice(0, 4)); pendingCheckpointDiffRef.current = false; checkpointBaselineDocumentRef.current = null; }
+        } else if (pendingCheckpointDiffRef.current) {
+          pendingCheckpointDiffRef.current = false; checkpointDiffResultsRef.current = Object.freeze([]); checkpointBaselineDocumentRef.current = null;
+        }
         const outgoingRequest = {
           allowRemoteContent: true,
           budget: BUDGET,
@@ -1711,6 +1738,7 @@ export function AgentRunWorkspace({
           journal: journalRef.current,
           observation,
           readResults: readResultsRef.current,
+          checkpointDiffResults: checkpointDiffResultsRef.current,
           runId: runIdRef.current,
           turn,
           version: AGENT_RUN_PROTOCOL_VERSION,
@@ -1722,6 +1750,18 @@ export function AgentRunWorkspace({
         );
         if (!parsedOutgoingRequest)
           throw new Error("agent-turn-request-self-invalid");
+        if (actions?.checkpointDiff && observedDocument && observation.preview?.sha256 && useEditorStore.getState().document === observedDocument) {
+          await actions.checkpointDiff({
+            documentId: observedDocument.id,
+            expectedDocument: observedDocument,
+            expectedRevision: observedDocument.revision,
+            previewDigest: observation.preview.sha256,
+            samplerVersion: "canvas-sample-v1",
+            scope: "document",
+            mode: "capture",
+          });
+          checkpointBaselineDocumentRef.current = observedDocument;
+        }
         await waitForAgentDispatchSlot(
           lastProviderDispatchStartedAtRef.current,
           controller.signal,
@@ -1753,6 +1793,13 @@ export function AgentRunWorkspace({
           { signal: controller.signal },
         );
         if (controller.signal.aborted || stopRequestedRef.current) return;
+        if (response.reviewProposalV2) {
+          selectRectReviewLiveRef.current = Object.freeze({ actionId: response.actionId, actionDigest: response.actionDigest, observationDigest: observation.observationDigest });
+          selectRectReviewProposalRef.current = createAgentSelectRectAdvisoryBindingV2({ proposal: response.reviewProposalV2, document: observedDocument, documentId: observedDocument.id, revision: observedDocument.revision, width: observedDocument.width, height: observedDocument.height, observationDigest: observation.observationDigest, previewDigest: reviewedPreview.input.sha256, previewGeneration: reviewedPreview.generation, runId: response.runId, goal: runGoal, actionId: response.actionId, actionDigest: response.actionDigest });
+        } else {
+          selectRectReviewProposalRef.current = null;
+          selectRectReviewLiveRef.current = null;
+        }
         runPhase = "proposal-execution";
         if (
           proposalConsumesMutationV1(response.proposal) &&
@@ -1972,7 +2019,7 @@ export function AgentRunWorkspace({
   const stopOrClear = () => {
     if (controllerRef.current) {
       stopRequestedRef.current = true;
-      readResultsRef.current = Object.freeze([]);
+      readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
       // Retain only an already-encoding exact post-commit capture whose
       // object/revision proof still matches. Every other preview generation is
       // revoked synchronously with provider and mutation authority.
@@ -1995,7 +2042,7 @@ export function AgentRunWorkspace({
     runIdRef.current = null;
     runGoalRef.current = null;
     journalRef.current = [];
-    readResultsRef.current = Object.freeze([]);
+    readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
     rejectedProposalRef.current = null;
     rendererRecoveryRequiredRef.current = false;
@@ -2026,7 +2073,7 @@ export function AgentRunWorkspace({
       runIdRef.current = null;
       runGoalRef.current = null;
       journalRef.current = [];
-      readResultsRef.current = Object.freeze([]);
+      readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
       mutationCheckpointRef.current = null;
       rejectedProposalRef.current = null;
       rendererRecoveryRequiredRef.current = false;
@@ -2105,12 +2152,32 @@ export function AgentRunWorkspace({
     documentRefId: string,
     reviewedGoal: string,
   ) => {
+    const advisory = resolveAgentSelectRectAdvisoryBindingV2(
+      selectRectReviewProposalRef.current,
+      {
+        document: currentDocument,
+        runId: runIdRef.current,
+        runGoal: runGoalRef.current,
+        visibleGoal: goal,
+        actionId: selectRectReviewLiveRef.current?.actionId ?? null,
+        actionDigest: selectRectReviewLiveRef.current?.actionDigest ?? null,
+        observationDigest: selectRectReviewLiveRef.current?.observationDigest ?? null,
+        previewDigest: preview?.input.sha256 ?? null,
+        previewGeneration: preview?.generation ?? null,
+      },
+    );
+    // This is display-only advice. A successful or failed handoff consumes it
+    // so the next local review starts without stale provider coordinates.
+    selectRectReviewProposalRef.current = null;
+    selectRectReviewLiveRef.current = null;
     if (
-      !stageAgentLocalRegionHandoffV1({
+      !(advisory && currentDocument
+        ? stageAgentSelectRectLocalRegionReviewV2({ proposal: advisory.proposal, bounds: { width: currentDocument.width, height: currentDocument.height }, documentRefId, projectId, reviewedGoal })
+        : stageAgentLocalRegionHandoffV1({
         documentRefId,
         projectId,
         reviewedGoal,
-      })
+      }))
     ) {
       addTimeline("local-review-handoff-failed", "failed");
       return;
@@ -2205,6 +2272,20 @@ export function AgentRunWorkspace({
   // render/effect gap where the revocation effect is about to clear its state.
   const renderedPreview =
     preview?.document === currentDocument ? preview : null;
+  const renderedSelectRectAdvisory = resolveAgentSelectRectAdvisoryBindingV2(
+    selectRectReviewProposalRef.current,
+    {
+      document: currentDocument,
+      runId: runIdRef.current,
+      runGoal: runGoalRef.current,
+      visibleGoal: goal,
+      actionId: selectRectReviewLiveRef.current?.actionId ?? null,
+      actionDigest: selectRectReviewLiveRef.current?.actionDigest ?? null,
+      observationDigest: selectRectReviewLiveRef.current?.observationDigest ?? null,
+      previewDigest: renderedPreview?.input.sha256 ?? null,
+      previewGeneration: renderedPreview?.generation ?? null,
+    },
+  );
   const runReceipt = buildAgentRunReceiptV1({
     model: "gemini-3.6-flash",
     profile: AGENT_RUN_PROFILE,
@@ -2257,7 +2338,7 @@ export function AgentRunWorkspace({
     stage !== "stopped";
   const updateGoal = (nextGoal: string) => {
     invalidatePreviewAuthority();
-    readResultsRef.current = Object.freeze([]);
+    readResultsRef.current = Object.freeze([]); checkpointDiffResultsRef.current = Object.freeze([]); pendingCheckpointDiffRef.current = false;
     mutationCheckpointRef.current = null;
     if (!goalLocked) {
       runIdRef.current = null;
@@ -2275,6 +2356,8 @@ export function AgentRunWorkspace({
       setTimeline([]);
       setStage("idle");
     }
+    selectRectReviewProposalRef.current = null;
+    selectRectReviewLiveRef.current = null;
     setGoal(nextGoal);
   };
   const prepareReason = !companionReady
@@ -2319,6 +2402,8 @@ export function AgentRunWorkspace({
       (next === "procedure" && executionOwnerRef.current === "gemini")
     )
       return;
+    selectRectReviewProposalRef.current = null;
+    selectRectReviewLiveRef.current = null;
     setWorkspaceMode(next);
     window.requestAnimationFrame(() =>
       (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
@@ -2835,6 +2920,11 @@ export function AgentRunWorkspace({
               Region processing stays local. This workflow starts with no mask,
               treatment, approval, or execution authority from Gemini.
             </p>
+            {renderedSelectRectAdvisory ? (
+              <p className="mt-1 text-secondary" data-testid="agent-select-rect-suggestion">
+                Suggested review outline: x {renderedSelectRectAdvisory.proposal.rect.x}, y {renderedSelectRectAdvisory.proposal.rect.y}, width {renderedSelectRectAdvisory.proposal.rect.width}, height {renderedSelectRectAdvisory.proposal.rect.height}. Redraw or explicitly accept it in Local Region Review before any selection or treatment.
+              </p>
+            ) : null}
             {statusCode === "local-review-project-add-failed" ||
             statusCode === "local-review-handoff-failed" ? (
               <div
