@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ToolOptionsState } from '@/state/editorStore';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import { brushCursorMetrics } from './brushCursor';
 
 const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'liquifySize'> = {

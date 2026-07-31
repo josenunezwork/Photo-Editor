@@ -14,37 +14,37 @@ import {
   type AutomationJobMutationResult,
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
-} from '@/lib/automation/jobs';
-import { consumeAdaptiveBatchApproval } from '@/lib/automation/jobs/adaptiveCanary';
+} from '@/lib/automation/project/jobs/index';
+import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/executionGate';
-import { runAutomationProjectBatchWhileExclusive, withAutomationRuntimeSession, type AutomationRuntimeSession } from '@/lib/automation/runtime';
+import { automationExecutionGate, type AutomationExecutionCapability } from '@/lib/automation/recipe/executionGate';
+import { runAutomationProjectBatchWhileExclusive, withAutomationRuntimeSession, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import {
   detachAiTreatmentCanaryPlan,
   runAiTreatmentCanaryInSession,
   type AiTreatmentCanaryResult,
   type RunAiTreatmentCanaryRequest,
-} from '@/lib/automation/aiTreatmentCanary';
-import type { AutomationRecipe } from '@/lib/automation/recipes';
-import type { LookPresetSnapshotV1 } from '@/lib/automation/lookPresetSnapshots';
+} from '@/lib/automation/project/aiTreatmentCanary';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import {
   createDetachedProjectMissionScopeV1,
   validateProjectMissionScopeV1,
   type ProjectMissionScopeV1,
-} from '@/lib/automation/projectMissionScope';
+} from '@/lib/automation/project/projectMissionScope';
 import {
   captureSourceFileContentWitness,
   isSourceFileContentWitness,
   sourceFileContentWitnessesEqual,
   type SourceFileWitness,
-} from '@/lib/automation/sourceFileWitness';
+} from '@/lib/automation/core/sourceFileWitness';
 
-import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from './projectAutomationModel';
-import { useAutomationRuntime } from './useAutomationRuntime';
+import { detachProjectAutomationSubmission, type ProjectAutomationJobReceipt, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
+import { useAutomationRuntime } from '@/app/useAutomationRuntime';
 
-interface AutomationJobCoordinatorContextValue {
+export interface AutomationJobCoordinatorContextValue {
   submitProjectBatch: (submission: ProjectAutomationSubmission, options?: ProjectAutomationSubmitOptions) => Promise<ProjectAutomationJobReceipt>;
   /**
    * Executes one reviewed project source in a disposable editor tab. The

@@ -1,15 +1,29 @@
 import { useEffect } from 'react';
 
-import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { nextZoomPercent } from '@/lib/viewportZoom';
 import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
-import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
+import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effectSoloPreview';
 import { openProjectHub } from '@/lib/projectHub';
 import { CULL_SHORTCUT_HINTS } from '@/lib/cullKeys';
 
 export type ShortcutPlatform = 'mac' | 'other';
+
+/**
+ * The small canvas capability set the global keymap needs. Keeping this
+ * structural interface in lib prevents a lib → ui dependency while allowing
+ * CanvasActions to remain the richer UI-owned action surface.
+ */
+export interface GlobalKeymapActions {
+  previewEffectSolo: (target: EffectSoloTarget | null) => boolean;
+  openFilePicker: () => Promise<void>;
+  saveProject: () => Promise<void>;
+  copyCompositeToClipboard: () => Promise<void>;
+  cutPixelsToClipboard: () => Promise<void>;
+  fitToWindow: () => void;
+  actualSize: () => void;
+}
 
 function currentPlatformLabel(): string {
   if (typeof navigator === 'undefined') {
@@ -493,7 +507,7 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent): boolean {
   return false;
 }
 
-export function useGlobalKeymap(actions: CanvasActions | null, dialogs: KeymapDialogs): void {
+export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Automation owns its host and portaled dialog surfaces. In particular,

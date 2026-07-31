@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { LibraryProject } from '@/lib/library/types';
-import type { AiTreatmentCanaryResult } from '@/lib/automation/aiTreatmentCanary';
-import type { AutomationRecipe } from '@/lib/automation/recipes';
-import type { LookPresetSnapshotV1 } from '@/lib/automation/lookPresetSnapshots';
-import type { AutomationJobSubmission, AutomationJobSubmitResult } from '@/lib/automation/jobs';
-import { AutomationExecutionGate } from '@/lib/automation/executionGate';
-import { projectAutomationPlanFingerprint, type ProjectAutomationSubmission } from './projectAutomationModel';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/lookPresetSnapshots';
+import type { AiTreatmentCanaryResult } from '@/lib/automation/project/aiTreatmentCanary';
+import type { AutomationRecipe } from '@/lib/automation/recipe/recipes';
+import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import type { AutomationJobSubmission, AutomationJobSubmitResult } from '@/lib/automation/project/jobs/index';
+import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { projectAutomationPlanFingerprint, type ProjectAutomationSubmission } from '@/ui/automation/projectAutomationModel';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { captureSourceFileContentWitness } from '@/lib/automation/sourceFileWitness';
-import { createProjectMissionScopeV1 } from '@/lib/automation/projectMissionScope';
+import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
 
 import {
   preflightProjectBatchSources,

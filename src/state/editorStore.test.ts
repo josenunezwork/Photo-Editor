@@ -39,6 +39,32 @@ beforeEach(() => {
 });
 
 describe('editorStore live document sessions', () => {
+  it('passes an explicit completed-resource coalesce key to history without inferring one', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Coalesce plumbing'));
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Gesture publication', () => undefined, () => undefined, undefined, undefined,
+      { coalesceKey: 'gesture:one' },
+    );
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Unrelated publication', () => undefined, () => undefined,
+    );
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.coalesceKey)).toEqual([
+      'gesture:one', undefined,
+    ]);
+  });
+
+  it('retires completed-resource CPU snapshots exactly once', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Tile retirement'));
+    const dispose = vi.fn();
+    useEditorStore.getState().commitCompletedResourceCommand(
+      'Brush stroke', () => undefined, () => undefined, undefined, 64,
+      { disposeRetainedSnapshots: dispose, coalesceKey: 'brush-gesture:one' },
+    );
+    useEditorStore.getState().clearHistory();
+    useEditorStore.getState().clearHistory();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('publishes a completed document and its new command before a retired redo disposer frees then throws', () => {
     const before = createBlankDocument(20, 20, 'Two phase before');
     const after = { ...before, name: 'Two phase after' };

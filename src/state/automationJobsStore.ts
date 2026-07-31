@@ -9,7 +9,7 @@ import {
   type AutomationJobSubmitResult,
   type AutomationJobsDatabase,
   type AutomationJobListResult,
-} from '@/lib/automation/jobs';
+} from '@/lib/automation/project/jobs/index';
 
 export type AutomationJobsHydrationState = 'idle' | 'loading' | 'ready' | 'error';
 

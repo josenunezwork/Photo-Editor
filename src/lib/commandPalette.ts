@@ -1,4 +1,4 @@
-import type { EditorCommandAutomationMeta } from '@/lib/automation/editorCommands';
+import type { EditorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import type { ExperienceMode } from '@/lib/experienceMode';
 
 /**

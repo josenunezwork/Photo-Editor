@@ -1,0 +1,89 @@
+import { create } from 'zustand';
+
+import type { DocumentTabSession } from '@/lib/documentTabs';
+import type { Document } from '@/model/Document';
+
+/**
+ * The authoritative tab timeline.  CanvasView deliberately keeps only short
+ * lived pointer/render refs; open-document residency belongs here so async
+ * saves and transitions always address the same tab record.
+ */
+export interface DocumentTabsState {
+  tabs: DocumentTabSession[];
+  activeTabId: string | null;
+  busy: boolean;
+  transitioning: boolean;
+  /** Opaque transient authority; its concrete shape remains local to canvas automation. */
+  automationLease: unknown;
+  automationIsolation: unknown;
+  /** Exact savepoint objects, not revisions: undo may return to one and branches may reuse a revision. */
+  savedDocumentByTabId: ReadonlyMap<string, Document>;
+  initialize: (tab: DocumentTabSession) => void;
+  publish: (tabs: DocumentTabSession[], activeTabId?: string | null) => void;
+  setBusy: (busy: boolean) => void;
+  setTransitioning: (transitioning: boolean) => void;
+  setAutomationLease: (lease: unknown) => void;
+  setAutomationIsolation: (isolation: unknown) => void;
+  /** Clears dirty only when the completed save still names this exact document object. */
+  markSavedDocument: (tabId: string, document: Document, projectName: string) => boolean;
+}
+
+/**
+ * True only when the currently published editor object is the object that was
+ * saved for the active tab. Revisions deliberately do not participate: undo
+ * can return to this object while a divergent branch can reuse its revision.
+ */
+export function activeTabSavepointMatches(
+  state: Pick<DocumentTabsState, 'activeTabId' | 'savedDocumentByTabId'>,
+  document: Document | null,
+): boolean {
+  return document !== null
+    && state.activeTabId !== null
+    && state.savedDocumentByTabId.get(state.activeTabId) === document;
+}
+
+export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
+  tabs: [],
+  activeTabId: null,
+  busy: false,
+  transitioning: false,
+  automationLease: null,
+  automationIsolation: null,
+  savedDocumentByTabId: new Map(),
+  initialize: (tab) => {
+    if (get().tabs.length === 0) set({ tabs: [tab], activeTabId: tab.id });
+  },
+  publish: (tabs, activeTabId = get().activeTabId) => {
+    const saved = get().savedDocumentByTabId;
+    const liveIds = new Set(tabs.map((tab) => tab.id));
+    const retainedSaved = new Map([...saved].filter(([tabId]) => liveIds.has(tabId)));
+    set({
+      tabs: tabs.map((tab) => saved.get(tab.id) === tab.session?.document
+        ? { ...tab, dirty: false, session: { ...tab.session, dirty: false } as NonNullable<typeof tab.session> }
+        : tab),
+      activeTabId,
+      savedDocumentByTabId: retainedSaved,
+    });
+  },
+  setBusy: (busy) => set({ busy }),
+  setTransitioning: (transitioning) => set({ transitioning }),
+  setAutomationLease: (automationLease) => set({ automationLease }),
+  setAutomationIsolation: (automationIsolation: unknown) => set({ automationIsolation }),
+  markSavedDocument: (tabId, document, projectName) => {
+    const tab = get().tabs.find((candidate) => candidate.id === tabId);
+    if (!tab || tab.session?.document !== document) return false;
+    const session = { ...tab.session, dirty: false, savedProjectName: projectName } as NonNullable<typeof tab.session>;
+    const savedDocumentByTabId = new Map(get().savedDocumentByTabId);
+    savedDocumentByTabId.set(tabId, document);
+    set({
+      tabs: get().tabs.map((candidate) => candidate.id === tabId ? {
+        ...candidate,
+        dirty: false,
+        title: document.name.trim() || projectName.replace(/(?:\.gimpshop)+$/i, '') || 'Untitled',
+        session,
+      } : candidate),
+      savedDocumentByTabId,
+    });
+    return true;
+  },
+}));

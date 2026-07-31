@@ -16,7 +16,7 @@ import {
   type AutomationDesignerLoopTaskPack,
   type AutomationVariantJob,
   type AutomationValidationResult,
-} from '@/lib/automation/recipes';
+} from '@/lib/automation/recipe/recipes';
 import {
   parseAutomationCommand,
   type AutomationCreateAndRunRecipeJsonPayload,
@@ -25,24 +25,24 @@ import {
   type AutomationOpenImageDataUrlPayload,
   type AutomationRunProjectBatchPayload,
   type AutomationRunOpenAiEditPayload,
-} from '@/lib/automation/commands';
-import { OPENAI_AUTOMATION_DEFAULT_MODEL, type OpenAiAutomationRunResult } from '@/lib/automation/openaiHarness';
+} from '@/lib/automation/recipe/commands';
+import { OPENAI_AUTOMATION_DEFAULT_MODEL, type OpenAiAutomationRunResult } from '@/lib/automation/provider/responsesProtocol';
 import {
   dispatchOpenAiAutomationBrowserRunEvent,
   runOpenAiAutomationBrowserMockEdit,
   runOpenAiAutomationBrowserMockSmoke,
-} from '@/lib/automation/openaiBrowser';
+} from '@/lib/automation/provider/openaiBrowser';
 import {
   openAiAutomationMockSourceImagePayload,
   openAiAutomationSmokeInstruction,
-} from '@/lib/automation/openaiSmoke';
-import { automationCreativeBriefExample, type AutomationCreativeBrief } from '@/lib/automation/briefs';
+} from '@/lib/automation/provider/openaiSmoke';
+import { automationCreativeBriefExample, type AutomationCreativeBrief } from '@/lib/automation/recipe/briefs';
 import {
   automationCreativeBriefAgentPlanFromUnknown,
   type AutomationCreativeBriefAgentPlan,
-} from '@/lib/automation/creativeBriefPlan';
-import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/status';
-import { automationExecutionGate } from '@/lib/automation/executionGate';
+} from '@/lib/automation/recipe/creativeBriefPlan';
+import { automationEditorStatus, type AutomationEditorStatus } from '@/lib/automation/recipe/status';
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import {
   findAutomationEditorCommand,
   listAutomationEditorCommands,
@@ -51,12 +51,12 @@ import {
   type AutomationEditorCommandListRequest,
   type AutomationEditorCommandRequest,
   type AutomationEditorCommandRunRequest,
-} from '@/lib/automation/editorCommands';
+} from '@/lib/automation/recipe/editorCommands';
 import {
   automationSourceImageFileFromDataUrl,
   automationSourceImageFileName,
   automationSourceImageMimeType,
-} from '@/lib/automation/sourceImage';
+} from '@/lib/automation/recipe/sourceImage';
 import { errorMessage } from '@/lib/errors';
 import {
   AUTOMATION_COMMAND_EVENT,
@@ -64,9 +64,9 @@ import {
   AUTOMATION_READY_ATTRIBUTE,
   AUTOMATION_REPORT_EVENT,
   AUTOMATION_RESULT_EVENT,
-} from '@/lib/automation/bridge';
-import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/reports';
-import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/runtime';
+} from '@/lib/automation/recipe/bridge';
+import { automationReportDetail, type AiTreatmentPlanReplayProvenance, type AutomationReportSource } from '@/lib/automation/recipe/reports';
+import { materializeProjectDocuments, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult, type AutomationRuntimeSession, withAutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import { loadRecentFiles, type RecentFileKind } from '@/lib/recent';
 import { projectRollup } from '@/lib/library/projectStats';
 import { snapshotBytesForRefs } from '@/lib/library/projectDocuments';
@@ -82,8 +82,8 @@ import { createBlankDocument } from '@/model/Document';
 import { initializeBlankDocumentResources, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
-import { useAutomationRuntime } from '@/ui/automation/useAutomationRuntime';
-import { useAutomationJobCoordinator } from '@/ui/automation/AutomationJobCoordinatorProvider';
+import { useAutomationRuntime } from '@/app/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/app/AutomationJobCoordinatorProvider';
 import { projectAutomationSubmission, validateProjectAutomationPlan, type ProjectAutomationJobReceipt } from '@/ui/automation/projectAutomationModel';
 import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 
