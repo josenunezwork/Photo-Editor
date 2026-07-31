@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationRecipe } from '../recipes';
 import type { LibraryProject } from '@/lib/library/types';
-import { assertProjectBatchProjectCurrent, buildProjectBatchSubmission, decodeProjectBatchPlan, validateProjectBatchSubmissionReview } from './projectBatchPlan';
+import { assertAdaptiveEnvelopeFingerprint, assertProjectBatchProjectCurrent, buildProjectBatchSubmission, decodeProjectBatchPlan, validateProjectBatchSubmissionReview } from './projectBatchPlan';
+import { fingerprintAdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import { decodeAutomationJobPlan } from './types';
 import { utf8AutomationBytes } from './types';
 import { captureLookPresetSnapshotV1 } from '../lookPresetSnapshots';
@@ -57,6 +58,17 @@ function localMissionRequest(current: LibraryProject, overrides: Record<string, 
 }
 
 describe('project batch plan', () => {
+  it('recomputes the closed adaptive envelope binding instead of trusting persisted fingerprint text', async () => {
+    const envelope = {
+      version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64),
+      operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps', min: 1_000, max: 9_000, unit: 'basis-points' as const }] }],
+      requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }],
+      measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 }, maxTargets: 1_000, maxMutationsPerTarget: 1,
+    };
+    const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(envelope);
+    await expect(assertAdaptiveEnvelopeFingerprint({ goalEnvelopeSnapshot: envelope, envelopeFingerprint: fingerprint })).resolves.toBeUndefined();
+    await expect(assertAdaptiveEnvelopeFingerprint({ goalEnvelopeSnapshot: { ...envelope, maxTargets: 2 }, envelopeFingerprint: fingerprint })).rejects.toThrow(/changed/i);
+  });
   it.each(PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS)('rejects %s when reviewing or building a project batch', (action) => {
     const current = project();
     const unsafeRecipe: AutomationRecipe = { ...recipe, steps: [{ type: 'apply-photo-action', action }] };

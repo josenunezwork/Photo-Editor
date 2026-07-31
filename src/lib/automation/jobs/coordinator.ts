@@ -6,6 +6,7 @@ import {
   runAutomationProjectBatch,
   type AutomationRunCheckpointOptions,
   type AutomationRuntime,
+  type AutomationBatchStepCompleted,
   type ProjectDocumentMaterializationDeps,
 } from "../runtime";
 import {
@@ -15,8 +16,10 @@ import {
 import {
   executeProjectBatchPlan,
   executeProjectBatchTarget,
+  executeAdaptiveProjectBatchTarget,
   prepareProjectBatchExecution,
 } from "./projectBatchExecutor";
+import { decodeProjectBatchPlan } from './projectBatchPlan';
 import {
   projectBatchPartialReportSummary,
   projectBatchReportSummary,
@@ -48,6 +51,8 @@ export interface AutomationJobCoordinatorOptions {
   /** Clock seam for deterministic lease-boundary tests. */
   now?: () => number;
   resolveLookPreset?: (presetId: string) => OpPreset | undefined;
+  /** Reader-first rollout gate: an older runner observes but never claims adaptive records. */
+  adaptiveExecutionCapability?: boolean;
 }
 
 export type AutomationCoordinatorRunResult =
@@ -61,6 +66,32 @@ const PROGRESS_EVENT_INTERVAL = 25;
 const RESERVED_TERMINAL_ARTIFACT_SLOTS = 1;
 const RESERVED_SYSTEM_EVENT_SLOTS = 4;
 const GARBAGE_COLLECTION_INTERVAL_MS = 30_000;
+
+/** Current writer supports only the measured opacity proof family. */
+function adaptivePlanSupported(job: AutomationJobRecord): boolean {
+  const decoded = decodeProjectBatchPlan(job.plan);
+  const envelope = decoded?.goalEnvelopeSnapshot;
+  if (!decoded || !envelope || decoded.approvedCanaryDocumentRefId === null
+    || !decoded.documentRefIds.includes(decoded.approvedCanaryDocumentRefId)
+    || envelope.maxMutationsPerTarget !== 1 || envelope.measurement.scope !== 'active-layer'
+    || envelope.measurement.maxSamples !== 1 || envelope.measurement.metrics.length !== 1
+    || envelope.measurement.metrics[0] !== 'opacity-basis-points'
+    || envelope.operations.length !== 1 || envelope.operations[0]?.operation !== 'set-layer-opacity'
+    || envelope.operations[0].parameterBounds.length !== 1
+    || envelope.operations[0].parameterBounds[0]?.key !== 'opacityBps'
+    || envelope.operations[0].parameterBounds[0]?.min !== 1
+    || envelope.operations[0].parameterBounds[0]?.max !== 9_999
+    || envelope.requiredPostconditions.length !== 1
+    || envelope.requiredPostconditions[0]?.metric !== 'opacity-basis-points'
+    || envelope.requiredPostconditions[0]?.comparator !== 'gte'
+    || envelope.requiredPostconditions[0]?.value !== 1
+    || envelope.requiredPostconditions[0]?.tolerance !== 0) return false;
+  return decoded.recipe.steps.length === 1 && decoded.recipe.steps[0]?.type === 'export'
+    && decoded.recipe.steps[0].export.format === 'png'
+    && decoded.recipe.steps[0].export.scale === 1
+    && decoded.recipe.steps[0].export.background === 'transparent'
+    && decoded.recipe.steps[0].export.fileSuffix === 'adaptive';
+}
 
 function shouldRecordBatchProgress(
   completed: number,
@@ -267,16 +298,23 @@ export class AutomationJobCoordinator {
       const listing = await this.options.database.list();
       // Interrupted records are intentionally not candidates: an operator must
       // explicitly resume/review them after an uncertain side effect.
-      const candidate = listing.jobs
+      const queuedProjectJobs = listing.jobs
         .filter(
           (job) =>
             job.status === "queued" && job.plan.kind === "project-batch-v1",
-        )
+        );
+      const unsupportedAdaptive = queuedProjectJobs.find((job) => job.plan.goalEnvelopeSnapshot !== undefined && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupported(job)));
+      const candidate = queuedProjectJobs
+        .filter((job) => (job.plan.goalEnvelopeSnapshot === undefined) || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupported(job)))
         .sort(
           (left, right) =>
             left.createdAt - right.createdAt || left.id.localeCompare(right.id),
         )[0];
-      if (!candidate) return { status: "idle" };
+      // Keep an unsupported record queued: its source cannot be replayed or
+      // silently downgraded by a rollback reader.
+      if (!candidate) return unsupportedAdaptive
+        ? { status: "blocked", jobId: unsupportedAdaptive.id }
+        : { status: "idle" };
       // Keep a queued job queued while the editor surface is temporarily absent.
       if (!this.options.getRuntime())
         return { status: "blocked", jobId: candidate.id };
@@ -728,39 +766,40 @@ export class AutomationJobCoordinator {
             if (sample !== null) recordedExportArtifacts += 1;
           };
           try {
-            const execution = await executeProjectBatchTarget(
-              prepared,
-              item.documentRefId,
-              {
-                runtime,
-                materialization: this.options.materialization,
-                runProjectBatch: this.options.runProjectBatch,
-                resolveLookPreset: this.options.resolveLookPreset,
-                stepObserver: async (completed) =>
-                  recordTargetExport(completed.step.index, completed.step),
-              },
-              guard,
-            );
+            const executorDeps = {
+              runtime,
+              materialization: this.options.materialization,
+              runProjectBatch: this.options.runProjectBatch,
+              resolveLookPreset: this.options.resolveLookPreset,
+              stepObserver: async (completed: AutomationBatchStepCompleted) => recordTargetExport(completed.step.index, completed.step),
+            };
+            const adaptive = prepared.plan.goalEnvelopeSnapshot !== null;
+            const run = adaptive
+              ? await executeAdaptiveProjectBatchTarget(prepared, item.documentRefId, executorDeps, async (decision) => {
+                requireMutation(await this.options.database.recordItemResolvedDecision(job.id, fence, item.ordinal, decision), 'record the adaptive decision');
+              }, async (verification) => {
+                requireMutation(await this.options.database.recordItemAdaptiveVerification(job.id, fence, item.ordinal, verification), 'record the adaptive verification');
+              }, guard)
+              : (await executeProjectBatchTarget(prepared, item.documentRefId, executorDeps, guard)).run;
             // The image/compositor work above can block the main thread longer
             // than the nominal lease. Renew at the target boundary before any
             // fenced receipt/settlement write; the durable renewal decides
             // whether this owner may continue, never the local wall clock.
             await renewAndObserve("target-boundary");
             // A per-target run may produce no materialized file without being a fatal project error.
-            if (execution.run.result.processedFileCount === 0) {
+            const unavailableReason = adaptive ? 'Adaptive Batch Treatment produced no durable output.' : run.materialization.errors[0]?.message ?? 'Project source was unavailable.';
+            if (run.result.processedFileCount === 0) {
               requireMutation(
                 await this.options.database.skipItem(
                   job.id,
                   fence,
                   item.ordinal,
-                  execution.run.materialization.errors[0]?.message ??
-                    "Project source was unavailable.",
+                  unavailableReason,
                 ),
                 "record a skipped target",
               );
             } else {
-              const finalSteps =
-                execution.run.result.files[0]?.result.steps ?? [];
+              const finalSteps = run.result.files[0]?.result.steps ?? [];
               for (const [stepIndex, step] of finalSteps.entries())
                 await recordTargetExport(stepIndex, step);
               const finalExports = finalSteps.filter(
