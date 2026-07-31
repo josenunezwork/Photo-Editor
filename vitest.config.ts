@@ -9,6 +9,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify('0.0.0'),
     __BUILD_SHA__: JSON.stringify('test'),
+    __LOCAL_AGENT_RUNS__: JSON.stringify(true),
   },
   resolve: {
     alias: {
@@ -17,7 +18,11 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'scripts/**/*.test.ts',
+      'tests/e2e/agent-run-live-score.test.ts',
+    ],
     setupFiles: ['./src/test/setup.ts'],
     // Headroom above the 5 s default so the sync-archive object-cap test — which
     // zips a >50 MiB high-entropy buffer expressly to defeat compression — clears
