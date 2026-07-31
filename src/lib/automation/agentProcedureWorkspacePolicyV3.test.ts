@@ -58,7 +58,7 @@ describe("agent procedure V3 workspace admission", () => {
             targetRole: "subject",
           },
         ],
-        execution: "not-enabled",
+        execution: "local-only",
         providerContacted: false,
         durability: "in-tab-only",
       },
@@ -222,6 +222,67 @@ describe("agent procedure V3 workspace admission", () => {
     await expect(
       admitAgentProcedureWorkspacePolicyV3(source(), "wrong"),
     ).resolves.toEqual({ status: "rejected", code: "invalid-expected-digest" });
+  });
+
+  it("rejects an import whose complete in-tab checkpoint cannot fit the frozen V3 grammar", async () => {
+    const inspections = Array.from({ length: 16 }, (_, index) => ({
+      kind: "inspect",
+      id: `read-${index}`,
+      title: `Read ${index}`,
+      bind: `sample-${index}`,
+      tool: "gimpshop.inspect_image",
+      args: { scope: "document", metrics: ["contrast"] },
+    }));
+    await expect(
+      admitAgentProcedureWorkspacePolicyV3({
+        ...source(),
+        body: [...inspections, call("show", true)],
+      }),
+    ).resolves.toEqual({
+      status: "rejected",
+      code: "checkpoint-capacity-exceeded",
+    });
+
+    await expect(
+      admitAgentProcedureWorkspacePolicyV3({
+        ...source(),
+        roles: [
+          { key: "one", label: "One", accepts: ["raster"] },
+          { key: "two", label: "Two", accepts: ["raster"] },
+          { key: "three", label: "Three", accepts: ["raster"] },
+          { key: "four", label: "Four", accepts: ["raster"] },
+        ],
+        targetSets: [
+          {
+            key: "all",
+            label: "All",
+            roles: ["one", "two", "three", "four"],
+          },
+        ],
+        body: [
+          ...inspections.slice(0, 12),
+          {
+            kind: "foreach",
+            id: "each",
+            title: "Each",
+            targetSet: "all",
+            as: "item",
+            body: [
+              {
+                ...call("show", true),
+                target: { kind: "loop-target", variable: "item" },
+              },
+            ],
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({
+      status: "admitted",
+      audit: {
+        worstCaseInspections: 12,
+        worstCaseMutations: 4,
+      },
+    });
   });
 
   it("rejects hostile imports and raw JSON beyond the V3 bound", async () => {
