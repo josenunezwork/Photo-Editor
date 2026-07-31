@@ -173,6 +173,53 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response())).resolves.toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
   });
 
+  it('keeps a digest-verified recipe action exact when an inherited numeric setter tries to replace it', async () => {
+    const proposal = {
+      args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] },
+      kind: 'tool-call' as const,
+      tool: 'gimpshop.apply_recipe' as const,
+    };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2(proposal)).actionDigest;
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, '0');
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    let setterCalls = 0;
+    let received: Awaited<ReturnType<typeof requestAgentCompanionTurn>>;
+    try {
+      vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (algorithm, data) => {
+        const result = await digest(algorithm, data);
+        Object.defineProperty(Array.prototype, '0', {
+          configurable: true,
+          set(this: unknown[], value: unknown) {
+            if (value === null || typeof value !== 'object' || (value as { action?: unknown }).action !== 'denoise') return;
+            setterCalls += 1;
+            Object.defineProperty(this, '0', {
+              configurable: true,
+              enumerable: true,
+              value: { action: 'fit-to-window', type: 'apply-photo-action' },
+              writable: true,
+            });
+          },
+        });
+        return result;
+      });
+      received = await requestAgentCompanionTurn(request, {
+        documentRef,
+        fetcher: async () => new Response(JSON.stringify({ proposal: response({ actionDigest, proposal }) })),
+        locationRef,
+      });
+    } finally {
+      vi.restoreAllMocks();
+      if (original) Object.defineProperty(Array.prototype, '0', original);
+      else Reflect.deleteProperty(Array.prototype, '0');
+    }
+    expect(setterCalls).toBe(0);
+    expect(received!.actionDigest).toBe(actionDigest);
+    expect(received!.proposal).toEqual(proposal);
+    expect(received!.proposal.kind).toBe('tool-call');
+    if (received!.proposal.kind !== 'tool-call') throw new Error('Expected a recipe tool call.');
+    expect(received!.proposal.args.steps).toEqual([{ action: 'denoise', type: 'apply-photo-action' }]);
+  });
+
   it('fails closed when a response substitutes its review-only rectangle advisory', async () => {
     const proposal = { kind: 'local-region-review', reasonCode: 'human-choice-required' } as const;
     const original = {

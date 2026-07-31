@@ -34,7 +34,7 @@ function collectNonBlockedBrowserErrors(page: Page): () => void {
 interface MountedProcedureSession {
   readonly procedure: Locator;
   readonly previewSources: string[];
-  readonly recordPreview: (name: "Exact local procedure preview" | "Final exact local procedure preview") => Promise<void>;
+  readonly recordPreview: (name: "Exact local procedure preview" | "Exact local procedure result preview" | "Final exact local procedure preview") => Promise<void>;
 }
 
 async function openReviewedProcedure(page: Page): Promise<MountedProcedureSession> {
@@ -62,7 +62,7 @@ async function openReviewedProcedure(page: Page): Promise<MountedProcedureSessio
   await procedure.getByRole("combobox", { name: "Bind Subject art" }).selectOption({ index: 1 });
   await procedure.getByRole("button", { name: "Bind Roles" }).click();
   const previewSources: string[] = [];
-  const recordPreview = async (name: "Exact local procedure preview" | "Final exact local procedure preview") => { const source = await procedure.getByRole("img", { name }).getAttribute("src"); if (!source) throw new Error("Missing mounted preview source."); previewSources.push(source); };
+  const recordPreview = async (name: "Exact local procedure preview" | "Exact local procedure result preview" | "Final exact local procedure preview") => { const source = await procedure.getByRole("img", { name }).getAttribute("src"); if (!source) throw new Error("Missing mounted preview source."); previewSources.push(source); };
   await procedure.getByRole("button", { name: "Prepare Exact Preview" }).click(); await recordPreview("Exact local procedure preview");
   await expect(procedure.getByRole("img", { name: "Exact local procedure preview" })).toBeVisible();
   return { procedure, previewSources, recordPreview };
@@ -80,6 +80,7 @@ test("mounted evidence R3 records current V3 per-mutation reviews and exact base
   });
   await procedure.getByRole("button", { name: "Run Until Next Review" }).click();
   await expect(procedure).toHaveAttribute("data-agent-procedure-v3-status", "review-required");
+  await recordPreview("Exact local procedure result preview");
   await procedure.getByRole("button", { name: "Prepare Exact Preview" }).click(); await recordPreview("Exact local procedure preview");
   await procedure.getByRole("button", { name: "Keep Result & Continue" }).click();
   await expect(procedure).toHaveAttribute("data-agent-procedure-v3-status", "review-required");

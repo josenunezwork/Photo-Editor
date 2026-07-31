@@ -761,6 +761,36 @@ The same validated project-batch contract is available to agents through `gimpsh
 `window.gimpshopAutomation.runProjectBatch`, the DOM bridge, and the visible Agent Command inbox. The project must
 already exist in this browser Library, and an idempotency key is only for retrying the identical request.
 
+#### Adaptive Batch Treatment
+
+Choose **Adaptive Batch Treatment…** from the reusable-recipe plan when you
+need the separate, provider-free local opacity workflow. This is a deliberately
+narrow writer, not a general project automation mode: select up to 1,000 eligible
+targets, choose one **Disposable canary source**, then choose **Configure Local
+Envelope** and **Inspect Test Photo Locally**. The workspace measures only the
+active layer's opacity and proposes exactly one locally resolved opacity value in
+the 1–9,999 basis-point range. It does not send the source, target list, raw
+goal, or image to Gemini or another provider.
+
+Review the proposed value, choose **Run Disposable Test**, and inspect the
+before/after previews. That transient test has no export and restores its source
+tab. Only after its native revision and postcondition are shown should you choose
+**Approve & Queue**. The queued local job applies one validated opacity mutation
+per target in an isolated transient document. It writes the resolved decision to
+the durable ledger before that mutation, verifies the postcondition, then requests
+one transparent 1× PNG download with the `-adaptive` suffix. **Jobs** records
+progress, decision/verification receipts, and export metadata; it does not retain
+source or output bytes. Originals and Library records remain unchanged. A browser
+download request is not confirmation that the operating system saved the file.
+
+This path cannot run an arbitrary recipe or alter another layer property, effect,
+visibility, mask, region, or spatial treatment. It grants no provider, shell,
+filesystem, project-file, or broad project-scale authority. If the local writer,
+its exact reviewed envelope, or its execution coordination is unavailable, it
+fails closed instead of substituting another batch operation. Its mounted R4
+coverage is local evidence for the exact two-target opacity-and-export contract,
+not evidence of provider quality, deployment, cost, or hosted execution.
+
 #### AI Treatment
 
 For a project-wide visual treatment, open **AI & Automation** and choose **AI Treatment**, which opens on **Describe the Outcome**. It needs no Before/After pair; choose optional **Match a Before & After** only when you want to teach compatible whole-image color/tone from an Original and Desired Result. In the compose screen, choose **Photos to Process**, then one **Test Photo** with a saved local preview. The selected **Planning Quality** stays collapsed until you choose to change it. **Next Step** only moves focus to the named field or recovery card—it does not prepare, send, test, approve, or queue work. If no selected photo has a saved local preview, use **Return to Project** to reopen and re-add it; a missing or malformed route status requires **Recheck Connection**. You may ask for an ambitious result, but the editor can execute only a short audited recipe: optional resize, safe photo actions, at most one approved look, fixed text, and one new PNG export. It does not copy a reference subject or composition, alter originals, or gain selection, masking, or arbitrary-editor authority.

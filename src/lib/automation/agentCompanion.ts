@@ -25,6 +25,10 @@ export const LOCAL_AGENT_COMPANION_MODEL = 'gemini-3.6-flash' as const;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
 const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
+// Cache this intrinsic at module initialization. The protocol boundary may run
+// after third-party code has modified global prototypes, so indexed array
+// writes must not dispatch an inherited numeric setter.
+const defineOwnProperty = Object.defineProperty;
 
 /**
  * Correlates the local-only rectangle advisory with the otherwise executable
@@ -157,7 +161,12 @@ function agentCompanionWire(value: unknown): JsonWireValue {
       if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) {
         throw new TypeError('Validated Agent Run protocol contains an accessor-backed array.');
       }
-      output.push(agentCompanionWire(descriptor.value));
+      defineOwnProperty(output, String(index), {
+        configurable: true,
+        enumerable: true,
+        value: agentCompanionWire(descriptor.value),
+        writable: true,
+      });
     }
     return Object.setPrototypeOf(output, null);
   }
