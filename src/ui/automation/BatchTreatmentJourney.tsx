@@ -4,6 +4,7 @@ export interface BatchTreatmentJourneyProps {
   complete?: boolean;
   current: BatchTreatmentJourneyStep;
   targetCount?: number | null;
+  adaptiveEnvelope?: { readonly operations: readonly string[]; readonly maxTargets: number; readonly maxMutationsPerTarget: number } | null;
 }
 
 export interface BatchTreatmentJourneyItem {
@@ -60,6 +61,7 @@ export function BatchTreatmentJourney({
   complete = false,
   current,
   targetCount = null,
+  adaptiveEnvelope = null,
 }: BatchTreatmentJourneyProps) {
   const items = batchTreatmentJourneyItems(current, complete);
   return (
@@ -99,6 +101,13 @@ export function BatchTreatmentJourney({
           </li>
         ))}
       </ol>
+      {adaptiveEnvelope ? (
+        <aside className="mt-3 rounded border border-accent-muted bg-accent-muted/10 p-2 text-[11px] leading-5 text-secondary" aria-label="Adaptive Goal Envelope">
+          <p className="font-medium text-primary">Adaptive Goal Envelope</p>
+          <p>Local-only resolution: {adaptiveEnvelope.operations.join(", ")}. Up to {adaptiveEnvelope.maxTargets.toLocaleString()} targets and {adaptiveEnvelope.maxMutationsPerTarget} mutations per target.</p>
+          <p>Reviewed canary, bounded measurements, resolved parameters, and postconditions are recorded before any target side effect.</p>
+        </aside>
+      ) : null}
     </section>
   );
 }

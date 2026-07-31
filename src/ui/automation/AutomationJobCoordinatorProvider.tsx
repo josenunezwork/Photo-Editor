@@ -8,12 +8,14 @@ import {
   AutomationJobCoordinator,
   automationJobsDatabase,
   buildProjectBatchSubmission,
+  assertAdaptiveEnvelopeFingerprint,
   validateProjectBatchSubmissionReview,
   type AutomationJobControlAction,
   type AutomationJobMutationResult,
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
 } from '@/lib/automation/jobs';
+import { consumeAdaptiveBatchApproval } from '@/lib/automation/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -109,6 +111,24 @@ export interface SubmitReviewedProjectBatchDeps {
   submit: (submission: AutomationJobSubmission) => Promise<AutomationJobSubmitResult>;
 }
 
+/** A detached, canonical authority surface. Dependencies get copies only. */
+function sealedSubmissionAuthority(submission: ProjectAutomationSubmission): string {
+  return JSON.stringify({
+    dedupeKey: submission.dedupeKey,
+    projectId: submission.projectId,
+    projectUpdatedAt: submission.projectUpdatedAt,
+    documentRefIds: submission.documentRefIds,
+    canarySource: submission.canarySource,
+    recipe: submission.recipe,
+    planFingerprint: submission.planFingerprint,
+    adaptiveEnvelope: submission.adaptiveEnvelope === undefined ? undefined : {
+      envelope: submission.adaptiveEnvelope.envelope,
+      fingerprint: submission.adaptiveEnvelope.fingerprint,
+      reviewedAt: submission.adaptiveEnvelope.reviewedAt,
+    },
+  });
+}
+
 /**
  * Validates the reviewed request before foreground source permission, then
  * builds the only durable submission after every selected handle has a v2
@@ -119,7 +139,27 @@ export async function submitReviewedProjectBatch(
   options: ProjectAutomationSubmitOptions,
   deps: SubmitReviewedProjectBatchDeps,
 ): Promise<ProjectAutomationJobReceipt> {
+  // Consume the local review capability before any clone or await. A durable
+  // row contains metadata only and can never recreate this WeakSet entry.
+  if (submission.adaptiveEnvelope && !consumeAdaptiveBatchApproval(submission)) {
+    throw new Error('Review the Adaptive Goal Envelope again before queueing it.');
+  }
   const reviewedSubmission = detachProjectAutomationSubmission(submission);
+  const authority = sealedSubmissionAuthority(reviewedSubmission);
+  const assertSealedAuthority = () => {
+    if (sealedSubmissionAuthority(reviewedSubmission) !== authority) {
+      throw new Error('The reviewed Adaptive Batch Treatment changed while it was being queued. Review it again.');
+    }
+  };
+  // Recompute the WebCrypto binding before any permission/read await. The
+  // detached object below is then the only input carried across awaits.
+  if (reviewedSubmission.adaptiveEnvelope) {
+    await assertAdaptiveEnvelopeFingerprint({
+      goalEnvelopeSnapshot: reviewedSubmission.adaptiveEnvelope.envelope,
+      envelopeFingerprint: reviewedSubmission.adaptiveEnvelope.fingerprint,
+    });
+  }
+  assertSealedAuthority();
   deps.assertExecutionAvailable();
   const reviewedProject = deps.reviewedProjects.find((project) => project.id === reviewedSubmission.projectId) ?? null;
   if (!reviewedProject) throw new Error('The selected project is not available in this workspace. Reopen it before running automation.');
@@ -130,13 +170,18 @@ export async function submitReviewedProjectBatch(
     dedupeKey: reviewedSubmission.dedupeKey,
     projectId: reviewedSubmission.projectId,
     projectUpdatedAt: reviewedSubmission.projectUpdatedAt,
-    documentRefIds: reviewedSubmission.documentRefIds,
-    recipe: reviewedSubmission.recipe,
+    documentRefIds: [...reviewedSubmission.documentRefIds],
+    recipe: JSON.parse(JSON.stringify(reviewedSubmission.recipe)) as ProjectAutomationSubmission['recipe'],
     variables: reviewedSubmission.variables,
     ...(reviewedSubmission.reviewedLookPresetSnapshots !== undefined ? { reviewedLookPresetSnapshots: reviewedSubmission.reviewedLookPresetSnapshots } : {}),
     ...(reviewedSubmission.plannerProvenance ? { plannerProvenance: reviewedSubmission.plannerProvenance } : {}),
     ...(reviewedMissionScope === undefined ? {} : { projectMissionScope: reviewedMissionScope }),
     ...(reviewedSubmission.canarySource ? { approvedCanaryDocumentRefId: reviewedSubmission.canarySource.documentRefId } : {}),
+    ...(reviewedSubmission.adaptiveEnvelope ? {
+      goalEnvelopeSnapshot: JSON.parse(JSON.stringify(reviewedSubmission.adaptiveEnvelope.envelope)),
+      envelopeFingerprint: reviewedSubmission.adaptiveEnvelope.fingerprint,
+      envelopeReviewedAt: reviewedSubmission.adaptiveEnvelope.reviewedAt,
+    } : {}),
     resolveLookPreset: deps.resolveLookPreset,
   };
   // This path deliberately excludes source witnesses: it must pass for a
@@ -144,18 +189,29 @@ export async function submitReviewedProjectBatch(
   const reviewedPlan = validateProjectBatchSubmissionReview(reviewedRequest, reviewedProject);
   const handleWitnesses = await deps.preflight(
     reviewedProject,
-    reviewedSubmission.documentRefIds,
+    [...reviewedSubmission.documentRefIds],
     options,
     reviewedSubmission.canarySource,
   );
+  assertSealedAuthority();
   const currentProject = await deps.loadProject(reviewedSubmission.projectId);
   if (!currentProject) throw new Error('The selected project was deleted before automation could be queued.');
+  assertSealedAuthority();
+  if (reviewedSubmission.adaptiveEnvelope) {
+    // Detect a mutated or substituted envelope after any foreground prompt.
+    await assertAdaptiveEnvelopeFingerprint({
+      goalEnvelopeSnapshot: reviewedSubmission.adaptiveEnvelope.envelope,
+      envelopeFingerprint: reviewedSubmission.adaptiveEnvelope.fingerprint,
+    });
+  }
+  assertSealedAuthority();
   const durableSubmission = buildProjectBatchSubmission({
     ...reviewedRequest,
     handleWitnesses,
     approvedCanaryDocumentRefId: reviewedSubmission.canarySource?.documentRefId,
   }, currentProject, reviewedPlan);
   const result = await deps.submit(durableSubmission);
+  assertSealedAuthority();
   if (result.status === 'conflict') {
     throw new Error('This automation request conflicts with an existing job. Review the project and try again.');
   }
@@ -434,6 +490,9 @@ export function AutomationJobCoordinatorProvider({ children }: { children: React
       materialization: { ensureReadPermission: queryOnlyReadPermission },
       resolveLookPreset: resolveCurrentLookPreset,
       runProjectBatch: runAutomationProjectBatchWhileExclusive,
+      // Explicit writer rollout: this host supplies transient isolation,
+      // local measurement, native mutation, and browser export plumbing.
+      adaptiveExecutionCapability: true,
       onChanged: (jobId, change) => publishJobChange(jobId, change?.urgent ?? true),
     });
   }

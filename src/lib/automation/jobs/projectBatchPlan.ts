@@ -27,7 +27,7 @@ import type {
   AutomationProjectDocumentAttachmentMeta,
 } from './types';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, utf8AutomationBytes } from './types';
-import type { AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
+import { fingerprintAdaptiveGoalEnvelopeV1, parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 
 const PROJECT_BATCH_KIND = 'project-batch-v1' as const;
 const PROJECT_VERSION_PREFIX = 'project-updated-at:';
@@ -58,6 +58,10 @@ export interface ProjectBatchEnqueueRequest {
   plannerProvenance?: AutomationJobPlannerProvenance;
   /** Optional frozen Mission selection provenance; attachments remain authority. */
   projectMissionScope?: ProjectMissionScopeV1;
+  /** Passed only after explicit envelope review; raw goals are never accepted here. */
+  goalEnvelopeSnapshot?: AdaptiveGoalEnvelopeV1;
+  envelopeFingerprint?: string;
+  envelopeReviewedAt?: number;
 }
 
 export interface ProjectBatchPlan {
@@ -72,9 +76,29 @@ export interface ProjectBatchPlan {
   approvedCanaryDocumentRefId: string | null;
   plannerProvenance: AutomationJobPlannerProvenance | null;
   projectMissionScope: ProjectMissionScopeV1 | null;
-  /** Decoded only: reader releases must not treat this as execution authority. */
   goalEnvelopeSnapshot: AdaptiveGoalEnvelopeV1 | null;
   envelopeFingerprint: string | null;
+}
+
+/**
+ * Recomputes the only digest which binds a reviewed adaptive envelope.  This
+ * intentionally stays async (WebCrypto) and is called on both sides of every
+ * foreground await in the UI handoff and again immediately before execution.
+ * A persisted fingerprint is correlation evidence, never a substitute for
+ * this recomputation.
+ */
+export async function assertAdaptiveEnvelopeFingerprint(
+  request: Pick<ProjectBatchEnqueueRequest, 'goalEnvelopeSnapshot' | 'envelopeFingerprint'>,
+): Promise<void> {
+  if (request.goalEnvelopeSnapshot === undefined && request.envelopeFingerprint === undefined) return;
+  const parsed = parseAdaptiveGoalEnvelopeV1(request.goalEnvelopeSnapshot);
+  if (!parsed || typeof request.envelopeFingerprint !== 'string') {
+    throw new Error('Adaptive Batch Treatment requires a valid reviewed local goal envelope.');
+  }
+  const fingerprint = await fingerprintAdaptiveGoalEnvelopeV1(parsed);
+  if (fingerprint !== request.envelopeFingerprint) {
+    throw new Error('The reviewed Adaptive Goal Envelope changed. Review it again before queueing.');
+  }
 }
 
 function exactOrderedIds(project: LibraryProject): string[] {
@@ -187,6 +211,11 @@ function createProjectBatchPlan(
     ...(reviewed.hasReviewedLookPresetSnapshots || reviewed.lookPresetSnapshots.length > 0 ? { lookPresetSnapshots: reviewed.lookPresetSnapshots } : {}),
     ...(request.plannerProvenance ? { plannerProvenance: { ...request.plannerProvenance } } : {}),
     ...(reviewed.projectMissionScope ? { projectMissionScope: createDetachedProjectMissionScopeV1(reviewed.projectMissionScope) } : {}),
+    ...(request.goalEnvelopeSnapshot ? {
+      goalEnvelopeSnapshot: request.goalEnvelopeSnapshot,
+      envelopeFingerprint: request.envelopeFingerprint!,
+      envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1' as const, reviewedAt: request.envelopeReviewedAt!, approvedCanaryDocumentRefId: request.approvedCanaryDocumentRefId! },
+    } : {}),
   };
 }
 
@@ -207,6 +236,18 @@ function validateProjectBatchReview(
   project: LibraryProject,
 ): ProjectBatchSubmissionReview {
   requireProjectMatch(request, project);
+  if (request.goalEnvelopeSnapshot !== undefined || request.envelopeFingerprint !== undefined || request.envelopeReviewedAt !== undefined) {
+    const envelope = parseAdaptiveGoalEnvelopeV1(request.goalEnvelopeSnapshot);
+    const locallyMeasurable = envelope?.measurement.scope === 'active-layer'
+      && envelope.measurement.metrics.every((metric) => metric === 'opacity-basis-points' || metric === 'visibility-basis-points')
+      && envelope.requiredPostconditions.every((condition) => condition.metric === 'opacity-basis-points' || condition.metric === 'visibility-basis-points');
+    const opacityOnly = envelope?.operations.every((entry) => entry.operation === 'set-layer-opacity');
+    if (!envelope || !locallyMeasurable || !opacityOnly || typeof request.envelopeFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(request.envelopeFingerprint)
+      || !Number.isFinite(request.envelopeReviewedAt) || !request.approvedCanaryDocumentRefId
+      || request.documentRefIds.length > envelope.maxTargets || envelope.maxMutationsPerTarget > 16) {
+      throw new Error('Adaptive Batch Treatment requires one reviewed canary, a valid local goal envelope, and its fingerprint.');
+    }
+  }
   const projectMissionScope = validateProjectMissionScopeForBatch(request, project);
   if (!request.dedupeKey.trim() || request.dedupeKey.length > MAX_DEDUPE_KEY_LENGTH) {
     throw new Error(`Project batch invocation keys must be between 1 and ${MAX_DEDUPE_KEY_LENGTH} characters.`);

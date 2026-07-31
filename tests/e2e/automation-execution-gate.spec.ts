@@ -275,6 +275,131 @@ test('serializes direct and DOM automation mutations behind an ordinary delayed 
   }
 });
 
+test('mounted Adaptive Batch Treatment stays local through inspect, canary, approval, and durable receipts', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await openFreshEditor(page);
+
+  const api = libraryApi(page);
+  await page.locator('[data-hub-nav="start"]').click();
+  await page.getByRole('button', { name: 'Create a quick 1600 by 1000 pixel transparent canvas' }).click();
+  await expect.poll(async () => (await getStatus(page)).document?.width ?? null).toBe(1600);
+
+  await api.runEditorCommand('editor.window.toggle-project-panel');
+  await expect(page.locator('#project-panel')).toBeVisible();
+  const project = await api.createProject('Adaptive mounted project');
+  await page.locator(`[data-project-add-document="${project.id}"]`).click();
+  await expect.poll(async () => (await api.getProjectAnalytics(project.id)).documentCount).toBe(1);
+  await api.createBlankDocument(1600, 1000, 'Adaptive second target');
+  await page.locator(`[data-project-add-document="${project.id}"]`).click();
+  await expect.poll(async () => (await api.getProjectAnalytics(project.id)).documentCount).toBe(2);
+  const beforeLibrary = await api.getProjectAnalytics(project.id);
+  const beforeProjects = await api.listProjects();
+  const originalStatus = await getStatus(page);
+
+  // Move from the editor to the project detail without a provider or an
+  // automation bridge shortcut. The mounted workflow is reachable only from
+  // the real project card and its explicit AI/automation entry point.
+  await api.runEditorCommand('editor.window.project-hub');
+  await expect(page.locator('#project-hub')).toBeVisible();
+  await page.locator('[data-hub-nav="projects"]').click();
+  await page.locator(`[data-project-card="${project.id}"]`).click();
+  await page.getByRole('button', { name: 'Open AI and automation for this project' }).click();
+  await expect(page.getByRole('dialog', { name: 'Automate Project' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use a Recipe Instead', exact: true }).click();
+  await page.getByRole('button', { name: 'Adaptive Batch Treatment…' }).click();
+  await expect(page.getByRole('heading', { name: 'Adaptive Batch Treatment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Queue Automation' })).toHaveCount(0);
+  await expect(page.getByLabel('Choose a recipe')).toHaveCount(0);
+  // Keep the explicit adaptive route usable in the narrow workspace without
+  // reintroducing the ordinary sticky queue control.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('heading', { name: 'Adaptive Batch Treatment' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Queue Automation' })).toHaveCount(0);
+  const adaptiveSection = page.getByRole('region', { name: 'Adaptive Batch Treatment' });
+  await expect(adaptiveSection).toContainText('Local-only, provider-free active-layer opacity treatment');
+  await expect(adaptiveSection).toContainText('No pixels, project files, Library records, or raw goals leave this device.');
+  await expect(adaptiveSection).toContainText('Transparent PNG, 1×, “-adaptive” suffix');
+  await page.getByRole('button', { name: 'Configure Local Envelope' }).click();
+
+  const targetChecks = adaptiveSection.getByRole('checkbox');
+  await expect(targetChecks).toHaveCount(2);
+  await targetChecks.nth(1).uncheck();
+  await expect(targetChecks.nth(0)).toBeDisabled();
+  await expect(adaptiveSection).toContainText('Keep at least one target selected.');
+  await targetChecks.nth(1).check();
+  await expect(adaptiveSection.locator('#adaptive-canary-source option')).toHaveText(['Untitled', 'Adaptive second target']);
+
+  // The test is explicitly hostile to accidental transport and durable writes.
+  // Fetch/XHR are provider/network sentinels; the Library snapshots below are
+  // the persisted source of truth before and after the inspect-only stage.
+  await page.evaluate(() => {
+    const target = window as Window & { __adaptiveNetworkCalls?: number };
+    target.__adaptiveNetworkCalls = 0;
+    const originalFetch = window.fetch;
+    window.fetch = (...args) => {
+      target.__adaptiveNetworkCalls = (target.__adaptiveNetworkCalls ?? 0) + 1;
+      return originalFetch(...args);
+    };
+    const originalOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (...args) {
+      target.__adaptiveNetworkCalls = (target.__adaptiveNetworkCalls ?? 0) + 1;
+      return originalOpen.apply(this, args);
+    };
+  });
+
+  const inspectButton = page.getByRole('button', { name: 'Inspect Test Photo Locally' });
+  await expect(inspectButton).toBeEnabled();
+  await inspectButton.click();
+  await expect(page.getByRole('button', { name: 'Run Disposable Test' })).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
+  expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
+  expect(await api.listProjects()).toEqual(beforeProjects);
+  expect(await getStatus(page)).toMatchObject({
+    document: originalStatus.document,
+    activeLayer: originalStatus.activeLayer,
+    history: originalStatus.history,
+    structure: originalStatus.structure,
+  });
+
+  // The disposable run must mutate only the transient copy, proving N→N+1
+  // and a postcondition while restoring the original editor tab exactly.
+  const disposable = page.waitForEvent('download', { timeout: 1_000 }).then(
+    () => true,
+    () => false,
+  );
+  await page.getByRole('button', { name: 'Run Disposable Test' }).click();
+  await expect(page.getByText('Exact Local Canary Review', { exact: true })).toBeVisible();
+  await expect(page.getByAltText('Local canary before preview')).toBeVisible();
+  await expect(page.getByAltText('Local canary after preview')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent ?? '')).toContain('Approve & Queue');
+  expect(await disposable).toBe(false);
+  expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
+  expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
+  expect(await getStatus(page)).toMatchObject({
+    document: originalStatus.document,
+    activeLayer: originalStatus.activeLayer,
+    history: originalStatus.history,
+    structure: originalStatus.structure,
+  });
+
+  // Approve exactly once. A durable adaptive job is created, and the visible
+  // queued receipt must not claim completion before the local runner verifies
+  // and exports the target.
+  await page.getByRole('button', { name: 'Approve & Queue' }).click();
+  await expect(page.getByRole('heading', { name: 'Batch Treatment Submitted' })).toBeVisible();
+  await expect(page.getByText('Adaptive Batch Treatment queued.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'View Jobs' })).toBeVisible();
+  await page.getByRole('button', { name: 'View Jobs' }).click();
+  const jobsDialog = page.getByRole('dialog', { name: /Automation Jobs/ });
+  await expect(jobsDialog).toBeVisible();
+  await expect.poll(async () => page.getByText('Succeeded', { exact: true }).count(), { timeout: 60_000 }).toBeGreaterThan(0);
+  await expect(jobsDialog).toContainText(/2 processed/);
+  await expect(page.getByText(/2 export|Exports.*2/i).first()).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { __adaptiveNetworkCalls?: number }).__adaptiveNetworkCalls ?? 0)).toBe(0);
+  expect(await api.getProjectAnalytics(project.id)).toEqual(beforeLibrary);
+  browserErrors.assertClean();
+});
+
 test('keeps a queued ordinary open from discarding a document draft started while it waits', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await openFreshEditor(page);

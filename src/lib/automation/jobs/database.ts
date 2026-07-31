@@ -16,6 +16,8 @@ import {
   type AutomationJobOutcome,
   type AutomationJobRecord,
   type AutomationJobItem,
+  type AutomationJobResolvedDecision,
+  type AutomationJobAdaptiveVerificationReceipt,
   type AutomationJobsPolicy,
   type AutomationJobStatus,
   type AutomationJobSubmission,
@@ -27,6 +29,7 @@ import {
   buildProjectBatchUnavailableCancellationReport,
   upsertProjectBatchCancellationReport as upsertCancellationReportArtifact,
 } from './projectBatchReport';
+import { adaptiveDecisionMatchesEnvelope, adaptiveVerificationMatchesEnvelope } from './adaptiveResolver';
 
 export const AUTOMATION_JOBS_DB_NAME = 'gimpshop-automation-jobs';
 export const AUTOMATION_JOBS_DB_VERSION = 3;
@@ -875,6 +878,65 @@ export class AutomationJobsDatabase {
     return this.settleItem(jobId, fence, ordinal, 'succeeded', exportCount, null);
   }
 
+  /** Fenced, immutable pre-execution receipt for an adaptive target. */
+  async recordItemResolvedDecision(jobId: string, fence: AutomationJobFence, ordinal: number, decision: AutomationJobResolvedDecision): Promise<AutomationJobMutationResult> {
+    if (!decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'running', startedAt: 0, endedAt: null, exportCount: 0, skipReason: null, resolvedDecision: decision })) {
+      throw new Error('Adaptive resolved decision is invalid.');
+    }
+    // WebCrypto yields to the event loop; do it before opening IndexedDB's
+    // short-lived write transaction, then pin the same immutable envelope
+    // again under the lease fence before the receipt is written.
+    const checked = await this.load(jobId);
+    if (!checked.job) return checked.corrupt ? { status: 'corrupt' } : { status: 'missing' };
+    const envelope = checked.job.plan.goalEnvelopeSnapshot;
+    if (!envelope || !await adaptiveDecisionMatchesEnvelope(envelope, decision)) return { status: 'invalid-transition' };
+    const envelopeJson = JSON.stringify(envelope);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      if (!record.plan.goalEnvelopeSnapshot || JSON.stringify(record.plan.goalEnvelopeSnapshot) !== envelopeJson || record.batchSummary?.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running') return { status: 'invalid-transition' };
+      if (item.resolvedDecision) return item.resolvedDecision.digest === decision.digest ? { status: 'updated', job: record } : { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, resolvedDecision: decision };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
+  /** Fenced after-state proof; it is intentionally distinct from the decision. */
+  async recordItemAdaptiveVerification(jobId: string, fence: AutomationJobFence, ordinal: number, verification: AutomationJobAdaptiveVerificationReceipt): Promise<AutomationJobMutationResult> {
+    // Validate the receipt's durable shape without inventing an incompatible
+    // decision. The actual envelope-canonical verification and real owning
+    // decision are checked inside the fenced transaction below.
+    if (!decodeAutomationJobItem({ jobId, ordinal, attachmentId: 'validation', documentRefId: 'validation', status: 'running', startedAt: 0, endedAt: null, exportCount: 0, skipReason: null, resolvedDecision: { kind: 'adaptive-resolved-decision-v1', digest: 'a'.repeat(64), measurements: { ...verification.measurements }, operations: [{ operation: 'set-layer-opacity', params: { opacityBps: 1 } }], postconditions: verification.postconditions.map((condition) => ({ ...condition })) }, adaptiveVerification: verification })) {
+      throw new Error('Adaptive verification receipt is invalid.');
+    }
+    // As above, keep async canonical verification outside the IDB write
+    // transaction and re-pin the exact envelope under the current fence.
+    const checked = await this.load(jobId);
+    if (!checked.job) return checked.corrupt ? { status: 'corrupt' } : { status: 'missing' };
+    const envelope = checked.job.plan.goalEnvelopeSnapshot;
+    if (!envelope || !verification.postconditions.every((condition) => condition.passed)
+      || !await adaptiveVerificationMatchesEnvelope(envelope, verification)) return { status: 'invalid-transition' };
+    const envelopeJson = JSON.stringify(envelope);
+    return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
+      const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
+      if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' };
+      if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
+      if (!record.plan.goalEnvelopeSnapshot || JSON.stringify(record.plan.goalEnvelopeSnapshot) !== envelopeJson || record.batchSummary?.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
+      const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
+      if (!item || item.status !== 'running' || !item.resolvedDecision) return { status: 'invalid-transition' };
+      if (item.adaptiveVerification) return item.adaptiveVerification.digest === verification.digest ? { status: 'updated', job: record } : { status: 'invalid-transition' };
+      const nextItem: AutomationJobItem = { ...item, adaptiveVerification: verification };
+      const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
+      await requestResult(itemStore.put(nextItem)); await requestResult(jobs.put(next));
+      return { status: 'updated', job: next };
+    });
+  }
+
   /**
    * Records one confirmed browser export while its target is still running.
    * The target counter, batch counter, and (when space remains) sampled
@@ -930,6 +992,7 @@ export class AutomationJobsDatabase {
       // Streaming observers commit exports as they happen. A final result can
       // only fill in exports the observer did not expose; it must never erase
       // an already confirmed receipt from a later failure/uncertainty path.
+      if (status === 'succeeded' && record.plan.goalEnvelopeSnapshot && (!item.resolvedDecision || !item.adaptiveVerification || !item.adaptiveVerification.postconditions.every((condition) => condition.passed) || Math.max(item.exportCount, exportCount) < 1)) return { status: 'invalid-transition' };
       const nextExportCount = status === 'succeeded' ? Math.max(item.exportCount, exportCount) : item.exportCount;
       const additionalExports = nextExportCount - item.exportCount;
       const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason };
