@@ -3,7 +3,7 @@
  * deterministic contract evaluator. This module has no transport, environment,
  * filesystem, or network dependencies.
  */
-import type { OpenAiAutomationFunctionCall } from '../src/lib/automation/openaiHarness';
+import type { OpenAiAutomationFunctionCall } from '../src/lib/automation/provider/responsesProtocol';
 
 type Capability = { argumentHint?: unknown; batchRecipeHint?: unknown; toolName: string };
 

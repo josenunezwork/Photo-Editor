@@ -5,9 +5,9 @@
  */
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runAgentProviderTurnV1 } from '../src/lib/automation/agentProviderTurn';
-import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '../src/lib/automation/agentRunProtocol';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/geminiNodeTransport';
+import { runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProviderTurn';
+import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, type AgentTurnResponseV1 } from '../src/lib/automation/agent/agentRunProtocol';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
 import { createProviderDeadline, ProviderDeadlineError } from './provider-deadline';
 
 const SCENARIOS = ['layer-opacity', 'effect-disable'] as const;

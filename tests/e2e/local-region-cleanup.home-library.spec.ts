@@ -10,12 +10,12 @@ import {
   libraryApi,
   openFreshEditor,
 } from './helpers';
-import { createRegionSuggestionArtifactV1 } from '../../src/lib/automation/regionSuggestion';
+import { createRegionSuggestionArtifactV1 } from '../../src/lib/automation/spatial/regionSuggestion';
 import {
   parseRegionSuggestionCompanionRequest,
   regionSuggestionCompanionEvidence,
   type RegionSuggestionCompanionRequestV1,
-} from '../../src/lib/automation/regionSuggestionCompanion';
+} from '../../src/lib/automation/provider/regionSuggestionCompanion';
 
 async function openProjectDetail(page: Page, name: string): Promise<Locator> {
   const project = await libraryApi(page).createProject(name);

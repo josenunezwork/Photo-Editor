@@ -3,19 +3,19 @@
  * dependency: every observation is a fixed synthetic graph and every accepted
  * mutation is represented only by a local revision/journal transition.
  */
-import { AgentProviderTurnError, runAgentProviderTurnV1 } from '../src/lib/automation/agentProviderTurn';
+import { AgentProviderTurnError, runAgentProviderTurnV1 } from '../src/lib/automation/agent/agentProviderTurn';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agentGoalRequiresLocalRegionReview } from '../src/lib/automation/agentExecutionPolicy';
+import { agentGoalRequiresLocalRegionReview } from '../src/lib/automation/agent/agentExecutionPolicy';
 import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
   type AgentJournalEntryV1,
   type AgentObservationV1,
   type AgentProposalV1,
-} from '../src/lib/automation/agentRunProtocol';
-import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/geminiNodeTransport';
-import type { OpenAiResponsesRequest } from '../src/lib/automation/openaiHarness';
+} from '../src/lib/automation/agent/agentRunProtocol';
+import { disposeGeminiNodeResponder, GeminiProviderTerminalError, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
+import type { OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 
 const HASH = 'a'.repeat(64);
 const MODEL = 'gemini-3.6-flash';

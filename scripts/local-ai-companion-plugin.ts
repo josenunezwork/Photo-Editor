@@ -2,16 +2,16 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
-import type { AiTreatmentCompanionPlanRequest } from "../src/lib/automation/aiTreatmentCompanion";
-import type { LocalPlanningFailureCode } from "../src/lib/automation/localPlanningFailure";
-import type { ProjectIntentCompanionPlanRequest } from "../src/lib/automation/projectIntentCompanion";
-import type { ProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/projectAnalysisCompanion";
+import type { AiTreatmentCompanionPlanRequest } from "../src/lib/automation/provider/aiTreatmentCompanion";
+import type { LocalPlanningFailureCode } from "../src/lib/automation/provider/localPlanningFailure";
+import type { ProjectIntentCompanionPlanRequest } from "../src/lib/automation/provider/projectIntentCompanion";
+import type { ProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/provider/projectAnalysisCompanion";
 import type {
   GeminiPlanningRoute,
   GeminiThinkingLevel,
-} from "../src/lib/automation/providerDefaults";
-import type { OpenAiAutomationImageContext } from "../src/lib/automation/openaiHarness";
-import type { OpenAiAutomationVisionGrid } from "../src/lib/automation/visionGrid";
+} from "../src/lib/automation/provider/providerDefaults";
+import type { OpenAiAutomationImageContext } from "../src/lib/automation/provider/responsesProtocol";
+import type { OpenAiAutomationVisionGrid } from "../src/lib/automation/provider/visionGrid";
 import { createProjectIntentPlannerHarnessOptions } from "./local-planning-harness-contract";
 
 /**
@@ -1093,26 +1093,26 @@ async function planningModules(server: {
     projectPlan,
     projectDisclosure,
   ] = await Promise.all([
-    server.ssrLoadModule("/src/lib/automation/aiTreatmentCompanion.ts"),
-    server.ssrLoadModule("/src/lib/automation/aiTreatmentPlan.ts"),
-    server.ssrLoadModule("/src/lib/automation/geminiNodeTransport.ts"),
-    server.ssrLoadModule("/src/lib/automation/openaiHarness.ts"),
-    server.ssrLoadModule("/src/lib/automation/providerDefaults.ts"),
-    server.ssrLoadModule("/src/lib/automation/visionGrid.ts"),
-    server.ssrLoadModule("/src/lib/automation/toolCatalog.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/aiTreatmentCompanion.ts"),
+    server.ssrLoadModule("/src/lib/automation/project/aiTreatmentPlan.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/geminiNodeTransport.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/responsesProtocol.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/providerDefaults.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/visionGrid.ts"),
+    server.ssrLoadModule("/src/lib/automation/recipe/toolCatalog.ts"),
     server.ssrLoadModule("/src/engine/ops/presets.ts"),
-    server.ssrLoadModule("/src/lib/automation/lookPresetSnapshots.ts"),
-    server.ssrLoadModule("/src/lib/automation/aiTreatmentPlanningContract.ts"),
-    server.ssrLoadModule("/src/lib/automation/projectIntentCompanion.ts"),
-    server.ssrLoadModule("/src/lib/automation/projectAnalysisCompanion.ts"),
+    server.ssrLoadModule("/src/lib/automation/project/lookPresetSnapshots.ts"),
+    server.ssrLoadModule("/src/lib/automation/project/aiTreatmentPlanningContract.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/projectIntentCompanion.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/projectAnalysisCompanion.ts"),
     server.ssrLoadModule(
-      "/src/lib/automation/projectVisualAnalysisPlanning.ts",
+      "/src/lib/automation/project/projectVisualAnalysisPlanning.ts",
     ),
     server.ssrLoadModule(
-      "/src/lib/automation/projectIntentPlanningContract.ts",
+      "/src/lib/automation/project/projectIntentPlanningContract.ts",
     ),
-    server.ssrLoadModule("/src/lib/automation/projectIntentPlan.ts"),
-    server.ssrLoadModule("/src/lib/automation/projectIntentDisclosure.ts"),
+    server.ssrLoadModule("/src/lib/automation/project/projectIntentPlan.ts"),
+    server.ssrLoadModule("/src/lib/automation/project/projectIntentDisclosure.ts"),
   ]);
   return {
     createArtifact: plan.createAiTreatmentPlanArtifact as (
@@ -1248,10 +1248,10 @@ async function projectTargetCriteriaModules(server: {
 }) {
   const [companion, contract] = await Promise.all([
     server.ssrLoadModule(
-      "/src/lib/automation/projectTargetCriteriaCompanion.ts",
+      "/src/lib/automation/provider/projectTargetCriteriaCompanion.ts",
     ),
     server.ssrLoadModule(
-      "/src/lib/automation/projectTargetCriteriaPlanningContract.ts",
+      "/src/lib/automation/project/projectTargetCriteriaPlanningContract.ts",
     ),
   ]);
   return {
@@ -1323,8 +1323,8 @@ async function regionSuggestionModules(server: {
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
 }) {
   const [companion, suggestion] = await Promise.all([
-    server.ssrLoadModule("/src/lib/automation/regionSuggestionCompanion.ts"),
-    server.ssrLoadModule("/src/lib/automation/regionSuggestion.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/regionSuggestionCompanion.ts"),
+    server.ssrLoadModule("/src/lib/automation/spatial/regionSuggestion.ts"),
   ]);
   return {
     createArtifact: suggestion.createRegionSuggestionArtifactV1 as (
@@ -1351,8 +1351,8 @@ async function agentRunModules(server: {
   ssrLoadModule: (url: string) => Promise<Record<string, unknown>>;
 }) {
   const [agentTurn, gemini] = await Promise.all([
-    server.ssrLoadModule("/src/lib/automation/agentProviderTurn.ts"),
-    server.ssrLoadModule("/src/lib/automation/geminiNodeTransport.ts"),
+    server.ssrLoadModule("/src/lib/automation/agent/agentProviderTurn.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/geminiNodeTransport.ts"),
   ]);
   return {
     resolveApiKey: gemini.resolveGeminiApiKey as (

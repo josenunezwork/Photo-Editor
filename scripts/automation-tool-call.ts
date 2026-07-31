@@ -6,7 +6,7 @@ import {
   automationToolCallIndex,
   automationToolCallTextToAgentCommand,
   type AutomationToolCallAdapterResult,
-} from '../src/lib/automation/toolCalls';
+} from '../src/lib/automation/recipe/toolCalls';
 
 interface ParsedArgs {
   callPath?: string;

@@ -5,9 +5,9 @@ import {
   fingerprintAgentProposalV1,
   parseAgentRunBudgetV1,
   parseAgentProposalV1,
-} from "../../src/lib/automation/agentRunProtocol";
-import { fingerprintAgentResponseCorrelationV2 } from "../../src/lib/automation/agentCompanion";
-import type { AgentSelectRectProposalV2 } from "../../src/lib/automation/agentObservationContractV2";
+} from "../../src/lib/automation/agent/agentRunProtocol";
+import { fingerprintAgentResponseCorrelationV2 } from "../../src/lib/automation/provider/agentCompanion";
+import type { AgentSelectRectProposalV2 } from "../../src/lib/automation/agent/agentObservationContractV2";
 import {
   canvasArtifact,
   collectBrowserErrors,
@@ -229,7 +229,7 @@ async function prepareAndRunAgentGoal(
 async function activeAgentLayerHandle(page: Page): Promise<string> {
   return page.evaluate(async () => {
     const graphModule =
-      await import("/src/lib/automation/agentDocumentGraph.ts");
+      await import("/src/lib/automation/agent/agentDocumentGraph.ts");
     const editor = await import("/src/state/editorStore.ts");
     const document = editor.useEditorStore.getState().document;
     if (!document) throw new Error("Agent Run document unavailable.");
@@ -1202,13 +1202,13 @@ test("flips the layered sample active raster through the checked resource bridge
 
   const localPreflight = await page.evaluate(async () => {
     const graphModule =
-      await import("/src/lib/automation/agentDocumentGraph.ts");
+      await import("/src/lib/automation/agent/agentDocumentGraph.ts");
     const observationModule =
-      await import("/src/lib/automation/agentObservation.ts");
+      await import("/src/lib/automation/agent/agentObservation.ts");
     const policyModule =
-      await import("/src/lib/automation/agentExecutionPolicy.ts");
+      await import("/src/lib/automation/agent/agentExecutionPolicy.ts");
     const protocolModule =
-      await import("/src/lib/automation/agentRunProtocol.ts");
+      await import("/src/lib/automation/agent/agentRunProtocol.ts");
     const editor = await import("/src/state/editorStore.ts");
     const document = editor.useEditorStore.getState().document;
     const api = (
@@ -2032,13 +2032,13 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
   const workspace = page.getByRole("region", { name: "Agent Run" });
   const localLayerPreflight = await page.evaluate(async () => {
     const graphModule =
-      await import("/src/lib/automation/agentDocumentGraph.ts");
+      await import("/src/lib/automation/agent/agentDocumentGraph.ts");
     const observationModule =
-      await import("/src/lib/automation/agentObservation.ts");
+      await import("/src/lib/automation/agent/agentObservation.ts");
     const policyModule =
-      await import("/src/lib/automation/agentExecutionPolicy.ts");
+      await import("/src/lib/automation/agent/agentExecutionPolicy.ts");
     const protocolModule =
-      await import("/src/lib/automation/agentRunProtocol.ts");
+      await import("/src/lib/automation/agent/agentRunProtocol.ts");
     const editor = await import("/src/state/editorStore.ts");
     const document = editor.useEditorStore.getState().document;
     const api = (
@@ -2237,7 +2237,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
 
   targetHandle = await page.evaluate(async () => {
     const graphModule =
-      await import("/src/lib/automation/agentDocumentGraph.ts");
+      await import("/src/lib/automation/agent/agentDocumentGraph.ts");
     const editor = await import("/src/state/editorStore.ts");
     const document = editor.useEditorStore.getState().document;
     if (!document) throw new Error("Agent Run preflight unavailable.");
@@ -2304,7 +2304,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
   await openAgentRun(page, "Turn eight finish review proof", true);
   targetHandle = await page.evaluate(async () => {
     const graphModule =
-      await import("/src/lib/automation/agentDocumentGraph.ts");
+      await import("/src/lib/automation/agent/agentDocumentGraph.ts");
     const editor = await import("/src/state/editorStore.ts");
     const document = editor.useEditorStore.getState().document;
     if (!document) throw new Error("Agent Run preflight unavailable.");

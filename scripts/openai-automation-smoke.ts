@@ -5,12 +5,12 @@ import {
   isAutomationPhotoActionId,
   runOpenAiAutomationSmoke,
   type OpenAiAutomationSmokeMode,
-} from '../src/lib/automation/openaiSmoke';
-import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/geminiNodeTransport';
-import { openAiNodeResponder } from '../src/lib/automation/openaiNodeTransport';
-import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/providerDefaults';
-import { assertProviderModelMatch } from '../src/lib/automation/providerModelSelection';
-import type { AutomationPhotoActionId } from '../src/lib/automation/recipes';
+} from '../src/lib/automation/provider/openaiSmoke';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/provider/geminiNodeTransport';
+import { openAiNodeResponder } from '../src/lib/automation/provider/openaiNodeTransport';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/provider/providerDefaults';
+import { assertProviderModelMatch } from '../src/lib/automation/provider/providerModelSelection';
+import type { AutomationPhotoActionId } from '../src/lib/automation/recipe/recipes';
 import { createProviderImageDecoder } from './openai-automation-image';
 import { createProviderDeadline } from './provider-deadline';
 

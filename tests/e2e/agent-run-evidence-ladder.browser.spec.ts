@@ -146,7 +146,7 @@ test("mounted evidence R4 records local two-target adaptive receipts with decisi
   const receiptOrder = await page.evaluate(async () => {
     const store = await import("/src/state/automationJobsStore.ts");
     const job = store.useAutomationJobsStore.getState().jobs[0];
-    const database = await import("/src/lib/automation/jobs/database.ts");
+    const database = await import("/src/lib/automation/project/jobs/database.ts");
     const ledger = job ? await database.automationJobsDatabase.listItems(job.id) : null;
     return job?.status === "succeeded" && ledger?.corruptCount === 0 && ledger.items.length === 2 && ledger.items.every((item) => item.status === "succeeded" && item.exportCount === 1 && item.resolvedDecision !== undefined && item.adaptiveVerification !== undefined);
   });

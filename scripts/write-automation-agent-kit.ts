@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
-import { automationAgentKit } from '../src/lib/automation/agentKit';
+import { automationAgentKit } from '../src/lib/automation/agent/agentKit';
 
 interface ParsedArgs {
   help: boolean;

@@ -94,7 +94,7 @@ test("Adaptive Project Analysis uses a sampled overview, then requires a new con
       const plan = await page.evaluate(
         async (input) => {
           const planning =
-            await import("/src/lib/automation/projectIntentPlanningContract.ts");
+            await import("/src/lib/automation/project/projectIntentPlanningContract.ts");
           const result = planning.compileProjectIntentPlanningDto(
             {
               batchRecipe: {

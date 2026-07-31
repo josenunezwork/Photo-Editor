@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveGeminiApiKey } from "../src/lib/automation/geminiNodeTransport";
+import { resolveGeminiApiKey } from "../src/lib/automation/provider/geminiNodeTransport";
 
 type Spawn = typeof spawn;
 const REQUIRED = ["--live", "--allow-remote-content"] as const;
