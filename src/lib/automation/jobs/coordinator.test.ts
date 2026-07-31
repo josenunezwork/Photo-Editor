@@ -89,6 +89,26 @@ function runtime(calls: string[]): AutomationRuntime {
   };
 }
 
+function adaptivePlan(): AutomationJobPlan {
+  return {
+    schemaVersion: 1,
+    kind: 'project-batch-v1',
+    recipeId: 'adaptive-export',
+    recipeVersion: 'project-updated-at:10',
+    recipeSnapshot: {
+      id: 'adaptive-export', name: 'Adaptive Export', description: 'Export an approved adaptive result.', loop: 'proofing-handoff', tags: ['adaptive'],
+      steps: [{ type: 'export', export: { fileSuffix: 'adaptive', format: 'png', background: 'transparent', scale: 1 } }],
+    },
+    target: { kind: 'project', projectId: 'project-1' },
+    parameters: {},
+    attachments: [{ kind: 'project-document', id: 'adaptive-attachment', projectId: 'project-1', documentRefId: 'project-1-doc', name: 'asset.png', approvedCanary: true }],
+    steps: [{ id: 'preflight', label: 'Verify Project', sideEffect: 'none' }, { id: 'run-batch', label: 'Run Project Batch', sideEffect: 'external' }, { id: 'record-report', label: 'Record Batch Report', sideEffect: 'none' }],
+    goalEnvelopeSnapshot: { version: 'adaptive-goal-envelope-v1', profileId: 'project-l', goalDigest: 'a'.repeat(64), operations: [{ operation: 'set-layer-opacity', parameterBounds: [{ key: 'opacityBps', min: 1, max: 9999, unit: 'basis-points' }] }], requiredPostconditions: [{ metric: 'opacity-basis-points', comparator: 'gte', value: 1, tolerance: 0 }], measurement: { scope: 'active-layer', metrics: ['opacity-basis-points'], maxSamples: 1 }, maxTargets: 1, maxMutationsPerTarget: 1 },
+    envelopeFingerprint: 'b'.repeat(64),
+    envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1', reviewedAt: 1, approvedCanaryDocumentRefId: 'project-1-doc' },
+  };
+}
+
 /** A deliberately single-target-shaped runner receipt: V3 invokes this seam once per ledger item. */
 function completedTarget(
   documents: readonly LibraryProject["documents"][number][],
@@ -187,6 +207,49 @@ async function putRawJobItem(
 }
 
 describe("AutomationJobCoordinator", () => {
+  it("keeps queued adaptive records visible and unclaimed in the default reader release", async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-reader-${Math.random()}`, indexedDb: new IDBFactory() });
+    await database.submit({ id: 'adaptive-reader', dedupeKey: 'adaptive-reader', plan: adaptivePlan() });
+    const result = await new AutomationJobCoordinator({
+      database, ownerId: 'reader', getProject: async () => project(), getRuntime: () => runtime([]),
+    }).runNext();
+    expect(result).toEqual({ status: 'blocked', jobId: 'adaptive-reader' });
+    expect((await database.load('adaptive-reader')).job?.status).toBe('queued');
+  });
+
+  it("does not claim unsupported adaptive records even when a future capability flag is requested", async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-unsupported-${Math.random()}`, indexedDb: new IDBFactory() });
+    const supported = adaptivePlan();
+    const unsupported: AutomationJobPlan = {
+      ...supported,
+      recipeSnapshot: {
+        ...supported.recipeSnapshot,
+        steps: [{ type: 'operator-note', note: 'No reviewed export.' }],
+      },
+    };
+    await database.submit({ id: 'adaptive-unsupported', dedupeKey: 'adaptive-unsupported', plan: unsupported });
+    const result = await new AutomationJobCoordinator({
+      database, ownerId: 'reader', getProject: async () => project(), getRuntime: () => runtime([]), adaptiveExecutionCapability: true,
+    }).runNext();
+    expect(result).toEqual({ status: 'blocked', jobId: 'adaptive-unsupported' });
+    expect((await database.load('adaptive-unsupported')).job?.status).toBe('queued');
+  });
+
+  it("leaves adaptive records queued while claiming an eligible legacy job", async () => {
+    const database = new AutomationJobsDatabase({ databaseName: `coord-adaptive-legacy-${Math.random()}`, indexedDb: new IDBFactory() });
+    await database.submit({ id: 'adaptive-first', dedupeKey: 'adaptive-first', plan: adaptivePlan() });
+    const current = project();
+    await submit(database, current);
+    const calls: string[] = [];
+    const result = await new AutomationJobCoordinator({
+      database, ownerId: 'reader', getProject: async () => current, getRuntime: () => runtime(calls),
+      runProjectBatch: async (_recipe, documents) => completedTarget(documents),
+    }).runNext();
+    expect(result.status).toBe('ran');
+    expect((await database.load('adaptive-first')).job?.status).toBe('queued');
+    expect((await database.list()).jobs.some((job) => job.id !== 'adaptive-first' && job.status === 'succeeded')).toBe(true);
+  });
+
   it("recovers then garbage-collects inside runNext before listing candidates, without repeated cleanup in a pump loop", async () => {
     const database = new AutomationJobsDatabase({
       databaseName: `coord-gc-${Math.random()}`,
