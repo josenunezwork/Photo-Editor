@@ -5,12 +5,33 @@ import {
   dispatchOpenAiAutomationBrowserRunEvent,
   isOpenAiAutomationBrowserRunEventDetail,
   resolveOpenAiAutomationImageContext,
+  runOpenAiAutomationBrowserEdit,
   runOpenAiAutomationBrowserMockEdit,
   runOpenAiAutomationBrowserMockSmoke,
   type OpenAiAutomationBrowserRunEventDetail,
 } from './openaiBrowser';
 
 describe('OpenAI browser automation runner', () => {
+  it('fails closed before snapshot, status, tool execution, or fetch-like work on the legacy live entrypoint', async () => {
+    const captureCanvasSnapshot = vi.fn();
+    const getStatus = vi.fn();
+    const executeToolCall = vi.fn();
+    const snapshotComposite = vi.fn();
+
+    await expect(runOpenAiAutomationBrowserEdit({
+      captureCanvasSnapshot,
+      executeToolCall,
+      getStatus,
+      instruction: 'Do not run.',
+      snapshotComposite,
+    })).rejects.toThrow('Browser OpenAI provider is disabled');
+
+    expect(captureCanvasSnapshot).not.toHaveBeenCalled();
+    expect(getStatus).not.toHaveBeenCalled();
+    expect(executeToolCall).not.toHaveBeenCalled();
+    expect(snapshotComposite).not.toHaveBeenCalled();
+  });
+
   it('prefers compositor snapshots for image context', async () => {
     const snapshotComposite = vi.fn(async () => ({
       dataUrl: 'data:image/png;base64,compositor',
@@ -36,6 +57,53 @@ describe('OpenAI browser automation runner', () => {
       error: null,
       source: 'compositor',
     });
+  });
+
+  it('adds 6 by 6 grid metadata to compositor snapshots when annotation is available', async () => {
+    const resolution = await resolveOpenAiAutomationImageContext({
+      annotateImageContext: async (context) => ({
+        ...context,
+        imageUrl: 'data:image/png;base64,grid',
+        visionGrid: {
+          cells: [],
+          columns: 6,
+          coordinateSystem: 'normalized-planning-image-v1',
+          height: 300,
+          rows: 6,
+          width: 400,
+        },
+      }),
+      hasDocument: true,
+      snapshotComposite: async () => ({
+        dataUrl: 'data:image/png;base64,compositor',
+        height: 300,
+        width: 400,
+      }),
+    });
+
+    expect(resolution.context).toMatchObject({
+      imageUrl: 'data:image/png;base64,grid',
+      visionGrid: { columns: 6, coordinateSystem: 'normalized-planning-image-v1', rows: 6 },
+    });
+    expect(resolution.source).toBe('compositor');
+  });
+
+  it('keeps the unannotated compositor snapshot when grid annotation fails', async () => {
+    const resolution = await resolveOpenAiAutomationImageContext({
+      annotateImageContext: async () => {
+        throw new Error('Annotation unavailable');
+      },
+      hasDocument: true,
+      snapshotComposite: async () => ({
+        dataUrl: 'data:image/png;base64,compositor',
+        height: 300,
+        width: 400,
+      }),
+    });
+
+    expect(resolution.context).toMatchObject({ imageUrl: 'data:image/png;base64,compositor' });
+    expect(resolution.context?.visionGrid).toBeUndefined();
+    expect(resolution.source).toBe('compositor');
   });
 
   it('falls back to DOM canvas capture when compositor snapshots fail', async () => {
@@ -89,7 +157,6 @@ describe('OpenAI browser automation runner', () => {
         hasDocument,
       }),
       hasDocument: () => hasDocument,
-      model: 'gpt-browser-test',
       snapshotComposite: async () => hasDocument
         ? { dataUrl: 'data:image/png;base64,compositor', height: 128, width: 128 }
         : null,
@@ -100,13 +167,24 @@ describe('OpenAI browser automation runner', () => {
     expect(run.imageContext?.label).toBe('128x128 compositor snapshot');
     expect(run.result).toMatchObject({
       imageContextIncluded: true,
-      model: 'gpt-browser-test',
+      model: 'gpt-5-mini',
       responseIds: ['resp_mock_openai_smoke_1', 'resp_mock_openai_smoke_2'],
       rounds: 2,
       toolCallCount: 1,
     });
     expect(executedCommands[0]).toContain('"apply-photo-action"');
     expect(executedCommands[0]).toContain('"denoise"');
+  });
+
+  it('fails closed when mock execution is not given a session-safe tool executor', async () => {
+    const snapshotComposite = vi.fn();
+    const getStatus = vi.fn();
+    await expect(runOpenAiAutomationBrowserMockSmoke({
+      getStatus,
+      snapshotComposite,
+    })).rejects.toThrow('requires a session-safe executeToolCall');
+    expect(snapshotComposite).not.toHaveBeenCalled();
+    expect(getStatus).not.toHaveBeenCalled();
   });
 
   it('runs arbitrary instructions through the browser mock edit path', async () => {
@@ -172,7 +250,7 @@ describe('OpenAI browser automation runner', () => {
         rounds: 1,
         toolCallCount: 0,
       },
-      source: 'live-smoke',
+      source: 'mock',
       sourceImageName: 'source.png',
     };
     const events: Event[] = [];

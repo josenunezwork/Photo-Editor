@@ -8,6 +8,7 @@ import {
   openAiAutomationSmokeInstruction,
   runOpenAiAutomationSmoke,
 } from './openaiSmoke';
+import { openAiNodeResponder } from './openaiNodeTransport';
 import { automationSourceImageFileFromDataUrl } from './sourceImage';
 
 interface PngChunkSummary {
@@ -103,10 +104,11 @@ describe('OpenAI automation smoke runner', () => {
     const report = await runOpenAiAutomationSmoke({ mode: 'mock' });
 
     expect(report).toMatchObject({
-      appliedMutationCount: 1,
+      appliedMutationCount: 0,
       errors: [],
       expectedAction: 'denoise',
       imageEditCommandCount: 1,
+      model: 'gpt-5-mini',
       mode: 'mock',
       ok: true,
       responseIds: ['resp_mock_openai_smoke_1', 'resp_mock_openai_smoke_2'],
@@ -117,25 +119,26 @@ describe('OpenAI automation smoke runner', () => {
     expect(report.agentCommandJsons[0]).toContain('"apply-photo-action"');
     expect(report.agentCommandJsons[0]).toContain('"denoise"');
     expect(report.mutationProofs[0]).toMatchObject({
-      applied: true,
+      applied: false,
       command: 'run-recipe-json',
-      ranStepCount: 1,
+      mutationVerified: null,
+      ranStepCount: 0,
       stepCount: 1,
       stepLabels: ['Apply photo action: Denoise'],
-      tool: 'gimpshop_apply_photo_action',
+      tool: 'gimpshop_invoke_tool',
       validationOk: true,
     });
-    expect(report.resultText).toContain('gimpshop_apply_photo_action');
+    expect(report.resultText).toContain('gimpshop_invoke_tool');
     expect(report.resultText).toContain('"mutationProofs"');
   });
 
-  it('does not pretend live mode is verified without an API key', async () => {
-    const report = await runOpenAiAutomationSmoke({ apiKey: '', mode: 'live' });
+  it('does not pretend live mode is verified without a Node-side responder', async () => {
+    const report = await runOpenAiAutomationSmoke({ mode: 'live' });
 
     expect(report).toMatchObject({
       agentCommandJsons: [],
       appliedMutationCount: 0,
-      errors: ['OPENAI_API_KEY is required for --live smoke mode.'],
+      errors: ['A Node-side responder is required for --live smoke mode.'],
       imageContextIncluded: false,
       imageEditCommandCount: 0,
       mode: 'live',
@@ -150,7 +153,7 @@ describe('OpenAI automation smoke runner', () => {
     const report = await runOpenAiAutomationSmoke({ maxRounds: 1, mode: 'mock' });
 
     expect(report).toMatchObject({
-      appliedMutationCount: 1,
+      appliedMutationCount: 0,
       expectedAction: 'denoise',
       imageEditCommandCount: 1,
       mode: 'mock',
@@ -161,11 +164,12 @@ describe('OpenAI automation smoke runner', () => {
     });
     expect(report.errors.join('\n')).toContain('max round limit');
     expect(report.agentCommandJsons[0]).toContain('"apply-photo-action"');
-    expect(report.resultText).toContain('gimpshop_apply_photo_action');
+    expect(report.resultText).toContain('gimpshop_invoke_tool');
     expect(report.mutationProofs[0]).toMatchObject({
-      applied: true,
+      applied: false,
       command: 'run-recipe-json',
-      ranStepCount: 1,
+      mutationVerified: null,
+      ranStepCount: 0,
       stepCount: 1,
       validationOk: true,
     });
@@ -173,12 +177,14 @@ describe('OpenAI automation smoke runner', () => {
 
   it('redacts provider errors in structured smoke reports', async () => {
     const report = await runOpenAiAutomationSmoke({
-      apiKey: 'sk-test',
-      fetcher: async () => new Response('Provider rejected sk-live-secret-1234567890', {
-        status: 401,
-        statusText: 'Unauthorized',
-      }),
       mode: 'live',
+      responder: openAiNodeResponder({
+        apiKey: 'sk-test',
+        fetcher: async () => new Response('Provider rejected sk-live-secret-1234567890', {
+          status: 401,
+          statusText: 'Unauthorized',
+        }),
+      }),
     });
 
     expect(report).toMatchObject({
@@ -209,9 +215,12 @@ describe('OpenAI automation smoke runner', () => {
           id: 'resp_with_image_1',
           output: [
             {
-              arguments: JSON.stringify({ action: 'denoise' }),
+              arguments: JSON.stringify({
+                arguments: { action: 'denoise' },
+                tool: 'gimpshop.apply_photo_action',
+              }),
               call_id: 'call_with_image',
-              name: 'gimpshop_apply_photo_action',
+              name: 'gimpshop_invoke_tool',
               type: 'function_call',
             },
           ],
@@ -225,13 +234,13 @@ describe('OpenAI automation smoke runner', () => {
       }));
     };
     const report = await runOpenAiAutomationSmoke({
-      fetcher,
       imageContext: {
         detail: 'low',
         imageUrl: 'data:image/png;base64,c21va2U=',
         label: 'sample.png CLI image',
       },
       mode: 'mock',
+      responder: openAiNodeResponder({ apiKey: 'sk-test', fetcher }),
       sourceImageName: 'sample.png',
     });
 
@@ -284,9 +293,12 @@ describe('OpenAI automation smoke runner', () => {
     const firstJson = await firstResponse.json() as { output?: Array<{ name?: string; arguments?: string }> };
     const secondJson = await secondResponse.json() as { output_text?: string };
 
-    expect(openAiAutomationSmokeInstruction('denoise')).toContain('gimpshop_apply_photo_action');
-    expect(firstJson.output?.[0]?.name).toBe('gimpshop_apply_photo_action');
-    expect(firstJson.output?.[0]?.arguments).toBe(JSON.stringify({ action: 'denoise' }));
+    expect(openAiAutomationSmokeInstruction('denoise')).toContain('gimpshop_invoke_tool');
+    expect(firstJson.output?.[0]?.name).toBe('gimpshop_invoke_tool');
+    expect(firstJson.output?.[0]?.arguments).toBe(JSON.stringify({
+      arguments: { action: 'denoise' },
+      tool: 'gimpshop.apply_photo_action',
+    }));
     expect(secondJson.output_text).toContain('Applied denoise');
   });
 

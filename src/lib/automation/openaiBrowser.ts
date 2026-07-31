@@ -7,23 +7,24 @@ import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   OPENAI_AUTOMATION_SNAPSHOT_MAX_EDGE,
   captureOpenAiAutomationCanvasSnapshot,
-  executeAutomationAgentCommandInBrowser,
   runOpenAiAutomationInstruction,
   type OpenAiAutomationImageContext,
   type OpenAiAutomationImageDetail,
+  type OpenAiResponsesRequest,
   type OpenAiAutomationRunResult,
-  type RunOpenAiAutomationInstructionOptions,
 } from './openaiHarness';
 import {
+  mockOpenAiAutomationResponder,
   mockOpenAiAutomationEditFetcher,
   mockOpenAiAutomationSmokeFetcher,
   openAiAutomationSmokeInstruction,
 } from './openaiSmoke';
+import { annotateOpenAiAutomationVisionGrid } from './visionGrid';
 import type { AutomationPhotoActionId } from './recipes';
 
 export { OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from './bridge';
 
-export type OpenAiAutomationBrowserRunSource = 'live' | 'live-smoke' | 'mock';
+export type OpenAiAutomationBrowserRunSource = 'mock';
 
 export interface OpenAiAutomationCompositeSnapshot {
   dataUrl: string;
@@ -45,7 +46,7 @@ export type OpenAiAutomationCanvasSnapshotCapture = (options?: {
   maxEdge?: number;
 }) => OpenAiAutomationImageContext | null;
 
-export type OpenAiAutomationBrowserExecuteToolCall = NonNullable<RunOpenAiAutomationInstructionOptions['executeToolCall']>;
+export type OpenAiAutomationBrowserExecuteToolCall = (toolCall: import('./toolCalls').AutomationToolCallAdapterResult, source: import('./openaiHarness').OpenAiAutomationFunctionCall) => Promise<unknown>;
 export type OpenAiAutomationDocumentState = boolean | (() => boolean);
 export type OpenAiAutomationImageContextSource = 'canvas' | 'compositor' | 'disabled' | 'none';
 
@@ -56,6 +57,7 @@ export interface OpenAiAutomationImageContextResolution {
 }
 
 export interface ResolveOpenAiAutomationImageContextOptions {
+  annotateImageContext?: (context: OpenAiAutomationImageContext, dimensions: { height: number; width: number }) => Promise<OpenAiAutomationImageContext>;
   captureCanvasSnapshot?: OpenAiAutomationCanvasSnapshotCapture;
   detail?: OpenAiAutomationImageDetail;
   hasDocument?: boolean;
@@ -79,7 +81,7 @@ export interface OpenAiAutomationBrowserRunEventDetail extends OpenAiAutomationB
 }
 
 export interface RunOpenAiAutomationBrowserEditOptions
-  extends Pick<RunOpenAiAutomationInstructionOptions, 'apiKey' | 'endpoint' | 'fetcher' | 'instruction' | 'maxRounds' | 'model' | 'signal'> {
+  extends Pick<import('./openaiHarness').RunOpenAiAutomationInstructionOptions, 'instruction' | 'maxRounds' | 'model'> {
   captureCanvasSnapshot?: OpenAiAutomationCanvasSnapshotCapture;
   commandTimeoutMs?: number;
   executeToolCall?: OpenAiAutomationBrowserExecuteToolCall;
@@ -91,15 +93,16 @@ export interface RunOpenAiAutomationBrowserEditOptions
 }
 
 export interface RunOpenAiAutomationBrowserMockSmokeOptions
-  extends Omit<RunOpenAiAutomationBrowserEditOptions, 'apiKey' | 'instruction' | 'maxRounds'> {
+  extends Omit<RunOpenAiAutomationBrowserEditOptions, 'instruction' | 'maxRounds'> {
   action?: AutomationPhotoActionId;
   createDocument?: () => void;
+  fetcher?: typeof fetch;
   instruction?: string;
   maxRounds?: number;
 }
 
 export interface RunOpenAiAutomationBrowserMockEditOptions
-  extends Omit<RunOpenAiAutomationBrowserEditOptions, 'apiKey' | 'fetcher'> {
+  extends RunOpenAiAutomationBrowserEditOptions {
   createDocument?: () => void;
 }
 
@@ -111,7 +114,7 @@ export function isOpenAiAutomationBrowserRunEventDetail(value: unknown): value i
   const source = value.source;
   const result = value.result;
 
-  return (source === 'live' || source === 'live-smoke' || source === 'mock')
+  return source === 'mock'
     && typeof value.instruction === 'string'
     && typeof value.model === 'string'
     && (value.sourceImageName === undefined
@@ -156,6 +159,33 @@ function snapshotImageContext(
   };
 }
 
+async function annotateImageContext(
+  context: OpenAiAutomationImageContext,
+  dimensions: { height: number; width: number },
+  annotator?: ResolveOpenAiAutomationImageContextOptions['annotateImageContext'],
+): Promise<OpenAiAutomationImageContext> {
+  if (annotator) {
+    try {
+      const annotatedContext = await annotator(context, dimensions);
+      return annotatedContext.visionGrid
+        ? { ...annotatedContext, role: annotatedContext.role ?? 'before' }
+        : annotatedContext;
+    } catch {
+      return context;
+    }
+  }
+
+  const annotated = await annotateOpenAiAutomationVisionGrid({
+    dataUrl: context.imageUrl,
+    height: dimensions.height,
+    width: dimensions.width,
+  });
+
+  return annotated
+    ? { ...context, imageUrl: annotated.dataUrl, role: context.role ?? 'before', visionGrid: annotated.visionGrid }
+    : context;
+}
+
 export async function resolveOpenAiAutomationImageContext(
   options: ResolveOpenAiAutomationImageContextOptions = {},
 ): Promise<OpenAiAutomationImageContextResolution> {
@@ -178,8 +208,9 @@ export async function resolveOpenAiAutomationImageContext(
       const snapshot = await options.snapshotComposite({ maxEdge });
 
       if (snapshot) {
+        const context = await annotateImageContext(snapshotImageContext(snapshot, detail), snapshot, options.annotateImageContext);
         return {
-          context: snapshotImageContext(snapshot, detail),
+          context,
           error: null,
           source: 'compositor',
         };
@@ -194,6 +225,8 @@ export async function resolveOpenAiAutomationImageContext(
 
   if (canvasContext) {
     return {
+      // The DOM fallback is a viewport capture affected by pan and zoom, so it
+      // must not be labeled with normalized document coordinates.
       context: canvasContext,
       error: snapshotError,
       source: 'canvas',
@@ -206,27 +239,33 @@ export async function resolveOpenAiAutomationImageContext(
 export async function runOpenAiAutomationBrowserEdit(
   options: RunOpenAiAutomationBrowserEditOptions,
 ): Promise<OpenAiAutomationBrowserRunResult> {
+  void options;
+  throw new Error('Browser OpenAI provider is disabled. Use the external Node provider handoff.');
+}
+
+async function runOpenAiAutomationBrowserMock(
+  options: RunOpenAiAutomationBrowserEditOptions & { responder: (request: OpenAiResponsesRequest) => Promise<unknown> },
+): Promise<OpenAiAutomationBrowserRunResult> {
+  // Mock execution is intentionally provider-free and session-owned. Failing
+  // before any snapshot/status work keeps an accidentally unbound invocation
+  // from observing or mutating editor state.
+  if (!options.executeToolCall) {
+    throw new Error('Mock browser automation requires a session-safe executeToolCall implementation.');
+  }
   const imageContext = await resolveOpenAiAutomationImageContext({
     captureCanvasSnapshot: options.captureCanvasSnapshot,
     hasDocument: openDocumentState(options.hasDocument),
     includeImageContext: options.includeImageContext,
     snapshotComposite: options.snapshotComposite,
   });
-  const executeToolCall = options.executeToolCall
-    ?? ((toolCall) => executeAutomationAgentCommandInBrowser(toolCall, {
-      timeoutMs: options.commandTimeoutMs ?? 120000,
-      windowRef: options.windowRef,
-    }));
+  const executeToolCall = options.executeToolCall;
   const result = await runOpenAiAutomationInstruction({
-    apiKey: options.apiKey,
-    endpoint: options.endpoint,
     executeToolCall,
-    fetcher: options.fetcher,
     imageContext: imageContext.context,
     instruction: options.instruction,
     maxRounds: options.maxRounds,
     model: options.model?.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL,
-    signal: options.signal,
+    respond: options.responder,
     status: options.getStatus(),
   });
 
@@ -248,14 +287,13 @@ export async function runOpenAiAutomationBrowserMockSmoke(
     options.createDocument();
   }
 
-  return runOpenAiAutomationBrowserEdit({
+  return runOpenAiAutomationBrowserMock({
     ...options,
-    apiKey: 'sk-browser-mock-openai-smoke',
-    fetcher: options.fetcher ?? mockOpenAiAutomationSmokeFetcher(action),
     hasDocument: hadDocument === false && options.createDocument ? true : openDocumentState(options.hasDocument),
     includeImageContext: true,
     instruction: options.instruction?.trim() || openAiAutomationSmokeInstruction(action),
     maxRounds: options.maxRounds ?? 4,
+    responder: mockOpenAiAutomationResponder(options.fetcher ?? mockOpenAiAutomationSmokeFetcher(action)),
   });
 }
 
@@ -274,13 +312,12 @@ export async function runOpenAiAutomationBrowserMockEdit(
     options.createDocument();
   }
 
-  return runOpenAiAutomationBrowserEdit({
+  return runOpenAiAutomationBrowserMock({
     ...options,
-    apiKey: 'sk-browser-mock-openai-edit',
-    fetcher: mockOpenAiAutomationEditFetcher(instruction),
     hasDocument: hadDocument === false && options.createDocument ? true : openDocumentState(options.hasDocument),
     includeImageContext: options.includeImageContext ?? true,
     instruction,
     maxRounds: options.maxRounds ?? 4,
+    responder: mockOpenAiAutomationResponder(mockOpenAiAutomationEditFetcher(instruction)),
   });
 }
