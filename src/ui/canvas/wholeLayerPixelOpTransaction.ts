@@ -54,6 +54,10 @@ export function commitWholeLayerPixelOpTransaction(
   let backupAttempted = false;
   let finalAttempted = false;
   let uploadAttempted = false;
+  // A non-null witness is the publication boundary. Even an invalid witness
+  // can mean history now owns both snapshots, so rollback/cleanup would risk
+  // corrupting a published command.
+  let publicationWitnessObserved = false;
 
   try {
     backupAttempted = true;
@@ -73,11 +77,18 @@ export function commitWholeLayerPixelOpTransaction(
     if (!witness) {
       throw new Error('Could not confirm the whole-layer operation history commit.');
     }
+    publicationWitnessObserved = true;
     if (witness.documentId !== transaction.expectedDocumentId || witness.revision !== transaction.expectedRevision) {
       throw new Error('Whole-layer operation history commit did not match the fenced document revision.');
     }
     return witness;
   } catch (error) {
+    if (publicationWitnessObserved) {
+      throw new WholeLayerPixelOpIntegrityError(
+        'Whole-layer operation commit state is uncertain after history publication.',
+        error,
+      );
+    }
     let rollbackConfirmed = !uploadAttempted;
     if (uploadAttempted) {
       try {
@@ -87,8 +98,8 @@ export function commitWholeLayerPixelOpTransaction(
         rollbackConfirmed = false;
       }
     }
-    // Neither snapshot can be history-owned if commit did not return its
-    // witness, so both are safe to free. Always attempt every cleanup.
+    // No witness was returned, so history has not established ownership of
+    // either snapshot. Always attempt every cleanup.
     if (finalAttempted) {
       try { transaction.disposeBackup(transaction.finalId); } catch { /* best-effort cleanup */ }
     }

@@ -6,7 +6,7 @@ import type {
   SpatialContentAwareFillRequest,
   SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
-import type { ApprovedMaskCapabilityContextV1, ApprovedMaskHashV1 } from '@/lib/automation/approvedMaskAuthority';
+import type { ApprovedMaskCapabilityContextV1, ApprovedMaskHashV1 } from '@/lib/automation/spatial/approvedMaskAuthority';
 
 /** Fixed contract limit, checked before the GPU path allocates a reviewed mask. */
 export const SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS = 8_388_608;

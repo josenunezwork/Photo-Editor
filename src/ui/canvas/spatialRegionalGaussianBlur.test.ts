@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
 import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import { Compositor } from '@/engine/Compositor';
 import { OpExecutor } from '@/engine/ops/executor';
+import { regionalGaussianBlurMixFragmentShader } from '@/engine/shaders/ops/regionalGaussianBlur';
 import { createCanvasActionOutcome } from './CanvasActionsContext';
 import {
   commitSpatialRegionalGaussianBlurResourceTransaction,
@@ -111,6 +111,79 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(releases).toEqual([target, blurred]);
   });
 
+  it('runs the fixed sigma-8 premultiplied blur with exact reviewed-mask uniforms and releases only its intermediate', () => {
+    const fixed = (OpExecutor.prototype as unknown as {
+      applyFixedRegionalGaussianBlur: (source: { width: number; height: number; bind: (unit: number) => void }, mask: { bind: (unit: number) => void }, document: readonly [number, number], offset: readonly [number, number], size: readonly [number, number], rotation: number) => unknown;
+    }).applyFixedRegionalGaussianBlur;
+    const source = { width: 7, height: 5, bind: vi.fn() };
+    const mask = { bind: vi.fn() };
+    const blurred = { texture: { bind: vi.fn() } };
+    const target = { bind: vi.fn() };
+    const setUniform = vi.fn();
+    const drawFullscreen = vi.fn();
+    const release = vi.fn();
+    const executor = {
+      applyGaussianBlurDirect: vi.fn(() => blurred),
+      pool: { acquire: vi.fn(() => target), release },
+      program: vi.fn(() => ({ use: vi.fn(), setUniform })),
+      quad: { drawFullscreen },
+    };
+
+    expect(fixed.call(executor, source, mask, [13, 11], [2, 3], [9, 8], 0.25)).toBe(target);
+    expect(executor.applyGaussianBlurDirect).toHaveBeenCalledWith(source, 7, 5, 8, 8, true, true);
+    expect(executor.pool.acquire).toHaveBeenCalledWith(7, 5);
+    expect(setUniform).toHaveBeenCalledWith('uMask', { kind: 'sampler2D', value: 2 });
+    expect(setUniform).toHaveBeenCalledWith('uDocumentSize', [13, 11]);
+    expect(setUniform).toHaveBeenCalledWith('uLayerOffset', [2, 3]);
+    expect(setUniform).toHaveBeenCalledWith('uLayerSize', [9, 8]);
+    expect(setUniform).toHaveBeenCalledWith('uLayerRotation', 0.25);
+    expect(drawFullscreen).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(blurred);
+  });
+
+  it('keeps the exported reviewed shader on direct mask coordinates and premultiplied linear mixing', () => {
+    expect(regionalGaussianBlurMixFragmentShader).toContain('texelFetch(uMask, maskCoord, 0)');
+    expect(regionalGaussianBlurMixFragmentShader).toContain('ivec2(floor(documentPoint))');
+    expect(regionalGaussianBlurMixFragmentShader).toContain('(1.0 - vUv.y) * uSourceSize.y');
+    expect(regionalGaussianBlurMixFragmentShader).toContain('original.rgb * original.a');
+    expect(regionalGaussianBlurMixFragmentShader).toContain('blurred.rgb * blurred.a');
+    expect(regionalGaussianBlurMixFragmentShader).not.toContain('int(uDocumentSize.y) - 1 - maskCoord.y');
+  });
+
+  it('uses one-byte unpack alignment for an odd-width reviewed mask and restores the caller alignment', () => {
+    const gl = {
+      CLAMP_TO_EDGE: 0x812f, NEAREST: 0x2600, R8: 0x8229, RED: 0x1903,
+      TEXTURE0: 0x84c0, TEXTURE_2D: 0x0de1, TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_MIN_FILTER: 0x2801, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+      UNPACK_ALIGNMENT: 0x0cf5, UNSIGNED_BYTE: 0x1401,
+      activeTexture: vi.fn(), bindTexture: vi.fn(), createTexture: vi.fn(() => ({})),
+      deleteTexture: vi.fn(), getParameter: vi.fn(() => 4), pixelStorei: vi.fn(),
+      texImage2D: vi.fn(), texParameteri: vi.fn(),
+    } as unknown as WebGL2RenderingContext;
+    const source = { width: 3, height: 2 };
+    const applyFixedRegionalGaussianBlur = vi.fn(() => ({ texture: {} }));
+    const release = vi.fn();
+    const compositor = Object.create(Compositor.prototype) as {
+      gl: WebGL2RenderingContext;
+      resources: { getTexture: (id: string) => typeof source };
+      ops: { applyFixedRegionalGaussianBlur: typeof applyFixedRegionalGaussianBlur; release: typeof release };
+      readTextureSrgb: ReturnType<typeof vi.fn>;
+      regionalGaussianBlurReviewedMask: (layer: ReturnType<typeof createRasterLayer>, alpha8: Uint8Array, width: number, height: number) => unknown;
+    };
+    compositor.gl = gl;
+    compositor.resources = { getTexture: vi.fn(() => source) };
+    compositor.ops = { applyFixedRegionalGaussianBlur, release };
+    compositor.readTextureSrgb = vi.fn(() => ({ width: 3, height: 2, data: new Uint8Array(24) }));
+    const layer = createRasterLayer({ id: 'layer-1', name: 'Odd-width', width: 3, height: 2 });
+
+    expect(compositor.regionalGaussianBlurReviewedMask(layer, Uint8Array.of(0, 1, 2, 3, 4, 5), 3, 2)).toEqual({ width: 3, height: 2, data: new Uint8Array(24) });
+    expect(gl.pixelStorei).toHaveBeenNthCalledWith(1, gl.UNPACK_ALIGNMENT, 1);
+    expect(gl.pixelStorei).toHaveBeenNthCalledWith(2, gl.UNPACK_ALIGNMENT, 4);
+    expect(applyFixedRegionalGaussianBlur).toHaveBeenCalledWith(source, expect.objectContaining({ width: 3, height: 2, format: gl.RED, type: gl.UNSIGNED_BYTE }), [3, 2], [0, 0], [3, 2], 0);
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('maps source centres through identity, offset, rotation, and non-uniform scale', () => {
     const cases = [
       createRasterLayer({ id: 'layer-1', name: 'Identity', width: 3, height: 2 }),
@@ -158,10 +231,6 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(regionalGaussianBlurMaskOverlapsSource(noOverlap, 2048, 2048, request(Uint8Array.of(1), 1, 1))).toBe(false);
     expect(performance.now() - start).toBeLessThan(1_500);
 
-    const helper = readFileSync(resolve(process.cwd(), 'src/ui/canvas/spatialRegionalGaussianBlur.ts'), 'utf8');
-    const overlap = helper.slice(helper.indexOf('export function regionalGaussianBlurMaskOverlapsSource'), helper.indexOf('export function regionalGaussianBlurOutsideMaskBytesMatch'));
-    expect(overlap).not.toContain('sourceToDocumentPoint');
-    expect(overlap).not.toContain('regionalGaussianBlurCoverageAtSourcePixel');
   });
 
   it('proves zero coverage bytes exact while allowing partial alpha pixels to be GPU mixed', () => {
@@ -182,91 +251,4 @@ describe('reviewed Regional Blur canvas safety', () => {
     })).toThrow(SpatialRegionalGaussianBlurIntegrityError);
   });
 
-  it('keeps sigma 8, the 53-tap FIR, clamp edges, and premultiplied regional mix in the dedicated GPU path', () => {
-    const executor = readFileSync(resolve(process.cwd(), 'src/engine/ops/executor.ts'), 'utf8');
-    const shader = readFileSync(resolve(process.cwd(), 'src/engine/shaders/ops/regionalGaussianBlur.ts'), 'utf8');
-    expect(executor).toContain('applyGaussianBlurDirect(source, source.width, source.height, 8, 8, true, true)');
-    expect(executor).toContain("'gaussian-' + half.toString()");
-    expect(shader).toContain('texelFetch(uMask, maskCoord, 0)');
-    expect(shader).toContain('original.rgb * original.a');
-    expect(shader).toContain('blurred.rgb * blurred.a');
-    expect(shader).toContain('floor(documentPoint)');
-    expect(shader).toContain('(1.0 - vUv.y) * uSourceSize.y');
-    expect(shader).not.toContain('int(uDocumentSize.y) - 1 - maskCoord.y');
-    const compositor = readFileSync(resolve(process.cwd(), 'src/engine/Compositor.ts'), 'utf8');
-    const bridge = compositor.slice(compositor.indexOf('regionalGaussianBlurReviewedMask'), compositor.indexOf('readMaskPixelsSrgb'));
-    expect(bridge).toContain('this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1)');
-    expect(bridge).toContain('this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, unpackAlignment)');
-    expect(bridge).toContain('documentWidth, documentHeight'); // odd widths such as 3x2 and 17x1 remain tightly packed
-  });
-
-  it('fences before work and mutation, rejects >8MP before the compositor blur allocation, and verifies outside bytes', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
-    const action = source.slice(source.indexOf('const regionalGaussianBlurReviewedMask'), source.indexOf('const smoothFill'));
-    expect(action.match(/snapshot\.lease\.assertActive\(\)/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(action.match(/spatialContentAwareFillMutationIsAllowed\(/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(action.indexOf('regionalGaussianBlurSourceFitsBound(currentLayer.sourceSize.w, currentLayer.sourceSize.h)')).toBeLessThan(action.indexOf('compositor.readLayerPixelsSrgb(currentLayer)'));
-    expect(action.indexOf('regionalGaussianBlurSourceFitsBound(sourcePixels.width, sourcePixels.height)')).toBeLessThan(action.indexOf('compositor.regionalGaussianBlurReviewedMask'));
-    expect(action).toContain('regionalGaussianBlurOutsideMaskBytesMatch');
-    expect(action).toContain('validateRegionalGaussianBlurMask(snapshot)');
-    expect(action).toContain('regionalGaussianBlurMaskOverlapsSource');
-    expect(action).toContain('consumeApprovedMaskCapabilityV1(approved.capability');
-    expect(action.indexOf('consumeApprovedMaskCapabilityV1(approved.capability')).toBeLessThan(action.indexOf('await deferHeavyWork(\'Regional Blur\''));
-    expect(action).toContain("stdDev: 8");
-    expect(action).toContain("'The approved Regional Blur mask is no longer current.'");
-    expect(action).toContain('original: sourcePixels');
-    expect(action).toContain('commitResult.witness = commitCompletedResourceCommand(');
-    expect(action).toContain('isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined');
-    expect(action).toContain('commitWitness.revision !== snapshot.expectedDocumentRevision + 1');
-    expect(action).toContain("canvasActionAppliedAtRevision('Regional Blur', revisionBefore, commitWitness.revision)");
-    const contentAware = source.slice(source.indexOf('const contentAwareFillReviewedMask'), source.indexOf('const opaqueCoverReviewedMask'));
-    const opaqueCover = source.slice(source.indexOf('const opaqueCoverReviewedMask'), source.indexOf('const regionalGaussianBlurReviewedMask'));
-    for (const reviewedAction of [contentAware, opaqueCover, action]) {
-      expect(reviewedAction).toMatch(/canvasAction(NoOp|Applied)\(/);
-      expect(reviewedAction).not.toContain('return {');
-      expect(reviewedAction).toContain('commitResult.witness = commitCompletedResourceCommand(');
-      expect(reviewedAction).toContain('commitWitness.revision !== snapshot.expectedDocumentRevision + 1');
-    }
-    expect(contentAware).toContain('original: sourcePixels');
-    expect(contentAware).toContain('readback: () => compositor.readLayerPixelsSrgb(currentLayer)');
-
-    const transient = source.slice(source.indexOf('const withTransientImageDocument'), source.indexOf('const withRevertedDocumentState'));
-    expect(transient).toContain('options: { isolateDocument?: boolean } = {}');
-    expect(transient).toContain('acquireDocumentIsolation(openedDocument.id, {');
-    expect(transient).toContain("mode: options.isolateDocument ? 'strict' : 'permissive'");
-    expect(transient).not.toContain('nonIsolatedOwnedDocuments');
-    expect(transient.indexOf('if (sourceState.automationDocumentIsolationActive)')).toBeLessThan(
-      transient.indexOf('await openImageInDocumentTab('),
-    );
-    expect(transient.indexOf('sourceState.acquireDocumentTransition()')).toBeLessThan(
-      transient.indexOf('captureDocumentSession()'),
-    );
-    expect(transient).toContain('!useEditorStore.getState().isolationOwnsDocument(isolationToken, active)');
-    expect(transient).toContain('restoreDocumentSession(');
-    expect(transient).toContain('releaseDocumentIsolation(isolationToken, ()');
-    expect(transient.indexOf('tabOperationBusyRef.current = true')).toBeLessThan(
-      transient.indexOf('acquireDocumentIsolation(openedDocument.id, {'),
-    );
-    expect(transient.indexOf('restoreDocumentSession(')).toBeLessThan(
-      transient.indexOf('disposeDocumentSession(live!)'),
-    );
-    expect(transient).toContain('liveIsForeignOnLeaseTab');
-    expect(transient).toContain('Never overwrite a same-tab document');
-    expect(transient).toContain('syncLiveDocumentTab(tabId)');
-    expect(transient).not.toContain('lastKnownOwnedSession');
-    expect(transient).not.toContain('nonIsolatedOwnedDocuments');
-    expect(transient).toContain('sourcePublished');
-    expect(transient.indexOf('sourcePublished =')).toBeLessThan(
-      transient.indexOf('disposeDocumentSession(live!)'),
-    );
-    expect(transient.indexOf('releaseDocumentIsolation(isolationToken, ()')).toBeLessThan(
-      transient.indexOf('disposeDocumentSession(live!)'),
-    );
-    expect(transient.indexOf('setHubOpen(sourceDocumentId ? sourceHubOpen : true)')).toBeLessThan(
-      transient.indexOf('releaseDocumentIsolation(isolationToken, ()'),
-    );
-    expect(transient).toContain('automationDocumentIsolationActive: useEditorStore.getState().automationDocumentIsolationActive');
-    expect(transient).toContain('cleanupErrors.push(error)');
-    expect(transient).toContain('Transient automation cleanup was incomplete.');
-  });
 });

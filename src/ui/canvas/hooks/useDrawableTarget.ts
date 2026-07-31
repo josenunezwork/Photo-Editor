@@ -1,0 +1,49 @@
+import { useCallback } from 'react';
+
+import { layerSourceSize, type Layer } from '@/model/Layer';
+import type { Document } from '@/model/Document';
+import type { ActiveEditTarget } from '@/state/editorStore';
+
+import type { DrawableTarget } from '../pixelOps/coverage';
+
+function activeRasterLayer(document: Document | null): Layer | null {
+  const layer = document?.layers.find((candidate) => candidate.id === document.activeLayerId) ?? null;
+  return layer?.type === 'raster' && !layer.locked ? layer : null;
+}
+
+export interface DrawableTargetPorts {
+  readonly document: Document | null;
+  readonly activeEditTarget: ActiveEditTarget | null;
+}
+
+/** Resolves the one drawable that raster gestures are allowed to mutate. */
+export function useDrawableTarget(ports: DrawableTargetPorts): () => DrawableTarget | null {
+  return useCallback((): DrawableTarget | null => {
+    const layer = activeRasterLayer(ports.document);
+    if (!ports.document || !layer) return null;
+    const kind = ports.activeEditTarget?.layerId === layer.id
+      && ports.activeEditTarget.kind === 'mask'
+      && layer.hasMask
+      ? 'mask'
+      : 'layer';
+    const sourceSize = layerSourceSize(layer);
+    return { layer, kind, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
+  }, [ports]);
+}
+
+export interface DrawableBackupPort {
+  readonly copyLayer: (layerId: string, backupId: string) => void;
+  readonly copyMask: (layerId: string, backupId: string) => void;
+  readonly restoreLayer: (backupId: string, layerId: string) => void;
+  readonly restoreMask: (backupId: string, layerId: string) => void;
+}
+
+export function copyDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
+  if (target.kind === 'mask') bridge?.copyMask(target.layer.id, backupId);
+  else bridge?.copyLayer(target.layer.id, backupId);
+}
+
+export function restoreDrawableTarget(bridge: DrawableBackupPort | null | undefined, target: DrawableTarget, backupId: string): void {
+  if (target.kind === 'mask') bridge?.restoreMask(backupId, target.layer.id);
+  else bridge?.restoreLayer(backupId, target.layer.id);
+}

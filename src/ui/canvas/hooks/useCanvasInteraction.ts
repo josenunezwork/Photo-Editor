@@ -1,0 +1,2944 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
+  type PointerEvent,
+  type SetStateAction,
+  type WheelEvent,
+} from 'react';
+
+import type { Compositor } from '@/engine/Compositor';
+import {
+  filterTileRectsByCoverage,
+  pruneIdenticalRawTextureTilePairs,
+  rawTextureTilesByteLength,
+  tileRectsForDirtyRect,
+} from '@/engine/gl/rawTextureTileSnapshot';
+import { errorMessage } from '@/lib/errors';
+import { effectComparisonOwnsEscape } from '@/lib/effectComparison';
+import { effectSoloOwnsEscape } from '@/lib/effectSoloPreview';
+import {
+  cropGuides,
+  DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+  guidePositionInBounds,
+  snapLayerOffsetToGuides,
+} from '@/lib/guides';
+import { isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/keymap';
+import {
+  documentToSourcePoint,
+  layerContainsDocumentPoint,
+  layerHasVisibleAncestry,
+  nearestLayerGroup,
+  sourceSelectionToDocument,
+  sourceToDocumentPoint,
+} from '@/lib/layerTransform';
+import { textToSelection } from '@/lib/textSelection';
+import { hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
+import { viewportForPinch } from '@/lib/touchGesture';
+import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
+import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import type { AspectRatioPreset, CursorPosition, Viewport } from '@/model/EditorValueTypes';
+import { getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { Guide, GuideOrientation } from '@/model/Guide';
+import { createId, layerSourceSize, type Layer } from '@/model/Layer';
+import {
+  applyFeatherRadius,
+  rasterizeEllipse,
+  rasterizePolygon,
+  rasterizeRectangle,
+  type Selection,
+  type RectShape,
+} from '@/model/Selection';
+import type { BlendMode } from '@/model/types';
+import { useEditorStore } from '@/state/editorStore';
+import {
+  beginBrushStroke,
+  combinedStrokeDirtyRect,
+  coverageToTextureBytes,
+  coverageToTextureBytesRegion,
+  extendBrushStroke,
+  forkBrushStroke,
+  strokeDirtyRect,
+  type BrushOptions,
+  type BrushSample,
+  type BrushStroke,
+} from '@/tools/paint/brush';
+import { cloneSampleOffset } from '@/tools/paint/clone';
+import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
+import { healRegion } from '@/tools/paint/heal';
+import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
+import { createSmoother, flushSmoother, smoothSample } from '@/tools/paint/strokeSmoothing';
+import { mirrorSourceSamples } from '@/tools/paint/symmetry';
+import { fuzzySelect, selectByColor } from '@/tools/select/fuzzy';
+
+import type { OpenImageFileOptions, ToastAction, ToastTone } from '../CanvasActionsContext';
+import {
+  clampRectToDocument,
+  cropCursorClass,
+  hitCropTarget,
+  isCropResizeHandle,
+  layerRect,
+  normalizedRect,
+  rectCenter,
+  rectHasArea,
+  shouldRotateTransform,
+  snappedRotation,
+  type LocalPoint,
+  type RectDragKind,
+} from '../geometry/rectTransform';
+import {
+  coverageFromSelection,
+  hasVisibleAlpha,
+  samplePixels,
+  selectionValue,
+  type DrawableTarget,
+} from '../pixelOps/coverage';
+import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
+import type {
+  CanvasInteraction,
+  CloneSession,
+  GuideDragSession,
+  InlineTextEditState,
+  LayerPickerState,
+  LiquifySession,
+  MoveSession,
+  PanState,
+  PinchGesture,
+  StrokeSession,
+  TransformInteraction,
+} from './interactionTypes';
+
+type EditorState = ReturnType<typeof useEditorStore.getState>;
+const RULER_TOP_HEIGHT = 24;
+const RULER_LEFT_WIDTH = 28;
+
+export interface CanvasKeyboardInteractionPorts {
+  readonly isAutomationWorkspaceTarget: (target: EventTarget | null) => boolean;
+  readonly isEditableTarget: (target: EventTarget | null) => boolean;
+  readonly getViewState: () => Readonly<{
+    compareEffectsEnabled: boolean;
+    compareEffectsPeek: boolean;
+    effectSoloTarget: unknown;
+    document: unknown;
+  }>;
+  readonly spacePressedRef: { current: boolean };
+  readonly setSpacePanning: (active: boolean) => void;
+  readonly openImage: (file: File, mode: 'open' | 'place') => Promise<void>;
+  readonly showError: (error: unknown) => void;
+}
+
+/** Owns the global keyboard/paste part of canvas interaction lifecycle. */
+export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPorts): void {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || ports.isAutomationWorkspaceTarget(event.target)) return;
+      const state = ports.getViewState();
+      if (
+        effectSoloOwnsEscape(event.key, state.effectSoloTarget as never)
+        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
+        || ports.isEditableTarget(event.target)
+      ) return;
+      if (event.code === 'Space') {
+        ports.spacePressedRef.current = true;
+        ports.setSpacePanning(true);
+        event.preventDefault();
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        ports.spacePressedRef.current = false;
+        ports.setSpacePanning(false);
+      }
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      const clipboard = event.clipboardData;
+      if (!clipboard) return;
+      const file = Array.from(clipboard.files).find((candidate) => candidate.type.startsWith('image/'))
+        ?? Array.from(clipboard.items)
+          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+          .map((item) => item.getAsFile())
+          .find((candidate): candidate is File => candidate !== null);
+      if (!file) return;
+      event.preventDefault();
+      ports.openImage(file, ports.getViewState().document ? 'place' : 'open').catch(ports.showError);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('paste', onPaste);
+    };
+  }, [ports]);
+}
+
+export interface CanvasPointerCoordinatePorts {
+  readonly container: { current: HTMLElement | null };
+  readonly documentSize: Readonly<{ width: number; height: number }> | null;
+  readonly viewport: Readonly<{ panX: number; panY: number; zoom: number }>;
+  readonly lastCursor: { current: CursorPosition | null };
+  readonly brushCursor: { current: LocalPoint | null };
+  readonly setCursor: (cursor: CursorPosition | null) => void;
+}
+
+/** Keeps coordinate conversion and cursor publication together. */
+export function useCanvasPointerCoordinates(ports: CanvasPointerCoordinatePorts): Readonly<{
+  getLocalPoint: (clientX: number, clientY: number) => LocalPoint;
+  screenToDocument: (point: LocalPoint) => LocalPoint;
+  updateCursor: (point: LocalPoint) => void;
+}> {
+  const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
+    const rect = ports.container.current?.getBoundingClientRect();
+    return rect ? { x: clientX - rect.left, y: clientY - rect.top } : { x: 0, y: 0 };
+  }, [ports]);
+
+  const screenToDocument = useCallback((point: LocalPoint): LocalPoint => ({
+    x: (point.x - ports.viewport.panX) / ports.viewport.zoom,
+    y: (point.y - ports.viewport.panY) / ports.viewport.zoom,
+  }), [ports]);
+
+  const updateCursor = useCallback((point: LocalPoint) => {
+    ports.brushCursor.current = point;
+    const documentSize = ports.documentSize;
+    if (!documentSize) {
+      if (ports.lastCursor.current !== null) {
+        ports.lastCursor.current = null;
+        ports.setCursor(null);
+      }
+      return;
+    }
+    const docPoint = screenToDocument(point);
+    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= documentSize.width || docPoint.y >= documentSize.height) {
+      if (ports.lastCursor.current !== null) {
+        ports.lastCursor.current = null;
+        ports.setCursor(null);
+      }
+      return;
+    }
+    const next = { x: Math.floor(docPoint.x), y: Math.floor(docPoint.y) };
+    if (!ports.lastCursor.current || ports.lastCursor.current.x !== next.x || ports.lastCursor.current.y !== next.y) {
+      ports.lastCursor.current = next;
+      ports.setCursor(next);
+    }
+  }, [ports, screenToDocument]);
+
+  return { getLocalPoint, screenToDocument, updateCursor };
+}
+
+export interface CanvasInteractionState {
+  readonly interaction: CanvasInteraction;
+  readonly setInteraction: Dispatch<SetStateAction<CanvasInteraction>>;
+  readonly guideDraft: GuideDragSession | null;
+  readonly setGuideDraft: Dispatch<SetStateAction<GuideDragSession | null>>;
+  readonly selectedGuideId: string | null;
+  readonly setSelectedGuideId: Dispatch<SetStateAction<string | null>>;
+  readonly isPanning: boolean;
+  readonly setIsPanning: Dispatch<SetStateAction<boolean>>;
+  readonly spacePanning: boolean;
+  readonly setSpacePanning: Dispatch<SetStateAction<boolean>>;
+  readonly cropHoverTarget: RectDragKind | null;
+  readonly setCropHoverTarget: Dispatch<SetStateAction<RectDragKind | null>>;
+  readonly layerPicker: LayerPickerState | null;
+  readonly setLayerPicker: Dispatch<SetStateAction<LayerPickerState | null>>;
+  readonly interactionRef: MutableRefObject<CanvasInteraction>;
+  readonly panRef: MutableRefObject<PanState | null>;
+  readonly pinchRef: MutableRefObject<PinchGesture | null>;
+  readonly touchPointersRef: MutableRefObject<Map<number, LocalPoint>>;
+  readonly touchGesturePointerIdsRef: MutableRefObject<Set<number>>;
+  readonly strokeRef: MutableRefObject<StrokeSession | null>;
+  readonly cloneRef: MutableRefObject<CloneSession | null>;
+  readonly liquifyRef: MutableRefObject<LiquifySession | null>;
+  readonly cloneSourceRef: MutableRefObject<LocalPoint | null>;
+  readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
+  readonly moveRef: MutableRefObject<MoveSession | null>;
+  readonly guideDragRef: MutableRefObject<GuideDragSession | null>;
+  readonly commitCropRef: MutableRefObject<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>;
+  readonly brushCursorRef: MutableRefObject<LocalPoint | null>;
+  readonly lastCursorRef: MutableRefObject<CursorPosition | null>;
+  readonly spacePressedRef: MutableRefObject<boolean>;
+}
+
+export function useCanvasInteractionState(): CanvasInteractionState {
+  const interactionRef = useRef<CanvasInteraction>(null);
+  const panRef = useRef<PanState | null>(null);
+  const pinchRef = useRef<PinchGesture | null>(null);
+  const touchPointersRef = useRef(new Map<number, LocalPoint>());
+  const touchGesturePointerIdsRef = useRef(new Set<number>());
+  const strokeRef = useRef<StrokeSession | null>(null);
+  const cloneRef = useRef<CloneSession | null>(null);
+  const liquifyRef = useRef<LiquifySession | null>(null);
+  const cloneSourceRef = useRef<LocalPoint | null>(null);
+  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
+  const moveRef = useRef<MoveSession | null>(null);
+  const guideDragRef = useRef<GuideDragSession | null>(null);
+  const commitCropRef = useRef<((rect: Parameters<typeof clampRectToDocument>[0]) => void) | null>(null);
+  const brushCursorRef = useRef<LocalPoint | null>(null);
+  const lastCursorRef = useRef<CursorPosition | null>(null);
+  const spacePressedRef = useRef(false);
+  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
+  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
+  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
+  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
+  interactionRef.current = interaction;
+
+  return {
+    brushCursorRef,
+    cloneAlignedOffsetRef,
+    cloneRef,
+    cloneSourceRef,
+    commitCropRef,
+    cropHoverTarget,
+    guideDraft,
+    guideDragRef,
+    interaction,
+    interactionRef,
+    isPanning,
+    lastCursorRef,
+    layerPicker,
+    liquifyRef,
+    moveRef,
+    panRef,
+    pinchRef,
+    selectedGuideId,
+    setCropHoverTarget,
+    setGuideDraft,
+    setInteraction,
+    setIsPanning,
+    setLayerPicker,
+    setSelectedGuideId,
+    setSpacePanning,
+    spacePanning,
+    spacePressedRef,
+    strokeRef,
+    touchGesturePointerIdsRef,
+    touchPointersRef,
+  };
+}
+
+export interface CanvasInteractionPorts {
+  readonly state: CanvasInteractionState;
+  readonly containerRef: MutableRefObject<HTMLElement | null>;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly dirtyRef: MutableRefObject<boolean>;
+  readonly tabOperationBusyRef: { readonly current: boolean };
+  readonly document: EditorDocument | null;
+  readonly viewport: Viewport;
+  readonly activeTool: EditorState['activeTool'];
+  readonly activeEditTarget: EditorState['activeEditTarget'];
+  readonly toolOptions: EditorState['toolOptions'];
+  readonly foregroundColor: string;
+  readonly backgroundColor: string;
+  readonly showRulers: boolean;
+  readonly showGuides: boolean;
+  readonly snapToGuides: boolean;
+  readonly openImageInDocumentTab: (file: File, mode?: 'open' | 'place', options?: OpenImageFileOptions) => Promise<void>;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly setCursor: EditorState['setCursor'];
+  readonly beginInlineTextEdit: (layer: Layer) => boolean;
+  readonly commitInlineTextEdit: () => void;
+  readonly inlineTextEdit: InlineTextEditState | null;
+  readonly setInlineTextEdit: (next: SetStateAction<InlineTextEditState | null>) => void;
+  readonly showZoomReadout: (zoom: number) => void;
+  readonly setViewport: EditorState['setViewport'];
+  readonly zoomAtPoint: EditorState['zoomAtPoint'];
+  readonly addGuide: EditorState['addGuide'];
+  readonly moveGuide: EditorState['moveGuide'];
+  readonly deleteGuide: EditorState['deleteGuide'];
+  readonly applySelection: EditorState['applySelection'];
+  readonly previewDocument: EditorState['previewDocument'];
+  readonly commitDocumentChange: EditorState['commitDocumentChange'];
+  readonly commitCompletedResourceCommand: EditorState['commitCompletedResourceCommand'];
+  readonly setForegroundColor: EditorState['setForegroundColor'];
+  readonly setBackgroundColor: EditorState['setBackgroundColor'];
+  readonly recordPickedColor: EditorState['recordPickedColor'];
+  readonly activeRasterLayer: (document: EditorDocument | null) => Layer | null;
+}
+
+export interface CanvasInteractionResult {
+  readonly cursorClass: string;
+  readonly onCanvasContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+  readonly onCanvasDoubleClick: (event: ReactMouseEvent<HTMLElement>) => void;
+  readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+  readonly onPointerMove: (event: PointerEvent<HTMLElement>) => void;
+  readonly endPointer: (event: PointerEvent<HTMLElement>) => void;
+  readonly onWheel: (event: WheelEvent<HTMLElement>) => void;
+  readonly clearPointerCursor: () => void;
+  readonly commitCrop: (rect: RectShape) => void;
+  readonly updateCropPreviewRect: (rect: RectShape) => void;
+}
+
+/**
+ * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
+ * the clone/heal sample offset. Returns null when the sample lands outside the
+ * source buffer.
+ */
+function strokeToSourceSample(
+  x: number,
+  y: number,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
+  sourceWidth: number,
+  sourceHeight: number,
+): { sx: number; sy: number } | null {
+  const sourcePoint = sampleSpace === 'document' && layerGeometry
+    ? (() => {
+        const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
+        return {
+          x: destinationPoint.x + sampleOffset.x,
+          y: destinationPoint.y + sampleOffset.y,
+        };
+      })()
+    : { x: x + sampleOffset.x, y: y + sampleOffset.y };
+  const sx = Math.floor(sourcePoint.x);
+  const sy = Math.floor(sourcePoint.y);
+
+  if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
+    return null;
+  }
+
+  return { sx, sy };
+}
+
+function clonePixelsFromStroke(
+  stroke: BrushStroke,
+  source: ExportPixelBuffer,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer' = 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
+): Uint8Array {
+  const data = new Uint8Array(stroke.width * stroke.height * 4);
+
+  for (let y = 0; y < stroke.height; y += 1) {
+    for (let x = 0; x < stroke.width; x += 1) {
+      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
+
+      if (coverage <= 0) {
+        continue;
+      }
+
+      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
+
+      if (!sample) {
+        continue;
+      }
+
+      const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
+      const targetOffset = (y * stroke.width + x) * 4;
+      data[targetOffset] = source.data[sourceOffset] ?? 0;
+      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
+      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
+      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
+    }
+  }
+
+  return data;
+}
+
+/** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
+const HEAL_SOLVE_CAP = 320;
+/** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
+const HEAL_BOUNDARY_MARGIN = 6;
+
+/**
+ * Gradient-domain healing brush: like {@link clonePixelsFromStroke} but the RGB
+ * of the covered pixels is reconstructed so that source *texture* is kept while
+ * the *tone* blends into the destination (the pre-stroke layer content) at the
+ * stroke boundary — a seamless repair. Alpha stays coverage-scaled source alpha,
+ * so compositing matches the clone path exactly. The Poisson solve runs on the
+ * covered bounding rect plus a small boundary margin, capped in resolution.
+ */
+function healPixelsFromStroke(
+  stroke: BrushStroke,
+  source: ExportPixelBuffer,
+  destination: ExportPixelBuffer,
+  sampleOffset: LocalPoint,
+  sampleSpace: 'document' | 'layer',
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
+): Uint8Array {
+  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha.
+  const output = clonePixelsFromStroke(stroke, source, sampleOffset, sampleSpace, layerGeometry);
+
+  const covered = strokeDirtyRect(stroke);
+  // Destination must line up with the stroke buffer (both are active-layer source space).
+  if (!covered || destination.width !== stroke.width || destination.height !== stroke.height) {
+    return output;
+  }
+
+  // Expand the covered rect by a boundary ring so the membrane has fixed
+  // destination-tone pixels to blend toward.
+  const px0 = Math.max(0, covered.x - HEAL_BOUNDARY_MARGIN);
+  const py0 = Math.max(0, covered.y - HEAL_BOUNDARY_MARGIN);
+  const px1 = Math.min(stroke.width, covered.x + covered.w + HEAL_BOUNDARY_MARGIN);
+  const py1 = Math.min(stroke.height, covered.y + covered.h + HEAL_BOUNDARY_MARGIN);
+  const patchW = px1 - px0;
+  const patchH = py1 - py0;
+  if (patchW < 3 || patchH < 3) {
+    return output;
+  }
+
+  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
+  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
+  const holeMask = new Uint8Array(patchW * patchH);
+
+  for (let y = 0; y < patchH; y += 1) {
+    const ly = py0 + y;
+    for (let x = 0; x < patchW; x += 1) {
+      const lx = px0 + x;
+      const di = (y * patchW + x) * 4;
+      const dstOffset = (ly * destination.width + lx) * 4;
+      const dr = destination.data[dstOffset] ?? 0;
+      const dg = destination.data[dstOffset + 1] ?? 0;
+      const db = destination.data[dstOffset + 2] ?? 0;
+      const da = destination.data[dstOffset + 3] ?? 0;
+      dstPatch[di] = dr;
+      dstPatch[di + 1] = dg;
+      dstPatch[di + 2] = db;
+      dstPatch[di + 3] = da;
+
+      // Source sampled at every patch pixel (ignoring coverage) so the boundary
+      // ring has real source values. Where the source is out of bounds, fall
+      // back to the destination so the correction there is neutral (diff 0).
+      const sample = strokeToSourceSample(lx, ly, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
+      if (sample) {
+        const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
+        srcPatch[di] = source.data[sourceOffset] ?? 0;
+        srcPatch[di + 1] = source.data[sourceOffset + 1] ?? 0;
+        srcPatch[di + 2] = source.data[sourceOffset + 2] ?? 0;
+        srcPatch[di + 3] = source.data[sourceOffset + 3] ?? 0;
+      } else {
+        srcPatch[di] = dr;
+        srcPatch[di + 1] = dg;
+        srcPatch[di + 2] = db;
+        srcPatch[di + 3] = da;
+      }
+
+      if ((stroke.coverage[ly * stroke.width + lx] ?? 0) > 0) {
+        holeMask[y * patchW + x] = 1;
+      }
+    }
+  }
+
+  const healed = healRegion(srcPatch, dstPatch, holeMask, patchW, patchH, { cap: HEAL_SOLVE_CAP });
+
+  // Write the healed RGB back into the covered output pixels; keep the
+  // coverage-scaled alpha computed by the clone baseline.
+  for (let y = 0; y < patchH; y += 1) {
+    const ly = py0 + y;
+    for (let x = 0; x < patchW; x += 1) {
+      if (!holeMask[y * patchW + x]) {
+        continue;
+      }
+      const lx = px0 + x;
+      const di = (y * patchW + x) * 4;
+      const oi = (ly * stroke.width + lx) * 4;
+      // Only override where the clone baseline actually placed a source sample.
+      if ((output[oi + 3] ?? 0) === 0) {
+        continue;
+      }
+      output[oi] = healed[di] ?? output[oi];
+      output[oi + 1] = healed[di + 1] ?? output[oi + 1];
+      output[oi + 2] = healed[di + 2] ?? output[oi + 2];
+    }
+  }
+
+  return output;
+}
+
+function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
+  if (!layer.text || !layerContainsDocumentPoint(layer, point)) return false;
+  const localPoint = documentToSourcePoint(layer, point);
+  const sourceSize = layerSourceSize(layer);
+  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
+  if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
+  const bounds = selection.bounds;
+  const padding = Math.max(4, layer.text.fontSize * 0.15);
+  return Boolean(
+    bounds
+    && localPoint.x >= bounds.x - padding
+    && localPoint.y >= bounds.y - padding
+    && localPoint.x <= bounds.x + bounds.w + padding
+    && localPoint.y <= bounds.y + bounds.h + padding,
+  );
+}
+
+function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
+  const matches: Layer[] = [];
+  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
+    const layer = document.layers[index];
+    if (
+      !layer
+      || layer.type !== 'raster'
+      || !layerHasVisibleAncestry(document, layer)
+      || !layerContainsDocumentPoint(layer, point)
+      || (layer.text && !textLayerContainsDocumentPoint(layer, point))
+    ) continue;
+    matches.push(layer);
+  }
+  return matches;
+}
+
+function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
+}
+
+function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
+  if (mode === 'off') return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
+  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
+  return !hit || mode === 'layer' ? hit : nearestLayerGroup(document, hit) ?? hit;
+}
+
+function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
+  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
+  const offsets: Record<string, LocalPoint> = {};
+  for (const layer of document.layers) {
+    if (ids.has(layer.id)) offsets[layer.id] = { ...layer.offset };
+  }
+  return offsets;
+}
+
+function updateMovedLayerOffsets(
+  document: EditorDocument,
+  offsets: Record<string, LocalPoint>,
+  dx: number,
+  dy: number,
+): EditorDocument {
+  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) return document;
+  return replaceLayers(
+    document,
+    document.layers.map((layer) => {
+      const offset = offsets[layer.id];
+      return offset ? { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } } : layer;
+    }),
+    document.activeLayerId,
+  );
+}
+
+function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
+  if (aspectRatio === '1:1') return 1;
+  if (aspectRatio === '4:3') return 4 / 3;
+  if (aspectRatio === '3:2') return 3 / 2;
+  if (aspectRatio === '16:9') return 16 / 9;
+  return null;
+}
+
+function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
+  return orientation === 'vertical' ? point.x : point.y;
+}
+
+function nearestGuideAtPoint(guides: readonly Guide[], point: LocalPoint, zoom: number): Guide | null {
+  let nearest: Guide | null = null;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (const guide of guides) {
+    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
+    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
+      nearest = guide;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
+  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
+}
+
+export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
+  const {
+    activeEditTarget,
+    activeRasterLayer,
+    activeTool,
+    addGuide,
+    applySelection,
+    backgroundColor,
+    beginInlineTextEdit,
+    commitCompletedResourceCommand,
+    commitDocumentChange,
+    commitInlineTextEdit,
+    compositorRef,
+    containerRef,
+    deleteGuide,
+    dirtyRef,
+    document,
+    foregroundColor,
+    inlineTextEdit,
+    moveGuide,
+    openImageInDocumentTab,
+    previewDocument,
+    recordPickedColor,
+    setBackgroundColor,
+    setCursor,
+    setForegroundColor,
+    setInlineTextEdit,
+    setViewport,
+    showGuides,
+    showRulers,
+    showToast,
+    showZoomReadout,
+    snapToGuides,
+    state,
+    tabOperationBusyRef,
+    toolOptions,
+    viewport,
+    zoomAtPoint,
+  } = ports;
+  const {
+    brushCursorRef,
+    cloneAlignedOffsetRef,
+    cloneRef,
+    cloneSourceRef,
+    commitCropRef,
+    cropHoverTarget,
+    guideDraft,
+    guideDragRef,
+    interaction,
+    isPanning,
+    lastCursorRef,
+    layerPicker,
+    liquifyRef,
+    moveRef,
+    panRef,
+    pinchRef,
+    selectedGuideId,
+    setCropHoverTarget,
+    setGuideDraft,
+    setInteraction,
+    setIsPanning,
+    setLayerPicker,
+    setSelectedGuideId,
+    setSpacePanning,
+    spacePanning,
+    spacePressedRef,
+    strokeRef,
+    touchGesturePointerIdsRef,
+    touchPointersRef,
+  } = state;
+  const canvasKeyboardInteractionPorts = useMemo(() => ({
+    isAutomationWorkspaceTarget,
+    isEditableTarget,
+    getViewState: useEditorStore.getState,
+    spacePressedRef,
+    setSpacePanning,
+    openImage: openImageInDocumentTab,
+    showError: (error: unknown) => showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error'),
+  }), [openImageInDocumentTab, setSpacePanning, showToast]);
+  useCanvasKeyboardInteraction(canvasKeyboardInteractionPorts);
+
+  const canvasPointerCoordinatePorts = useMemo(() => ({
+    brushCursor: brushCursorRef,
+    container: containerRef,
+    documentSize: document ? { height: document.height, width: document.width } : null,
+    lastCursor: lastCursorRef,
+    setCursor,
+    viewport,
+  }), [document, setCursor, viewport]);
+  const { getLocalPoint, screenToDocument, updateCursor } = useCanvasPointerCoordinates(canvasPointerCoordinatePorts);
+
+  const getDrawableTarget = useDrawableTarget(useMemo(() => ({
+    activeEditTarget,
+    document,
+  }), [activeEditTarget, document]));
+
+  const copyTarget = useCallback(
+    (target: DrawableTarget, backupId: string) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      copyDrawableTarget(bridge, target, backupId);
+    },
+    [],
+  );
+
+  const restoreTarget = useCallback(
+    (target: DrawableTarget, backupId: string) => {
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      restoreDrawableTarget(bridge, target, backupId);
+    },
+    [],
+  );
+
+  const applyCoverage = useCallback(
+    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100) => {
+      const fg = hexToRgba(foregroundColor);
+      const maskValue = lumaSrgb(fg);
+      const color = target.kind === 'mask'
+        ? [maskValue, maskValue, maskValue, 1] as const
+        : rgbaToLinearTuple(fg);
+      useEditorStore.getState().resourceBridge?.applyCoverage(
+        target.layer.id,
+        target.kind,
+        target.width,
+        target.height,
+        coverage,
+        color,
+        opacity,
+        erase,
+        blendMode,
+      );
+      dirtyRef.current = true;
+    },
+    [foregroundColor, toolOptions.brushOpacity],
+  );
+
+  const applyCoverageRegion = useCallback(
+    (
+      target: DrawableTarget,
+      backupId: string,
+      rect: { x: number; y: number; w: number; h: number },
+      coverage: Uint8Array,
+      erase: boolean,
+      blendMode: BlendMode = 'normal',
+      opacity = toolOptions.brushOpacity / 100,
+    ) => {
+      const fg = hexToRgba(foregroundColor);
+      const maskValue = lumaSrgb(fg);
+      const color = target.kind === 'mask'
+        ? [maskValue, maskValue, maskValue, 1] as const
+        : rgbaToLinearTuple(fg);
+      useEditorStore.getState().resourceBridge?.applyCoverageRegion(
+        target.layer.id,
+        target.kind,
+        backupId,
+        target.width,
+        target.height,
+        rect,
+        coverage,
+        color,
+        opacity,
+        erase,
+        blendMode,
+      );
+      dirtyRef.current = true;
+    },
+    [foregroundColor, toolOptions.brushOpacity],
+  );
+
+  // Push the current accumulated stroke coverage to the drawable. Prefers the dirty-rect path
+  // (bounded encode + scissored composite straight from the backup); falls back to the
+  // full-canvas restore+apply when the stroke has no valid bounds. `restoreForFallback`
+  // controls whether the full path first restores the drawable (needed mid-stroke only).
+  const applyStrokeCoverage = useCallback(
+    (
+      target: DrawableTarget,
+      backupId: string,
+      strokes: readonly BrushStroke[],
+      erase: boolean,
+      blendMode: BlendMode,
+      restoreForFallback: boolean,
+    ) => {
+      // Every stroke (primary + symmetry mirrors) shares one coverage buffer; upload the
+      // union of their dirty rects so mirrored dabs are always inside the refreshed region.
+      const primary = strokes[0];
+
+      if (!primary) {
+        return;
+      }
+
+      const rect = combinedStrokeDirtyRect(strokes);
+
+      if (rect) {
+        applyCoverageRegion(
+          target,
+          backupId,
+          rect,
+          coverageToTextureBytesRegion(primary.coverage, primary.width, rect),
+          erase,
+          blendMode,
+        );
+        return;
+      }
+
+      if (restoreForFallback) {
+        restoreTarget(target, backupId);
+      }
+
+      applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode);
+    },
+    [applyCoverage, applyCoverageRegion, restoreTarget],
+  );
+
+  const applyImage = useCallback(
+    (target: DrawableTarget, pixels: Uint8Array, opacity: number) => {
+      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity);
+      dirtyRef.current = true;
+    },
+    [],
+  );
+
+  const beginPaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const target = getDrawableTarget();
+
+      if (!target) {
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      const backupId = createId('paint-backup');
+      copyTarget(target, backupId);
+      const paintOptions: BrushOptions = {
+        size: toolOptions.brushSize,
+        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+        opacity: toolOptions.brushOpacity,
+        flow: toolOptions.brushFlow,
+        spacing: toolOptions.brushSpacing,
+        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+      };
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      const stroke = beginBrushStroke(
+        target.width,
+        target.height,
+        target.offset,
+        initialSample,
+        paintOptions,
+        document?.selection ?? null,
+        target.layer,
+      );
+      const symmetryMode = toolOptions.symmetryMode;
+      const mirrorStrokes = mirrorSourceSamples(
+        target.layer,
+        document?.width ?? target.width,
+        document?.height ?? target.height,
+        initialSample,
+        symmetryMode,
+      ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
+      strokeRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        targetKind: target.kind,
+        width: target.width,
+        height: target.height,
+        backupId,
+        stroke,
+        symmetryMode,
+        mirrorStrokes,
+        smoother: createSmoother(initialSample),
+        lastRaw: initialSample,
+      };
+      applyStrokeCoverage(
+        target,
+        backupId,
+        [stroke, ...mirrorStrokes],
+        activeTool === 'eraser',
+        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+        false,
+      );
+      return true;
+    },
+    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, toolOptions],
+  );
+
+  const continuePaint = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = strokeRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || session.pointerId !== event.pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      session.lastRaw = rawSample;
+      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+      const paintOptions: BrushOptions = {
+        size: toolOptions.brushSize,
+        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+        opacity: toolOptions.brushOpacity,
+        flow: toolOptions.brushFlow,
+        spacing: toolOptions.brushSpacing,
+        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+      };
+      const selection = document?.selection ?? null;
+      extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
+
+      // Mirror the smoothed sample about the document centre and drive each mirror image
+      // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
+      const mirrorSamples = mirrorSourceSamples(
+        target.layer,
+        document?.width ?? session.width,
+        document?.height ?? session.height,
+        smoothed,
+        session.symmetryMode,
+      );
+      for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
+        const mirrorStroke = session.mirrorStrokes[index];
+        const mirrorSample = mirrorSamples[index];
+
+        if (mirrorStroke && mirrorSample) {
+          extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+        }
+      }
+
+      applyStrokeCoverage(
+        target,
+        session.backupId,
+        [session.stroke, ...session.mirrorStrokes],
+        activeTool === 'eraser',
+        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+        true,
+      );
+      return true;
+    },
+    [activeTool, applyStrokeCoverage, document, getDrawableTarget, toolOptions],
+  );
+
+  const finishPaint = useCallback(
+    (pointerId: number) => {
+      const session = strokeRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || session.pointerId !== pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+        return;
+      }
+
+      // Flush the trailing gap: the stabilizer cursor lags behind the release
+      // point, so stamp one last segment out to the final raw sample before the
+      // stroke commits (otherwise smoothed strokes end short).
+      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+
+      if (flushSample) {
+        const paintOptions: BrushOptions = {
+          size: toolOptions.brushSize,
+          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
+        };
+        const selection = document?.selection ?? null;
+        extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
+
+        const mirrorSamples = mirrorSourceSamples(
+          target.layer,
+          document?.width ?? session.width,
+          document?.height ?? session.height,
+          flushSample,
+          session.symmetryMode,
+        );
+        for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
+          const mirrorStroke = session.mirrorStrokes[index];
+          const mirrorSample = mirrorSamples[index];
+
+          if (mirrorStroke && mirrorSample) {
+            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+          }
+        }
+
+        applyStrokeCoverage(
+          target,
+          session.backupId,
+          [session.stroke, ...session.mirrorStrokes],
+          activeTool === 'eraser',
+          activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
+          true,
+        );
+      }
+
+      if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
+        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+        strokeRef.current = null;
+        return;
+      }
+
+      const backupId = session.backupId;
+      const label = activeTool === 'eraser' ? 'Erase stroke' : activeTool === 'pencil' ? 'Pencil stroke' : 'Brush stroke';
+      const eraserLeavesVisibleContent = activeTool !== 'eraser'
+        || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
+      const bridge = useEditorStore.getState().resourceBridge;
+      const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
+
+      // The whole GPU backup is needed only while painting: coverage is
+      // recomposited from pristine pixels on every move. Once the gesture is
+      // complete, retain exact 256px CPU tile pairs instead of two full GPU
+      // drawable copies in history.
+      if (bridge?.captureDrawableTiles && bridge.restoreDrawableTilesChecked && dirtyRect) {
+        let tileHistory: { before: ReturnType<NonNullable<typeof bridge.captureDrawableTiles>>; after: ReturnType<NonNullable<typeof bridge.captureDrawableTiles>> } | null = null;
+        let tileConstructionSucceeded = false;
+        try {
+          const rects = filterTileRectsByCoverage(
+            tileRectsForDirtyRect(dirtyRect, target.width, target.height),
+            session.stroke.coverage,
+            target.width,
+          );
+          const beforeTiles = bridge.captureDrawableTiles(target.layer.id, target.kind, backupId, rects);
+          const afterTiles = bridge.captureDrawableTiles(target.layer.id, target.kind, target.layer.id, rects);
+          if (beforeTiles.length !== rects.length || afterTiles.length !== rects.length || beforeTiles.length === 0) {
+            throw new Error('Raster tile capture returned an incomplete tile grid.');
+          }
+          tileHistory = pruneIdenticalRawTextureTilePairs(beforeTiles, afterTiles);
+          tileConstructionSucceeded = true;
+          if (tileHistory.before.length === 0) tileHistory = null;
+        } catch {
+          tileHistory = null;
+        }
+
+        if (tileConstructionSucceeded && !tileHistory) {
+          // A covered tile can still be byte-identical (for example painting
+          // transparent pixels with an eraser). Do not retain a no-op command.
+          bridge.disposeBackup(backupId);
+          strokeRef.current = null;
+          return;
+        }
+
+        // Construction is the only fallible phase that may choose the full
+        // resource fallback. Once publication starts, a throw is ambiguous;
+        // never attempt to publish a second command in that case.
+        if (tileHistory) {
+          let retainedBefore = tileHistory.before;
+          let retainedAfter = tileHistory.after;
+          const restoreChecked = (desired: typeof retainedBefore, expectedCurrent: typeof retainedBefore) => {
+            const liveBridge = useEditorStore.getState().resourceBridge;
+            if (!liveBridge?.restoreDrawableTilesChecked) throw new Error('Checked raster tile restore is unavailable.');
+            liveBridge.restoreDrawableTilesChecked(target.layer.id, target.kind, desired, expectedCurrent);
+          };
+          strokeRef.current = null;
+          commitCompletedResourceCommand(
+            label,
+            () => restoreChecked(retainedAfter, retainedBefore),
+            () => restoreChecked(retainedBefore, retainedAfter),
+            undefined,
+            rawTextureTilesByteLength(retainedBefore) + rawTextureTilesByteLength(retainedAfter),
+            {
+              consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
+              coalesceKey: `brush-gesture:${backupId}`,
+              disposeRetainedSnapshots: () => {
+                // The command retirement hook is intentionally idempotent; dropping
+                // references permits the typed-array backing stores to be reclaimed.
+                retainedBefore = [];
+                retainedAfter = [];
+              },
+            },
+          );
+          bridge.disposeBackup(backupId);
+          return;
+        }
+      }
+
+      const finalId = createId('paint-final');
+      copyTarget(target, finalId);
+      commitCompletedResourceCommand(
+        label,
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+        // A stroke owns its first backup.  Its key is gesture-scoped, so it
+        // proves the command plumbing without allowing history to replace a
+        // prior stroke and dispose the only valid undo snapshot.
+        {
+          consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent,
+          coalesceKey: `brush-gesture:${backupId}`,
+        },
+      );
+      strokeRef.current = null;
+    },
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const beginClone = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+      const sourcePoint = cloneSourceRef.current;
+
+      if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
+        return false;
+      }
+
+      if (!sourcePoint) {
+        showToast(
+          mode === 'heal'
+            ? 'Alt-click the Healing Brush to set a source point.'
+            : 'Alt-click the Clone tool to set a source point.',
+          'info',
+        );
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      const sourcePixels = toolOptions.cloneSampleMerged
+        ? compositor.readCompositePixelsSrgb(currentDocument)
+        : compositor.readLayerPixelsSrgb(target.layer);
+
+      if (!sourcePixels) {
+        return false;
+      }
+
+      // Heal blends toward the active layer's own pre-stroke tone, so it always
+      // needs the layer readback as the boundary destination (which equals the
+      // source when sampling the layer rather than the merged composite).
+      const destPixels = mode === 'heal'
+        ? (toolOptions.cloneSampleMerged ? compositor.readLayerPixelsSrgb(target.layer) : sourcePixels)
+        : null;
+
+      if (mode === 'heal' && !destPixels) {
+        return false;
+      }
+
+      const sourceBufferPoint = toolOptions.cloneSampleMerged
+        ? sourcePoint
+        : documentToSourcePoint(target.layer, sourcePoint);
+
+      if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
+        showToast(toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
+        return false;
+      }
+
+      const backupId = createId('clone-backup');
+      copyTarget(target, backupId);
+      const stroke = beginBrushStroke(
+        target.width,
+        target.height,
+        target.offset,
+        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
+        {
+          size: toolOptions.brushSize,
+          hardness: toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: 'brush',
+        },
+        currentDocument.selection,
+        target.layer,
+      );
+      const destinationBufferPoint = toolOptions.cloneSampleMerged ? docPoint : layerPoint;
+      const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
+        sourceBufferPoint,
+        destinationBufferPoint,
+        cloneAlignedOffsetRef.current,
+        toolOptions.cloneAligned,
+      );
+      cloneAlignedOffsetRef.current = nextAlignedOffset;
+      const sampleSpace = toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
+      const layerGeometry = {
+        offset: { ...target.layer.offset },
+        rotation: target.layer.rotation,
+        size: { ...target.layer.size },
+        sourceSize: { ...target.layer.sourceSize },
+      };
+      const outputPixels = mode === 'heal' && destPixels
+        ? healPixelsFromStroke(stroke, sourcePixels, destPixels, sampleOffset, sampleSpace, layerGeometry)
+        : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
+      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      cloneRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        mode,
+        width: target.width,
+        height: target.height,
+        backupId,
+        stroke,
+        sourcePixels,
+        destPixels,
+        outputPixels,
+        sampleOffset,
+        sampleSpace,
+        layerGeometry,
+        smoother: createSmoother(initialSample),
+        lastRaw: initialSample,
+      };
+      applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
+      return true;
+    },
+    [applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
+  );
+
+  const continueClone = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = cloneRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
+      session.lastRaw = rawSample;
+      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+      extendBrushStroke(
+        session.stroke,
+        smoothed,
+        {
+          size: toolOptions.brushSize,
+          hardness: toolOptions.brushHardness,
+          opacity: toolOptions.brushOpacity,
+          flow: toolOptions.brushFlow,
+          spacing: toolOptions.brushSpacing,
+          kind: 'brush',
+        },
+        document?.selection ?? null,
+      );
+      restoreTarget(target, session.backupId);
+      session.outputPixels = session.mode === 'heal' && session.destPixels
+        ? healPixelsFromStroke(
+            session.stroke,
+            session.sourcePixels,
+            session.destPixels,
+            session.sampleOffset,
+            session.sampleSpace,
+            session.layerGeometry,
+          )
+        : clonePixelsFromStroke(
+            session.stroke,
+            session.sourcePixels,
+            session.sampleOffset,
+            session.sampleSpace,
+            session.layerGeometry,
+          );
+      applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
+      return true;
+    },
+    [applyImage, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const finishClone = useCallback(
+    (pointerId: number) => {
+      const session = cloneRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
+        return;
+      }
+
+      // Flush the trailing gap so a smoothed clone/heal reaches the release point.
+      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+
+      if (flushSample) {
+        extendBrushStroke(
+          session.stroke,
+          flushSample,
+          {
+            size: toolOptions.brushSize,
+            hardness: toolOptions.brushHardness,
+            opacity: toolOptions.brushOpacity,
+            flow: toolOptions.brushFlow,
+            spacing: toolOptions.brushSpacing,
+            kind: 'brush',
+          },
+          document?.selection ?? null,
+        );
+        restoreTarget(target, session.backupId);
+        session.outputPixels = session.mode === 'heal' && session.destPixels
+          ? healPixelsFromStroke(
+              session.stroke,
+              session.sourcePixels,
+              session.destPixels,
+              session.sampleOffset,
+              session.sampleSpace,
+              session.layerGeometry,
+            )
+          : clonePixelsFromStroke(
+              session.stroke,
+              session.sourcePixels,
+              session.sampleOffset,
+              session.sampleSpace,
+              session.layerGeometry,
+            );
+        applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
+      }
+
+      if (toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) {
+        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
+        cloneRef.current = null;
+        return;
+      }
+
+      const finalId = createId('clone-final');
+      copyTarget(target, finalId);
+      const backupId = session.backupId;
+      commitCompletedResourceCommand(
+        session.mode === 'heal' ? 'Healing brush' : 'Clone stamp',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: true },
+      );
+      cloneRef.current = null;
+    },
+    [applyImage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const applyLiquifyPath = useCallback(
+    (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
+      const { liquifyMode, liquifySize, liquifyStrength } = useEditorStore.getState().toolOptions;
+      const radiusLayer = Math.max(1, liquifySize / 2);
+      const strength = liquifyStrength / 100;
+      const deltaX = to.x - from.x;
+      const deltaY = to.y - from.y;
+      const distance = Math.hypot(deltaX, deltaY);
+      const steps = Math.max(1, Math.ceil(distance / Math.max(1, radiusLayer * 0.25)));
+
+      for (let step = 1; step <= steps; step += 1) {
+        const t = step / steps;
+        applyLiquifyDab(field, {
+          x: (from.x + deltaX * t) * gridScale,
+          y: (from.y + deltaY * t) * gridScale,
+          dx: (deltaX / steps) * gridScale,
+          dy: (deltaY / steps) * gridScale,
+          radius: radiusLayer * gridScale,
+          strength,
+          mode: liquifyMode,
+        });
+      }
+    },
+    [],
+  );
+
+  const beginLiquify = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const target = getDrawableTarget();
+      const bridge = useEditorStore.getState().resourceBridge;
+
+      if (!bridge || !target || target.kind !== 'layer') {
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+
+      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
+        return false;
+      }
+
+      // Free any backup left behind by a prior stroke that never committed (e.g. a
+      // finishLiquify early-return) before this stroke overwrites the ref.
+      if (liquifyRef.current?.backupId) {
+        bridge.disposeBackup(liquifyRef.current.backupId);
+        liquifyRef.current = null;
+      }
+
+      const grid = liquifyGridSize(target.width, target.height);
+      const field = createLiquifyField(grid.width, grid.height);
+      const gridScale = grid.width / target.width;
+      const backupId = createId('liquify-backup');
+      bridge.copyLayer(target.layer.id, backupId);
+      applyLiquifyPath(field, layerPoint, layerPoint, gridScale);
+      bridge.applyDisplacementWarp(target.layer.id, backupId, grid.width, grid.height, field.data);
+      liquifyRef.current = {
+        pointerId: event.pointerId,
+        layerId: target.layer.id,
+        width: target.width,
+        height: target.height,
+        backupId,
+        field,
+        gridScale,
+        lastLayerPoint: layerPoint,
+      };
+      dirtyRef.current = true;
+      return true;
+    },
+    [applyLiquifyPath, getDrawableTarget],
+  );
+
+  const continueLiquify = useCallback(
+    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
+      const session = liquifyRef.current;
+      const target = getDrawableTarget();
+
+      if (
+        !session ||
+        !target ||
+        target.kind !== 'layer' ||
+        session.pointerId !== event.pointerId ||
+        session.layerId !== target.layer.id ||
+        target.width !== session.width ||
+        target.height !== session.height
+      ) {
+        return false;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      applyLiquifyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
+      session.lastLayerPoint = layerPoint;
+      useEditorStore
+        .getState()
+        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
+      dirtyRef.current = true;
+      return true;
+    },
+    [applyLiquifyPath, getDrawableTarget],
+  );
+
+  const finishLiquify = useCallback(
+    (pointerId: number) => {
+      const session = liquifyRef.current;
+      const target = getDrawableTarget();
+
+      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
+        return;
+      }
+
+      const finalId = createId('liquify-final');
+      copyTarget(target, finalId);
+      const backupId = session.backupId;
+      commitCompletedResourceCommand(
+        'Liquify',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+      );
+      liquifyRef.current = null;
+    },
+    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
+  );
+
+  const runBucketFill = useCallback(
+    (docPoint: LocalPoint) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+
+      if (!compositor || !currentDocument || !target) {
+        return;
+      }
+
+      const sourceIsDocument = toolOptions.bucketSampleMerged;
+      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
+
+      if (!sourcePixels) {
+        return;
+      }
+
+      const layerPoint = documentToSourcePoint(target.layer, docPoint);
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
+
+      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
+        return;
+      }
+
+      const pixelBuffer: ExportPixelBuffer = sourcePixels;
+      const region = toolOptions.bucketContiguous
+        ? fuzzySelect(pixelBuffer, sx, sy, {
+            threshold: toolOptions.bucketThreshold,
+            criterion: toolOptions.bucketCriterion,
+            antialias: toolOptions.bucketAntialias,
+            diagonal: toolOptions.bucketDiagonal,
+          })
+        : selectByColor(pixelBuffer, sy * sourcePixels.width + sx, {
+            threshold: toolOptions.bucketThreshold,
+            criterion: toolOptions.bucketCriterion,
+            antialias: toolOptions.bucketAntialias,
+          });
+      const coverage = coverageFromSelection(target, region, currentDocument.selection, sourceIsDocument);
+
+      if (toolOptions.fillOpacity <= 0 || !coverage.some((value) => value > 0)) {
+        return;
+      }
+
+      const backupId = createId('bucket-backup');
+      const finalId = createId('bucket-final');
+      copyTarget(target, backupId);
+      applyCoverage(target, coverage, false, 'normal', toolOptions.fillOpacity / 100);
+      copyTarget(target, finalId);
+      commitCompletedResourceCommand(
+        'Bucket fill',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: target.kind === 'layer' },
+      );
+    },
+    [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
+  );
+
+  const runWandSelect = useCallback(
+    (docPoint: LocalPoint) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!compositor || !currentDocument || !layer) {
+        return;
+      }
+
+      const sourceIsDocument = toolOptions.wandSampleMerged;
+      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(layer);
+
+      if (!sourcePixels) {
+        return;
+      }
+
+      const layerPoint = documentToSourcePoint(layer, docPoint);
+      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
+      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
+
+      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
+        return;
+      }
+
+      const rawSelection = toolOptions.wandContiguous
+        ? fuzzySelect(sourcePixels, sx, sy, {
+            threshold: toolOptions.wandThreshold,
+            criterion: toolOptions.wandCriterion,
+            antialias: toolOptions.wandAntialias,
+            diagonal: toolOptions.wandDiagonal,
+          })
+        : selectByColor(sourcePixels, sy * sourcePixels.width + sx, {
+            threshold: toolOptions.wandThreshold,
+            criterion: toolOptions.wandCriterion,
+            antialias: toolOptions.wandAntialias,
+          });
+      const selection = sourceIsDocument ? rawSelection : layerSelectionToDocument(currentDocument, layer, rawSelection);
+      applySelection(applyFeatherRadius(selection, toolOptions.wandFeather, true), toolOptions.selectionMode, 'Fuzzy select');
+    },
+    [applySelection, toolOptions],
+  );
+
+  const runPicker = useCallback(
+    (docPoint: LocalPoint, background: boolean) => {
+      const compositor = compositorRef.current;
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!compositor || !currentDocument) {
+        return;
+      }
+
+      let color: RgbaColor | null = null;
+
+      try {
+        if (toolOptions.pickerSampleMerged) {
+          color = samplePixels(compositor.readCompositePixelsSrgb(currentDocument), docPoint.x, docPoint.y, toolOptions.pickerSampleSize);
+        } else {
+          const layer = activeRasterLayer(currentDocument);
+
+          if (!layer) {
+            showToast('No active raster layer to sample.', 'error');
+            return;
+          }
+
+          const pixels = compositor.readLayerPixelsSrgb(layer);
+
+          if (!pixels) {
+            showToast('Could not sample the active layer.', 'error');
+            return;
+          }
+
+          const layerPoint = documentToSourcePoint(layer, docPoint);
+          color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
+        }
+      } catch (error) {
+        showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');
+        return;
+      }
+
+      if (!color) {
+        return;
+      }
+
+      const hex = rgbaToHex(color);
+
+      if (background) {
+        setBackgroundColor(hex);
+      } else {
+        setForegroundColor(hex);
+      }
+
+      recordPickedColor({
+        hex,
+        target: background ? 'background' : 'foreground',
+        source: toolOptions.pickerSampleMerged ? 'merged' : 'layer',
+        sampleSize: toolOptions.pickerSampleSize,
+        x: Math.floor(docPoint.x),
+        y: Math.floor(docPoint.y),
+      });
+    },
+    [recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
+  );
+
+  const commitGradient = useCallback(
+    (line: GradientLine) => {
+      const currentDocument = useEditorStore.getState().document;
+      const target = getDrawableTarget();
+
+      if (!currentDocument || !target) {
+        return;
+      }
+
+      if (toolOptions.fillOpacity <= 0) {
+        return;
+      }
+
+      const layerLine = {
+        start: documentToSourcePoint(target.layer, line.start),
+        end: documentToSourcePoint(target.layer, line.end),
+      };
+      const pixels = createGradientPixels(
+        target.width,
+        target.height,
+        target.offset,
+        layerLine,
+        foregroundColor,
+        backgroundColor,
+        {
+          shape: toolOptions.gradientShape,
+          colorMode: toolOptions.gradientColorMode,
+          blendSpace: toolOptions.gradientBlendSpace,
+          reverse: toolOptions.gradientReverse,
+          dither: toolOptions.gradientDither,
+          stops: toolOptions.gradientStops,
+        },
+        currentDocument.selection,
+        target.layer,
+      );
+
+      if (!hasVisibleAlpha(pixels)) {
+        return;
+      }
+
+      const backupId = createId('gradient-backup');
+      const finalId = createId('gradient-final');
+      copyTarget(target, backupId);
+      applyImage(target, pixels, toolOptions.fillOpacity / 100);
+      copyTarget(target, finalId);
+      commitCompletedResourceCommand(
+        'Gradient fill',
+        () => restoreTarget(target, finalId),
+        () => restoreTarget(target, backupId),
+        [finalId, backupId],
+        target.width * target.height * 8 * 2,
+        { consumesFreshCanvas: target.kind === 'layer' },
+      );
+    },
+    [
+      applyImage,
+      backgroundColor,
+      commitCompletedResourceCommand,
+      copyTarget,
+      foregroundColor,
+      getDrawableTarget,
+      restoreTarget,
+      toolOptions,
+    ],
+  );
+
+  const commitCrop = useCallback(
+    (rect: RectShape) => {
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!currentDocument) {
+        return;
+      }
+
+      const crop = clampRectToDocument(rect, currentDocument);
+
+      if (!rectHasArea(crop)) {
+        return;
+      }
+
+      const cropWidth = Math.max(1, Math.round(crop.w));
+      const cropHeight = Math.max(1, Math.round(crop.h));
+      const cropIsUnchanged = Math.abs(crop.x) < 1e-6
+        && Math.abs(crop.y) < 1e-6
+        && Math.abs(crop.w - currentDocument.width) < 1e-6
+        && Math.abs(crop.h - currentDocument.height) < 1e-6
+        && currentDocument.selection === null;
+
+      if (cropIsUnchanged) {
+        setInteraction(null);
+        return;
+      }
+
+      const afterLayers = currentDocument.layers.map((layer) => ({
+        ...layer,
+        offset: { x: layer.offset.x - crop.x, y: layer.offset.y - crop.y },
+      }));
+      const after = {
+        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
+        width: cropWidth,
+        height: cropHeight,
+        guides: cropGuides(currentDocument.guides, {
+          x: crop.x,
+          y: crop.y,
+          w: cropWidth,
+          h: cropHeight,
+        }),
+        selection: null,
+      };
+      commitDocumentChange('Crop', currentDocument, after);
+      setInteraction(null);
+    },
+    [commitDocumentChange],
+  );
+  commitCropRef.current = commitCrop;
+
+  const commitTransform = useCallback(
+    (rect: RectShape) => {
+      const currentDocument = useEditorStore.getState().document;
+      const layer = activeRasterLayer(currentDocument);
+
+      if (!currentDocument || !layer || !rectHasArea(rect)) {
+        return;
+      }
+
+      const nextX = Math.round(rect.x);
+      const nextY = Math.round(rect.y);
+      const nextWidth = Math.max(1, Math.round(rect.w));
+      const nextHeight = Math.max(1, Math.round(rect.h));
+
+      if (
+        nextX === layer.offset.x
+        && nextY === layer.offset.y
+        && nextWidth === layer.size.w
+        && nextHeight === layer.size.h
+      ) {
+        setInteraction(null);
+        return;
+      }
+
+      const after = updateLayer(currentDocument, layer.id, (current) => ({
+        ...current,
+        offset: { x: nextX, y: nextY },
+        size: { w: nextWidth, h: nextHeight },
+      }));
+      commitDocumentChange('Free transform', currentDocument, after);
+      setInteraction(null);
+    },
+    [commitDocumentChange],
+  );
+
+  const commitRotation = useCallback(
+    (draft: TransformInteraction) => {
+      if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
+        previewDocument(draft.before);
+        setInteraction(null);
+        return;
+      }
+
+      const after = updateLayer(draft.before, draft.layerId, (layer) => ({
+        ...layer,
+        rotation: draft.rotation,
+      }));
+
+      commitDocumentChange('Free transform', draft.before, after);
+      setInteraction(null);
+    },
+    [commitDocumentChange, previewDocument],
+  );
+
+  const startGuideDrag = (
+    pointerId: number,
+    orientation: GuideOrientation,
+    point: LocalPoint,
+    guideId: string | null,
+  ) => {
+    const draft: GuideDragSession = {
+      guideId,
+      orientation,
+      pointerId,
+      point,
+      position: guideCoordinate(point, orientation),
+    };
+    guideDragRef.current = draft;
+    setGuideDraft(draft);
+    setSelectedGuideId(guideId);
+  };
+
+  const cancelActiveMutationForTouchGesture = () => {
+    const bridge = useEditorStore.getState().resourceBridge;
+    const stroke = strokeRef.current;
+    const clone = cloneRef.current;
+    const liquify = liquifyRef.current;
+    const move = moveRef.current;
+
+    if (stroke) {
+      if (stroke.targetKind === 'mask') {
+        bridge?.restoreMask(stroke.backupId, stroke.layerId);
+      } else {
+        bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+      }
+      bridge?.disposeBackup(stroke.backupId);
+      strokeRef.current = null;
+    }
+
+    if (clone) {
+      bridge?.restoreLayer(clone.backupId, clone.layerId);
+      bridge?.disposeBackup(clone.backupId);
+      cloneRef.current = null;
+    }
+
+    if (liquify) {
+      bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+      bridge?.disposeBackup(liquify.backupId);
+      liquifyRef.current = null;
+    }
+
+    if (move) {
+      previewDocument(move.before);
+      moveRef.current = null;
+    }
+
+    if (interaction?.type === 'transform') {
+      previewDocument(interaction.before);
+    }
+
+    guideDragRef.current = null;
+    setGuideDraft(null);
+    setInteraction(null);
+    panRef.current = null;
+    setIsPanning(false);
+    dirtyRef.current = true;
+  };
+
+  const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!document) {
+      return;
+    }
+
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+
+    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+      return;
+    }
+
+    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
+
+    if (layerIds.length === 0) {
+      return;
+    }
+
+    event.preventDefault();
+    setInlineTextEdit(null);
+    setLayerPicker({ x: point.x, y: point.y, layerIds });
+  };
+
+  const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
+      return;
+    }
+
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+    const layer = textLayerAtDocumentPoint(document, docPoint);
+
+    if (layer && beginInlineTextEdit(layer)) {
+      moveRef.current = null;
+      previewDocument(document);
+      event.preventDefault();
+    }
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (tabOperationBusyRef.current) {
+      event.preventDefault();
+      return;
+    }
+    if (!document) {
+      return;
+    }
+
+    if (event.button === 2) {
+      return;
+    }
+
+    setLayerPicker(null);
+
+    if (inlineTextEdit) {
+      commitInlineTextEdit();
+    }
+
+    const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const docPoint = screenToDocument(point);
+
+    if (event.pointerType === 'touch') {
+      touchPointersRef.current.set(event.pointerId, point);
+
+      if (pinchRef.current) {
+        touchGesturePointerIdsRef.current.add(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      if (touchPointersRef.current.size >= 2) {
+        const entries = Array.from(touchPointersRef.current.entries()).slice(0, 2);
+        const first = entries[0];
+        const second = entries[1];
+
+        if (first && second) {
+          cancelActiveMutationForTouchGesture();
+          const center = {
+            x: (first[1].x + second[1].x) * 0.5,
+            y: (first[1].y + second[1].y) * 0.5,
+          };
+          const startDistance = Math.max(1, Math.hypot(second[1].x - first[1].x, second[1].y - first[1].y));
+          pinchRef.current = {
+            anchor: {
+              x: (center.x - viewport.panX) / viewport.zoom,
+              y: (center.y - viewport.panY) / viewport.zoom,
+            },
+            pointerIds: [first[0], second[0]],
+            startDistance,
+            startZoom: viewport.zoom,
+          };
+          touchGesturePointerIdsRef.current.add(first[0]);
+          touchGesturePointerIdsRef.current.add(second[0]);
+          event.currentTarget.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          return;
+        }
+      }
+    }
+
+    if (event.button === 0 && !spacePressedRef.current) {
+      const rulerOrientation = showRulers && showGuides
+        ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
+          ? 'horizontal'
+          : point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT
+            ? 'vertical'
+            : null
+        : null;
+
+      if (rulerOrientation) {
+        startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      const pointerTarget = event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-canvas-guide-id]')
+        : null;
+      const targetedGuide = pointerTarget?.dataset.canvasGuideId
+        ? document.guides.find((guide) => guide.id === pointerTarget.dataset.canvasGuideId) ?? null
+        : docPoint.x >= 0 && docPoint.y >= 0 && docPoint.x <= document.width && docPoint.y <= document.height
+          ? nearestGuideAtPoint(document.guides, docPoint, viewport.zoom)
+          : null;
+
+      if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
+        pointerTarget?.focus();
+        startGuideDrag(
+          event.pointerId,
+          targetedGuide.orientation,
+          docPoint,
+          targetedGuide.id,
+        );
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+
+      setSelectedGuideId(null);
+    }
+
+    if (shouldPan) {
+      panRef.current = {
+        pointerId: event.pointerId,
+        startX: point.x,
+        startY: point.y,
+        panX: viewport.panX,
+        panY: viewport.panY,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setIsPanning(true);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'crop' && interaction?.type === 'crop') {
+      const cropRect = clampRectToDocument(interaction.rect, document);
+      const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+
+      if (target && target !== 'draw') {
+        setInteraction({
+          ...interaction,
+          current: docPoint,
+          rect: cropRect,
+          start: docPoint,
+          drag: {
+            pointerId: event.pointerId,
+            kind: target,
+            start: docPoint,
+            baseRect: cropRect,
+          },
+        });
+        setCropHoverTarget(target);
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+        return;
+      }
+    }
+
+    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
+      return;
+    }
+
+    if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
+      if (beginPaint(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'clone' || activeTool === 'heal') {
+      if (event.altKey) {
+        cloneSourceRef.current = docPoint;
+        cloneAlignedOffsetRef.current = null;
+        showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');
+        event.preventDefault();
+        return;
+      }
+
+      if (beginClone(event, docPoint, activeTool === 'heal' ? 'heal' : 'clone')) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'liquify') {
+      if (beginLiquify(event, docPoint)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.preventDefault();
+      }
+      return;
+    }
+
+    if (activeTool === 'bucket') {
+      runBucketFill(docPoint);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'wand') {
+      runWandSelect(docPoint);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'picker') {
+      const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
+      runPicker(docPoint, pickBackground);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'text') {
+      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
+
+      if (existingTextLayer && beginInlineTextEdit(existingTextLayer)) {
+        event.preventDefault();
+        return;
+      }
+
+      useEditorStore.getState().addTextLayer({
+        align: toolOptions.textAlign,
+        bold: toolOptions.textBold,
+        color: foregroundColor,
+        content: toolOptions.textContent,
+        fontFamily: toolOptions.textFontFamily,
+        fontSize: toolOptions.textFontSize,
+        italic: toolOptions.textItalic,
+        letterSpacing: toolOptions.textLetterSpacing,
+        lineHeight: toolOptions.textLineHeight,
+        position: docPoint,
+      });
+      const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
+      const createdLayer = useEditorStore.getState().document?.layers.find((layer) => layer.id === createdLayerId) ?? null;
+      if (createdLayer?.text) {
+        beginInlineTextEdit(createdLayer);
+      }
+      showToast('Text layer added · type on canvas, then commit', 'success');
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'zoom') {
+      const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
+      zoomAtPoint(point.x, point.y, nextZoom);
+      showZoomReadout(nextZoom);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'move') {
+      const layer = moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
+
+      if (!layer || layer.locked) {
+        return;
+      }
+
+      if (document.activeLayerId !== layer.id) {
+        useEditorStore.getState().setActiveLayer(layer.id);
+      }
+
+      moveRef.current = {
+        pointerId: event.pointerId,
+        before: document,
+        layerId: layer.id,
+        start: docPoint,
+        offset: layer.offset,
+        offsets: moveTargetOffsets(document, layer),
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'marquee' && toolOptions.marqueeStyle === 'fixed-size') {
+      // Fixed Size: skip drag-resize math and drop an exact-size rect anchored at
+      // the click point, clamped into the document. A 'move' drag lets the user
+      // reposition the same-size rect before releasing; pointer-up rasterizes it
+      // through the shared feather/selection-mode path below.
+      const rect = fixedSizeRect(docPoint, toolOptions.marqueeFixedWidth, toolOptions.marqueeFixedHeight, {
+        width: document.width,
+        height: document.height,
+      });
+      setInteraction({
+        type: 'marquee',
+        start: docPoint,
+        current: docPoint,
+        rect,
+        drag: {
+          pointerId: event.pointerId,
+          kind: 'move',
+          start: docPoint,
+          baseRect: rect,
+        },
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'marquee' || activeTool === 'crop') {
+      const aspectRatio = activeTool === 'crop'
+        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
+      setInteraction({
+        type: activeTool,
+        start: docPoint,
+        current: docPoint,
+        rect,
+        drag: {
+          pointerId: event.pointerId,
+          kind: 'draw',
+          start: docPoint,
+          baseRect: rect,
+        },
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'lasso') {
+      if (toolOptions.lassoMode === 'polygon') {
+        const existing = interaction?.type === 'lasso' && interaction.mode === 'polygon' ? interaction : null;
+        const points = existing ? [...existing.points, docPoint] : [docPoint];
+
+        if (event.detail >= 2 && points.length >= 3) {
+          const selection = rasterizePolygon(points, { width: document.width, height: document.height, antialias: true });
+          applySelection(
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
+            toolOptions.selectionMode,
+            'Polygon lasso select',
+          );
+          setInteraction(null);
+        } else {
+          setInteraction({ type: 'lasso', mode: 'polygon', points, preview: docPoint });
+        }
+      } else {
+        setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
+      }
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'gradient') {
+      setInteraction({ type: 'gradient', start: docPoint, current: docPoint });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'transform') {
+      const layer = activeRasterLayer(document);
+
+      if (!layer) {
+        return;
+      }
+
+      const rotate = shouldRotateTransform(layer, docPoint, viewport.zoom);
+      const rect = layerRect(layer);
+      const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
+
+      setInteraction({
+        type: 'transform',
+        mode: rotate ? 'rotate' : 'scale',
+        layerId: layer.id,
+        before: document,
+        start,
+        current: docPoint,
+        rect: rotate
+          ? rect
+          : {
+              x: layer.offset.x,
+              y: layer.offset.y,
+              w: Math.max(1, docPoint.x - layer.offset.x),
+              h: Math.max(1, docPoint.y - layer.offset.y),
+            },
+        startRotation: layer.rotation,
+        rotation: layer.rotation,
+      });
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    event.preventDefault();
+  };
+
+  const abandonPointerSessionsForBusyTab = (event: PointerEvent<HTMLElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    touchPointersRef.current.delete(event.pointerId);
+    touchGesturePointerIdsRef.current.delete(event.pointerId);
+    panRef.current = null;
+    pinchRef.current = null;
+    guideDragRef.current = null;
+    setGuideDraft(null);
+    setIsPanning(false);
+    // Raster rollback ownership stays with its session; transitions reject
+    // active sessions before switching, so a busy pointer event must never
+    // discard a backup or replay a source preview into the transient document.
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLElement>) => {
+    if (tabOperationBusyRef.current) {
+      abandonPointerSessionsForBusyTab(event);
+      event.preventDefault();
+      return;
+    }
+    const point = getLocalPoint(event.clientX, event.clientY);
+
+    if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
+      touchPointersRef.current.set(event.pointerId, point);
+      const pinch = pinchRef.current;
+
+      if (pinch && touchGesturePointerIdsRef.current.has(event.pointerId)) {
+        const first = touchPointersRef.current.get(pinch.pointerIds[0]);
+        const second = touchPointersRef.current.get(pinch.pointerIds[1]);
+
+        if (first && second) {
+          setViewport(viewportForPinch(pinch, first, second));
+        }
+
+        event.preventDefault();
+        return;
+      }
+
+      if (touchGesturePointerIdsRef.current.has(event.pointerId)) {
+        event.preventDefault();
+        return;
+      }
+    }
+
+    const guideDrag = guideDragRef.current;
+
+    if (guideDrag && guideDrag.pointerId === event.pointerId) {
+      const docPoint = screenToDocument(point);
+      const nextDraft = {
+        ...guideDrag,
+        point: docPoint,
+        position: guideCoordinate(docPoint, guideDrag.orientation),
+      };
+      guideDragRef.current = nextDraft;
+      setGuideDraft(nextDraft);
+      event.preventDefault();
+      return;
+    }
+
+    const pan = panRef.current;
+
+    if (pan && pan.pointerId === event.pointerId) {
+      setViewport({
+        panX: pan.panX + point.x - pan.startX,
+        panY: pan.panY + point.y - pan.startY,
+      });
+      event.preventDefault();
+      return;
+    }
+
+    updateCursor(point);
+    const docPoint = screenToDocument(point);
+    const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
+      ? (() => {
+          const cropRect = clampRectToDocument(interaction.rect, document);
+          return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+        })()
+      : null;
+
+    setCropHoverTarget((current) => (current === cropTarget ? current : cropTarget));
+
+    if (continuePaint(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
+    if (continueClone(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
+    if (continueLiquify(event, docPoint)) {
+      event.preventDefault();
+      return;
+    }
+
+    const move = moveRef.current;
+
+    if (move && move.pointerId === event.pointerId && document) {
+      let dx = docPoint.x - move.start.x;
+      let dy = docPoint.y - move.start.y;
+      let lockHorizontalPosition = false;
+      let lockVerticalPosition = false;
+      // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
+      if (event.shiftKey) {
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          dy = 0;
+          lockVerticalPosition = true;
+        } else {
+          dx = 0;
+          lockHorizontalPosition = true;
+        }
+      }
+
+      const rawOffset = { x: move.offset.x + dx, y: move.offset.y + dy };
+      const movingLayer = move.before.layers.find((layer) => layer.id === move.layerId) ?? null;
+      let nextOffset = rawOffset;
+
+      if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
+        const snapped = snapLayerOffsetToGuides(
+          rawOffset,
+          movingLayer.size,
+          move.before.guides,
+          viewport.zoom,
+          DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
+          movingLayer.rotation,
+        ).offset;
+        nextOffset = {
+          x: lockHorizontalPosition ? rawOffset.x : snapped.x,
+          y: lockVerticalPosition ? rawOffset.y : snapped.y,
+        };
+      }
+
+      previewDocument(updateMovedLayerOffsets(
+        move.before,
+        move.offsets,
+        nextOffset.x - move.offset.x,
+        nextOffset.y - move.offset.y,
+      ));
+      event.preventDefault();
+      return;
+    }
+
+    if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
+      const aspectRatio = interaction.type === 'crop'
+        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
+        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
+      const dx = docPoint.x - interaction.drag.start.x;
+      const dy = docPoint.y - interaction.drag.start.y;
+      const rect = interaction.drag.kind === 'draw'
+        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
+        : interaction.drag.kind === 'move' && document
+          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
+          : interaction.type === 'crop' && document && isCropResizeHandle(interaction.drag.kind)
+            ? resizeRectFromHandle(
+                interaction.drag.baseRect,
+                dx,
+                dy,
+                interaction.drag.kind,
+                {
+                  aspectRatio: event.shiftKey ? 1 : aspectRatio,
+                  bounds: { width: document.width, height: document.height },
+                },
+              )
+            : interaction.rect;
+      setInteraction({
+        ...interaction,
+        current: docPoint,
+        rect,
+      });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'transform') {
+      if (interaction.mode === 'rotate') {
+        const center = rectCenter(interaction.rect);
+        const startAngle = Math.atan2(interaction.start.y - center.y, interaction.start.x - center.x);
+        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
+        const rotation = snappedRotation(interaction.startRotation + currentAngle - startAngle, event.shiftKey);
+
+        setInteraction({
+          ...interaction,
+          current: docPoint,
+          rotation,
+        });
+        previewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
+          ...layer,
+          rotation,
+        })));
+        event.preventDefault();
+        return;
+      }
+
+      setInteraction({
+        ...interaction,
+        current: docPoint,
+        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
+      });
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'lasso') {
+      if (interaction.mode === 'polygon') {
+        setInteraction({ ...interaction, preview: docPoint });
+        event.preventDefault();
+        return;
+      }
+
+      const last = interaction.points[interaction.points.length - 1];
+
+      if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
+        setInteraction({ type: 'lasso', mode: 'freehand', points: [...interaction.points, docPoint] });
+      }
+
+      event.preventDefault();
+      return;
+    }
+
+    if (interaction?.type === 'gradient') {
+      setInteraction({ ...interaction, current: docPoint });
+      event.preventDefault();
+    }
+  };
+
+  const endPointer = (event: PointerEvent<HTMLElement>) => {
+    if (tabOperationBusyRef.current) {
+      abandonPointerSessionsForBusyTab(event);
+      event.preventDefault();
+      return;
+    }
+    if (event.pointerType === 'touch') {
+      const wasGesturePointer = touchGesturePointerIdsRef.current.has(event.pointerId);
+      touchPointersRef.current.delete(event.pointerId);
+      touchGesturePointerIdsRef.current.delete(event.pointerId);
+
+      if (wasGesturePointer) {
+        const pinch = pinchRef.current;
+        if (pinch?.pointerIds.includes(event.pointerId)) {
+          pinchRef.current = null;
+        }
+
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+
+        event.preventDefault();
+        return;
+      }
+    }
+
+    const guideDrag = guideDragRef.current;
+
+    if (guideDrag && guideDrag.pointerId === event.pointerId) {
+      guideDragRef.current = null;
+      setGuideDraft(null);
+
+      const currentDocument = useEditorStore.getState().document;
+      const cancelled = event.type === 'pointercancel';
+      const insideDocument = Boolean(
+        currentDocument &&
+        guideDrag.point.x >= 0 &&
+        guideDrag.point.y >= 0 &&
+        guideDrag.point.x <= currentDocument.width &&
+        guideDrag.point.y <= currentDocument.height &&
+        guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
+      );
+
+      if (!cancelled && currentDocument) {
+        if (guideDrag.guideId === null) {
+          setSelectedGuideId(insideDocument ? addGuide(guideDrag.orientation, guideDrag.position) : null);
+        } else if (!insideDocument) {
+          deleteGuide(guideDrag.guideId);
+          setSelectedGuideId(null);
+        } else {
+          moveGuide(guideDrag.guideId, guideDrag.position);
+          setSelectedGuideId(guideDrag.guideId);
+        }
+      }
+
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      event.preventDefault();
+      return;
+    }
+
+    const pan = panRef.current;
+
+    if (pan && pan.pointerId === event.pointerId) {
+      panRef.current = null;
+      setIsPanning(false);
+
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      return;
+    }
+
+    const cancelled = event.type === 'pointercancel';
+
+    if (cancelled) {
+      const bridge = useEditorStore.getState().resourceBridge;
+      const stroke = strokeRef.current;
+      const clone = cloneRef.current;
+      const liquify = liquifyRef.current;
+
+      if (stroke?.pointerId === event.pointerId) {
+        if (stroke.targetKind === 'mask') {
+          bridge?.restoreMask(stroke.backupId, stroke.layerId);
+        } else {
+          bridge?.restoreLayer(stroke.backupId, stroke.layerId);
+        }
+        bridge?.disposeBackup(stroke.backupId);
+        strokeRef.current = null;
+      }
+
+      if (clone?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(clone.backupId, clone.layerId);
+        bridge?.disposeBackup(clone.backupId);
+        cloneRef.current = null;
+      }
+
+      if (liquify?.pointerId === event.pointerId) {
+        bridge?.restoreLayer(liquify.backupId, liquify.layerId);
+        bridge?.disposeBackup(liquify.backupId);
+        liquifyRef.current = null;
+      }
+
+      dirtyRef.current = true;
+    } else {
+      finishPaint(event.pointerId);
+      finishClone(event.pointerId);
+      finishLiquify(event.pointerId);
+    }
+
+    const move = moveRef.current;
+
+    if (move && move.pointerId === event.pointerId) {
+      const after = useEditorStore.getState().document;
+      moveRef.current = null;
+
+      if (cancelled) {
+        previewDocument(move.before);
+      } else if (after && after !== move.before) {
+        const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
+        commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, after);
+      }
+    }
+
+    if (cancelled && interaction) {
+      if (interaction.type === 'transform') {
+        previewDocument(interaction.before);
+      }
+      setInteraction(null);
+    } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
+      commitRotation(interaction);
+    } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
+      if (rectHasArea(interaction.rect)) {
+        commitTransform(interaction.rect);
+      } else {
+        setInteraction(null);
+      }
+    } else if (document && interaction?.type === 'marquee') {
+      const rect = clampRectToDocument(interaction.rect, document);
+
+      if (rectHasArea(rect)) {
+        const selection = toolOptions.marqueeShape === 'ellipse'
+          ? rasterizeEllipse(rect, { width: document.width, height: document.height, antialias: true })
+          : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
+        applySelection(
+          applyFeatherRadius(selection, toolOptions.featherRadius, true),
+          toolOptions.selectionMode,
+          'Marquee select',
+        );
+      }
+
+      setInteraction(null);
+    } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
+      if (interaction.points.length >= 3) {
+        const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
+        applySelection(
+          applyFeatherRadius(selection, toolOptions.featherRadius, true),
+          toolOptions.selectionMode,
+          'Lasso select',
+        );
+      }
+
+      setInteraction(null);
+    } else if (interaction?.type === 'gradient') {
+      commitGradient({ start: interaction.start, end: interaction.current });
+      setInteraction(null);
+    } else if (interaction?.type === 'crop') {
+      const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+
+      if (!rectHasArea(rect)) {
+        setInteraction(null);
+      } else if (interaction.drag?.pointerId === event.pointerId) {
+        setInteraction({
+          ...interaction,
+          current: rectCenter(rect),
+          rect,
+          drag: undefined,
+        });
+      }
+    }
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
+        return;
+      }
+
+      if (event.key === 'Escape' && layerPicker) {
+        setLayerPicker(null);
+        event.preventDefault();
+        return;
+      }
+
+      if (selectedGuideId) {
+        const currentDocument = useEditorStore.getState().document;
+        const guide = currentDocument?.guides.find((candidate) => candidate.id === selectedGuideId) ?? null;
+
+        if (!currentDocument || !guide) {
+          setSelectedGuideId(null);
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+          deleteGuide(guide.id);
+          setSelectedGuideId(null);
+          event.preventDefault();
+          return;
+        } else if (event.key === 'Escape') {
+          setSelectedGuideId(null);
+          event.preventDefault();
+          return;
+        } else {
+          const direction = guide.orientation === 'vertical'
+            ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+            : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+
+          if (direction !== 0) {
+            const nextPosition = guide.position + direction * (event.shiftKey ? 10 : 1);
+
+            if (guidePositionInBounds(guide.orientation, nextPosition, currentDocument)) {
+              moveGuide(guide.id, nextPosition);
+            }
+
+            event.preventDefault();
+            return;
+          }
+        }
+      }
+
+      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
+        if (interaction.type === 'transform' && interaction.mode === 'rotate') {
+          previewDocument(interaction.before);
+        }
+
+        setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'crop') {
+        commitCrop(interaction.rect);
+        event.preventDefault();
+        return;
+      }
+
+      if (interaction?.type === 'crop' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        const currentDocument = useEditorStore.getState().document;
+
+        if (!currentDocument) {
+          return;
+        }
+
+        const rect = clampRectToDocument(interaction.rect, currentDocument);
+
+        if (!rectHasArea(rect)) {
+          return;
+        }
+
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const nextRect = moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
+        setInteraction({
+          ...interaction,
+          current: rectCenter(nextRect),
+          rect: nextRect,
+          drag: undefined,
+        });
+        setCropHoverTarget('move');
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'transform') {
+        if (interaction.mode === 'rotate') {
+          commitRotation(interaction);
+        } else {
+          commitTransform(interaction.rect);
+        }
+
+        event.preventDefault();
+        return;
+      }
+
+      if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {
+        const currentDocument = useEditorStore.getState().document;
+
+        if (currentDocument && interaction.points.length >= 3) {
+          const selection = rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true });
+          applySelection(
+            applyFeatherRadius(selection, toolOptions.featherRadius, true),
+            toolOptions.selectionMode,
+            'Polygon lasso select',
+          );
+        }
+
+        setInteraction(null);
+        event.preventDefault();
+        return;
+      }
+
+      if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        const currentDocument = useEditorStore.getState().document;
+        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
+
+        if (!currentDocument || !layer || layer.locked || layer.type === 'adjustment') {
+          return;
+        }
+
+        const amount = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
+        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
+        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy);
+        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
+        event.preventDefault();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
+
+  const onWheel = (event: WheelEvent<HTMLElement>) => {
+    if (!document) {
+      return;
+    }
+
+    event.preventDefault();
+    const point = getLocalPoint(event.clientX, event.clientY);
+    const factor = Math.exp(-event.deltaY * 0.0015);
+    const nextZoom = viewport.zoom * factor;
+    zoomAtPoint(point.x, point.y, nextZoom);
+    showZoomReadout(nextZoom);
+  };
+
+  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
+  const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
+  const cursorClass = guideDraft
+    ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
+    : isPanning
+      ? 'cursor-grabbing'
+      : activeTool === 'hand' || spacePanning
+        ? 'cursor-grab'
+        : activeCropCursorClass
+          ? activeCropCursorClass
+          : activeTool === 'move' || activeTool === 'transform'
+            ? 'cursor-move'
+            : activeTool === 'zoom'
+              ? 'cursor-zoom-tool'
+              : activeTool === 'picker'
+                ? 'cursor-picker-tool'
+                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
+                  ? 'cursor-crosshair'
+                  : 'cursor-default';
+  const clearPointerCursor = useCallback(() => {
+    brushCursorRef.current = null;
+    lastCursorRef.current = null;
+    setCropHoverTarget(null);
+    setCursor(null);
+  }, [brushCursorRef, lastCursorRef, setCropHoverTarget, setCursor]);
+
+  const updateCropPreviewRect = useCallback((rect: RectShape) => {
+    if (!document) return;
+    const nextRect = clampSizedRectWithinBounds(
+      {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        w: Math.round(rect.w),
+        h: Math.round(rect.h),
+      },
+      { width: document.width, height: document.height },
+    );
+    setInteraction((current) => current?.type === 'crop'
+      ? { ...current, current: rectCenter(nextRect), rect: nextRect, drag: undefined }
+      : current);
+  }, [document, setInteraction]);
+
+  return {
+    clearPointerCursor,
+    commitCrop,
+    cursorClass,
+    endPointer,
+    onCanvasContextMenu,
+    onCanvasDoubleClick,
+    onPointerDown,
+    onPointerMove,
+    onWheel,
+    updateCropPreviewRect,
+  };
+}

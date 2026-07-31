@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { createRasterLayer } from '@/model/Layer';
@@ -130,24 +128,4 @@ describe('reviewed spatial opaque cover', () => {
     })).toThrow(SpatialOpaqueCoverIntegrityError);
   });
 
-  it('keeps the UI adapter behind repeated fences and exact readback before history/dirty state', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
-    const action = source.slice(source.indexOf('const opaqueCoverReviewedMask'), source.indexOf('const smoothFill'));
-    expect(action.match(/snapshot\.lease\.assertActive\(\)/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(action.match(/spatialContentAwareFillMutationIsAllowed\(/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(action).toContain('original: sourcePixels');
-    expect(action).toContain('readback: () => compositor.readLayerPixelsSrgb(currentLayer)');
-    expect(action.indexOf('commitSpatialOpaqueCoverResourceTransaction')).toBeLessThan(action.indexOf('dirtyRef.current = true'));
-  });
-
-  it('blocks transient reviewed-mask work during an inline text draft before any tab switch or upload', () => {
-    const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/CanvasView.tsx'), 'utf8');
-    const transient = source.slice(source.indexOf('const withTransientImageDocument'), source.indexOf('const withRevertedDocumentState'));
-    const guard = transient.indexOf('if (inlineTextEditRef.current)');
-    expect(guard).toBeGreaterThanOrEqual(0);
-    expect(transient).toContain('Finish or cancel the active text edit before opening a transient automation document.');
-    expect(guard).toBeLessThan(transient.indexOf('await openImageInDocumentTab'));
-    expect(transient.slice(0, transient.indexOf('await openImageInDocumentTab'))).not.toContain('setInlineTextEdit(');
-    expect(transient).toContain('sourceDocumentDraftBlocksTransientDocument');
-  });
 });

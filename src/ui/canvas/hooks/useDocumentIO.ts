@@ -1,0 +1,2300 @@
+import { useCallback, type MutableRefObject } from 'react';
+
+import type { Compositor } from '@/engine/Compositor';
+
+import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
+import { rgbaToLinearTuple, hexToRgba } from '@/lib/color';
+import {
+  clearRecoverySession,
+} from '@/lib/sessionRecovery';
+import { errorMessage } from '@/lib/errors';
+import {
+  ensureReadPermission,
+  listOpenableFilesInDirectory,
+  pickDirectory,
+  pickOpenFile,
+  supportsDirectoryPicker,
+  supportsFileSystemAccess,
+} from '@/lib/fsAccess';
+import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { createSampleDocument } from '@/lib/image/sample';
+import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
+import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
+import {
+  decodeBlobToImageData,
+  downloadBlob,
+  imageDataToMask,
+  uint8ArrayToArrayBuffer,
+} from '@/lib/export/encode';
+import {
+  assessProjectSnapshotCapacity,
+  loadProjectDocumentSnapshotHeader,
+  loadProjectDocumentSnapshotResource,
+  saveProjectDocumentSnapshotDetailed,
+  type AuthoritativeSavedProjectDocumentSnapshot,
+} from '@/lib/library/projectDocuments';
+import type { SnapshotFidelity } from '@/lib/library/types';
+import {
+  canAddDocumentTab as hasDocumentTabCapacity,
+  createEmptyDocumentTab,
+  documentTabLimitMessage,
+  documentTabSessionCapacityError,
+  documentTabTitle,
+  estimateDocumentSessionBytes,
+  nextDocumentTabIdAfterClose,
+  type DocumentTabSession,
+} from '@/lib/documentTabs';
+import {
+  createGimpshopArchive,
+  isGimpshopProjectFile,
+  parseGimpshopProject,
+  projectAssetBlob,
+  projectDownloadName,
+  sanitizeFileName,
+} from '@/lib/project/gimpshop';
+import {
+  OPEN_RASTER_MIME_TYPE,
+  createFlattenedOpenRasterArchive,
+  createOpenRasterArchive,
+  isOpenRasterFile,
+  openRasterDownloadName,
+  openRasterWarningSummary,
+  parseOpenRasterFile,
+} from '@/lib/project/openRaster';
+import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
+import { useLibraryStore } from '@/state/libraryStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
+import { editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import type {
+  DocumentIsolationToken,
+  DocumentTransitionToken,
+  EditorDocumentSession,
+} from '@/state/editorStore';
+import { createDocument, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import type { EmptyCanvasSampleTourItem } from '@/lib/emptyCanvas';
+import { ensureSnapshotMaskLayerResource } from '../snapshotLayerHydration';
+import {
+  liveSessionIsTransientDocument,
+  sourceDocumentDraftBlocksTransientDocument,
+  sourceRasterEditSessionBlocksTransientDocument,
+} from '../spatialContentAwareFill';
+import {
+  transientRecoveryCheckpointDisposition,
+  transientSourceRestorationHolds,
+} from '../transientDocumentLifecycle';
+import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
+import type { CanvasInteraction, CloneSession, InlineTextEditState, LiquifySession, MoveSession, StrokeSession } from './interactionTypes';
+
+import type {
+  OpenFileListOptions,
+  OpenImageFileOptions,
+  LibrarySnapshotCaptureRequest,
+  AutomationDocumentLease,
+  AutomationTransientDocumentLease,
+  NewDocumentRequest,
+  OpenLibrarySnapshotResult,
+  ToastAction,
+  ToastTone,
+} from '../CanvasActionsContext';
+
+export type FilePickerMode = 'open' | 'place';
+
+interface OpenProjectRuntimeOptions {
+  dirty?: boolean;
+  savedProjectName?: string | null;
+  startContext?: 'blank-canvas' | null;
+  rememberRecent?: boolean;
+  announce?: boolean;
+  transitionToken?: DocumentTransitionToken;
+}
+
+interface LoadedProjectMask {
+  width: number;
+  height: number;
+  data: Float32Array;
+}
+
+interface LoadedProjectLayer {
+  layer: Layer;
+  bitmap: ImageBitmap | null;
+  mask: LoadedProjectMask | null;
+}
+
+export interface DocumentIOPorts {
+  readonly activeDocumentTabIdRef: { readonly current: string };
+  readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
+  readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
+  readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
+  readonly pendingHandlesRef: MutableRefObject<Map<string, FileSystemFileHandle>>;
+  readonly importProjectArchiveFile: (file: File) => Promise<void>;
+  readonly isOpenable: (file: File) => boolean;
+  readonly isOpenableName: (name: string) => boolean;
+  readonly isProjectArchive: (file: Pick<File, 'name' | 'type'>) => boolean;
+  readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
+  readonly openImage: (file: File, mode?: FilePickerMode, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openProject: (file: File, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openOpenRaster: (file: File, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openPhotoshop: (file: File, options?: OpenImageFileOptions) => Promise<void>;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly librarySnapshotIdentityMatches: (
+    liveDocument: EditorDocument | null,
+    capturedDocument: EditorDocument,
+    request: LibrarySnapshotCaptureRequest,
+  ) => boolean;
+  readonly remapImportedProjectIds: (document: EditorDocument) => {
+    document: EditorDocument;
+    sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
+  };
+  readonly assertSnapshotResourcePixels: (
+    resource: { width: number; height: number; data: Uint8Array },
+    width: number,
+    height: number,
+    label: string,
+  ) => void;
+  readonly snapshotRgbaToMask: (pixels: Uint8Array, width: number, height: number) => Float32Array;
+  readonly runAsNewDocumentTab: (
+    title: string,
+    operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
+  ) => Promise<boolean>;
+  readonly setLoadedDocument: (
+    document: EditorDocument,
+    options: { dirty?: boolean; savedProjectName?: string | null; transitionToken?: DocumentTransitionToken },
+  ) => void;
+}
+
+export interface DocumentIOActions {
+  readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions) => Promise<void>;
+  readonly openFileList: (files: File[], options?: OpenFileListOptions) => Promise<void>;
+  readonly openFolderPicker: () => Promise<void>;
+  readonly openFilePicker: () => Promise<void>;
+  readonly openRecentEntry: (entry: RecentFileEntry) => Promise<void>;
+  readonly handleCanvasDrop: (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ) => Promise<void>;
+  readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
+  readonly captureLibrarySnapshot: (
+    fidelity: SnapshotFidelity,
+    requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
+  ) => Promise<AuthoritativeSavedProjectDocumentSnapshot>;
+  readonly openLibrarySnapshotInTab: (tileDocumentId: string, title: string) => Promise<OpenLibrarySnapshotResult>;
+  readonly openDocumentInTab: (document: EditorDocument, title: string) => Promise<void>;
+}
+
+
+export interface DocumentLifecyclePorts {
+  readonly document: EditorDocument | null;
+  readonly activeDocumentTabIdRef: { current: string };
+  readonly activeSpatialContentAwareFillLeaseRef: { current: AutomationTransientDocumentLease | null };
+  readonly activeSpatialDocumentIsolationRef: {
+    current: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null;
+  };
+  readonly captureRecentAssetRef: MutableRefObject<(name: string, kind: RecentFileKind) => void>;
+  readonly cloneRef: MutableRefObject<CloneSession | null>;
+  readonly closeLoadedProjectLayers: (layers: LoadedProjectLayer[]) => void;
+  readonly compositorRef: MutableRefObject<Compositor | null>;
+  readonly confirmDiscardIfNeeded: () => Promise<boolean>;
+  readonly deferHeavyWorkRef: { readonly current: { readonly size: number } };
+  readonly dirtyRef: MutableRefObject<boolean>;
+  readonly documentTabsRef: { current: DocumentTabSession[] };
+  readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
+  readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
+  readonly inlineTextEditRef: MutableRefObject<InlineTextEditState | null>;
+  readonly interactionRef: MutableRefObject<CanvasInteraction>;
+  readonly isPhotoshop: (file: Pick<File, 'name' | 'type'>) => boolean;
+  readonly liquifyRef: MutableRefObject<LiquifySession | null>;
+  readonly moveRef: MutableRefObject<MoveSession | null>;
+  readonly normalizeProjectFileName: (name: string) => string;
+  readonly remapImportedProjectIds: (document: EditorDocument) => {
+    document: EditorDocument;
+    sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
+  };
+  readonly setCloseDocumentRequest: (request: CloseDocumentRequest | null) => void;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly sourceDocumentDraftIsActive: () => boolean;
+  readonly sourceDocumentEditIsActive: () => boolean;
+  readonly strokeRef: MutableRefObject<StrokeSession | null>;
+  readonly tabOperationBusyRef: { current: boolean };
+  readonly tabTransitionRef: { current: boolean };
+}
+
+function publishDocumentTabsBusyToEditorChrome(busy: boolean): void {
+  const chrome = globalThis.document.querySelector<HTMLElement>('.app-chrome');
+  if (!chrome) return;
+  if (busy) {
+    chrome.dataset.documentTabsBusy = 'true';
+    chrome.setAttribute('inert', '');
+    return;
+  }
+  delete chrome.dataset.documentTabsBusy;
+  if (!useEditorStore.getState().automationDocumentIsolationActive) chrome.removeAttribute('inert');
+}
+
+export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
+  const {
+    activeDocumentTabIdRef,
+    activeSpatialContentAwareFillLeaseRef,
+    activeSpatialDocumentIsolationRef,
+    captureRecentAssetRef,
+    cloneRef,
+    closeLoadedProjectLayers,
+    compositorRef,
+    confirmDiscardIfNeeded,
+    deferHeavyWorkRef,
+    dirtyRef,
+    document,
+    documentTabsRef,
+    fileInputRef,
+    filePickerModeRef,
+    inlineTextEditRef,
+    interactionRef,
+    isPhotoshop: isPhotoshopFileCandidate,
+    liquifyRef,
+    moveRef,
+    normalizeProjectFileName,
+    remapImportedProjectIds,
+    setCloseDocumentRequest,
+    showToast,
+    sourceDocumentDraftIsActive,
+    sourceDocumentEditIsActive,
+    strokeRef,
+    tabOperationBusyRef,
+    tabTransitionRef,
+  } = ports;
+  const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
+  const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
+  const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
+  const setDocument = useEditorStore((state) => state.setDocument);
+  const setHubOpen = useEditorStore((state) => state.setHubOpen);
+  const setViewport = useEditorStore((state) => state.setViewport);
+  const setDocumentTabsBusy = useDocumentTabsStore((state) => state.setBusy);
+  const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
+    useDocumentTabsStore.getState().publish(tabs, activeTabId);
+  }, []);
+  const setLoadedDocument = useCallback(
+    (
+      nextDocument: NonNullable<typeof document>,
+      options?: {
+        dirty?: boolean;
+        savedProjectName?: string | null;
+        startContext?: 'blank-canvas' | null;
+        transitionToken?: DocumentTransitionToken;
+      },
+    ) => {
+      setDocument(nextDocument, options);
+      dirtyRef.current = true;
+    },
+    [setDocument],
+  );
+
+  const openImage = useCallback(
+    async (
+      file: File,
+      mode: FilePickerMode = 'open',
+      options: OpenImageFileOptions = {},
+      transitionToken?: DocumentTransitionToken,
+    ) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor || isPhotoshopFileCandidate(file) || !isSupportedImageFile(file)) {
+        return;
+      }
+
+      if (mode === 'open') {
+        const confirmed = options.confirmDiscard === false ? true : await confirmDiscardIfNeeded();
+
+        if (!confirmed) {
+          return;
+        }
+
+        const { document: nextDocument, warning } = await decodeToDocument(
+          file,
+          compositor.resources,
+          (layerId, source) => {
+            compositor.uploadImageToLayer(layerId, source);
+          },
+          {
+            maxTextureSize: compositor.caps.maxTextureSize,
+            preserveExistingResources: tabTransitionRef.current,
+          },
+        );
+        try {
+          setLoadedDocument(nextDocument, {
+            dirty: false,
+            savedProjectName: null,
+            transitionToken,
+          });
+        } catch (error) {
+          for (const layer of nextDocument.layers) {
+            compositor.disposeLayerResource(layer.id);
+          }
+          throw error;
+        }
+        if (options.recordRecent !== false) {
+          rememberRecentFile(file.name, 'image');
+          captureRecentAssetRef.current(file.name, 'image');
+        }
+
+        if (warning) {
+          showToast(warning, 'info');
+        }
+
+        return;
+      }
+
+      const currentDocument = useEditorStore.getState().document;
+
+      if (!currentDocument) {
+        await openImage(file, 'open', options, transitionToken);
+        return;
+      }
+      if (sourceDocumentEditIsActive()) {
+        throw new Error('Finish or cancel the active edit before placing an image.');
+      }
+      const documentWitness = {
+        document: currentDocument,
+        id: currentDocument.id,
+        revision: currentDocument.revision,
+      };
+
+      const { layer, warning } = await decodeToLayer(
+        file,
+        compositor.resources,
+        (layerId, source) => {
+          compositor.uploadImageToLayer(layerId, source);
+        },
+        {
+          x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
+          y: Math.round((currentDocument.height - Math.min(currentDocument.height, compositor.caps.maxTextureSize)) * 0.5),
+        },
+        { maxTextureSize: compositor.caps.maxTextureSize },
+      );
+      if (sourceDocumentEditIsActive()) {
+        compositor.disposeLayerResource(layer.id);
+        throw new Error('Finish or cancel the active edit before placing an image.');
+      }
+      const liveDocument = useEditorStore.getState().document;
+      if (
+        liveDocument !== documentWitness.document ||
+        liveDocument.id !== documentWitness.id ||
+        liveDocument.revision !== documentWitness.revision
+      ) {
+        compositor.disposeLayerResource(layer.id);
+        throw new Error('The document changed while the image was being placed. Try again.');
+      }
+      const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
+      const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
+      const layers = [...currentDocument.layers];
+      layers.splice(insertIndex, 0, {
+        ...layer,
+        offset: {
+          x: Math.round((currentDocument.width - layer.size.w) * 0.5),
+          y: Math.round((currentDocument.height - layer.size.h) * 0.5),
+        },
+      });
+      try {
+        commitDocumentChange(
+          'Place image',
+          currentDocument,
+          replaceLayers(currentDocument, layers, layer.id),
+          { consumesFreshCanvas: true },
+        );
+      } catch (error) {
+        compositor.disposeLayerResource(layer.id);
+        throw error;
+      }
+      if (options.recordRecent !== false) {
+        rememberRecentFile(file.name, 'image');
+        captureRecentAssetRef.current(file.name, 'image');
+      }
+
+      if (warning) {
+        showToast(warning, 'info');
+      }
+    },
+    [commitDocumentChange, confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive],
+  );
+
+  const openProject = useCallback(
+    async (file: File, runtimeOptions: OpenProjectRuntimeOptions = {}) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const project = await parseGimpshopProject(file);
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const runtimeProject = remapImportedProjectIds(project.document);
+      const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
+      const loadedLayers: LoadedProjectLayer[] = [];
+      let selection: Selection | null = null;
+
+      try {
+        for (const layer of runtimeProject.document.layers) {
+          if (layer.type !== 'raster' && !layer.hasMask) {
+            continue;
+          }
+
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const manifestLayer = sourceLayerId ? layerAssets.get(sourceLayerId) : undefined;
+          const asset = manifestLayer?.rasterAsset;
+          let bitmap = layer.type === 'raster' && asset
+            ? await createImageBitmap(projectAssetBlob(project, asset), {
+                colorSpaceConversion: 'none',
+                imageOrientation: 'from-image',
+                premultiplyAlpha: 'none',
+              })
+            : null;
+
+          try {
+            const sourceSize = layerSourceSize(layer);
+
+            if (bitmap) {
+              assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
+
+              if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
+                throw new Error(`Project layer "${layer.name}" source dimensions do not match its pixel asset.`);
+              }
+            }
+
+            const maskAsset = manifestLayer?.maskAsset;
+            const maskImage = layer.hasMask && maskAsset
+              ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
+              : null;
+
+            if (maskImage) {
+              assertLayerAssetFitsTextureLimit(layer, maskImage, compositor.caps.maxTextureSize, 'mask');
+
+              if (maskImage.width !== sourceSize.w || maskImage.height !== sourceSize.h) {
+                throw new Error(`Project mask "${layer.name}" source dimensions do not match its layer.`);
+              }
+            }
+
+            loadedLayers.push({
+              layer,
+              bitmap,
+              mask: maskImage
+                ? {
+                    width: maskImage.width,
+                    height: maskImage.height,
+                    data: imageDataToMask(maskImage),
+                  }
+                : null,
+            });
+            bitmap = null;
+          } finally {
+            bitmap?.close();
+          }
+        }
+
+        const selectionManifest = project.manifest.document.selection;
+
+        if (selectionManifest) {
+          const selectionLimitError = textureLimitError(
+            selectionManifest,
+            compositor.caps.maxTextureSize,
+            'Project selection mask',
+          );
+
+          if (selectionLimitError) {
+            throw new Error(selectionLimitError);
+          }
+        }
+
+        selection = selectionManifest
+          ? createSelectionFromMask(
+              selectionManifest.width,
+              selectionManifest.height,
+              imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, selectionManifest.asset))),
+              selectionManifest.feather,
+            )
+          : null;
+      } catch (error) {
+        closeLoadedProjectLayers(loadedLayers);
+        throw error;
+      }
+
+      const createdResourceIds = new Set<string>();
+
+      try {
+        if (!tabTransitionRef.current) {
+          compositor.resources.disposeAll();
+        }
+
+        for (const loadedLayer of loadedLayers) {
+          createdResourceIds.add(loadedLayer.layer.id);
+          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
+
+          if (loadedLayer.bitmap) {
+            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+          } else {
+            compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
+          }
+
+          if (loadedLayer.mask) {
+            compositor.resources.uploadMaskData(
+              loadedLayer.layer.id,
+              loadedLayer.mask.width,
+              loadedLayer.mask.height,
+              loadedLayer.mask.data,
+            );
+          }
+        }
+
+        setLoadedDocument(
+          { ...runtimeProject.document, selection },
+          {
+            dirty: runtimeOptions.dirty ?? false,
+            savedProjectName: runtimeOptions.savedProjectName === undefined
+              ? file.name
+              : runtimeOptions.savedProjectName,
+            startContext: runtimeOptions.startContext ?? null,
+            transitionToken: runtimeOptions.transitionToken,
+          },
+        );
+        setViewport(project.viewport);
+
+        if (runtimeOptions.rememberRecent !== false) {
+          rememberRecentFile(file.name, 'project');
+          captureRecentAssetRef.current(file.name, 'project');
+        }
+
+        if (runtimeOptions.announce !== false) {
+          showToast('Opened ' + file.name, 'success');
+        }
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      } finally {
+        closeLoadedProjectLayers(loadedLayers);
+      }
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showToast],
+  );
+
+  const openOpenRaster = useCallback(
+    async (file: File, transitionToken?: DocumentTransitionToken) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const project = await parseOpenRasterFile(file);
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const runtimeProject = remapImportedProjectIds(project.document);
+      const loadedLayers: LoadedProjectLayer[] = [];
+
+      try {
+        for (const layer of runtimeProject.document.layers) {
+          if (layer.type !== 'raster') {
+            continue;
+          }
+
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+          if (!asset) {
+            throw new Error(`OpenRaster layer "${layer.name}" is missing its source asset.`);
+          }
+
+          const bytes = project.files[asset];
+
+          if (!bytes) {
+            throw new Error(`OpenRaster asset "${asset}" is missing.`);
+          }
+
+          const bitmap = await decodeBlobToSrgbBitmap(
+            new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'image/png' }),
+          );
+          const sourceSize = layerSourceSize(layer);
+          assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
+
+          if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
+            bitmap.close();
+            throw new Error(`OpenRaster layer "${layer.name}" source dimensions do not match its pixel asset.`);
+          }
+
+          loadedLayers.push({ layer, bitmap, mask: null });
+        }
+      } catch (error) {
+        closeLoadedProjectLayers(loadedLayers);
+        throw error;
+      }
+
+      const createdResourceIds = new Set<string>();
+
+      try {
+        if (!tabTransitionRef.current) {
+          compositor.resources.disposeAll();
+        }
+
+        for (const loadedLayer of loadedLayers) {
+          createdResourceIds.add(loadedLayer.layer.id);
+          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
+
+          if (loadedLayer.bitmap) {
+            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+          }
+        }
+
+        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
+        rememberRecentFile(file.name, 'project');
+        captureRecentAssetRef.current(file.name, 'project');
+        const warningSummary = openRasterWarningSummary(project.warnings);
+        showToast(
+          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+          warningSummary ? 'info' : 'success',
+        );
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      } finally {
+        closeLoadedProjectLayers(loadedLayers);
+      }
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
+  );
+
+  const openPhotoshop = useCallback(
+    async (file: File, transitionToken?: DocumentTransitionToken) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor || !isPhotoshopFileCandidate(file)) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const photoshop = await import('@/lib/project/photoshop');
+
+      if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
+        throw new Error('PSD file exceeds the 512MB browser import limit.');
+      }
+
+      const content = await file.arrayBuffer();
+      const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
+      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
+      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
+      const sourceProvenance = await sourceProvenancePromise;
+
+      const sourceDocument: EditorDocument = {
+        ...project.document,
+        layers: project.document.layers.map((layer) => (
+          layer.type === 'raster' ? { ...layer, sourceProvenance } : layer
+        )),
+      };
+      const runtimeProject = remapImportedProjectIds(sourceDocument);
+      const nextDocument = runtimeProject.document;
+
+      for (const layer of nextDocument.layers) {
+        if (layer.type !== 'raster') {
+          continue;
+        }
+
+        const sourceSize = layerSourceSize(layer);
+        const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+        const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+        if (!asset) {
+          throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
+        }
+
+        assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+
+        if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
+          throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+        }
+
+        const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
+        if (mask && (mask.width !== sourceSize.w || mask.height !== sourceSize.h)) {
+          throw new Error(`PSD mask "${layer.name}" source dimensions do not match its layer.`);
+        }
+
+        if (mask) {
+          assertLayerAssetFitsTextureLimit(layer, mask, compositor.caps.maxTextureSize, 'mask');
+        }
+      }
+
+      if (!tabTransitionRef.current) {
+        compositor.resources.disposeAll();
+      }
+
+      const createdResourceIds = new Set<string>();
+
+      try {
+        for (const layer of nextDocument.layers) {
+          if (layer.type !== 'raster') {
+            continue;
+          }
+
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
+
+          if (!asset) {
+            continue;
+          }
+
+          createdResourceIds.add(layer.id);
+          compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
+          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
+          if (mask) {
+            compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, mask.data);
+          }
+        }
+
+        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      }
+      rememberRecentFile(file.name, 'project');
+      captureRecentAssetRef.current(file.name, 'project');
+      const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
+      showToast(
+        warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
+        warningSummary ? 'info' : 'success',
+      );
+    },
+    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
+  );
+
+  const createNewDocument = useCallback(
+    async ({ width, height, dpi, fill }: NewDocumentRequest, transitionToken?: DocumentTransitionToken) => {
+      const compositor = compositorRef.current;
+
+      if (!compositor) {
+        return;
+      }
+
+      const confirmed = await confirmDiscardIfNeeded();
+
+      if (!confirmed) {
+        return;
+      }
+
+      const safeWidth = Math.max(1, Math.round(width));
+      const safeHeight = Math.max(1, Math.round(height));
+
+      if (
+        !Number.isFinite(safeWidth) ||
+        !Number.isFinite(safeHeight) ||
+        safeWidth > compositor.caps.maxTextureSize ||
+        safeHeight > compositor.caps.maxTextureSize
+      ) {
+        showToast(`Canvas size must be between 1 and ${compositor.caps.maxTextureSize}px per side.`, 'error');
+        return;
+      }
+
+      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
+      const nextDocument = createDocument({
+        name: 'Untitled',
+        width: safeWidth,
+        height: safeHeight,
+        dpi: Math.max(1, Math.round(dpi)),
+        layers: [layer],
+        activeLayerId: layer.id,
+      });
+      const fillColor = fill === 'white'
+        ? [1, 1, 1, 1] as const
+        : fill === 'foreground'
+          ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().foregroundColor))
+          : fill === 'background'
+            ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor))
+            : [0, 0, 0, 0] as const;
+
+      if (!tabTransitionRef.current) {
+        compositor.resources.disposeAll();
+      }
+      compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
+      compositor.clearLayer(layer.id, fillColor);
+      setLoadedDocument(nextDocument, {
+        dirty: true,
+        savedProjectName: null,
+        startContext: 'blank-canvas',
+        transitionToken,
+      });
+      showToast('Created new document', 'success');
+    },
+    [confirmDiscardIfNeeded, setLoadedDocument, showToast],
+  );
+
+  const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
+    const compositor = compositorRef.current;
+
+    if (!compositor) {
+      return false;
+    }
+
+    const confirmed = await confirmDiscardIfNeeded();
+
+    if (!confirmed) {
+      return false;
+    }
+
+    if (!tabTransitionRef.current) {
+      compositor.resources.disposeAll();
+    }
+    const nextDocument = await createSampleDocument(compositor.resources, (layerId, source) => {
+      compositor.uploadImageToLayer(layerId, source);
+    });
+    setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
+    showToast('Opened layered sample project', 'success');
+    return true;
+  }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
+
+  const syncLiveDocumentTab = useCallback((tabId: string) => {
+    const session = useEditorStore.getState().captureDocumentSession();
+    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!currentTab) return;
+
+    const nextTab = session.document
+      ? {
+          ...currentTab,
+          title: documentTabTitle(session.document.name, session.savedProjectName),
+          kind: 'document' as const,
+          dirty: session.dirty,
+          memoryBytes: estimateDocumentSessionBytes(session),
+          session,
+        }
+      : createEmptyDocumentTab(tabId);
+    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
+  }, [commitDocumentTabState]);
+
+  const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
+    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!currentTab) throw new Error('The current document tab is no longer available.');
+
+    const session = useEditorStore.getState().captureDocumentSession();
+
+    if (!session.document) {
+      const empty = createEmptyDocumentTab(tabId);
+      commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? empty : tab), tabId);
+      return empty;
+    }
+
+    const memoryBytes = estimateDocumentSessionBytes(session);
+    const capacityError = documentTabSessionCapacityError(documentTabsRef.current, memoryBytes, tabId);
+
+    if (capacityError) throw new Error(capacityError);
+
+    const captured: DocumentTabSession = {
+      ...currentTab,
+      title: documentTabTitle(session.document.name, session.savedProjectName),
+      kind: 'document',
+      dirty: session.dirty,
+      memoryBytes,
+      session,
+    };
+    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? captured : tab), tabId);
+    return captured;
+  }, [commitDocumentTabState]);
+
+  const restoreLiveDocumentTab = useCallback((
+    tab: DocumentTabSession,
+    transitionToken?: DocumentTransitionToken,
+  ) => {
+    if (!tab.session) {
+      setDocument(null, { transitionToken });
+      return;
+    }
+
+    useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
+    compositorRef.current?.invalidate();
+    dirtyRef.current = true;
+  }, [setDocument]);
+
+  const runAsNewDocumentTab = useCallback(async (
+    suggestedTitle: string,
+    operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
+    options: {
+      retainBusyOnSuccess?: boolean;
+      executionGateAlreadyOwned?: boolean;
+      /** A transient automation lease keeps this token through isolation setup. */
+      transitionToken?: DocumentTransitionToken;
+    } = {},
+  ): Promise<boolean> => {
+    if (tabOperationBusyRef.current) {
+      showToast('Another document tab is still loading.', 'info');
+      return false;
+    }
+    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      return false;
+    }
+    if (sourceDocumentDraftIsActive()) {
+      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
+      return false;
+    }
+
+    const transition = async (): Promise<boolean> => {
+      // The Web Lock may have queued behind automation. Re-check the local
+      // fences only after it is acquired, before taking a source snapshot.
+      if (tabOperationBusyRef.current) {
+        showToast('Another document tab is still loading.', 'info');
+        return false;
+      }
+      if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+        showToast('Finish the active raster edit before changing document tabs.', 'info');
+        return false;
+      }
+      if (sourceDocumentDraftIsActive()) {
+        showToast('Finish or cancel the active edit before changing document tabs.', 'info');
+        return false;
+      }
+      // The token must exist before reading/capturing the source document. A
+      // concurrent tab can otherwise mutate the session while a loader awaits.
+      const transitionToken = options.transitionToken ?? useEditorStore.getState().acquireDocumentTransition();
+      let tokenActive = options.transitionToken === undefined;
+      const previousTabId = activeDocumentTabIdRef.current;
+      const previousTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
+      const documentBefore = useEditorStore.getState().document;
+      const reuseEmptyTab = !documentBefore && previousTab?.kind === 'empty';
+
+      if (!previousTab) {
+        if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
+        return false;
+      }
+
+      if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
+        if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
+        showToast(documentTabLimitMessage(), 'error');
+        return false;
+      }
+
+      tabOperationBusyRef.current = true;
+      publishDocumentTabsBusyToEditorChrome(true);
+      tabTransitionRef.current = true;
+      setDocumentTabsBusy(true);
+      let nextTabId = previousTabId;
+      let addedTab = false;
+      let operationSucceeded = false;
+
+      try {
+      if (documentBefore) {
+        captureLiveDocumentTab(previousTabId);
+      }
+
+      if (reuseEmptyTab) {
+        const pendingTab = { ...createEmptyDocumentTab(previousTabId), title: suggestedTitle || 'Untitled' };
+        commitDocumentTabState(
+          documentTabsRef.current.map((tab) => tab.id === previousTabId ? pendingTab : tab),
+          previousTabId,
+        );
+      } else {
+        nextTabId = createId('document-tab');
+        addedTab = true;
+        commitDocumentTabState(
+          [...documentTabsRef.current, { ...createEmptyDocumentTab(nextTabId), title: suggestedTitle || 'Untitled' }],
+          nextTabId,
+        );
+      }
+
+      await operation(transitionToken);
+      const documentAfter = useEditorStore.getState().document;
+
+      if (!documentAfter || documentAfter === documentBefore) {
+        throw new Error('The new document was not created or opened.');
+      }
+
+      captureLiveDocumentTab(nextTabId);
+      // Every document-opening path funnels through here (file/project open,
+      // drag-drop, sample + tours, quick canvas, New Document, recents, bridge
+      // openProjectDocument, session recovery), so leaving the hub once on success
+      // covers them all. The guard in setHubOpen is satisfied now that a live
+      // document exists.
+      setHubOpen(false);
+      operationSucceeded = true;
+      return true;
+    } catch (error) {
+      if (addedTab) {
+        const failedSession = useEditorStore.getState().captureDocumentSession();
+        const previousLiveTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
+        if (failedSession.document && failedSession.document !== documentBefore) {
+          useEditorStore.getState().disposeDocumentSession(failedSession);
+        }
+        commitDocumentTabState(
+          documentTabsRef.current.filter((tab) => tab.id !== nextTabId),
+          previousTabId,
+        );
+
+        if (previousLiveTab) {
+          restoreLiveDocumentTab(previousLiveTab, transitionToken);
+        }
+      } else if (!documentBefore) {
+        compositorRef.current?.resources.disposeAll();
+        setDocument(null, { transitionToken });
+        commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
+      }
+
+      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+      return false;
+      } finally {
+        if (tokenActive) {
+          useEditorStore.getState().releaseDocumentTransition(transitionToken);
+          tokenActive = false;
+        }
+        if (!operationSucceeded || !options.retainBusyOnSuccess) {
+          tabTransitionRef.current = false;
+          tabOperationBusyRef.current = false;
+          publishDocumentTabsBusyToEditorChrome(false);
+          setDocumentTabsBusy(false);
+        }
+      }
+    };
+
+    if (options.executionGateAlreadyOwned) {
+      return transition();
+    }
+
+    const capability = automationExecutionGate.getCapability();
+    if (!capability.available && capability.reason !== 'web-locks-rejected') {
+      return transition();
+    }
+
+    try {
+      return await automationExecutionGate.runExclusive(transition);
+    } catch (error) {
+      // A lock advertised at capability-check time but rejected at acquisition
+      // is a fail-closed condition: never retry the transition unlocked.
+      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
+      return false;
+    }
+  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive]);
+
+  const openImageInDocumentTab = useCallback(async (
+    file: File,
+    mode: FilePickerMode = 'open',
+    options: OpenImageFileOptions = {},
+    retainBusyOnSuccess = false,
+    transitionToken?: DocumentTransitionToken,
+  ) => {
+    if (mode === 'place' && useEditorStore.getState().document) {
+      const placeImage = async () => {
+        if (!useEditorStore.getState().document) {
+          throw new Error('Open or create a document before placing an image.');
+        }
+        await openImage(file, 'place', options);
+      };
+      if (options.executionGateAlreadyOwned) {
+        await placeImage();
+        return;
+      }
+      const capability = automationExecutionGate.getCapability();
+      if (!capability.available && capability.reason !== 'web-locks-rejected') {
+        await placeImage();
+        return;
+      }
+      await automationExecutionGate.runExclusive(placeImage);
+      return;
+    }
+
+    const opened = await runAsNewDocumentTab(
+      file.name.replace(/\.[^.]+$/, '') || 'Image',
+      async (transitionToken) => {
+        await openImage(
+          file,
+          'open',
+          { ...options, confirmDiscard: false },
+          transitionToken,
+        );
+      },
+      {
+        retainBusyOnSuccess,
+        executionGateAlreadyOwned: options.executionGateAlreadyOwned,
+        transitionToken,
+      },
+    );
+
+    if (!opened) {
+      throw new Error('The image could not be opened into a document tab.');
+    }
+  }, [openImage, runAsNewDocumentTab]);
+
+  const withTransientImageDocument = useCallback(async <T,>(
+    file: File,
+    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
+    options: { isolateDocument?: boolean } = {},
+  ): Promise<T> => {
+    if (tabOperationBusyRef.current) {
+      throw new Error('Another document tab is still loading.');
+    }
+    if (deferHeavyWorkRef.current.size > 0) {
+      throw new Error('Wait for the current canvas operation before opening a transient automation document.');
+    }
+    // Inline text owns an uncommitted user draft outside editor-store history.
+    // A transient tab change must neither commit it nor discard it implicitly.
+    if (inlineTextEditRef.current) {
+      throw new Error('Finish or cancel the active text edit before opening a transient automation document.');
+    }
+    const sourceState = useEditorStore.getState();
+    // Fail before opening a tab. Every transient run owns an exact-object
+    // store capability, so opening first would create a disposable document we
+    // could not safely acquire/restore under an existing lease.
+    if (sourceState.automationDocumentIsolationActive) {
+      throw new Error('Another automation variant is still restoring the active document.');
+    }
+    if (
+      sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
+      || sourceDocumentDraftBlocksTransientDocument({
+        move: moveRef.current !== null,
+        transform: interactionRef.current?.type === 'transform',
+        opacityDraft: sourceState.opacityDraft !== null,
+        effectDraft: sourceState.effectDraft !== null,
+      })
+    ) {
+      throw new Error('Finish the active raster edit before opening a transient automation document.');
+    }
+
+    const transitionToken = sourceState.acquireDocumentTransition();
+    let transitionActive = true;
+    const sourceTabId = activeDocumentTabIdRef.current;
+    const sourceTab = documentTabsRef.current.find((tab) => tab.id === sourceTabId);
+
+    if (!sourceTab) {
+      sourceState.releaseDocumentTransition(transitionToken);
+      throw new Error('The current document tab is unavailable.');
+    }
+
+    const sourceDocumentId = useEditorStore.getState().document?.id ?? null;
+    const sourceHubOpen = useEditorStore.getState().hubOpen;
+    const sourceSession = useEditorStore.getState().captureDocumentSession();
+
+    try {
+      await openImageInDocumentTab(
+        file,
+        'open',
+        { recordRecent: false, executionGateAlreadyOwned: true },
+        true,
+        transitionToken,
+      );
+    } catch (error) {
+      sourceState.releaseDocumentTransition(transitionToken);
+      transitionActive = false;
+      throw error;
+    }
+    const tabId = activeDocumentTabIdRef.current;
+    const openedDocument = useEditorStore.getState().document;
+    const reusedSourceTab = tabId === sourceTabId;
+
+    if (!openedDocument || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      publishDocumentTabsBusyToEditorChrome(false);
+      setDocumentTabsBusy(false);
+      sourceState.releaseDocumentTransition(transitionToken);
+      transitionActive = false;
+      throw new Error('The image could not be opened into a document tab.');
+    }
+
+    // From this point every exit is owned by this unwind boundary.  It starts
+    // before refs, capability acquisition, and the callback so a synchronous
+    // subscriber failure cannot strand the transient tab or busy affordance.
+    tabOperationBusyRef.current = true;
+    publishDocumentTabsBusyToEditorChrome(true);
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+    const leaseId = createId('automation-lease');
+    let leaseActive = true;
+    let isolationToken: DocumentIsolationToken | null = null;
+    const assertActive = () => {
+      const active = useEditorStore.getState().document;
+
+      if (
+        !leaseActive
+        || activeDocumentTabIdRef.current !== tabId
+        || !isolationToken
+        || !active
+        || !useEditorStore.getState().automationDocumentIsolationActive
+        || !useEditorStore.getState().isolationOwnsDocument(isolationToken, active)
+      ) {
+        throw new Error('Automation lost its leased document tab.');
+      }
+    };
+    const mutationAuthority = Object.freeze({
+      get isolationToken(): DocumentIsolationToken {
+        if (!isolationToken) throw new Error('Automation mutation authority is unavailable.');
+        return isolationToken;
+      },
+      assertActive,
+    });
+    const lease = Object.freeze({
+      documentId: openedDocument.id,
+      leaseId,
+      sourceDocumentId,
+      sourceTabId,
+      tabId,
+      assertActive,
+      mutationAuthority,
+    });
+    let transientSession: EditorDocumentSession | null = null;
+    return runTransientDocumentIsolation(lease, {
+      acquire: () => {
+        isolationToken = useEditorStore.getState().acquireDocumentIsolation(openedDocument.id, {
+          mode: options.isolateDocument ? 'strict' : 'permissive',
+        });
+        return isolationToken;
+      },
+      publishLease: (publishedLease, token) => {
+        activeSpatialContentAwareFillLeaseRef.current = publishedLease;
+        activeSpatialDocumentIsolationRef.current = { lease: publishedLease, token };
+      },
+      clearLease: (publishedLease) => {
+        if (activeSpatialContentAwareFillLeaseRef.current === publishedLease) activeSpatialContentAwareFillLeaseRef.current = null;
+        if (activeSpatialDocumentIsolationRef.current?.lease === publishedLease) activeSpatialDocumentIsolationRef.current = null;
+        leaseActive = false;
+      },
+      work: async (publishedLease) => {
+        sourceState.releaseDocumentTransition(transitionToken);
+        transitionActive = false;
+        if (deferHeavyWorkRef.current.size > 0) {
+          throw new Error('Canvas work started while the transient document was opening.');
+        }
+        publishedLease.assertActive();
+        const result = await callback(publishedLease);
+        publishedLease.assertActive();
+        return result;
+      },
+      assertActive: (token) => {
+        isolationToken = token;
+        lease.assertActive();
+      },
+      restore: (token) => {
+        const live = useEditorStore.getState().captureDocumentSession();
+        const leasedIsActive = activeDocumentTabIdRef.current === tabId;
+        const liveIsExactLease = leasedIsActive
+          && liveSessionIsTransientDocument(live.document?.id, openedDocument.id)
+          && live.document !== null
+          && useEditorStore.getState().isolationOwnsDocument(token, live.document);
+
+        if (leasedIsActive && live.document !== null && !liveIsExactLease) {
+          // A foreign document wins. Keep it visible and synchronize its tab;
+          // the capability is quarantined below and no transient resource moves.
+          syncLiveDocumentTab(tabId);
+          throw new Error('Automation isolation integrity check failed while restoring the leased document.');
+        }
+        if (!liveIsExactLease) {
+          throw new Error('Automation isolation integrity check failed while restoring the leased document.');
+        }
+
+        transientSession = live;
+        useEditorStore.getState().restoreDocumentSession(
+          sourceSession,
+          token,
+          transitionActive ? transitionToken : undefined,
+        );
+        if (!editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), sourceSession)) {
+          throw new Error('Automation isolation integrity check failed while publishing the source session.');
+        }
+
+        compositorRef.current?.invalidate();
+        dirtyRef.current = true;
+        if (reusedSourceTab) {
+          syncLiveDocumentTab(tabId);
+        } else if (documentTabsRef.current.some((tab) => tab.id === sourceTabId)) {
+          commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), sourceTabId);
+        } else {
+          throw new Error('Automation isolation integrity check failed while restoring the source tab.');
+        }
+        setHubOpen(sourceDocumentId ? sourceHubOpen : true);
+        if (
+          activeDocumentTabIdRef.current !== sourceTabId
+          || !documentTabsRef.current.some((tab) => tab.id === sourceTabId)
+          || useEditorStore.getState().hubOpen !== (sourceDocumentId ? sourceHubOpen : true)
+        ) {
+          throw new Error('Automation isolation integrity check failed while publishing the source tab.');
+        }
+      },
+      restorationHolds: () => transientSourceRestorationHolds({
+        currentSession: useEditorStore.getState().captureDocumentSession(),
+        sourceSession,
+        activeTabId: activeDocumentTabIdRef.current,
+        sourceTabId,
+        sourceTabPresent: documentTabsRef.current.some((tab) => tab.id === sourceTabId),
+        hubOpen: useEditorStore.getState().hubOpen,
+        expectedHubOpen: sourceDocumentId ? sourceHubOpen : true,
+        automationDocumentIsolationActive: useEditorStore.getState().automationDocumentIsolationActive,
+      }),
+      release: (token, restorationHolds, onReleased) => useEditorStore.getState().releaseDocumentIsolation(
+        token,
+        restorationHolds,
+        onReleased,
+      ),
+      disposeTransient: () => {
+        if (!transientSession) throw new Error('Transient document session was unavailable after release proof.');
+        useEditorStore.getState().disposeDocumentSession(transientSession);
+        if (transientRecoveryCheckpointDisposition('succeeded') === 'clear-once') void clearRecoverySession(tabId);
+      },
+      quarantine: (token) => useEditorStore.getState().quarantineDocumentIsolation(token, 'restore-integrity-failed'),
+      finish: () => {
+        if (transitionActive) {
+          sourceState.releaseDocumentTransition(transitionToken);
+          transitionActive = false;
+        }
+        tabTransitionRef.current = false;
+        tabOperationBusyRef.current = false;
+        publishDocumentTabsBusyToEditorChrome(false);
+        setDocumentTabsBusy(false);
+      },
+    });
+  }, [commitDocumentTabState, openImageInDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, syncLiveDocumentTab]);
+
+  const withRevertedDocumentState = useCallback(async <T,>(
+    callback: (lease: AutomationDocumentLease) => Promise<T>,
+  ): Promise<T> => {
+    if (tabOperationBusyRef.current) {
+      throw new Error('Another document tab is still loading.');
+    }
+
+    const tabId = activeDocumentTabIdRef.current;
+    const active = useEditorStore.getState().document;
+
+    if (!active || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
+      throw new Error('Open or create a document before running an automation variant.');
+    }
+
+    tabOperationBusyRef.current = true;
+    publishDocumentTabsBusyToEditorChrome(true);
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+    const documentId = active.id;
+    let leaseActive = true;
+    const assertActive = () => {
+      if (activeDocumentTabIdRef.current !== tabId || useEditorStore.getState().document?.id !== documentId) {
+        throw new Error('Automation lost its source document tab.');
+      }
+      if (!leaseActive) throw new Error('Automation source branch has ended.');
+    };
+
+    try {
+      return await useEditorStore.getState().withRevertedDocumentState(async () => {
+        assertActive();
+        const result = await callback({
+          documentId,
+          leaseId: createId('automation-variant'),
+          sourceDocumentId: documentId,
+          sourceTabId: tabId,
+          tabId,
+          assertActive,
+        });
+        assertActive();
+        return result;
+      });
+    } finally {
+      leaseActive = false;
+      const sourceStillActive = activeDocumentTabIdRef.current === tabId
+        && useEditorStore.getState().document?.id === documentId;
+
+      if (sourceStillActive) {
+        syncLiveDocumentTab(tabId);
+      }
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      publishDocumentTabsBusyToEditorChrome(false);
+      setDocumentTabsBusy(false);
+
+      if (!sourceStillActive) {
+        throw new Error('Automation lost its source document tab.');
+      }
+    }
+  }, [syncLiveDocumentTab]);
+
+  const openProjectInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
+      await openProject(file, { transitionToken });
+    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
+  }, [openProject, runAsNewDocumentTab]);
+
+  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
+      await openOpenRaster(file, transitionToken);
+    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
+  }, [openOpenRaster, runAsNewDocumentTab]);
+
+  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
+    await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
+      await openPhotoshop(file, transitionToken);
+    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
+  }, [openPhotoshop, runAsNewDocumentTab]);
+
+  const createNewDocumentInTab = useCallback(async (request: NewDocumentRequest) => {
+    await runAsNewDocumentTab('Untitled', async (transitionToken) => {
+      await createNewDocument(request, transitionToken);
+    });
+  }, [createNewDocument, runAsNewDocumentTab]);
+
+  const createSampleInTab = useCallback(async (): Promise<boolean> => (
+    runAsNewDocumentTab('Layered sample', async (transitionToken) => {
+      await createSample(transitionToken);
+    })
+  ), [createSample, runAsNewDocumentTab]);
+
+  const switchDocumentTab = useCallback(async (targetTabId: string) => {
+    const currentTabId = activeDocumentTabIdRef.current;
+
+    if (targetTabId === currentTabId || tabOperationBusyRef.current) {
+      return;
+    }
+    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      return;
+    }
+    if (sourceDocumentDraftIsActive()) {
+      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
+      return;
+    }
+
+    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetTabId);
+
+    if (!targetTab) {
+      showToast('That document tab is no longer open.', 'error');
+      return;
+    }
+
+    tabOperationBusyRef.current = true;
+    publishDocumentTabsBusyToEditorChrome(true);
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+
+    try {
+      captureLiveDocumentTab(currentTabId);
+      commitDocumentTabState(documentTabsRef.current, targetTabId);
+      restoreLiveDocumentTab(targetTab);
+      syncLiveDocumentTab(targetTabId);
+      showToast(`Switched to ${targetTab.title}`, 'info');
+    } catch (error) {
+      const currentTab = documentTabsRef.current.find((tab) => tab.id === currentTabId);
+      commitDocumentTabState(documentTabsRef.current, currentTabId);
+
+      if (currentTab) restoreLiveDocumentTab(currentTab);
+
+      showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
+    } finally {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      publishDocumentTabsBusyToEditorChrome(false);
+      setDocumentTabsBusy(false);
+    }
+  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
+
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<boolean> => {
+    if (!tab.dirty) {
+      return true;
+    }
+
+    return new Promise<boolean>((resolve) => {
+      setCloseDocumentRequest({
+        resolve: (confirmed) => {
+          setCloseDocumentRequest(null);
+          resolve(confirmed);
+        },
+        title: tab.title,
+      });
+    });
+  }, []);
+
+  const closeDocumentTab = useCallback(async (tabId: string) => {
+    if (tabOperationBusyRef.current) {
+      return;
+    }
+    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
+      showToast('Finish the active raster edit before changing document tabs.', 'info');
+      return;
+    }
+    if (sourceDocumentDraftIsActive()) {
+      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
+      return;
+    }
+
+    const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
+
+    if (!closingTab || !(await confirmCloseDocumentTab(closingTab))) {
+      return;
+    }
+
+    if (tabId !== activeDocumentTabIdRef.current) {
+      // Remove the inactive tab from authority before touching its resources.
+      // A disposer may make partial progress and throw, so it must never leave
+      // a still-addressable tab backed by a partially retired session.
+      try {
+        commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId));
+      } catch (error) {
+        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+        return;
+      }
+      try {
+        if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
+        void clearRecoverySession(tabId);
+      } catch (error) {
+        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+      }
+      return;
+    }
+
+    const targetId = nextDocumentTabIdAfterClose(documentTabsRef.current, tabId);
+
+    if (!targetId) {
+      const editorState = useEditorStore.getState();
+      const live = editorState.captureDocumentSession();
+      const sourceHubOpen = editorState.hubOpen;
+      const emptyTab = createEmptyDocumentTab(createId('document-tab'));
+      let publishedEmptyTarget = false;
+      try {
+        setDocument(null);
+        // Closing the last tab drops back to the Project Hub (document === null now
+        // makes this unconditional, but set it explicitly to keep the intent local).
+        setHubOpen(true);
+        commitDocumentTabState([emptyTab], emptyTab.id);
+        publishedEmptyTarget = true;
+      } catch (error) {
+        // Publication did not complete, so the source remains authoritative and
+        // must remain resident. Restoring uses the exact live session, not a
+        // potentially stale tab snapshot.
+        if (!publishedEmptyTarget) {
+          try {
+            useEditorStore.getState().restoreDocumentSession(live);
+            setHubOpen(sourceHubOpen);
+            commitDocumentTabState(documentTabsRef.current, tabId);
+          } catch {
+            // Preserve the original publication failure below; no source
+            // disposal is attempted in this state.
+          }
+        }
+        showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+        return;
+      }
+      try {
+        useEditorStore.getState().disposeDocumentSession(live);
+        void clearRecoverySession(tabId);
+      } catch (error) {
+        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+      }
+      return;
+    }
+
+    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetId);
+
+    if (!targetTab) {
+      return;
+    }
+
+    tabOperationBusyRef.current = true;
+    publishDocumentTabsBusyToEditorChrome(true);
+    tabTransitionRef.current = true;
+    setDocumentTabsBusy(true);
+
+    let publishedTarget = false;
+    let sourceSession: EditorDocumentSession | null = null;
+    try {
+      const live = useEditorStore.getState().captureDocumentSession();
+      sourceSession = live;
+      restoreLiveDocumentTab(targetTab);
+      syncLiveDocumentTab(targetId);
+      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
+      publishedTarget = true;
+      try {
+        useEditorStore.getState().disposeDocumentSession(live);
+        void clearRecoverySession(tabId);
+      } catch (error) {
+        // The target has already become the live/editor/tab authority. Do not
+        // revive the source after partial cleanup.
+        showToast(errorMessage(error, 'The document tab was closed, but some resources could not be cleaned up.'), 'error');
+      }
+    } catch (error) {
+      if (!publishedTarget) {
+        if (sourceSession) {
+          try {
+            useEditorStore.getState().restoreDocumentSession(sourceSession);
+            compositorRef.current?.invalidate();
+            commitDocumentTabState(documentTabsRef.current, tabId);
+          } catch {
+            // Keep the original close failure as the actionable error. The
+            // source was not disposed because target publication never held.
+          }
+        }
+      }
+      showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
+    } finally {
+      tabTransitionRef.current = false;
+      tabOperationBusyRef.current = false;
+      publishDocumentTabsBusyToEditorChrome(false);
+      setDocumentTabsBusy(false);
+    }
+  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
+
+  const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
+    const opened = await createSampleInTab();
+
+    if (!opened) {
+      return;
+    }
+
+    const state = useEditorStore.getState();
+    if (!state.showPanels) {
+      state.togglePanels();
+    }
+    state.focusPanel(item.targetPanel);
+  }, [createSampleInTab]);
+
+  const placeFilePicker = useCallback(() => {
+    filePickerModeRef.current = 'place';
+    fileInputRef.current?.click();
+  }, []);
+
+  const saveProject = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const savingTabId = activeDocumentTabIdRef.current;
+    const savingSession = useEditorStore.getState().captureDocumentSession();
+    const currentDocument = savingSession.document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const archive = await createGimpshopArchive({
+        document: currentDocument,
+        viewport: savingSession.viewport,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+      });
+      const fileName = requestedFileName
+        ? normalizeProjectFileName(requestedFileName)
+        : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
+      downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
+      rememberRecentFile(fileName, 'project');
+      captureRecentAssetRef.current(fileName, 'project');
+      const activeNow = activeDocumentTabIdRef.current === savingTabId;
+      const latestSession = activeNow
+        ? useEditorStore.getState().captureDocumentSession()
+        : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
+      const savedExactDocument = latestSession?.document === currentDocument;
+
+      if (savedExactDocument) {
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName);
+        if (savedTab && activeNow) {
+          // These final identity checks and publications deliberately remain
+          // synchronous: a same-id/revision branch must not inherit A's save.
+          if (useEditorStore.getState().document === currentDocument) {
+            markDocumentSaved(fileName);
+            syncLiveDocumentTab(savingTabId);
+          }
+        }
+
+        if (savedTab) {
+          void clearRecoverySession(savingTabId);
+          showToast(`Saved ${fileName}`, 'success');
+        } else {
+          showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+        }
+      } else {
+        showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
+      }
+    } catch (error) {
+      showToast(errorMessage(error, 'Save failed.'), 'error');
+    }
+  }, [commitDocumentTabState, markDocumentSaved, rememberRecentFile, showToast, syncLiveDocumentTab]);
+
+  const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const result = await createOpenRasterArchive({
+        document: currentDocument,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      });
+      const fileName = requestedFileName
+        ? requestedFileName.trim().replace(/(?:\.ora)+$/i, '') + '.ora'
+        : openRasterDownloadName(currentDocument);
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      const warningSummary = openRasterWarningSummary(result.warnings);
+      showToast(
+        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
+        warningSummary ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(errorMessage(error, 'OpenRaster export failed.'), 'error');
+    }
+  }, [rememberRecentFile, showToast]);
+
+  const exportFlattenedOpenRaster = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const result = await createFlattenedOpenRasterArchive({
+        document: currentDocument,
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      });
+      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
+      const defaultBaseName = `${currentDocument.name || 'Untitled'}-flattened`;
+      const fileName = `${sanitizeFileName(requestedBaseName || defaultBaseName)}.ora`;
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      showToast(`Exported ${fileName} · appearance preserved in one raster layer; source editability was intentionally flattened`, 'info');
+    } catch (error) {
+      showToast(errorMessage(error, 'Flattened OpenRaster export failed.'), 'error');
+    }
+  }, [rememberRecentFile, showToast]);
+
+  const exportPhotoshop = useCallback(async (requestedFileName?: string) => {
+    const compositor = compositorRef.current;
+    const currentDocument = useEditorStore.getState().document;
+
+    if (!compositor || !currentDocument) {
+      return;
+    }
+
+    try {
+      const photoshop = await import('@/lib/project/photoshop');
+      const result = photoshop.createPhotoshopDocument({
+        document: currentDocument,
+        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
+      });
+      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
+      const fileName = photoshop.photoshopDownloadName({
+        name: requestedBaseName || currentDocument.name,
+      });
+      downloadBlob(
+        new Blob([uint8ArrayToArrayBuffer(result.data)], { type: photoshop.PHOTOSHOP_MIME_TYPE }),
+        fileName,
+      );
+      rememberRecentFile(fileName, 'export');
+      const warningSummary = photoshop.photoshopWarningSummary(result.warnings);
+      showToast(
+        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
+        warningSummary ? 'info' : 'success',
+      );
+    } catch (error) {
+      showToast(errorMessage(error, 'Photoshop export failed.'), 'error');
+    }
+  }, [rememberRecentFile, showToast]);
+
+  return {
+    captureLiveDocumentTab,
+    closeDocumentTab,
+    createNewDocument,
+    createNewDocumentInTab,
+    createSample,
+    createSampleInTab,
+    exportFlattenedOpenRaster,
+    exportOpenRaster,
+    exportPhotoshop,
+    openImage,
+    openImageInDocumentTab,
+    openOpenRaster,
+    openOpenRasterInDocumentTab,
+    openPhotoshop,
+    openPhotoshopInDocumentTab,
+    openProject,
+    openProjectInDocumentTab,
+    openSampleTour,
+    placeFilePicker,
+    restoreLiveDocumentTab,
+    runAsNewDocumentTab,
+    saveProject,
+    setLoadedDocument,
+    switchDocumentTab,
+    syncLiveDocumentTab,
+    withRevertedDocumentState,
+    withTransientImageDocument,
+  };
+}
+
+export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
+  const {
+    activeDocumentTabIdRef,
+    assertSnapshotResourcePixels,
+    compositorRef,
+    documentTabsRef,
+    fileInputRef,
+    filePickerModeRef,
+    importProjectArchiveFile,
+    isOpenable: isOpenableFile,
+    isOpenableName: isOpenableFileName,
+    isPhotoshop: isPhotoshopFileCandidate,
+    isProjectArchive: isProjectArchiveFileCandidate,
+    openImage: openImageInDocumentTab,
+    openOpenRaster: openOpenRasterInDocumentTab,
+    openPhotoshop: openPhotoshopInDocumentTab,
+    openProject: openProjectInDocumentTab,
+    pendingHandlesRef,
+    librarySnapshotIdentityMatches,
+    remapImportedProjectIds,
+    runAsNewDocumentTab,
+    setLoadedDocument,
+    showToast,
+    snapshotRgbaToMask,
+  } = ports;
+  const openFileByMode = useCallback(
+    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}) => {
+      try {
+        // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
+        // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
+        // it to a Library import instead of a tab. `mode` is irrelevant here: a
+        // project archive is never placeable or openable-as-tab.
+        if (isProjectArchiveFileCandidate(file)) {
+          await importProjectArchiveFile(file);
+          return;
+        }
+
+        if (isGimpshopProjectFile(file)) {
+          if (mode === 'place') {
+            showToast('Project files cannot be placed as layers.', 'error');
+            return;
+          }
+
+          await openProjectInDocumentTab(file, options);
+          return;
+        }
+
+        if (isOpenRasterFile(file)) {
+          if (mode === 'place') {
+            showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
+            return;
+          }
+
+          await openOpenRasterInDocumentTab(file, options);
+          return;
+        }
+
+        if (isPhotoshopFileCandidate(file)) {
+          if (mode === 'place') {
+            showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
+            return;
+          }
+
+          await openPhotoshopInDocumentTab(file, options);
+          return;
+        }
+
+        if (isSupportedImageFile(file)) {
+          await openImageInDocumentTab(file, mode, options);
+        }
+      } catch (error) {
+        showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
+      }
+    },
+    [importProjectArchiveFile, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
+  );
+
+  // Open a batch of picked/imported files, each into its own document tab. Stops
+  // opening once the residency cap is reached and reports the skipped count as a
+  // single toast rather than one error per file. Shared by the folder picker and
+  // (in wave 2) the Home dashboard and Project panel.
+  const openFileList = useCallback(async (files: File[], options: OpenFileListOptions = {}): Promise<void> => {
+    const openable = files.filter(isOpenableFile);
+
+    if (openable.length === 0) {
+      return;
+    }
+
+    let skipped = 0;
+
+    for (const file of openable) {
+      const tabs = documentTabsRef.current;
+      const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
+      const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
+
+      if (!canReuseEmptyTab && !hasDocumentTabCapacity(tabs)) {
+        skipped += 1;
+        continue;
+      }
+
+      await openFileByMode(file, 'open', options);
+    }
+
+    if (skipped > 0) {
+      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
+    }
+  }, [openFileByMode, showToast]);
+
+  // Import every supported image in a chosen folder. Uses the File System Access
+  // directory picker where available; otherwise falls back to the multi-file
+  // picker so Safari/Firefox still get a bulk-open flow.
+  const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (!supportsDirectoryPicker()) {
+      filePickerModeRef.current = 'open';
+      fileInputRef.current?.click();
+      return;
+    }
+
+    try {
+      const directory = await pickDirectory();
+
+      if (!directory) {
+        return;
+      }
+
+      const entries = await listOpenableFilesInDirectory(directory, isOpenableFileName);
+
+      if (entries.length === 0) {
+        showToast('No supported images found in that folder.', 'info');
+        return;
+      }
+
+      await openFileList(entries.map((entry) => entry.file));
+    } catch (error) {
+      showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
+    }
+  }, [openFileList, showToast]);
+
+  // Open a single file. On Chromium the File System Access picker captures a
+  // re-grantable handle (recorded against the file name so captureRecentAsset can
+  // pair it with the recents card); elsewhere it falls back to the hidden
+  // multi-file <input>, whose change handler routes through openPickedFiles.
+  const openFilePicker = useCallback(async () => {
+    if (supportsFileSystemAccess()) {
+      try {
+        const picked = await pickOpenFile();
+
+        if (picked) {
+          pendingHandlesRef.current.set(picked.file.name, picked.handle);
+          await openFileByMode(picked.file, 'open');
+        }
+      } catch (error) {
+        showToast(errorMessage(error, 'Could not open the file.'), 'error');
+      }
+
+      return;
+    }
+
+    filePickerModeRef.current = 'open';
+    fileInputRef.current?.click();
+  }, [openFileByMode, showToast]);
+
+  // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
+  // re-request read permission and open it losslessly; otherwise fall back to the
+  // generic picker so Safari/Firefox keep the existing "pick again" behavior.
+  const openRecentEntry = useCallback(async (entry: RecentFileEntry): Promise<void> => {
+    const asset = useLibraryStore.getState().getRecentAsset(entry.id);
+    const handle = asset?.handle;
+
+    if (handle) {
+      try {
+        if (await ensureReadPermission(handle)) {
+          const file = await handle.getFile();
+          pendingHandlesRef.current.set(file.name, handle);
+          await openFileByMode(file, 'open');
+          return;
+        }
+      } catch {
+        // Handle went stale (moved/deleted/denied) — fall through to the picker.
+      }
+    }
+
+    await openFilePicker();
+  }, [openFilePicker, openFileByMode]);
+
+  // Handle a canvas drop. `handlePromises` are started synchronously in the drop
+  // event (DataTransferItems are neutered once it returns) and captured against
+  // their file names for lossless reopen. A single dropped file preserves the
+  // exact place-vs-open behavior; multiple files each open into their own tab.
+  const handleCanvasDrop = useCallback(async (
+    files: File[],
+    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
+  ): Promise<void> => {
+    if (handlePromises.length > 0) {
+      const handles = await Promise.all(handlePromises);
+
+      for (const handle of handles) {
+        if (handle && handle.kind === 'file') {
+          pendingHandlesRef.current.set(handle.name, handle);
+        }
+      }
+    }
+
+    const openable = files.filter(isOpenableFile);
+
+    if (openable.length === 0) {
+      if (files.length > 0) {
+        showToast(
+          'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+          'error',
+        );
+      }
+
+      return;
+    }
+
+    if (openable.length === 1) {
+      const file = openable[0];
+      await openFileByMode(
+        file,
+        useEditorStore.getState().document
+          && !isProjectArchiveFileCandidate(file)
+          && !isGimpshopProjectFile(file)
+          && !isOpenRasterFile(file)
+          && !isPhotoshopFileCandidate(file)
+          ? 'place'
+          : 'open',
+      );
+      return;
+    }
+
+    await openFileList(openable);
+  }, [openFileByMode, openFileList, showToast]);
+
+  const captureLibrarySnapshot = useCallback(async (
+    fidelity: SnapshotFidelity,
+    requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
+  ): Promise<AuthoritativeSavedProjectDocumentSnapshot> => {
+    const compositor = compositorRef.current;
+    // Capture one immutable document revision before any GPU readback. Editor
+    // commands replace the Document value rather than mutating it in place.
+    const currentDocument = useEditorStore.getState().document;
+    const request: LibrarySnapshotCaptureRequest = typeof requestOrDocumentId === 'string'
+      ? { documentId: requestOrDocumentId }
+      : requestOrDocumentId ?? {};
+    const capturedDocument = request.expectedDocument ?? currentDocument;
+
+    if (!compositor || !capturedDocument) {
+      throw new Error('Open or create a document before saving it to a Library project.');
+    }
+    if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
+      throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
+    }
+
+    // The capacity gate deliberately comes before *any* readback. In particular,
+    // an editable request must never silently become a flattened one just because
+    // the exact capture would exceed this device's snapshot limits.
+    const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
+    if (capacity.decision !== 'save-requested') {
+      if (capacity.decision === 'offer-flattened') {
+        throw new Error('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
+      }
+      if (capacity.decision === 'storage-unavailable') {
+        throw new Error('Library snapshot storage is unavailable in this browser.');
+      }
+      throw new Error('This snapshot exceeds this device’s available Library storage budget.');
+    }
+
+    if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
+      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
+    }
+
+    // Fence every GPU readback and the durable write entry point. The storage
+    // helper reads synchronously through these callbacks before its first await.
+    const assertCaptureStillMatches = (): void => {
+      if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
+        throw new Error('The document changed while the Library snapshot was being captured. Save it again to capture the latest revision.');
+      }
+    };
+
+    assertCaptureStillMatches();
+    const composite = compositor.readCompositePixelsSrgb(capturedDocument);
+    assertCaptureStillMatches();
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: capturedDocument,
+      fidelity,
+      composite,
+      readLayerPixels: (layer) => {
+        assertCaptureStillMatches();
+        return compositor.readLayerPixelsSrgb(layer);
+      },
+      readMaskPixels: (layer) => {
+        assertCaptureStillMatches();
+        return compositor.readMaskPixelsSrgb(layer);
+      },
+    });
+
+    assertCaptureStillMatches();
+
+    // The storage boundary computes and persists the classification. Keep this
+    // assertion at the Canvas boundary so a future storage regression cannot
+    // turn an explicit editable capture into a misleading flattened reference.
+    if (saved.fidelity !== fidelity) {
+      throw new Error('Library snapshot storage did not preserve the requested fidelity.');
+    }
+
+    return saved as AuthoritativeSavedProjectDocumentSnapshot;
+  }, []);
+
+  const openLibrarySnapshotInTab = useCallback(async (
+    tileDocumentId: string,
+    title: string,
+  ): Promise<OpenLibrarySnapshotResult> => {
+    const compositor = compositorRef.current;
+    if (!compositor) {
+      return { opened: false, reason: 'The WebGL editor is not ready.' };
+    }
+
+    let header;
+    try {
+      // Header-first means corrupt editable inventory fails before we allocate a
+      // single full-size raster buffer. Flattened legacy heads normalize here.
+      header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
+    } catch (error) {
+      return { opened: false, reason: errorMessage(error, 'The Library snapshot is corrupt.') };
+    }
+
+    if (!header) {
+      return { opened: false, reason: 'This Library snapshot is unavailable on this device.' };
+    }
+
+    try {
+      assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
+    } catch (error) {
+      return { opened: false, reason: errorMessage(error, 'This Library snapshot exceeds the GPU texture limit.') };
+    }
+
+    const runtimeProject = remapImportedProjectIds(header.document);
+    const runtimeDocument = {
+      ...runtimeProject.document,
+      selection: runtimeProject.document.selection
+        ? {
+            ...runtimeProject.document.selection,
+            data: new Float32Array(runtimeProject.document.selection.data),
+          }
+        : null,
+    };
+    const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
+      const createdResourceIds = new Set<string>();
+
+      try {
+        // Resource loading is intentionally serial. A large layered document
+        // keeps only one tile-assembled RGBA buffer live while it is uploaded.
+        for (const layer of runtimeDocument.layers) {
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const sourceSize = layerSourceSize(layer);
+          if (layer.type === 'raster') {
+            const sourceResourceId = sourceLayerId ? header.layerSourceResourceIds.get(sourceLayerId) : undefined;
+            if (!sourceResourceId) {
+              throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
+            }
+            const source = await loadProjectDocumentSnapshotResource(tileDocumentId, sourceResourceId);
+            if (!source) {
+              throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
+            }
+            assertSnapshotResourcePixels(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
+            compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
+            createdResourceIds.add(layer.id);
+          } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
+            // Masks belong to every layer kind, but groups and adjustments have
+            // no raster source upload to allocate their ResourceManager entry.
+            // Allocate the backing source texture before upload, exactly as
+            // tiled crash recovery does for a mask-only layer.
+            createdResourceIds.add(layer.id);
+          }
+
+          if (!layer.hasMask) continue;
+          const maskResourceId = sourceLayerId ? header.layerMaskResourceIds.get(sourceLayerId) : undefined;
+          if (!maskResourceId) {
+            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
+          }
+          const mask = await loadProjectDocumentSnapshotResource(tileDocumentId, maskResourceId);
+          if (!mask) {
+            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
+          }
+          assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
+          compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
+        }
+
+        if (runtimeDocument.selection) {
+          if (
+            runtimeDocument.selection.width !== runtimeDocument.width
+            || runtimeDocument.selection.height !== runtimeDocument.height
+          ) {
+            throw new Error('Library snapshot is corrupt: selection dimensions do not match its document.');
+          }
+          compositor.resources.updateSelectionTexture(
+            runtimeDocument.selection.width,
+            runtimeDocument.selection.height,
+            runtimeDocument.selection.data,
+          );
+        } else {
+          compositor.resources.updateSelectionTexture(runtimeDocument.width, runtimeDocument.height, null);
+        }
+        setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
+        compositor.invalidate();
+      } catch (error) {
+        for (const resourceId of createdResourceIds) {
+          compositor.disposeLayerResource(resourceId);
+        }
+        throw error;
+      }
+    });
+
+    return opened
+      ? { opened: true, fidelity: header.fidelity }
+      : { opened: false, reason: 'The Library snapshot could not be opened into a document tab.' };
+  }, [runAsNewDocumentTab, setLoadedDocument]);
+
+  // Hydrate an already-constructed document (resources uploaded by the caller)
+  // into a fresh tab. Wave-2 ProjectPanel uses this to reopen project documents.
+  const openDocumentInTab = useCallback(async (document: EditorDocument, title: string): Promise<void> => {
+    await runAsNewDocumentTab(title || document.name || 'Document', async (transitionToken) => {
+      useEditorStore.getState().setDocument(document, { dirty: false, transitionToken });
+    });
+  }, [runAsNewDocumentTab]);
+
+  const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode) => {
+    const [first, ...rest] = files.filter(isOpenableFile);
+    if (!first) return;
+    await openFileByMode(first, mode);
+    if (rest.length > 0) await openFileList(rest);
+  }, [isOpenableFile, openFileByMode, openFileList]);
+
+  return {
+    captureLibrarySnapshot,
+    handleCanvasDrop,
+    openDocumentInTab,
+    openFileByMode,
+    openFileList,
+    openFilePicker,
+    openFolderPicker,
+    openLibrarySnapshotInTab,
+    openPickedFiles,
+    openRecentEntry,
+  };
+}

@@ -1,0 +1,142 @@
+import type { Layer } from '@/model/Layer';
+import type { Document as EditorDocument } from '@/model/Document';
+import type { GuideOrientation } from '@/model/Guide';
+import type { PointShape, RectShape, SelectionBounds } from '@/model/Selection';
+import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
+import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
+import type { SymmetryMode } from '@/tools/paint/symmetry';
+import type { LiquifyField } from '@/tools/paint/liquify';
+import type { PixelBuffer } from '@/lib/export/encode';
+
+import type { LocalPoint, RectDragKind } from '../geometry/rectTransform';
+
+/** Session state is owned by the interaction hooks, not the CanvasView shell. */
+export interface PanState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  panX: number;
+  panY: number;
+}
+
+export interface PinchGesture {
+  anchor: LocalPoint;
+  pointerIds: [number, number];
+  startDistance: number;
+  startZoom: number;
+}
+
+export interface StrokeSession {
+  pointerId: number;
+  layerId: string;
+  targetKind: 'layer' | 'mask';
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: BrushStroke;
+  symmetryMode: SymmetryMode;
+  mirrorStrokes: BrushStroke[];
+  smoother: StrokeSmoother;
+  lastRaw: BrushSample;
+}
+
+export interface CloneSession {
+  pointerId: number;
+  layerId: string;
+  mode: 'clone' | 'heal';
+  width: number;
+  height: number;
+  backupId: string;
+  stroke: BrushStroke;
+  sourcePixels: PixelBuffer;
+  destPixels: PixelBuffer | null;
+  outputPixels: Uint8Array;
+  sampleOffset: LocalPoint;
+  sampleSpace: 'document' | 'layer';
+  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
+  smoother: StrokeSmoother;
+  lastRaw: BrushSample;
+}
+
+export interface LiquifySession {
+  pointerId: number;
+  layerId: string;
+  width: number;
+  height: number;
+  backupId: string;
+  field: LiquifyField;
+  gridScale: number;
+  lastLayerPoint: LocalPoint;
+}
+
+export interface MoveSession {
+  pointerId: number;
+  before: EditorDocument;
+  layerId: string;
+  start: LocalPoint;
+  offset: LocalPoint;
+  offsets: Record<string, LocalPoint>;
+}
+
+export interface LayerPickerState {
+  x: number;
+  y: number;
+  layerIds: string[];
+}
+
+export interface InlineTextEditState {
+  bounds: SelectionBounds;
+  draft: string;
+  layerId: string;
+  original: string;
+}
+
+export interface GuideDragSession {
+  guideId: string | null;
+  orientation: GuideOrientation;
+  pointerId: number;
+  point: LocalPoint;
+  position: number;
+}
+
+export interface RectDragSession {
+  pointerId: number;
+  kind: RectDragKind;
+  start: LocalPoint;
+  baseRect: RectShape;
+}
+
+interface RectInteraction {
+  type: 'marquee' | 'crop';
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+  drag?: RectDragSession;
+}
+
+export interface TransformInteraction {
+  type: 'transform';
+  mode: 'scale' | 'rotate';
+  layerId: string;
+  before: EditorDocument;
+  start: LocalPoint;
+  current: LocalPoint;
+  rect: RectShape;
+  startRotation: number;
+  rotation: number;
+}
+
+interface LassoInteraction {
+  type: 'lasso';
+  mode: 'freehand' | 'polygon';
+  points: PointShape[];
+  preview?: PointShape;
+}
+
+interface GradientInteraction {
+  type: 'gradient';
+  start: LocalPoint;
+  current: LocalPoint;
+}
+
+export type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteraction | GradientInteraction | null;
