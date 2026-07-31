@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   ResourceManager,
+  float32ToHalf,
   assertValidResourceManagerSnapshot,
   type ResourceManagerSnapshot,
 } from './ResourceManager';
@@ -29,6 +30,10 @@ function fakeGlHarness(): FakeGlHarness {
     RGBA: 0x1908,
     RGBA16F: 0x881a,
     RGBA8: 0x8058,
+    RED: 0x1903,
+    R16F: 0x822d,
+    R8: 0x8229,
+    UNPACK_ALIGNMENT: 0x0cf5,
     TEXTURE0: 0x84c0,
     TEXTURE_2D: 0x0de1,
     TEXTURE_BINDING_2D: 0x8069,
@@ -45,7 +50,7 @@ function fakeGlHarness(): FakeGlHarness {
   let nextTextureId = 1;
   let nextFramebufferId = 1;
   const boundTextures = new Map<number, WebGLTexture | null>();
-  const texturePixels = new Map<WebGLTexture, Float32Array | Uint8Array>();
+  const texturePixels = new Map<WebGLTexture, Float32Array | Uint16Array | Uint8Array>();
   const framebufferTextures = new Map<WebGLFramebuffer, WebGLTexture>();
   const createTexture = vi.fn(() => ({ id: nextTextureId++ }) as unknown as WebGLTexture);
   const readPixels = vi.fn((
@@ -55,7 +60,7 @@ function fakeGlHarness(): FakeGlHarness {
     _height: number,
     _format: number,
     _type: number,
-    destination: Float32Array | Uint8Array,
+    destination: Float32Array | Uint16Array | Uint8Array,
   ) => {
     if (!boundFramebuffer) throw new Error('No framebuffer bound.');
     const attached = framebufferTextures.get(boundFramebuffer);
@@ -99,6 +104,7 @@ function fakeGlHarness(): FakeGlHarness {
       if (parameter === constants.FRAMEBUFFER_BINDING) return boundFramebuffer;
       if (parameter === constants.MAX_TEXTURE_SIZE) return 16_384;
       if (parameter === constants.TEXTURE_BINDING_2D) return boundTextures.get(activeTexture) ?? null;
+      if (parameter === constants.UNPACK_ALIGNMENT) return 4;
       if (parameter === constants.VIEWPORT) return new Int32Array(viewport);
       return null;
     }),
@@ -113,19 +119,22 @@ function fakeGlHarness(): FakeGlHarness {
       _border: number,
       _format: number,
       _type: number,
-      data: Float32Array | Uint8Array | null,
+      data: Float32Array | Uint16Array | Uint8Array | null,
     ) => {
       const texture = boundTextures.get(activeTexture);
       if (!texture) throw new Error('No texture bound.');
-      const valueLength = width * height * 4;
+      const valueLength = width * height * (internalFormat === constants.R16F || internalFormat === constants.R8 ? 1 : 4);
 
       if (internalFormat === constants.RGBA16F) {
         texturePixels.set(texture, data instanceof Float32Array ? data.slice() : new Float32Array(valueLength));
+      } else if (internalFormat === constants.R16F) {
+        texturePixels.set(texture, data instanceof Uint16Array ? data.slice() : new Uint16Array(valueLength));
       } else {
         texturePixels.set(texture, data instanceof Uint8Array ? data.slice() : new Uint8Array(valueLength));
       }
     }),
     texParameteri: vi.fn(),
+    pixelStorei: vi.fn(),
     viewport: vi.fn((x: number, y: number, width: number, height: number) => {
       viewport = [x, y, width, height];
     }),
@@ -153,6 +162,37 @@ function snapshotArrays(snapshot: ResourceManagerSnapshot): number[][] {
 }
 
 describe('ResourceManager raw recovery snapshots', () => {
+  it('rounds Float32 coverage to IEEE-754 binary16 nearest-even boundaries', () => {
+    const input = new Float32Array([
+      0.499900013,
+      1e-14,
+      1 + 2 ** -11,
+      1 + 3 * 2 ** -11,
+      65504,
+      65520,
+      2 ** -24,
+      2 ** -25,
+    ]);
+    expect(Array.from(float32ToHalf(input))).toEqual([
+      0x3800,
+      0x0000,
+      0x3c00,
+      0x3c02,
+      0x7bff,
+      0x7c00,
+      0x0001,
+      0x0000,
+    ]);
+  });
+
+  it('uses and restores one-byte unpack alignment for odd-width R16F selection uploads', () => {
+    const harness = fakeGlHarness();
+    const manager = new ResourceManager(harness.gl, floatFormats(harness.gl));
+    manager.updateSelectionTexture(3, 2, new Float32Array([0, 0.25, 0.5, 0.75, 0.875, 1]));
+    expect((harness.gl.pixelStorei as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([harness.gl.UNPACK_ALIGNMENT, 1]);
+    expect((harness.gl.pixelStorei as ReturnType<typeof vi.fn>).mock.calls).toContainEqual([harness.gl.UNPACK_ALIGNMENT, 4]);
+  });
+
   it('checked layer restores read back exact source and mask bytes before replacing the prior resource', () => {
     const sourceHarness = fakeGlHarness();
     const source = new ResourceManager(sourceHarness.gl, floatFormats(sourceHarness.gl));
@@ -203,8 +243,11 @@ describe('ResourceManager raw recovery snapshots', () => {
     const snapshot = manager.captureSnapshot(1024);
 
     expect(snapshot.resources.map((resource) => resource.id)).toEqual(['live-layer', 'history-backup:1']);
-    expect(snapshot.byteLength).toBe(64);
+    expect(snapshot.byteLength).toBe(60);
     expect(snapshot.selection?.role).toBe('selection-mask');
+    expect(snapshot.selection?.storage).toBe('r16f-half');
+    if (!snapshot.selection || !(snapshot.selection.data instanceof Uint16Array)) throw new Error('Expected R16F selection bits.');
+    expect(Array.from(snapshot.selection.data)).toEqual([0x3400, 0x3c00]);
     expect(sourceHarness.readPixels).toHaveBeenCalledTimes(4);
 
     const restoredHarness = fakeGlHarness();
@@ -259,5 +302,31 @@ describe('ResourceManager raw recovery snapshots', () => {
 
     expect(() => target.restoreSnapshot(snapshot, 1024)).toThrow(/lossy restore/);
     expect(byteHarness.createTexture).not.toHaveBeenCalled();
+  });
+
+  it('restores legacy RGBA8 selection snapshots exactly, then migrates them on the next live update', () => {
+    const sourceHarness = fakeGlHarness();
+    const source = new ResourceManager(sourceHarness.gl, floatFormats(sourceHarness.gl));
+    source.createLayerTexture('layer', 1, 1);
+    const current = source.captureSnapshot(1024);
+    const legacy = {
+      ...current,
+      byteLength: current.byteLength + 8,
+      selection: {
+        version: 1 as const,
+        role: 'selection-mask' as const,
+        width: 2,
+        height: 1,
+        origin: 'webgl-lower-left' as const,
+        storage: 'rgba8' as const,
+        data: new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255]),
+      },
+    };
+    const restored = new ResourceManager(fakeGlHarness().gl, floatFormats(sourceHarness.gl));
+    restored.restoreSnapshot(legacy, 1024);
+    expect(restored.captureSnapshot(1024).selection).toEqual(legacy.selection);
+
+    restored.updateSelectionTexture(2, 1, new Float32Array([0.5, 1]));
+    expect(restored.captureSnapshot(1024).selection?.storage).toBe('r16f-half');
   });
 });

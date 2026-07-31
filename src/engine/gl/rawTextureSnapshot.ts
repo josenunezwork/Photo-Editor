@@ -11,7 +11,7 @@ export const RAW_TEXTURE_SNAPSHOT_VERSION = 1 as const;
 export const RAW_TEXTURE_SNAPSHOT_ORIGIN = 'webgl-lower-left' as const;
 
 export type RawTextureSnapshotRole = 'resource-color' | 'resource-mask' | 'selection-mask';
-export type RawTextureSnapshotStorage = 'rgba16f-float32' | 'rgba8';
+export type RawTextureSnapshotStorage = 'rgba16f-float32' | 'rgba8' | 'r16f-half' | 'r8';
 
 interface RawTextureSnapshotBase {
   version: typeof RAW_TEXTURE_SNAPSHOT_VERSION;
@@ -31,18 +31,23 @@ export interface RawFloatTextureSnapshot extends RawTextureSnapshotBase {
   data: Float32Array;
 }
 
+export interface RawHalfTextureSnapshot extends RawTextureSnapshotBase {
+  /** Native R16F bit-patterns read and restored with RED/HALF_FLOAT. */
+  storage: 'r16f-half';
+  data: Uint16Array;
+}
+
 export interface RawByteTextureSnapshot extends RawTextureSnapshotBase {
-  storage: 'rgba8';
+  storage: 'rgba8' | 'r8';
   data: Uint8Array;
 }
 
-export type RawTextureSnapshot = RawFloatTextureSnapshot | RawByteTextureSnapshot;
+export type RawTextureSnapshot = RawFloatTextureSnapshot | RawHalfTextureSnapshot | RawByteTextureSnapshot;
 
 type SnapshotTexture = Pick<Texture, 'format' | 'handle' | 'height' | 'internalFormat' | 'type' | 'width'>;
 type SnapshotUploadTarget = Pick<Texture, 'height' | 'internalFormat' | 'uploadPixels' | 'width'>;
 
 const RGBA_CHANNELS = 4;
-const RGBA8_BYTES_PER_VALUE = 1;
 const FLOAT32_BYTES_PER_VALUE = 4;
 
 function validatePositiveInteger(value: number, label: string): number {
@@ -77,8 +82,9 @@ export function checkedRawTextureSnapshotByteLength(
   const checkedWidth = validatePositiveInteger(width, label + ' width');
   const checkedHeight = validatePositiveInteger(height, label + ' height');
   const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
-  const bytesPerValue = storage === 'rgba16f-float32' ? FLOAT32_BYTES_PER_VALUE : RGBA8_BYTES_PER_VALUE;
-  const byteLength = checkedWidth * checkedHeight * RGBA_CHANNELS * bytesPerValue;
+  const channels = storage.startsWith('r') && !storage.startsWith('rgba') ? 1 : RGBA_CHANNELS;
+  const bytesPerValue = storage === 'rgba16f-float32' ? FLOAT32_BYTES_PER_VALUE : storage === 'r16f-half' ? 2 : 1;
+  const byteLength = checkedWidth * checkedHeight * channels * bytesPerValue;
 
   if (!Number.isSafeInteger(byteLength) || byteLength > checkedLimit) {
     throw new Error(
@@ -95,7 +101,7 @@ export function checkedRawTextureSnapshotByteLength(
 }
 
 export function rawTextureStorageForInternalFormat(
-  gl: Pick<WebGL2RenderingContext, 'RGBA16F' | 'RGBA8'>,
+  gl: Pick<WebGL2RenderingContext, 'R16F' | 'R8' | 'RGBA16F' | 'RGBA8'>,
   internalFormat: number,
 ): RawTextureSnapshotStorage {
   if (internalFormat === gl.RGBA16F) {
@@ -105,6 +111,8 @@ export function rawTextureStorageForInternalFormat(
   if (internalFormat === gl.RGBA8) {
     return 'rgba8';
   }
+  if (internalFormat === gl.R16F) return 'r16f-half';
+  if (internalFormat === gl.R8) return 'r8';
 
   throw new Error('Raw recovery snapshots only support RGBA16F and RGBA8 textures.');
 }
@@ -126,8 +134,11 @@ export function assertValidRawTextureSnapshot(
     throw new Error('Raw texture snapshot role does not match the requested resource.');
   }
 
-  if ((snapshot.role === 'resource-mask' || snapshot.role === 'selection-mask') && snapshot.storage !== 'rgba8') {
+  if (snapshot.role === 'resource-mask' && snapshot.storage !== 'rgba8') {
     throw new Error('Mask recovery snapshots must use exact RGBA8 storage.');
+  }
+  if (snapshot.role === 'selection-mask' && !isSingleChannelStorage(snapshot.storage) && snapshot.storage !== 'rgba8') {
+    throw new Error('Selection recovery snapshots must use exact single-channel R16F/R8 or legacy RGBA8 storage.');
   }
 
   const byteLength = checkedRawTextureSnapshotByteLength(
@@ -136,12 +147,14 @@ export function assertValidRawTextureSnapshot(
     snapshot.storage,
     maxBytes,
   );
-  const expectedValues = snapshot.width * snapshot.height * RGBA_CHANNELS;
+  const expectedValues = snapshot.width * snapshot.height * (isSingleChannelStorage(snapshot.storage) ? 1 : RGBA_CHANNELS);
 
   if (snapshot.storage === 'rgba16f-float32') {
     if (!(snapshot.data instanceof Float32Array)) {
       throw new Error('RGBA16F recovery snapshots require Float32Array data.');
     }
+  } else if (snapshot.storage === 'r16f-half') {
+    if (!(snapshot.data instanceof Uint16Array)) throw new Error('R16F recovery snapshots require Uint16Array data.');
   } else if (!(snapshot.data instanceof Uint8Array)) {
     throw new Error('RGBA8 recovery snapshots require Uint8Array data.');
   }
@@ -184,12 +197,15 @@ export function captureRawTextureSnapshot(
   throwIfContextLost(gl, 'capture a raw texture snapshot');
   const storage = rawTextureStorageForInternalFormat(gl, texture.internalFormat);
 
-  if ((role === 'resource-mask' || role === 'selection-mask') && storage !== 'rgba8') {
-    throw new Error('Masks and selections must be backed by RGBA8 textures for exact recovery.');
+  const singleChannel = isSingleChannelStorage(storage);
+  if (role === 'resource-mask' && singleChannel) {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
   }
-
-  if (texture.format !== gl.RGBA) {
-    throw new Error('Raw recovery snapshots require RGBA texture data.');
+  if (role === 'selection-mask' && !singleChannel && storage !== 'rgba8') {
+    throw new Error('Raw recovery snapshot texture channels do not match its resource role.');
+  }
+  if (texture.format !== (singleChannel ? gl.RED : gl.RGBA)) {
+    throw new Error('Raw recovery snapshot texture format does not match its storage.');
   }
 
   const byteLength = checkedRawTextureSnapshotByteLength(
@@ -198,10 +214,12 @@ export function captureRawTextureSnapshot(
     storage,
     maxBytes,
   );
-  const valueLength = texture.width * texture.height * RGBA_CHANNELS;
+  const valueLength = texture.width * texture.height * (singleChannel ? 1 : RGBA_CHANNELS);
   const data = storage === 'rgba16f-float32'
     ? new Float32Array(valueLength)
-    : new Uint8Array(byteLength);
+    : storage === 'r16f-half'
+      ? new Uint16Array(valueLength)
+      : new Uint8Array(byteLength);
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const viewportValue = gl.getParameter(gl.VIEWPORT) as Int32Array;
   const previousViewport: readonly [number, number, number, number] = [
@@ -211,6 +229,9 @@ export function captureRawTextureSnapshot(
     viewportValue[3] ?? 1,
   ];
   const framebuffer = gl.createFramebuffer();
+  const previousPackAlignment = isSingleChannelStorage(storage)
+    ? gl.getParameter(gl.PACK_ALIGNMENT) as number
+    : null;
 
   if (!framebuffer) {
     throw new Error('Unable to create a framebuffer for raw texture capture.');
@@ -231,19 +252,21 @@ export function captureRawTextureSnapshot(
     }
 
     gl.viewport(0, 0, texture.width, texture.height);
+    if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
     throwOnGlError(gl, 'Preparing raw texture capture');
     gl.readPixels(
       0,
       0,
       texture.width,
       texture.height,
-      gl.RGBA,
-      storage === 'rgba16f-float32' ? gl.FLOAT : gl.UNSIGNED_BYTE,
+      singleChannel ? gl.RED : gl.RGBA,
+      storage === 'rgba16f-float32' ? gl.FLOAT : storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
       data,
     );
     throwOnGlError(gl, 'Raw texture readback');
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    if (previousPackAlignment !== null) gl.pixelStorei(gl.PACK_ALIGNMENT, previousPackAlignment);
     gl.viewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
     gl.deleteFramebuffer(framebuffer);
   }
@@ -264,6 +287,12 @@ export function captureRawTextureSnapshot(
         storage,
         data,
       };
+  } else if (storage === 'r16f-half') {
+    if (!(data instanceof Uint16Array)) throw new Error('Internal error while capturing R16F texture data.');
+    snapshot = {
+      version: RAW_TEXTURE_SNAPSHOT_VERSION, role, width: texture.width, height: texture.height,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data,
+    };
   } else {
     if (!(data instanceof Uint8Array)) {
       throw new Error('Internal error while capturing RGBA8 texture data.');
@@ -314,17 +343,26 @@ export function restoreRawTextureSnapshot(
   const previousActiveTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
   gl.activeTexture(gl.TEXTURE0);
   const previousTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+  const previousUnpackAlignment = isSingleChannelStorage(snapshot.storage)
+    ? gl.getParameter(gl.UNPACK_ALIGNMENT) as number
+    : null;
 
   try {
     throwOnGlError(gl, 'Preparing raw texture restore');
+    if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     texture.uploadPixels(
       snapshot.data,
-      gl.RGBA,
-      snapshot.storage === 'rgba16f-float32' ? gl.FLOAT : gl.UNSIGNED_BYTE,
+      isSingleChannelStorage(snapshot.storage) ? gl.RED : gl.RGBA,
+      snapshot.storage === 'rgba16f-float32' ? gl.FLOAT : snapshot.storage === 'r16f-half' ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE,
     );
     throwOnGlError(gl, 'Raw texture upload');
   } finally {
+    if (previousUnpackAlignment !== null) gl.pixelStorei(gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
     gl.bindTexture(gl.TEXTURE_2D, previousTexture);
     gl.activeTexture(previousActiveTexture);
   }
+}
+
+function isSingleChannelStorage(storage: RawTextureSnapshotStorage): storage is 'r16f-half' | 'r8' {
+  return storage === 'r16f-half' || storage === 'r8';
 }

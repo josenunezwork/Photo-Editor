@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { Compositor } from './Compositor';
+import { LayerStyleRenderer } from './LayerStyleRenderer';
 import type { Texture } from './gl/texture';
+
+function groupLayer(id: string, parentId: string | null, hasMask = false) {
+  return {
+    id, parentId, type: 'group', hasMask, visible: true, opacity: 1,
+    blendMode: 'normal', clipToBelow: false, offset: { x: 0, y: 0 },
+    size: { w: 10, h: 10 }, rotation: 0, effects: [], styles: [],
+  };
+}
 
 const c = {
   ACTIVE_TEXTURE: 0x84e0, COLOR_ATTACHMENT0: 0x8ce0, CURRENT_PROGRAM: 0x8b8d,
@@ -74,5 +83,109 @@ describe('Compositor GPU checked-copy guards', () => {
     compositor.gl = gl;
 
     expect(compositor.textureStorageMatches(source, texture('destination'))).toBe(false);
+  });
+});
+
+describe('Compositor group-effect cache identity', () => {
+  it('changes when a nested group mask generation changes without a document revision', () => {
+    const outer = groupLayer('outer', null);
+    const nestedMaskedGroup = groupLayer('nested', 'outer', true);
+    const compositor = Object.create(Compositor.prototype) as {
+      sourceRevisions: Map<string, number>;
+      groupEffectSourceKey: (document: { id: string; revision: number; layers: unknown[] }, group: typeof outer) => string;
+    };
+    compositor.sourceRevisions = new Map([['nested', 3]]);
+    const document = { id: 'doc', revision: 7, layers: [outer, nestedMaskedGroup] };
+
+    const before = compositor.groupEffectSourceKey(document, outer);
+    // This mirrors applyCoverageRegionToDrawable('nested', 'mask', ...): the
+    // GPU resource changes and bumps its generation, while Document.revision
+    // remains unchanged during the in-flight edit.
+    compositor.sourceRevisions.set('nested', 4);
+
+    expect(compositor.groupEffectSourceKey(document, outer)).not.toBe(before);
+  });
+});
+
+describe('Compositor pooled allocation cleanup', () => {
+  it('does not release an unacquired group target when the first acquire throws', () => {
+    const release = vi.fn();
+    const compositor = Object.create(Compositor.prototype) as {
+      pool: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+      drawGroup: (...args: unknown[]) => boolean;
+    };
+    compositor.pool = { acquire: vi.fn(() => { throw new Error('first acquire'); }), release };
+    const group = groupLayer('group', null);
+    expect(() => compositor.drawGroup({}, {}, group, { layers: [group, groupLayer('child', 'group')], width: 10, height: 10 }, 'full', texture('clip'))).toThrow('first acquire');
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('releases an acquired isolated-group target when the later acquire throws', () => {
+    const read = { texture: texture('group-read') };
+    const release = vi.fn();
+    const compositor = Object.create(Compositor.prototype) as {
+      pool: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+      drawGroup: (base: unknown, target: unknown, group: ReturnType<typeof groupLayer>, document: { layers: unknown[]; width: number; height: number }, variant: 'full', clipBase: Texture) => boolean;
+    };
+    compositor.pool = { acquire: vi.fn().mockReturnValueOnce(read).mockImplementationOnce(() => { throw new Error('second acquire'); }), release };
+    const group = groupLayer('group', null);
+    expect(() => compositor.drawGroup({}, {}, group, { layers: [group, groupLayer('child', 'group')], width: 10, height: 10 }, 'full', texture('clip'))).toThrow('second acquire');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(read);
+  });
+
+  it('releases the first style lease when document alignment cannot acquire its second target', () => {
+    const transparent = { texture: texture('transparent') };
+    const release = vi.fn();
+    const renderer = Object.create(LayerStyleRenderer.prototype) as {
+      pool: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+      buildDocumentAlignedStyleSource: (effected: Texture, layer: ReturnType<typeof groupLayer>, document: { width: number; height: number }) => unknown;
+    };
+    renderer.pool = { acquire: vi.fn().mockReturnValueOnce(transparent).mockImplementationOnce(() => { throw new Error('second acquire'); }), release };
+    expect(() => renderer.buildDocumentAlignedStyleSource(texture('effected'), groupLayer('group', null), { width: 10, height: 10 })).toThrow('second acquire');
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(transparent);
+  });
+
+  it('transfers the aligned style lease to its caller without returning it to the pool early', () => {
+    const transparent = { bind: vi.fn(), texture: texture('transparent') };
+    const aligned = { texture: texture('aligned') };
+    const release = vi.fn();
+    const drawTextureLayer = vi.fn(() => {
+      expect(release).not.toHaveBeenCalledWith(aligned);
+      return true;
+    });
+    const renderer = Object.create(LayerStyleRenderer.prototype) as {
+      gl: { clearColor: ReturnType<typeof vi.fn>; clear: ReturnType<typeof vi.fn>; COLOR_BUFFER_BIT: number };
+      pool: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+      drawTextureLayer: typeof drawTextureLayer;
+      buildDocumentAlignedStyleSource: (effected: Texture, layer: ReturnType<typeof groupLayer>, document: { width: number; height: number }) => typeof aligned;
+    };
+    renderer.gl = { clearColor: vi.fn(), clear: vi.fn(), COLOR_BUFFER_BIT: 0x4000 };
+    renderer.pool = { acquire: vi.fn().mockReturnValueOnce(transparent).mockReturnValueOnce(aligned), release };
+    renderer.drawTextureLayer = drawTextureLayer;
+
+    const source = renderer.buildDocumentAlignedStyleSource(texture('effected'), groupLayer('group', null), { width: 10, height: 10 });
+    expect(source).toBe(aligned);
+    expect(release.mock.calls).toEqual([[transparent]]);
+    expect(release).not.toHaveBeenCalledWith(aligned);
+    renderer.pool.release(source);
+    expect(release.mock.calls).toEqual([[transparent], [aligned]]);
+  });
+
+  it('releases each earlier clipping-run lease when a later acquire throws', () => {
+    const runA = { texture: texture('run-a') };
+    const runB = { texture: texture('run-b') };
+    const release = vi.fn();
+    const compositor = Object.create(Compositor.prototype) as {
+      pool: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
+      drawClippingRun: (...args: unknown[]) => boolean;
+    };
+    compositor.pool = {
+      acquire: vi.fn().mockReturnValueOnce(runA).mockReturnValueOnce(runB).mockImplementationOnce(() => { throw new Error('third acquire'); }),
+      release,
+    };
+    expect(() => compositor.drawClippingRun({}, {}, groupLayer('base', null), [], { width: 10, height: 10 }, 'full')).toThrow('third acquire');
+    expect(release.mock.calls).toEqual([[runB], [runA]]);
   });
 });

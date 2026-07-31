@@ -8,6 +8,8 @@ import {
   flipRawTextureSnapshotVertically,
   rotateRawTextureSnapshot90Clockwise,
   rotateRawTextureSnapshot90Counterclockwise,
+  rawTextureSnapshotsEqual,
+  transformRawTextureSnapshot,
   transformAgentLayerResourceSnapshot,
   type AgentLayerResourceSnapshot,
 } from './agentResourceSnapshot';
@@ -16,6 +18,7 @@ import {
   RAW_TEXTURE_SNAPSHOT_VERSION,
   type RawByteTextureSnapshot,
   type RawFloatTextureSnapshot,
+  type RawHalfTextureSnapshot,
 } from './gl/rawTextureSnapshot';
 
 function pixels(width: number, height: number, start: number): Float32Array {
@@ -56,11 +59,30 @@ function fixture(): AgentLayerResourceSnapshot {
   return { id: 'layer', source, mask };
 }
 
-function firstChannels(snapshot: RawFloatTextureSnapshot | RawByteTextureSnapshot): number[] {
+function firstChannels(snapshot: RawFloatTextureSnapshot | RawHalfTextureSnapshot | RawByteTextureSnapshot): number[] {
   return Array.from(snapshot.data).filter((_, index) => index % 4 === 0);
 }
 
 describe('agent resource snapshots', () => {
+  it('compares and transforms exact single-channel selection carriers', () => {
+    const selection: RawHalfTextureSnapshot = {
+      version: RAW_TEXTURE_SNAPSHOT_VERSION,
+      role: 'selection-mask',
+      width: 2,
+      height: 2,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
+      storage: 'r16f-half',
+      data: new Uint16Array([0x0000, 0x3000, 0x3800, 0x3c00]),
+    };
+    expect(rawTextureSnapshotsEqual(selection, { ...selection, data: selection.data.slice() })).toBe(true);
+    expect(rawTextureSnapshotsEqual(selection, { ...selection, data: new Uint16Array([0, 0x3000, 0x3800, 0x3555]) })).toBe(false);
+    const flipped = transformRawTextureSnapshot(selection, 'flip-horizontal', 1024);
+    expect(flipped.storage).toBe('r16f-half');
+    expect(Array.from(flipped.data)).toEqual([0x3000, 0x0000, 0x3c00, 0x3800]);
+    const rotated = transformRawTextureSnapshot(selection, 'rotate-90-clockwise', 1024);
+    expect(Array.from(rotated.data)).toEqual([0x3800, 0x0000, 0x3c00, 0x3000]);
+  });
+
   it('accounts for a distinct 2x3 source and mask before transformations', () => {
     const snapshot = fixture();
 

@@ -14,6 +14,12 @@ import {
 } from './gl/rawTextureSnapshot';
 import { Texture } from './gl/texture';
 import {
+  captureRawTextureTiles,
+  rawTextureTilesEqual,
+  restoreRawTextureTiles,
+  type RawTextureTileSnapshot,
+} from './gl/rawTextureTileSnapshot';
+import {
   agentLayerResourceSnapshotsEqual,
   normalizeAgentLayerResourceSnapshot,
 } from './agentResourceSnapshot';
@@ -41,6 +47,16 @@ export interface ResourceManagerSnapshot {
   byteLength: number;
   resources: LayerResourceSnapshot[];
   selection: RawTextureSnapshot | null;
+}
+
+class RasterTileRollbackError extends Error {
+  readonly causes: readonly unknown[];
+
+  constructor(causes: readonly unknown[]) {
+    super('Raster history restore and rollback both failed.');
+    this.name = 'RasterTileRollbackError';
+    this.causes = causes;
+  }
 }
 
 export class ResourceManager {
@@ -140,6 +156,51 @@ export class ResourceManager {
     return this.resources.get(layerId)?.mask ?? null;
   }
 
+  captureDrawableTiles(layerId: string, kind: 'layer' | 'mask', sourceId: string, rects: readonly { x: number; y: number; width: number; height: number }[]): RawTextureTileSnapshot[] {
+    // Stroke backups (including mask backups) are stored as ordinary transient
+    // resources, while the restore target may be a mask attachment.
+    const texture = kind === 'mask' && sourceId === layerId
+      ? this.getMask(layerId)
+      : this.getTexture(sourceId);
+    if (!texture) throw new Error('Cannot capture raster history tiles from a missing drawable.');
+    return captureRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', rects);
+  }
+
+  restoreDrawableTiles(layerId: string, kind: 'layer' | 'mask', tiles: readonly RawTextureTileSnapshot[]): void {
+    const texture = kind === 'mask' ? this.getMask(layerId) : this.getTexture(layerId);
+    if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
+    restoreRawTextureTiles(this.gl, texture, kind === 'mask' ? 'resource-mask' : 'resource-color', tiles);
+  }
+
+  restoreDrawableTilesChecked(
+    layerId: string,
+    kind: 'layer' | 'mask',
+    desired: readonly RawTextureTileSnapshot[],
+    expectedCurrent: readonly RawTextureTileSnapshot[],
+  ): void {
+    const texture = kind === 'mask' ? this.getMask(layerId) : this.getTexture(layerId);
+    if (!texture) throw new Error('Cannot restore raster history tiles to a missing drawable.');
+    const role = kind === 'mask' ? 'resource-mask' : 'resource-color';
+    const rects = expectedCurrent.map((tile) => ({ x: tile.x, y: tile.y, width: tile.width, height: tile.height }));
+    // Validate both sets and read the whole preflight state before the first write.
+    const live = captureRawTextureTiles(this.gl, texture, role, rects);
+    if (!rawTextureTilesEqual(live, expectedCurrent)) {
+      throw new Error('Raster history restore refused because the drawable no longer matches its expected state.');
+    }
+    try {
+      restoreRawTextureTiles(this.gl, texture, role, desired);
+      const verified = captureRawTextureTiles(this.gl, texture, role, rects);
+      if (!rawTextureTilesEqual(verified, desired)) throw new Error('Raster history restore did not reproduce its desired tile state.');
+    } catch (error) {
+      try {
+        restoreRawTextureTiles(this.gl, texture, role, live);
+      } catch (rollbackError) {
+        throw new RasterTileRollbackError([error, rollbackError]);
+      }
+      throw error;
+    }
+  }
+
   uploadMaskData(layerId: string, width: number, height: number, data: Float32Array): Texture {
     const resource = this.resources.get(layerId);
 
@@ -171,20 +232,21 @@ export class ResourceManager {
       return;
     }
 
-    if (!this.selection || this.selection.width !== width || this.selection.height !== height) {
+    if (
+      !this.selection
+      || this.selection.width !== width
+      || this.selection.height !== height
+      || this.selection.internalFormat !== this.selectionInternalFormat()
+    ) {
       this.selection?.destroy();
       this.selection = new Texture(this.gl, {
-        width,
-        height,
-        internalFormat: this.gl.RGBA8,
-        format: this.gl.RGBA,
-        type: this.gl.UNSIGNED_BYTE,
+      ...this.selectionTextureOptions(width, height),
         filter: this.gl.NEAREST,
         wrap: this.gl.CLAMP_TO_EDGE,
       });
     }
 
-    this.selection.uploadPixels(maskToRgba8(data), this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+    this.uploadSelection(this.selection, data);
   }
 
   getSelectionTexture(): Texture | null {
@@ -351,7 +413,7 @@ export class ResourceManager {
 
     if (snapshot.selection) {
       this.assertSnapshotFitsContext(snapshot.selection);
-      this.assertSnapshotStorageCompatible(snapshot.selection, this.gl.RGBA8);
+      this.assertSelectionSnapshotStorageCompatible(snapshot.selection);
     }
 
     const nextResources = new Map<string, LayerResources>();
@@ -363,7 +425,7 @@ export class ResourceManager {
       }
 
       if (snapshot.selection) {
-        nextSelection = this.createRestoredTexture(snapshot.selection, this.gl.RGBA8, this.gl.UNSIGNED_BYTE);
+        nextSelection = this.createRestoredSelectionTexture(snapshot.selection);
         restoreRawTextureSnapshot(
           this.gl,
           nextSelection,
@@ -436,6 +498,15 @@ export class ResourceManager {
     }
   }
 
+  private assertSelectionSnapshotStorageCompatible(snapshot: RawTextureSnapshot): void {
+    // Version-1 resource snapshots stored selections as RGBA8. Retain that
+    // carrier verbatim on restore; the next live selection update migrates it
+    // to the current single-channel format.
+    if (snapshot.storage !== 'rgba8') {
+      this.assertSnapshotStorageCompatible(snapshot, this.selectionInternalFormat());
+    }
+  }
+
   private createRestoredLayerResources(snapshot: LayerResourceSnapshot, maxBytes: number): LayerResources {
     const texture = this.createRestoredTexture(snapshot.source, this.formats.internalFormat, this.formats.type);
     let mask: Texture | undefined;
@@ -467,6 +538,60 @@ export class ResourceManager {
       wrap: this.gl.CLAMP_TO_EDGE,
     });
   }
+
+  private selectionInternalFormat(): number {
+    return this.formats.internalFormat === this.gl.RGBA16F ? this.gl.R16F : this.gl.R8;
+  }
+
+  private selectionTextureOptions(width: number, height: number) {
+    const float = this.formats.internalFormat === this.gl.RGBA16F;
+    return {
+      width,
+      height,
+      internalFormat: float ? this.gl.R16F : this.gl.R8,
+      format: this.gl.RED,
+      type: float ? this.gl.HALF_FLOAT : this.gl.UNSIGNED_BYTE,
+    };
+  }
+
+  private createRestoredSelectionTexture(snapshot: RawTextureSnapshot): Texture {
+    if (snapshot.storage === 'rgba8') {
+      return new Texture(this.gl, {
+        width: snapshot.width,
+        height: snapshot.height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+    }
+    return new Texture(this.gl, {
+      ...this.selectionTextureOptions(snapshot.width, snapshot.height),
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+  }
+
+  private uploadSelection(texture: Texture, data: Float32Array): void {
+    if (texture.internalFormat === this.gl.R16F) {
+      const previousUnpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
+      try {
+        this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+        texture.uploadPixels(float32ToHalf(data), this.gl.RED, this.gl.HALF_FLOAT);
+      } finally {
+        this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
+      }
+      return;
+    }
+    const previousUnpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
+    try {
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+      texture.uploadPixels(maskToR8(data), this.gl.RED, this.gl.UNSIGNED_BYTE);
+    } finally {
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, previousUnpackAlignment);
+    }
+  }
 }
 
 function textureSnapshotRoleForResource(isMask: boolean): RawTextureSnapshotRole {
@@ -474,7 +599,7 @@ function textureSnapshotRoleForResource(isMask: boolean): RawTextureSnapshotRole
 }
 
 function textureSnapshotByteLength(
-  gl: Pick<WebGL2RenderingContext, 'RGBA16F' | 'RGBA8'>,
+  gl: Pick<WebGL2RenderingContext, 'R16F' | 'R8' | 'RGBA16F' | 'RGBA8'>,
   texture: Pick<Texture, 'height' | 'internalFormat' | 'width'>,
   maxBytes: number,
   label: string,
@@ -582,9 +707,19 @@ export function assertValidResourceManagerSnapshot(
   resourceManagerSnapshotByteLength(snapshot, maxBytes);
 }
 
+function maskToR8(data: Float32Array): Uint8Array {
+  const pixels = new Uint8Array(data.length);
+
+  for (let index = 0; index < data.length; index += 1) {
+    const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
+    pixels[index] = value;
+  }
+
+  return pixels;
+}
+
 function maskToRgba8(data: Float32Array): Uint8Array {
   const pixels = new Uint8Array(data.length * 4);
-
   for (let index = 0; index < data.length; index += 1) {
     const value = Math.round(Math.min(1, Math.max(0, data[index] ?? 0)) * 255);
     const offset = index * 4;
@@ -593,6 +728,54 @@ function maskToRgba8(data: Float32Array): Uint8Array {
     pixels[offset + 2] = value;
     pixels[offset + 3] = 255;
   }
-
   return pixels;
+}
+
+const halfConversionScratch = new Float32Array(1);
+const halfConversionBits = new Uint32Array(halfConversionScratch.buffer);
+
+export function float32ToHalf(data: Float32Array): Uint16Array {
+  const result = new Uint16Array(data.length);
+  for (let index = 0; index < data.length; index += 1) {
+    halfConversionScratch[0] = data[index] ?? 0;
+    const bits = halfConversionBits[0] ?? 0;
+    const sign = (bits >>> 16) & 0x8000;
+    const exponent = (bits >>> 23) & 0xff;
+    const mantissa = bits & 0x7fffff;
+    const halfExponent = exponent - 127 + 15;
+    if (exponent === 0xff) {
+      result[index] = sign | (mantissa === 0 ? 0x7c00 : 0x7e00);
+    } else if (halfExponent >= 31) {
+      result[index] = sign | 0x7c00;
+    } else if (halfExponent <= 0) {
+      if (halfExponent < -10) {
+        result[index] = sign;
+      } else {
+        const shifted = mantissa | 0x800000;
+        const shift = 14 - halfExponent;
+        let halfMantissa = shifted >>> shift;
+        const remainder = shifted & ((1 << shift) - 1);
+        const halfway = 1 << (shift - 1);
+        if (remainder > halfway || (remainder === halfway && (halfMantissa & 1) === 1)) {
+          halfMantissa += 1;
+        }
+        result[index] = sign | halfMantissa;
+      }
+    } else {
+      let halfMantissa = mantissa >>> 13;
+      const remainder = mantissa & 0x1fff;
+      if (remainder > 0x1000 || (remainder === 0x1000 && (halfMantissa & 1) === 1)) {
+        halfMantissa += 1;
+      }
+      let roundedExponent = halfExponent;
+      if (halfMantissa === 0x400) {
+        halfMantissa = 0;
+        roundedExponent += 1;
+      }
+      result[index] = roundedExponent >= 31
+        ? sign | 0x7c00
+        : sign | (roundedExponent << 10) | halfMantissa;
+    }
+  }
+  return result;
 }

@@ -90,8 +90,12 @@ function assertStandaloneTypedArray(
   data: unknown,
   storage: RawTextureSnapshotStorage,
   label: string,
-): asserts data is Float32Array | Uint8Array {
-  const expectedConstructor = storage === 'rgba16f-float32' ? Float32Array : Uint8Array;
+): asserts data is Float32Array | Uint16Array | Uint8Array {
+  const expectedConstructor = storage === 'rgba16f-float32'
+    ? Float32Array
+    : storage === 'r16f-half'
+      ? Uint16Array
+      : Uint8Array;
 
   try {
     if (!(data instanceof expectedConstructor)) {
@@ -129,7 +133,7 @@ function validatedRawSnapshot(snapshot: unknown, label: string, maxBytes: number
     throw new Error(label + ' has an unsupported raw texture snapshot role.');
   }
 
-  if (storage !== 'rgba16f-float32' && storage !== 'rgba8') {
+  if (storage !== 'rgba16f-float32' && storage !== 'rgba8' && storage !== 'r16f-half' && storage !== 'r8') {
     throw new Error(label + ' has an unsupported raw texture storage.');
   }
 
@@ -145,12 +149,19 @@ function validatedRawSnapshot(snapshot: unknown, label: string, maxBytes: number
   );
   const expectedRole: RawTextureSnapshotRole = role;
 
-  if (storage === 'rgba16f-float32' && expectedRole !== 'resource-color') {
+  if (expectedRole === 'resource-color' && storage !== 'rgba16f-float32' && storage !== 'rgba8') {
+    throw new Error(label + ' resource colors must use exact RGBA storage.');
+  }
+  if (expectedRole === 'resource-mask' && storage !== 'rgba8') {
     throw new Error(label + ' masks must use exact RGBA8 storage.');
   }
+  if (expectedRole === 'selection-mask' && storage !== 'r16f-half' && storage !== 'r8' && storage !== 'rgba8') {
+    throw new Error(label + ' selections must use exact R16F/R8 or legacy RGBA8 storage.');
+  }
 
-  if (data.byteLength !== byteLength || data.length !== (width as number) * (height as number) * RGBA_CHANNELS) {
-    throw new Error(label + ' data length does not match its RGBA dimensions.');
+  const channels = storage === 'r16f-half' || storage === 'r8' ? 1 : RGBA_CHANNELS;
+  if (data.byteLength !== byteLength || data.length !== (width as number) * (height as number) * channels) {
+    throw new Error(label + ' data length does not match its declared storage dimensions.');
   }
 
   if (storage === 'rgba16f-float32') {
@@ -162,6 +173,13 @@ function validatedRawSnapshot(snapshot: unknown, label: string, maxBytes: number
       origin: RAW_TEXTURE_SNAPSHOT_ORIGIN,
       storage,
       data: data as Float32Array,
+    };
+  }
+
+  if (storage === 'r16f-half') {
+    return {
+      version: RAW_TEXTURE_SNAPSHOT_VERSION, role: expectedRole, width: width as number, height: height as number,
+      origin: RAW_TEXTURE_SNAPSHOT_ORIGIN, storage, data: data as Uint16Array,
     };
   }
 
@@ -180,27 +198,40 @@ function cloneRawMetadata(
   snapshot: RawTextureSnapshot,
   width: number,
   height: number,
-  data: Float32Array | Uint8Array,
+  data: Float32Array | Uint16Array | Uint8Array,
 ): RawTextureSnapshot {
   if (snapshot.storage === 'rgba16f-float32') {
     if (!(data instanceof Float32Array)) throw new Error('Expected Float32Array transform output.');
     return { ...snapshot, width, height, data };
   }
 
+  if (snapshot.storage === 'r16f-half') {
+    if (!(data instanceof Uint16Array)) throw new Error('Expected Uint16Array transform output.');
+    return { ...snapshot, width, height, data };
+  }
+
   if (!(data instanceof Uint8Array)) throw new Error('Expected Uint8Array transform output.');
-  return { ...snapshot, width, height, data };
+  return {
+    ...snapshot,
+    storage: snapshot.storage as 'rgba8' | 'r8',
+    width,
+    height,
+    data,
+  };
 }
 
 function transformedData(
   snapshot: RawTextureSnapshot,
   transform: AgentResourceTransform,
-): Float32Array | Uint8Array {
+): Float32Array | Uint16Array | Uint8Array {
   const source = snapshot.data;
   const width = snapshot.width;
   const height = snapshot.height;
   const output = snapshot.storage === 'rgba16f-float32'
     ? new Float32Array(source.length)
-    : new Uint8Array(source.length);
+    : snapshot.storage === 'r16f-half'
+      ? new Uint16Array(source.length)
+      : new Uint8Array(source.length);
   const rotated = transform === 'rotate-90-clockwise' || transform === 'rotate-90-counterclockwise';
   const outputWidth = rotated ? height : width;
 
@@ -220,12 +251,12 @@ function transformedData(
         targetY = width - 1 - x;
       }
 
-      const sourceOffset = (y * width + x) * RGBA_CHANNELS;
-      const targetOffset = (targetY * outputWidth + targetX) * RGBA_CHANNELS;
-      output[targetOffset] = source[sourceOffset]!;
-      output[targetOffset + 1] = source[sourceOffset + 1]!;
-      output[targetOffset + 2] = source[sourceOffset + 2]!;
-      output[targetOffset + 3] = source[sourceOffset + 3]!;
+      const channels = snapshot.storage === 'r16f-half' || snapshot.storage === 'r8' ? 1 : RGBA_CHANNELS;
+      const sourceOffset = (y * width + x) * channels;
+      const targetOffset = (targetY * outputWidth + targetX) * channels;
+      for (let channel = 0; channel < channels; channel += 1) {
+        output[targetOffset + channel] = source[sourceOffset + channel]!;
+      }
     }
   }
 

@@ -74,7 +74,7 @@ export class OpExecutor {
     this.quad = quad;
   }
 
-  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number, selectionClip: SelectionClip | null = null): Texture {
+  applyLayerEffects(layerId: string, source: Texture, effects: AdjustmentNode[], sourceRevision: number | string, selectionClip: SelectionClip | null = null): Texture {
     const enabled = effects.filter((effect) => effect.enabled);
 
     if (enabled.length === 0) {
@@ -581,32 +581,37 @@ export class OpExecutor {
     let current: Texture = source;
     const downs: Framebuffer[] = [];
 
-    for (let level = 0; level < levels; level += 1) {
-      const src = dims[level];
-      const dst = dims[level + 1];
-      const fb = this.applyDownsample(current, src.width, src.height, dst.width, dst.height, level === 0);
-      downs.push(fb);
-      current = fb.texture;
+    let result: Framebuffer | null = null;
+    let up: Framebuffer | null = null;
+    let downsReleased = false;
+    try {
+      for (let level = 0; level < levels; level += 1) {
+        const src = dims[level];
+        const dst = dims[level + 1];
+        const fb = this.applyDownsample(current, src.width, src.height, dst.width, dst.height, level === 0);
+        downs.push(fb);
+        current = fb.texture;
+      }
+
+      const small = dims[levels];
+      up = this.applyGaussianBlurDirect(current, small.width, small.height, residualSigmaX, residualSigmaY, false, false);
+      for (const fb of downs) this.pool.release(fb);
+      downsReleased = true;
+      for (let level = levels - 1; level >= 0; level -= 1) {
+        const src = dims[level + 1];
+        const dst = dims[level];
+        const fb = this.applyUpsample(up.texture, src.width, src.height, dst.width, dst.height, level === 0);
+        this.pool.release(up);
+        up = fb;
+      }
+      result = up;
+      return result;
+    } finally {
+      if (!downsReleased) for (const fb of downs) this.pool.release(fb);
+      // A failure after the direct blur but before its ownership transfers to
+      // the returned result must not strand it in-use.
+      if (up && up !== result) this.pool.release(up);
     }
-
-    const small = dims[levels];
-    const blurred = this.applyGaussianBlurDirect(current, small.width, small.height, residualSigmaX, residualSigmaY, false, false);
-
-    for (const fb of downs) {
-      this.pool.release(fb);
-    }
-
-    let up = blurred;
-
-    for (let level = levels - 1; level >= 0; level -= 1) {
-      const src = dims[level + 1];
-      const dst = dims[level];
-      const fb = this.applyUpsample(up.texture, src.width, src.height, dst.width, dst.height, level === 0);
-      this.pool.release(up);
-      up = fb;
-    }
-
-    return up;
   }
 
   private applyDownsample(
@@ -618,15 +623,20 @@ export class OpExecutor {
     premultiply: boolean,
   ): Framebuffer {
     const target = this.pool.acquire(dstWidth, dstHeight);
-    const program = this.program('gaussian-downsample', downsampleFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uHalfTexel', [dstWidth < srcWidth ? 0.5 / srcWidth : 0, dstHeight < srcHeight ? 0.5 / srcHeight : 0]);
-    program.setUniform('uPremultiply', { kind: 'int', value: premultiply ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    try {
+      const program = this.program('gaussian-downsample', downsampleFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uHalfTexel', [dstWidth < srcWidth ? 0.5 / srcWidth : 0, dstHeight < srcHeight ? 0.5 / srcHeight : 0]);
+      program.setUniform('uPremultiply', { kind: 'int', value: premultiply ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+      return target;
+    } catch (error) {
+      this.pool.release(target);
+      throw error;
+    }
   }
 
   private applyUpsample(
@@ -638,15 +648,20 @@ export class OpExecutor {
     unpremultiply: boolean,
   ): Framebuffer {
     const target = this.pool.acquire(dstWidth, dstHeight);
-    const program = this.program('gaussian-upsample', upsampleFragmentShader);
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uSrcSize', [srcWidth, srcHeight]);
-    program.setUniform('uUnpremultiply', { kind: 'int', value: unpremultiply ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    try {
+      const program = this.program('gaussian-upsample', upsampleFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uSrcSize', [srcWidth, srcHeight]);
+      program.setUniform('uUnpremultiply', { kind: 'int', value: unpremultiply ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+      return target;
+    } catch (error) {
+      this.pool.release(target);
+      throw error;
+    }
   }
 
   private applyGaussianPass(
