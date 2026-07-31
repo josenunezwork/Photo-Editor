@@ -10,8 +10,8 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 
 ## Required preflight
 
-- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.
-- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.
+- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-mock-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.
+- Use run-openai-mock-edit for deterministic browser proof without a provider key. For external provider work, download the manifest and use the Node CLI handoff; browser command JSON never contains provider credentials.
 - Validate every generated recipe before running it.
 - Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.
 - In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.
@@ -25,14 +25,16 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 ## Visible fallback command shape
 
 - Schema: GIMPshop Visible Agent Command.
-- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.
+- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-task-pack-command, run-openai-mock-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-ai-treatment-artifact, run-recipe-variants-by-id, run-recipe-json-variants, run-project-batch, run-task-pack-by-id.
 - Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.
-- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.
+- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox. Include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL or payload.document when the session needs a known blank canvas first. Use the external Node CLI handoff for live provider runs.
 - Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.
 - Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.
 - Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.
 - Use create-blank-document when the session only needs a known canvas size before later commands.
 - Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.
+- Use run-ai-treatment-artifact only for a serialized AI Treatment plan. It is a low-level, fingerprint- and grammar-verified deterministic plan replay; it does not prove canary review, approval, project revision, or target identity. The caller must establish review and target authority externally; do not synthesize this command in place of normal recipe planning.
+- Use run-project-batch with a saved Library project id and a generated recipe when the same recipe should run across every project document.
 - Read-only commands write data-automation-agent-command-result="ready" with machine-readable text.
 
 ## Report contract

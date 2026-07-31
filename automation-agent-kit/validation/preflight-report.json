@@ -10,7 +10,7 @@
   "browserSnippetValidation": {
     "errors": [],
     "ok": true,
-    "snippetCount": 10
+    "snippetCount": 7
   },
   "creativeBriefCommandValidation": {
     "bundleCount": 4,
@@ -32,12 +32,6 @@
     "errors": [],
     "ok": true,
     "summary": "Automation manifest contract is valid."
-  },
-  "openAiEditCommandValidation": {
-    "command": "run-openai-edit",
-    "errors": [],
-    "ok": true,
-    "summary": "OpenAI AI edit command is valid; browser runtime requires a session API key."
   },
   "openAiMockEditCommandValidation": {
     "command": "run-openai-mock-edit",

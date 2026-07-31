@@ -144,47 +144,6 @@
     "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
   },
   {
-    "command": "get-openai-edit-status",
-    "browserMethod": "getOpenAiEditStatus()",
-    "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
-    "input": "none",
-    "producesRunReport": false,
-    "recommendedFor": [
-      "OpenAI AI Edit preflight",
-      "checking model/key/source image readiness before a live provider call"
-    ],
-    "requiresOpenDocument": false,
-    "schemaRef": "none",
-    "sideEffect": "none",
-    "transports": [
-      "window-api",
-      "dom-event",
-      "visible-fallback"
-    ],
-    "validatesWith": "not required; read-only command"
-  },
-  {
-    "command": "run-openai-edit",
-    "browserMethod": "runOpenAiEdit(payload)",
-    "description": "Send a natural-language instruction to the client-side OpenAI AI Edit harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
-    "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; OpenAI API key must already be stored in the AI Edit session field; reaching maxRounds after tool calls reports an incomplete run",
-    "producesRunReport": true,
-    "recommendedFor": [
-      "natural-language image edits",
-      "agent-driven OpenAI harness runs",
-      "using the current canvas snapshot as visual context"
-    ],
-    "requiresOpenDocument": false,
-    "schemaRef": "schemas/visible-agent-command.schema.json",
-    "sideEffect": "document",
-    "transports": [
-      "window-api",
-      "dom-event",
-      "visible-fallback"
-    ],
-    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
-  },
-  {
     "command": "run-openai-mock-edit",
     "browserMethod": "runOpenAiMockEdit(payload)",
     "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
@@ -193,7 +152,7 @@
     "recommendedFor": [
       "no-key proof of arbitrary AI edit instructions",
       "visible Agent Command smoke tests",
-      "source-image handoff verification before a live provider call"
+      "source-image handoff verification"
     ],
     "requiresOpenDocument": false,
     "schemaRef": "schemas/visible-agent-command.schema.json",
@@ -479,6 +438,25 @@
     "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
   },
   {
+    "command": "run-ai-treatment-artifact",
+    "browserMethod": "runAiTreatmentArtifact(artifactJson)",
+    "description": "Replay one low-level, fingerprint- and grammar-verified deterministic AI Treatment plan. It does not establish canary review, approval, project revision, or target identity; the caller must establish review and target authority externally.",
+    "input": "{ artifact: serialized AI Treatment plan JSON }",
+    "producesRunReport": true,
+    "recommendedFor": [
+      "deterministic AI Treatment plan replays after the caller establishes review and target authority externally"
+    ],
+    "requiresOpenDocument": true,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json; runtime revalidates the embedded artifact fingerprint and grammar"
+  },
+  {
     "command": "run-recipe-variants-by-id",
     "browserMethod": "runRecipeVariantsById(id, jobs)",
     "description": "Run one existing recipe across a named variable queue on the active document.",
@@ -512,6 +490,28 @@
     "schemaRef": "schemas/visible-agent-command.schema.json",
     "toolName": "gimpshop.apply_recipe_variant_queue",
     "sideEffect": "document",
+    "transports": [
+      "window-api",
+      "dom-event",
+      "visible-fallback"
+    ],
+    "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+  },
+  {
+    "command": "run-project-batch",
+    "browserMethod": "runProjectBatch(payload)",
+    "description": "Queue one generated recipe across every document in a saved local Library project and return a durable job receipt. Reuse idempotencyKey only to retry the identical request.",
+    "input": "{ projectId, recipe, variables?, idempotencyKey? }",
+    "producesRunReport": false,
+    "recommendedFor": [
+      "project-wide cleanup",
+      "project export recipes",
+      "saved shoot batches"
+    ],
+    "requiresOpenDocument": false,
+    "schemaRef": "schemas/visible-agent-command.schema.json",
+    "sideEffect": "document",
+    "toolName": "gimpshop.run_project_batch",
     "transports": [
       "window-api",
       "dom-event",

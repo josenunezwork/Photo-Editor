@@ -8,7 +8,6 @@ if (typeof api.runOpenAiMockSmoke !== 'function') {
   throw new Error('window.gimpshopAutomation.runOpenAiMockSmoke is not available. Refresh the app and try again.');
 }
 
-const readiness = typeof api.getOpenAiEditStatus === 'function' ? api.getOpenAiEditStatus() : null;
 const result = await api.runOpenAiMockSmoke();
 await new Promise((resolve) => window.setTimeout(resolve, 50));
 const status = api.getStatus();
@@ -23,7 +22,6 @@ console.log(JSON.stringify({
   imageContextIncluded: result.imageContextIncluded,
   ok: result.toolCallCount === 1 && toolNames.includes('gimpshop_apply_photo_action') && commandJson.includes('apply-photo-action'),
   panelReportUpdated: panelReportText.includes('Source: mock') && panelReportText.includes('Mock verification: verified'),
-  readinessStatus: readiness?.status ?? null,
   responseIds: result.responseIds,
   rounds: result.rounds,
   toolCallCount: result.toolCallCount,

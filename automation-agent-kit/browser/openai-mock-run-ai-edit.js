@@ -8,7 +8,6 @@ if (typeof api.runOpenAiMockEdit !== 'function') {
   throw new Error('window.gimpshopAutomation.runOpenAiMockEdit is not available. Refresh the app and try again.');
 }
 
-const readiness = typeof api.getOpenAiEditStatus === 'function' ? api.getOpenAiEditStatus() : null;
 const sourceImage = window.GIMPSHOP_OPENAI_EDIT_SOURCE_IMAGE || {
   dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAG0lEQVR42mP47+Dw36Hh/38Gh/8L/v9/4PAfAF6tCzmOBOTtAAAAAElFTkSuQmCC',
   mode: 'open',
@@ -41,7 +40,6 @@ console.log(JSON.stringify({
   ok: result.toolCallCount >= 1 && panelRunSourceImageName === sourceImageName && panelReportText.includes('Source: mock') && panelReportText.includes('Mock verification: verified'),
   panelReportUpdated: panelReportText.includes('Source: mock') && panelReportText.includes('Mock verification: verified') && panelReportText.includes('Source image: ' + sourceImageName),
   panelRunSourceImageName,
-  readinessStatus: readiness?.status ?? null,
   responseIds: result.responseIds,
   rounds: result.rounds,
   sourceImageName,

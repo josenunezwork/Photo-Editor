@@ -318,9 +318,16 @@ notes and color tags they **do** travel with a project's Cloud backup.
 ### Version history
 
 While a project document is open in the editor, **Save version** (in the Pro **Projects** panel) archives its
-current state as a point-in-time version you can return to later. Versions are **stored on this device only** —
-they are history-class data and are **never uploaded**, even for a Cloud-backed project. Each document keeps
-**up to five** versions; saving a sixth evicts the oldest.
+current state as a point-in-time version you can return to later. The normal capture is **editable**: it retains
+the raster-layer sources and declared masks as well as the rendered composite. If that capture cannot fit the
+transient or durable Library budget but a rendered capture can, GIMPshop Web offers **Save Flattened Snapshot**;
+it never downgrades automatically. Confirming that fallback saves one rendered layer, so the original layers,
+masks, and effects are no longer separately editable in that snapshot.
+
+Versions are **stored on this device only** — they are history-class data and are **never uploaded**, even for a
+Cloud-backed project. Each document keeps **up to five** versions; saving a sixth evicts the oldest. If a snapshot
+header or required editable tile is corrupt or missing, opening stops with an error instead of pretending the
+document is editable or silently flattening it.
 
 On the document's tile in the project detail view, a **Versions (N)** control opens a popover listing each
 saved version by age and size, with two actions:
@@ -343,18 +350,23 @@ document's tile. Search is entirely in-memory and is not saved between sessions.
 
 ### Portable project archives
 
-**Export project…** (in the project detail header) writes the whole project to a single portable
-**`.gimpshoproj`** file — a genuine one-file backup you can move between devices or browsers with no account
-and no cloud. The archive contains the project's metadata (name, notes, color tag, timestamps, and per-document
-metadata **including each document's rating and flag**), a full-fidelity `.gimpshop` archive for every snapshot
-document, and the original file bytes for File-backed documents. Two things are deliberately **excluded**:
-documents that live only on another device (their bytes are not present to pack) — these are reported in the
-export summary — and per-document **version history**, which stays local by design.
+**Export project…** (in the project detail header) writes a bounded portable **`.gimpshoproj`** file you can move
+between devices or browsers with no account and no cloud. It contains the project's metadata (name, notes, color
+tag, timestamps, and per-document metadata **including each document's rating and flag**), a full-fidelity
+`.gimpshop` archive for each readable snapshot document, and original bytes for readable File-backed documents.
+The result dialog identifies every included and skipped document before you continue.
+
+This is a portable transfer, not an unconditional complete-backup guarantee. Remote-only and unreadable documents
+are skipped with reasons; per-document **version history** stays local by design. Archive parsing and writing are
+bounded to 512 project documents, 512 MiB compressed, 4,096 entries, 512 MiB per expanded entry, and 1 GiB total expanded data. If a
+readable document would breach an archive limit, export fails rather than silently omitting it.
 
 To import, open or drag-and-drop a `.gimpshoproj` file the same way you open an image. It is brought into the
 Library as a **fresh Local project** (its name de-collided with a " (2)" suffix if one already matches), and
 the hub jumps to the imported project — importing a project **never opens a document tab**. Because a local
-project has none of the cloud caps, a `.gimpshoproj` archive is a strict superset of a Cloud backup.
+project can include readable File-backed originals while Cloud backup cannot, a `.gimpshoproj` archive can cover
+different material than Cloud backup. Neither is a strict superset: portable transfer can skip unreadable or
+remote-only documents, while Cloud backup has its own snapshot-only and per-object limits.
 
 ### Cloud backup (hosted builds only)
 
@@ -405,9 +417,10 @@ From the Projects panel you can:
 
 - **New Project** — create a named, empty project. A project is a persistent list of document references,
   saved on this device.
-- **Add current document** — capture the document you are editing into the project. The capture stores a
-  durable snapshot of the flattened document (plus a small thumbnail) so the project can reopen it later
-  even if the original file is gone.
+- **Add current document** — capture the document you are editing into the project. The capture stores an
+  editable local snapshot of its layers and masks (plus a small thumbnail) when it fits the Library budget,
+  so the project can reopen it even if the original file is gone. If only the rendered image fits, the app
+  asks before saving an explicitly labelled flattened fallback.
 - **Open** a project document in a new tab. Snapshot-backed documents reopen from their stored snapshot;
   file-handle-backed documents (Chromium) reopen the original file after a read-permission re-grant.
   Opening a document uses a live tab, so the eight-live-document limit applies — the panel tells you when
@@ -418,20 +431,429 @@ From the Projects panel you can:
   de-duplicated with ` (2)`, ` (3)` suffixes, and a summary reports how many exported and how many could
   not be read.
 
-Projects are unbounded and durable; only the eight-live-document residency limit and conservative
-per-snapshot / aggregate storage budgets apply. By default all project data — metadata, thumbnails, snapshots, and
+Local projects do not have a fixed document-count quota, but they are still bounded by the Library metadata,
+per-snapshot, aggregate storage, and browser quota checks; only eight documents can be live at once, and portable
+project archives accept at most 512 document entries. By default all project data — metadata, thumbnails, snapshots, and
 any captured file handles — stays in this browser on this device and is never uploaded. The single exception is a
 project you personally opt into **Cloud backup** in a hosted build (see **Cloud backup** above): that uploads the
 project's metadata and its snapshot documents only. Captured file handles, analytics counters, recents, and
 undo/recovery data are never uploaded even then.
 
-### Project batch automation (Pro)
+### Agent Run (local development only)
 
-The Automation panel can run a recipe across a whole project. Choose **Project documents** as the batch
-source, pick a project, and the recipe runs over that project's documents through the same batch path used
-for other sources. Documents that can no longer be read (a revoked handle or an evicted snapshot) are
-reported as skips rather than aborting the run. The same capability is available to agents through the
-`gimpshop.run_project_batch` tool.
+Use **Agent Run** for one active document when you want a bounded assisted loop,
+not unattended automation. It appears only in a local Vite **serve** session with
+the separately enabled companion. It is absent from static and hosted builds. The
+companion uses the fixed `gemini-3.6-flash` /
+`agentic-reasoning-v1` medium-thinking, Keychain-backed route; do not paste a
+key into the browser or terminal. **Agent Run V2** is the visible product surface
+on the validated `agent-run-v1` wire protocol. Start it with:
+
+    ~/.config/ai-keys/run.zsh npm run automation:agent-companion
+
+Enter one concrete outcome, choose **Prepare Exact Preview**, inspect the preview,
+read the transfer disclosure, and check consent before running. The disclosed
+transfer is the shown goal, exact reviewed preview, privacy-safe document
+observation, bounded receipts, and—only after an inspection—up to four recent
+pixel-derived numeric results. It never includes a general editor-command list,
+raw reasoning, raw model output, file paths, local IDs, or a credential. The
+run has at most eight UI turns, four mutations, five visual observations, and 24
+journal entries: the initial reviewed preview plus one fresh exact recapture
+after each permitted mutation. One turn may make a same-turn format repair, so
+the run can make at most 16 provider requests. Each request is capped at 4,096
+output tokens. **Stop** cancels waiting and prevents new actions, but cannot
+retract material already sent. **Clear Run** leaves any applied edit in place;
+use normal **Undo** if you want to undo it.
+
+If a local edit committed but the renderer is unavailable before its visual
+check, choose **Prepare Recovery Preview** after the renderer returns. When the
+run was not stopped, the recovered exact preview starts a new unchecked review:
+you must check fresh consent before a later Gemini turn. If you pressed
+**Stop**, or the run aborted, recovery is local-only and terminal. It can help
+you inspect the committed edit or decide to use **Undo**, but it cannot resume
+the run or send another Gemini request.
+
+For an operator-only real browser check, use the command in
+[Automation and LLM Tooling](AUTOMATION.md#opt-in-live-gemini-browser-evaluation).
+It is separate from ordinary use of Agent Run. The current hardened check has
+passed an active-layer opacity-to-42% case and a whole-raster horizontal-flip
+case. Both are isolated, one-turn scenarios that must leave a native undoable
+revision and a fresh unchecked review; the flip checks the exact 64 × 48
+reviewed PNG, not a zoomed viewport screenshot. Do not treat the synthetic
+evaluator, provider/protocol tests, external Gemini review, or these narrow
+browser results as a general model or editing-quality guarantee.
+
+Interactive Agent Run is memory-only: the workspace labels it **Not saved to
+Jobs**, so keep its tab open. After a run, **Copy Run Receipt** or **Download Run
+Receipt** creates a local handoff containing only the bounded model/profile and
+budget labels, run state—including in-flight `active`—safe journal fields, and
+numeric-inspection summaries. It reports proven mutations separately from
+mutation-authority units consumed. It omits the goal, preview/image bytes, local
+IDs, paths, provider output/IDs, reasoning, and credentials. It is not a durable
+Job, a billing or provider record, proof that a download saved, or permission to
+continue a run.
+
+The validated local protocol has 15 canonical proposal names: status and bounded
+numeric inspection; recipe validation/application; active-layer properties;
+adjustments; transforms; a same-run revert; resize; audited portable looks; text;
+scalar-safe non-destructive effect management; nonspatial selection algebra;
+compatible layer-stack/style actions; and checked local whole-raster flips. Those
+names are not provider declarations. For each turn, Gemini receives a bounded,
+deterministic goal-relevant subset of the closed provider-function catalog,
+together with review and terminal outcomes. A provider
+`gimpshop.apply_photo_action` call is converted locally to
+`gimpshop.apply_recipe`; `gimpshop.validate_recipe` and
+`gimpshop.apply_recipe` remain local protocol entries. The generated
+[Agent Run capability catalog](../automation-agent-kit/manifest/agent-run-capabilities.json)
+is the authoritative discovery aid; it is not a browser bridge or a provider
+schema. Inspection is read-only and reports only selected numeric image
+measurements. A mutation creates one normal undo step, then Agent Run pauses at a
+new exact local preview. Review that preview and give new consent before it can
+continue. If you edit the document yourself, change the goal, prepare another
+preview, clear, or stop, pending authority and any same-run revert fail safely
+rather than applying to the changed document.
+
+The 48 current eligible effects come from the editor registry and accept only
+scalar-safe parameters. Text supports closed safe CSS font stacks and explicitly
+requested typography such as size, weight, stretch, tracking, line height,
+alignment, color, and italic choice. Selection tools can refine an existing
+whole-document selection, but cannot locate an object, color, logo, or text.
+Layer-stack tools organize compatible layers and built-in style presets without
+changing pixel content.
+
+`transform_layer` supports non-destructive active-layer position, rotation,
+alignment, centering, fit, and fill geometry. It changes transform metadata, not
+raster pixels. **Flip Horizontal** and **Flip Vertical** are the only
+checked-local raster pixel transforms. They apply to the whole active unlocked
+raster layer, require no active selection, take exact source-and-mask snapshots
+under fixed 64 MiB per-snapshot/128 MiB retained-memory caps, add one history
+command, and restore Undo/Redo byte-exactly on the current renderer. Each flip
+then requires a fresh visual review. Destructive raster/pixel rotation, crop,
+merge, mask editing, painting, and other destructive work remain reviewed-local
+or manual—not Agent Run actions.
+
+The capability catalog records availability and authority separately. Current
+**agent-run** rows with **agent-with-review** authority are available only in the
+local Vite **serve** surface and still need local checks, an exact review, and
+fresh consent. **Checked-local** is the narrower current whole-raster-flip row
+and adds renderer/snapshot proof. **Reviewed-local** means you choose the target
+or source and approve the exact preview; **manual-only** means you complete the
+action yourself. These labels describe authority, not a claim of Photoshop
+equivalence.
+
+If an action has already committed but the renderer becomes unavailable before
+the result can be confirmed, Agent Run pauses rather than treating the edit as a
+verified preview or sending another turn. It does not automatically undo the
+committed edit. Restore the renderer, review the result, and use ordinary
+**Undo** if you do not want to keep it; any later provider continuation needs a
+fresh exact preview and consent.
+
+Agent Run is not a Python, shell, or Photoshop/PSD-tool environment. It cannot
+open files, export, operate projects or queues, run **Jobs**, use generic browser
+automation, create provider-selected masks/selections, or execute spatial edits.
+For “remove all red logos or text from the background” and other exact-region
+requests, it goes to the human-owned **Local Region Treatment** workflow before a
+Gemini request. You mark regions, choose Content-Aware Fill, Opaque Cover, or
+Regional Blur, preview locally, and approve the exact result yourself. Optional
+Gemini suggestions remain drafts only; they never invent/select coordinates or
+masks, choose treatment, or execute it.
+
+The **Reviewed Procedure** tab beside **Gemini Run** is for a human-authored or
+otherwise reviewed `agent-procedure-v1` or `agent-procedure-v2` JSON procedure.
+Paste the JSON or choose one `.json` file; the app dispatches on that exact
+literal version and audits it locally without converting either format. Inspect
+the audit, check the acknowledgement, and select **Prepare Local Preview**. The
+workspace accepts no more than four mutations, regardless of either parser's
+wider 32-step/16-mutation structural limit.
+
+V1 shows normalized steps, canonical arguments, whether each step changes the
+document, and whether an active-layer target will be rebound locally at
+execution. V2 starts with only three tools: local status, bounded image
+inspection, and role-targeted layer properties. It shows each symbolic role with
+opaque `candidate-N` choices. Select every layer yourself and choose **Confirm
+Role Bindings**; similar or duplicate layer names are only reviewer labels and
+are never used to auto-match a role. Each role needs a distinct compatible,
+unlocked candidate. The candidate token is not a layer ID or handle, and the
+procedure, audit, checkpoint, and receipt retain the symbolic role rather than
+local identity.
+
+After reviewing the exact local preview, choose **Run Until Next Review**. A
+committed mutation is a native local editor command: it must match the same
+in-memory document object and advance its revision by exactly one. V2 also
+requires the same local object epoch, private binding generation, and every
+bound layer's identity/type/lock state to remain current. The closed local
+operation keeps raw bindings and its transient handle private; the visible result
+is identity-free. It can create a next capability only after it privately proves
+a committed native edit, so a failed, cancelled, malformed, or no-op attempt
+cannot continue the procedure. V2 pauses after one mutation at a fresh exact
+local preview. Review it, then choose **Keep Result &
+Continue Procedure** to create the required local witness for that exact
+procedure, binding, revision, and next step. This checkpoint is proof of the
+edit, not permission to run another mutation: every next V2 edit needs its own
+preview and review. Use normal **Undo** or **Redo** to inspect or reverse the
+edit. If the renderer or preview capture fails after a commit, choose **Prepare
+Recovery Preview**; continuation stays blocked until the retained checkpoint can
+be shown on the same document and revision. If a document edit, history action,
+or layer replacement makes V2 stale, choose **Rebind Layer Roles**, select every
+role again, confirm, and prepare a new preview; the app does not guess a
+replacement layer.
+
+This is local, in-tab work only: it is not saved to **Jobs** or the Library and
+does not survive a reload. It sends no V2 procedure data to Gemini or the
+companion and makes no provider request. It has no Python, shell, filesystem,
+direct-store, PSD/import-export, project/batch, generic browser-automation, or
+general scripting authority, and it cannot execute a spatial/photo treatment.
+The Gemini and Reviewed Procedure tabs cannot run simultaneously. The import
+rejects unknown, authority-bearing, spatial, and unsafe/context-dependent photo
+actions rather than treating JSON as a script. Stop is cooperative; an edit that
+already committed remains local and undoable. Document/revision/epoch drift, bad
+review data, cancellation, and uncertain outcomes stop safely or require
+attention. See [ADR 0005](adr/0005-reviewed-agent-procedures.md) for V1 and
+[ADR 0006](adr/0006-reviewed-procedure-v2-symbolic-authority.md) for V2.
+
+The provider-free mounted V2 browser suite independently passed 4/4 in 31.0
+seconds. It covered rejected duplicate/locked/incompatible/forged bindings with
+tab retention, checkpoint-reviewed exact mutations with Undo staleness, 720
+CSS-pixel/CDP 200% keyboard/overflow/privacy behavior, and a genuine 360
+CSS-pixel drawer pointer center-hit plus normal click. It asserted zero
+companion/nonlocal requests and a clean console; typecheck was green. This local
+browser proof is separate from all Gemini/live-provider evidence.
+
+**Procedure V3** is available in the same tab as a local audit-only import. It
+accepts only the literal `agent-procedure-v3` format and compiles its closed,
+bounded inspection, assertion, conditional, and static target-set iteration
+forms through the existing V2 primitive validator. The audit can show what the
+closed language would require, but Phase 1A does not bind roles, prepare a
+preview, contact Gemini, create a checkpoint or receipt, change the editor,
+create **Jobs**, or show a **Run** action. Keep the tab open if you need to
+inspect it; it is not saved. A later interpreter must define how a branch,
+postcondition, commit proof, exact preview, and human review checkpoint compose
+before V3 may execute. See [ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md).
+
+For a minimal valid import, replace only the reviewed title or use the exact
+local operation below:
+
+    {
+      "version": "agent-procedure-v1",
+      "title": "Clear Current Selection",
+      "steps": [
+        {
+          "id": "clear-selection",
+          "title": "Clear Current Selection",
+          "tool": "gimpshop.manage_selection",
+          "args": { "operation": "clear" }
+        }
+      ]
+    }
+
+For a minimal V2 import, use a symbolic role rather than a layer name, ID, or
+handle. After import, select an eligible `candidate-N` choice for “Artwork” and
+confirm the binding before previewing:
+
+    {
+      "version": "agent-procedure-v2",
+      "title": "Set Artwork Opacity",
+      "roles": [
+        { "key": "artwork", "label": "Artwork", "accepts": ["raster"] }
+      ],
+      "steps": [
+        {
+          "id": "set-opacity",
+          "title": "Set Artwork Opacity",
+          "tool": "gimpshop.set_layer_properties",
+          "args": { "opacityBps": 4200 },
+          "target": { "kind": "layer-role", "role": "artwork" }
+        }
+      ]
+    }
+
+### Project batch automation (Pro workspace)
+
+**Pro** here is a workspace presentation, not a paid tier. In Pro, open **AI & Automation** from a saved project's
+workflow. Its first screen offers **AI Treatment**, **Full Project Request** (planning only), **Mark Regions
+Locally**, and a reusable recipe, and it says that nothing is edited or queued from that screen. The reusable-recipe
+lane shows the exact sources, recipe, variables, and reviewed steps before you queue anything; review does not open or
+materialize a source. Queueing stores an immutable local job and returns a **Job Receipt**. It does not mean that the
+recipe has already edited a document or downloaded an export.
+
+#### Start AI Treatment With A Batch Treatment Scope
+
+In a development build, **Start Batch Treatment** is the primary AI Treatment workflow. Use it to define a bounded treatment from a one-time local view of images already in the current Library project. It does not watch a folder, open original files, start a job, or contact Gemini. Enter a concrete goal, then use the local match rules—flag, rating, orientation, source kind, title literal, and maximum—to make the exact proposed set visible for review. Select one previewable matched image as the **Test Photo** before you confirm.
+
+Matching can inspect a project with more than 1,000 images, but the exact frozen selection and later queued batch can contain no more than 1,000 targets. If more than 1,000 images match, narrow the rules or set **Maximum matches** to 1,000 or fewer. The selected-photo review shows 25 targets at a time and can search the selected set by local title; the current Test Photo remains named above the page. Confirming freezes both the exact selected set and its Test Photo. The ordinary target controls cannot then change that set. Choose **Edit Scope** to return to local matching; review and confirm a new scope to freeze it again.
+
+After freeze, AI Treatment shows **Photos to Process** and **Test Photo** in 50-row pages rather than mounting the entire project. Each list announces its visible range and page, and the current Test Photo remains summarized. This keeps treatment-goal typing responsive on the largest admitted scope without changing the frozen targets or approval boundary.
+
+**Match Priority** is only a membership aid when **Maximum matches** is set. For example, choose **Highest rating first** and a maximum of 20 to select the top 20 matching images; after confirmation, the resulting batch still processes in the current project order. The matching screen is local metadata work and makes zero provider requests.
+
+The confirmed Test Photo has two deliberately separate later uses: its bounded preview, together with the separately reviewed goal, can be the sole Gemini planning content only after you inspect it and give separate consent, while its local source is used for the disposable local canary. The remaining selected images are not sent for that planning step. After you approve the reviewed canary, a durable **Jobs** record handles rollout one target at a time and requests fixed new PNG downloads. Originals stay unchanged. Confirm the browser download saved if that matters—neither a receipt nor a download request proves operating-system persistence.
+
+In a local development build, **Gemini Rule Helper** is an optional way to interpret one short metadata-matching sentence. Review the exact normalized sentence shown in the helper, check its consent box, then choose **Interpret Local Rule**. One interpretation attempt can make up to two bounded remote requests if one correction is needed. The helper sends only the sentence you reviewed—no project membership, image, thumbnail, title, path, or other project metadata is attached automatically.
+
+If Gemini returns a supported metadata interpretation, GIMPshop Web strictly revalidates the proposed local rule and shows every predicate, ordering choice, and maximum. Choose **Replace Local Match Rules** to apply it; until then, it changes nothing. Visual or subject-matter criteria stop for human review, unsupported criteria create no rule, and a failed or canceled attempt never auto-selects photos, starts a treatment, or retries. **Current Local Rules** always summarizes the form currently in use; choose **Reset All Local Rules** to return to an unrestricted local match and choose the Test Photo again.
+
+The helper is development-only and its mounted browser proof uses a mocked same-origin companion response. Separately, one fixed sentence-only live metadata-landscape canary was accepted in one provider dispatch with the expected criteria result. Two earlier live attempts failed closed with an invalid DTO. The accepted canary sent no image, project, or document content; it proves only that exact metadata-interpretation route, not general Gemini quality, availability, cost, or deployment behavior.
+
+Batch Treatment Scope accepts a thumbnail only when it is a bounded local PNG, JPEG, or WebP data URL. A URL-looking value stored in imported or damaged Library metadata is treated as unavailable rather than loaded by the browser.
+
+Behind an unchanged local-companion AI Treatment review, `ProjectMissionScopeV1` can travel with the durable local **Jobs** plan as Batch Treatment Scope provenance. It records the exact local criteria, a correlation-only fingerprint, the selected project-order IDs/count, and the previewable Test Photo. It is retained only when that exact target order remains unchanged and the Test Photo is the sole approved canary. The plan attachments, reviewed recipe, source witnesses, and canary evidence—not this scope—remain the authority to run work.
+
+For example, if you review 20 matching photos and choose the third as the Test Photo, the scope is retained only while the final rollout still contains those same 20 photos in project order and the third photo remains the approved canary. Changing the rollout set, using a project teaching image, choosing another Test Photo, importing a plan, or using a Project Intent handoff omits this optional provenance instead of carrying an outdated correlation.
+
+The scope is checked before permission, after the current project reload, and inside the local canary session. After a job is stored, it does not re-run matching to choose targets: the frozen plan attachments and reviewed recipe do that work. Each time you open **Jobs**, it reads one fresh local Library snapshot from IndexedDB solely to revalidate the scope for display. While that read is pending, it shows **Batch Treatment Scope · Checking…**. When the snapshot is available, the redacted summary is current as of that Jobs opening: it shows the selected count, rule types, and representative position, while its correlation markers remain stored locally but hidden. It redacts title-rule text and hides document IDs, names, paths, and the criteria fingerprint. For a scope-bearing job, **Technical Details** also hides the Dedupe Key, Plan Fingerprint, and unverified planner fingerprint; its visible name omits any legacy short plan marker. Newly queued scope-bearing jobs store a marker-free human recipe name. Existing Technical Details remain unchanged for older and non-scope jobs. A failed snapshot read, missing project, version drift, or criteria drift shows generic **Batch Treatment Scope · Unavailable** with no stale details. This display-only check never changes the frozen attachments, reviewed recipe, or other execution authority. Older jobs that never stored a scope show nothing.
+
+Scope provenance is persisted only in this device’s local `gimpshop-automation-jobs` IndexedDB plan. It is not sent to the local companion, Gemini, another provider, hosted/upload services, logs, the clipboard, CSV, a Planning Receipt, or the terminal Jobs report. A title-rule literal is retained only inside that local IndexedDB plan. It is not an approval, permission, execution instruction, or export record. The existing Jobs plan schema (`schemaVersion: 1`), IndexedDB version (3), and 256 KiB (262,144-byte) plan limit remain unchanged; reduce the reviewed target set if a scope-bearing plan is too large to queue. Production operators must roll out a reader for this optional field before enabling a writer; this local work has not deployed it.
+
+Use **Jobs** for the durable local ledger: target progress, source-permission outcomes, skips, export metadata, and a
+copyable/downloadable final report. Jobs retain metadata only — never source pixels, output bytes, raw provider
+responses, or credentials. Snapshot sources that are available can run; File sources may need permission at run
+time; missing/revoked sources are skipped with a reason. A status such as **0 ready · 5 need permission** means the
+browser needs local read access to those five on-device File sources when the explicit test or batch starts. It is
+not Gemini consent and does not grant a provider access to the originals. A report names processed, skipped, and exported counts,
+but downloaded output bytes are not retained. Running and queued work stays in FIFO order. After work has completed
+at least one target, Jobs can show an observed serial rate and estimated remaining time; these use attempt time,
+exclude queue/pause time, and are estimates rather than a performance promise.
+
+If local Jobs health needs attention, one shared precedence applies: fatal history, unconfirmed mutation, runner unavailable, runner retrying, then stale snapshot. The launcher shows exactly one matching badge and accessible state. In **Jobs**, grouped fixed guidance appears before the privacy boundary without echoing raw infrastructure errors, and the footer does not claim the runner is ready while health is degraded. Your existing controls and job authority do not change.
+
+When a job has safe **Model Activity**, use **Copy Model Activity** inside that section to copy four deterministic lines: planner, bounded observed activity (or an unavailable notice), frozen recipe, and replay/safety. Receipt-backed planner/route text comes only from a validated local planning receipt. Imported, legacy, rejected, and no-receipt records instead use fixed unverified/unavailable text without echoing unverified provider/model labels or activity. The local descriptive copy leaves out goals, prompts, tool arguments, raw output, response IDs, project/target/job IDs, fingerprints, pixels, and credentials. It cannot change job authority, status, or controls. Success and failure use fixed recovery feedback; on failure, open **Model Activity** and select its safe summary instead.
+
+Browser execution requires Web Locks for cross-tab coordination. If the API is unavailable, project automation is
+unavailable rather than running with weaker coordination. A batch runs one target at a time and checkpoints each
+completed target. Choose **Pause After Current Target** to let the active target finish at a safe checkpoint; a safe
+paused batch resumes only its remaining targets. The durable Resume change is written only after this tab successfully
+acquires that Web Lock. If this tab cannot obtain the required Web Lock, its eligible
+**Resume** control is disabled with an explanation that applies only to this tab; another tab may have different
+runner availability. After a successful **Resume**, Jobs announces the durable returned state and moves focus to that
+same job in its new section. **Cancel** also stops cooperatively at a checkpoint and does not
+revoke downloads already requested or completed. If a target was dispatched but cannot be classified with certainty,
+or a run fails or is interrupted, the job will not replay automatically—review the project and start a new batch.
+If all targets already completed and only final report recording was interrupted, Jobs can finish that report from
+its durable ledger without reopening a source or rerunning a target.
+
+After a successful queue, the confirmation shows **Current Batch Treatment**, a read-only reflection of the durable
+Jobs record with status and target counts. It cannot pause, resume, cancel, recover, or change the run. **View Jobs**
+is the primary next action because **Jobs** owns those controls, progress, recovery, and the final report; **Plan
+Another Treatment** remains available as the secondary action to start a fresh local review.
+
+The same validated project-batch contract is available to agents through `gimpshop.run_project_batch`,
+`window.gimpshopAutomation.runProjectBatch`, the DOM bridge, and the visible Agent Command inbox. The project must
+already exist in this browser Library, and an idempotency key is only for retrying the identical request.
+
+#### AI Treatment
+
+For a project-wide visual treatment, open **AI & Automation** and choose **AI Treatment**, which opens on **Describe the Outcome**. It needs no Before/After pair; choose optional **Match a Before & After** only when you want to teach compatible whole-image color/tone from an Original and Desired Result. In the compose screen, choose **Photos to Process**, then one **Test Photo** with a saved local preview. The selected **Planning Quality** stays collapsed until you choose to change it. **Next Step** only moves focus to the named field or recovery card—it does not prepare, send, test, approve, or queue work. If no selected photo has a saved local preview, use **Return to Project** to reopen and re-add it; a missing or malformed route status requires **Recheck Connection**. You may ask for an ambitious result, but the editor can execute only a short audited recipe: optional resize, safe photo actions, at most one approved look, fixed text, and one new PNG export. It does not copy a reference subject or composition, alter originals, or gain selection, masking, or arbitrary-editor authority.
+
+The first screen states how many photos are selected. Exact-source browser read access may prompt only when you explicitly run the disposable local test/canary or an approved batch; it may not prompt again if access is already granted. That read permission stays local. Google receives only the exact low-resolution previews that you separately display, review, and consent to, plus the displayed goal, bounded planning instructions/tool schema, and selected route. Full originals, other project images, local paths, and project identities do not go to Google.
+
+##### Local Region Treatment
+
+Choose **Mark Regions Locally** when the work needs an exact region, such as removing background text or covering sensitive text. From **Project Hub**, open the saved project, choose **AI & Automation**, then choose **Mark Regions Locally** on the first screen before any provider planning. It is also available from **Choose a Regional Treatment** when a localized request cannot become an AI Treatment plan. No Before/After examples are needed. The lane is labeled **Local Only** and **No Provider Upload**: its manual treatment sends no image, region, mask, result, or goal to Gemini or another provider.
+
+In a development build, a separately gated **Optional Region Suggestions** helper may appear when the local Gemini companion is ready and `GIMPSHOP_REGION_SUGGESTIONS=1`. It is optional; manual cleanup stays local even when it is available. To enable it with the configured Keychain-backed credential wrapper, run:
+
+    ~/.config/ai-keys/run.zsh env GIMPSHOP_REGION_SUGGESTIONS=1 npm run automation:ai-companion
+
+Opening that server sends nothing. The helper visibly checks local availability first. If it is unavailable, mark regions locally or choose **Check Again**. That user-triggered check sends only a local status request—no image, query, consent, treatment, region, execution, or **Jobs** action—and never retries automatically. It preserves your lane-owned query; when availability recovers focus returns to the query, while an unavailable result keeps focus on **Check Again**. For one suggestion attempt, describe what to remove, choose **Prepare Suggestion Preview**, inspect the displayed PNG, then grant the separate consent. The only user content sent to Google is that exact displayed PNG, with each edge at most 512 px, and the exact query. Provider content does not include a Before/After pair, the full-resolution source or result, local file names or paths, project IDs, source hashes, or Library history. The browser never receives the API key; the local companion authenticates separately. Consent is used when the request begins. Its concise checkbox label is backed by the adjacent full disclosure of the exact PNG/query transfer, privacy terms, charges, and sensitive-imagery warning. One 45-second deadline covers the full request, including response reading. **Cancel Request** stops local waiting; cancellation, timeout, busy state, rate limit, unavailability, or an unusable response cannot retract content that may already have been sent and does not retry automatically or reveal raw provider output. A recognized post-dispatch HTTP failure keeps this same fixed recovery while the attempt remains conservatively **sent or may have been sent**; only the exact busy/rate-limit no-dispatch response proves the provider was not contacted. Continue local marking, or prepare a fresh preview and grant fresh consent for another optional request. Static and production builds do not include this helper.
+
+If the goal you reviewed is a strict recognized local treatment and is already-normalized, visible text of 1–512 characters, its text can appear in the editable **What should be located?** field. Treat it as a locator hint only. It does not choose **Content-Aware Fill**, **Opaque Cover**, or **Regional Blur**; mark a region; prepare an image; grant consent; contact a provider; approve; execute; or create **Jobs**. Generic, unsafe, invalid, and unrecognized goals leave the field blank. After **Next Photo**, the editable query may remain, but the preview, request binding, consent, and suggestion artifact are reset. Review the fresh exact low-resolution PNG and query, then grant new explicit consent before any optional request.
+
+The helper can report no match or ambiguity, or propose up to four rectangles. Proposals are visible only on the exact PNG that was sent. **Proposal Review** shows numbered overlays and the current proposal’s exact normalized X, Y, Width, Height, and Area values. Area is Width × Height in normalized percentage space, not a confidence score or a selected-pixel count. Use **Add as Draft**, **Dismiss**, or **Review Next** one at a time. These review choices are memory-only: they do not persist or retry a provider, and only **Add as Draft** creates one ordinary editable local region. Deleting that draft reopens its proposal so you can add it again. There is no bulk acceptance. Suggestions cannot choose a treatment or color, create a mask, preview or execute a treatment, approve or download a result, transfer to another image, create **Jobs**, or authorize batch work. You still choose the treatment, edit the regions, create the local full-resolution preview, approve the exact result, and request the download.
+
+After a successful suggestion artifact, **Copy Request Receipt** and **Download Request Receipt** create the fixed `gimpshop-region-suggestion-request-receipt.json` correlation handoff. This receipt is unverified: although the UI required fresh consent and displayed the exact preview and query, it does not attest consent, companion origin, provider execution, or its requested model. Its preview, query, provider-ID digests, and timestamp can correlate and are not secrets. It omits raw query and image bytes, coordinates, labels, project/source IDs, paths, credentials, provider output, reasoning, treatment, approval, and **Jobs** authority. Copying or downloading is only a browser request, not proof of persistence. This is local contract and test coverage, not proof of live Gemini quality, availability, cost, or deployment behavior.
+
+The `A1`–`F6` planning grid is deliberately not a selection tool. It is a reduced, model-only view of one representative target, so its coordinates cannot safely select full-resolution pixels or be copied to other images with different crops, orientations, layouts, or sources. This is why a strict recognized localized request can show **Choose a Regional Treatment** rather than run a broad batch action. In that state, **Mark Regions Locally** is the primary exact-region path; **Use a Whole-Image Recipe Instead** is the alternate whole-image path. A generic capability gap instead shows **Use a Compatible Treatment** and is not treated as a coordinate request.
+
+When **Describe the Outcome** recognizes a high-confidence supported local goal, it can show a fixed advisory badge for **Content-Aware Fill**, **Opaque Cover**, **Regional Blur**, or no recommendation for a mixed, ambiguous, or unsupported request. The strict local classifier may only recommend; it does not select a treatment. It is local advice, not authorization: it does not repeat or store your request, change it, consume consent, open a provider connection, or change a later provider payload. Unsupported and ambiguous wording fails closed with no recommendation. You can still revise the request or choose any treatment yourself.
+
+Work through the selected targets one at a time. Choose **Load Source Locally**, then explicitly choose **Content-Aware Fill — reconstruct nearby texture**, **Opaque Cover — paint solid black**, or **Regional Blur — soften a marked area**. None starts selected: this is a human decision, not a model decision. Mark up to eight rectangles by drawing on the exact local preview or by entering X, Y, Width, and Height. The combined marked area cannot exceed 50% of the Source. While coordinate text is being edited, it is not a reviewed region: the edit revokes any earlier result and **Preview Local Result** remains disabled until every coordinate is valid and committed with Enter or focus loss. Choose **Preview Local Result** to create a canonical full-resolution alpha8 mask and apply the selected treatment in a disposable local document. Content-Aware Fill reconstructs nearby texture. Opaque Cover makes selected output pixels exact black at full opacity. Regional Blur accepts sources of at most 8,388,608 pixels and applies a fixed sigma 8, normalized 53-tap separable Gaussian in linear premultiplied space with clamp edges. It is cosmetic only, **not** secure redaction: details may remain recognizable or recoverable, so use Opaque Cover for sensitive information. For Regional Blur, the app decodes the exact pre-treatment and final full-resolution composite PNGs and compares every RGBA8 channel outside the canonical alpha8 mask. These are Blob-only captures decoded one at a time, without unused full-resolution Base64 copies. Only that verified final Blob can become the reviewed, approved, and downloaded PNG. A changed project revision, target, or local source immediately withdraws approval, download, saved-confirmation, and draft-reuse actions. Review the **Source**, **Mask**, and **Result** panels. This preview creates one new flattened PNG and changes neither the original file, its Library snapshot or project document, history, provider state, nor **Jobs**. If the editor cannot prepare the exact Source at full resolution, including when GPU limits would downscale its document, it stops safely without creating a preview or copy; use a device with sufficient graphics capability rather than relying on a lower-resolution result.
+
+Choose **Revise Regions** to discard the preview, **Skip Target** when no copy should be made, or **Approve Result** only after inspecting the exact PNG. The approval and local execution receipt bind the target, exact local source, full-resolution mask, chosen operation, reviewed PNG digest, and the operation's exact +1 editor-revision witness. The PNG is revision-bound, so a later composite cannot silently replace the reviewed result. **Download Approved Copy** then requests a browser download of that same PNG; it does not prove that the browser or operating system persisted the file. Keep the review open until you confirm it saved. Then select **Confirmed Saved — Next Photo**: the app announces the next target and resets its treatment and regions. On the final target, select **Confirmed Saved — Finish**; focus moves to the polite completion status. After loading a new exact source, the lane can offer **Last Approved Region Draft** with dashed prior rectangles. They are in-memory percentage-position drafts, not semantic localization. **Reuse as Drafts** copies fresh editable rectangles only; it never reuses a mask, treatment, preview, approval, download, receipt, provider authority, or **Jobs** authority. Pick a treatment and complete a fresh local review for the new photo.
+
+**Download Review Receipt** is a separate JSON browser download for the approved result. Content-Aware Fill produces the V1 receipt; Opaque Cover produces the V2 receipt; Regional Blur produces the V3 structural receipt with the fixed filename `regional-blur.spatial-treatment-receipt.json`. V3 records render precision, sRGB PNG encoding, and the verification basis `pre-post-full-resolution-composite-png-decoded-rgba8-v1`: decoded full-resolution composite PNG RGBA8 samples outside mask pixels matched before and after treatment. This is not a comparison of compressed PNG file bytes and does not claim selected pixels changed. All receipts contain the target display title where their schema permits it, project/document identifiers and materialized-layer label; the handle witness or snapshot source binding; mask dimensions, byte length, digest, bounds, selected-pixel count, and coverage; operation and binding fingerprints; approval time and reviewed-result digest; and execution revisions, bounds, output digest, and time. They contain no source pixels, result PNG bytes, mask bytes, local paths, prompts, provider output, credentials, or hidden reasoning. If a partial local mutation fails, no result is reviewable until byte-exact original readback confirms rollback. The receipt download is also only a browser request, not confirmed persistence.
+
+Every target needs its own treatment choice, marks, and approval. This is guided local review, not a durable **Jobs** workflow or unattended batch: it does not reuse a mask across targets. **Skip Target** and **Close Local Treatment** confirm before they discard current unapproved regions and results; already requested downloads are unchanged. Closing does not create a resumable job. Reopen the lane, reload the source, and make a fresh review to recover.
+
+If local read permission is denied, choose **Load Source Locally** again or **Skip this photo**. If the source is unavailable, relink or re-add it before retrying; if it changes during review, a region is empty or too broad, full-resolution preparation fails, or the local preview cannot finish, no approved PNG is created. Correct the regions or source, then make a new preview; an earlier preview cannot approve a changed source. In the rare event an isolated automation cannot prove it restored the editor safely, **Automation Recovery Required** enters terminal quarantine in a non-dismissible dialog with keyboard-contained controls that remain usable at narrow widths and high zoom, and blocks editing without automatic retry. **Reload GIMPshop Web…** opens a second confirmation: choose **Stay Blocked** to keep the session open but blocked, or confirm reload knowing it may discard unsaved work and does not recover the automation.
+
+In **Describe the Outcome**, **Cleanup Request Starters** makes each editable local starter visible before you add it: **Result** is “Apply the supported Dehaze and Denoise actions for a cleaner whole-image result.”, **Constraints** is “Use only supported whole-image photo actions; do not add a look, resize, or text layer.”, and **Order** is “First apply Dehaze, then Denoise, then export the PNG copy.” Use **Add This Result**, **Add These Constraints**, or **Add This Order** only after reviewing that exact sentence. These actions only update the draft: they do not send anything, prepare a preview, run a canary, edit the project, or queue **Jobs**. A changed draft revokes one-attempt consent and follows the normal material-goal reset while preserving already-prepared exact preview bytes. The app does not add an exact duplicate or truncate a fragment that would exceed the request limit. Review the exact preview again and grant fresh consent before planning.
+
+To teach a treatment from this project, choose two different previewable project thumbnails—one **Original** and one **Desired Result**—or upload one or both examples. Project teaching images are held out automatically: they are not rollout targets, cannot become the **Planning Preview + Canary**, and never enter the approved job. The status line reports `N project teaching images · M rollout targets`; with two project teaching images, that is normally two fewer rollout targets. An uploaded example does not remove any project image from rollout. If the teaching choices leave zero rollout targets, planning is unavailable until you choose different teaching images or add another runnable project image.
+
+Choose one remaining rollout item as **Planning Preview + Canary**. Only that low-resolution gridded item, the displayed goal, and any voluntarily supplied example pixels can leave the device after you confirm one-attempt consent; the rest of the batch stays local for planning. **Send to Gemini & Review Plan** makes one consented planning attempt. A valid response stops at **Treatment Plan Ready**: review the current plan, eligible **Planning Receipt**, and **Plan Changes** when a prior plan is available. This action does not run a canary, change the editor, or create a **Jobs** entry. Choose **Run 1 Disposable Local Canary** separately to produce review evidence. That action is local: it does not contact Gemini, approve the plan, queue the rollout, or persist a project change. Review **Original → Desired Result** separately from **Canary Before → Canary Result**, inspect the ordered step audit, then choose **Approve & Queue N Targets**. Approval requires fresh canary evidence bound to the exact current plan and queues a durable local job, not a direct provider edit: the one approved plan and canary are reused locally across the selected batch, with no provider call for each target. The completed report states the actual export and skip counts.
+
+For a local-companion plan, **Treatment Plan Ready** also presents **Review Decision**: “Does this plan match the requested result, constraints, and step order?” Choose **Revise Request** if it does not. Beside the request, the app restores the draft and exact previews with: “Draft restored. Update the request, then review the exact previews and confirm fresh consent before sending again.” Its visible boundary says: “Revise Request stayed local. It sent nothing, ran no canary, and changed neither the editor, Library, nor Jobs.” It revokes the current plan, canary, and approval authority, keeps only a local comparison baseline, and requires fresh one-attempt consent before sending again. Until a new attempt, the previous audit is collapsed as **Previous Attempt Activity** with: “This plan was discarded. Nothing ran locally.” A later valid plan can show **Plan Changes** against that baseline. Imported plans instead use the existing replacement/import controls.
+
+Before **Send to Gemini & Review Plan**, review **Gemini Request Preflight**. It shows the route you selected—not an automatic recommendation—with its exact configured model, thinking level, provider-round ceiling, and maximum per-provider-round output-token cap. It also summarizes the exact prepared image roles and count, the **Planning Preview + Canary** target, the local rollout count, and the boundary of a separate local canary before approval and one local render/export attempt per selected target afterward. Each attempt produces one new flattened PNG only when it succeeds; it can skip or fail, and originals remain unchanged. Use its preview jump to return to the exact gridded images and their transfer state. The preflight itself is local: it does not contact Gemini, consume consent, or guarantee provider cost, timing, image quality, or that a plan will be accepted.
+
+**Check Connection** and **Recheck Connection** only refresh local readiness: they do not contact a provider or discard your goal, chosen target, prepared preview, or consent. If a preview is missing, the item can still be batch-eligible but cannot be the Planning Preview + Canary until local preview bytes are available. Planning activity shows only safe stage, round, elapsed time, and “up to”/“max” ceilings—not hidden reasoning or raw provider output. In **Jobs**, **Mark Reviewed** clears a Needs Attention acknowledgement without changing the job’s status, warnings, reports, target-results CSV, receipts, or artifacts; the record remains in **History**. **Review Project** appears only while its project exists.
+
+In AI Treatment plan-ready and canary review, **Import Another Gemini Plan** lets you bring in another valid plan for local **Plan Changes** review. It compares safe counts and labels only; it never approves or runs work. A valid reimport always starts a fresh review and revokes earlier canary evidence, even when the plan is identical, so you must complete a fresh disposable canary before any later approval.
+
+For an eligible local-companion treatment plan, **Planning Receipt** is available to copy or download as soon as the plan is ready and again during canary review, before approval. After you queue that reviewed plan, **Jobs** also offers the same receipt. It is labelled **Unverified Reported Planner** and is a local correlation handoff, not a billing record, provider attestation, or permission to queue, retry, or run work. It includes only the reported route/model/role and safe planning activity; actual usage, goals, prompts, images, provider output, credentials, and project/job/target identity are not included. Imported and legacy plans do not have this receipt.
+
+##### Full Project Request
+
+Choose **Full Project Request** when you want to describe a broad outcome for the project but do not want the app to run anything yet. Type the goal, keep or change the selected targets in project order, choose one selected thumbnail as the **Representative Planning Preview**, and use **Show What Gemini Sees**. This makes one exact painted `A1`–`F6` grid preview on your device; it does not contact Google. Small Library previews are enlarged locally before grid painting so every cell is at least 48 px—160 × 100 becomes 461 × 288 while retaining the full frame. This makes the overlay more readable but cannot restore absent image detail. If the required 288 px short edge cannot fit the image budget or max edge, preview preparation stops safely. In a local development build with a ready companion, Google receives only the typed goal, that displayed preview, selected-target count, the frozen compact index of all 19 safe capabilities, and bounded tool schemas. The same-device loopback companion additionally receives the project identity/version plus representative and ordered-target identity/version witnesses only to validate and compile the plan locally; it does not forward those witnesses to Google. Names, filenames, paths, handles, every other image, Library history, and credentials stay local.
+
+For 13 or more selected targets with previewable local thumbnails, the preview
+becomes **Adaptive Project Analysis**. The selected representative stays pinned
+first while GIMPshop Web deterministically samples at most 72 thumbnails in
+project order and paints one or two low-resolution contact sheets. Before any
+request, review the included, selected, and omitted counts, the exact sheets,
+and the fact that the sheets can reveal relationships between images. The local
+roster maps opaque positions such as `S1-A1` to titles for your review only; no
+title, ID, path, EXIF, file handle, original, non-sampled thumbnail, or whole
+project is sent. This is a current-selection overview, not a watched folder or
+an all-project scan.
+
+The overview provider call receives the displayed goal, visible sample count,
+exact displayed contact sheets, and a strict read-only visual-analysis schema.
+It does not receive the selected-target count, capability index, or Project
+Intent planning schema. Gemini may accept the overview or request one to six
+opaque positions for closer review. When it accepts the overview, a newly
+constructed planning responder in that same consented HTTP attempt receives the
+same overview sheets again with the selected-target count, capability index, and
+bounded planning schema. A request for details instead ends that attempt.
+GIMPshop Web creates and shows only the exact bounded local thumbnail derivatives
+for the requested positions; it does not read an original, ask for file
+permission, or automatically send a second request. Grant fresh consent to
+start a new stateless **reviewed-details** request, which includes the displayed
+overview sheets and those displayed detail derivatives. Canceling cannot retract
+sent material. This stays a Project Intent planning workflow: it does not edit,
+start a canary, approve work, or create **Jobs**. Any later **Review in AI
+Treatment** handoff begins its own unverified review and still needs a fresh
+local canary and explicit approval.
+
+Immediately before the one-attempt consent, both the initial Full Project Request and **Revise With Gemini** show the same remote-data disclosure in the visible and accessible reading order: unpaid-quota content may be used to improve Google products, provider charges may apply, and sensitive imagery must not be sent on unpaid quota. Reviewing that disclosure or preparing the grid is local only: it does not contact Google, create **Jobs**, or change the Library.
+
+The frozen disclosure shown in the workspace is the instruction the route uses. Its exact system instruction is `Use only the published Project Intent tools. Do not return prose with a tool call.` The shared instruction finishes with `User goal:` and the trimmed goal displayed above; the transport adds only its `Edit instruction:` prefix and generic grid context. It includes all 19 safe capability summaries/classifications, compact required/optional/enum hints, a direct `batchRecipe` example with available look IDs, and the actual round-one gateway schemas. The example is deliberately neutral and structure-only: it must not cause its operation, values, text, preset, or loop to be copied unless your goal independently calls for them. The compact disclosure fails safely if the complete 16 KiB disclosure would be exceeded; it never truncates a contract halfway through. The lazy `gimpshop_describe_tool` result only describes one capability; it grants no execution authority. `batchRecipe` is the recipe object itself, every recipe step needs `type`, and the terminal proposal has only `batchRecipe`, `oneOffActions`, and `capabilityGaps`—never `projectId`, `targetId`, `idempotencyKey`, `confirmed`, or `allowUi` wrappers.
+
+The local companion defaults to **Fast** through GenerateContent: `gemini-3.5-flash-lite`, minimal thinking, `AUTO` tool choice, a 1,024-token output budget, and no more than two rounds. When the companion reports it as available, you can instead select **Detailed**: `gemini-3.6-flash`, medium thinking, `AUTO`, a 4,096-token output budget, and no more than three rounds. Your selection is a hard budget: there is no fallback or automatic escalation. It can ask once for the exact schema of one capability, otherwise it submits a bounded proposal. If its first response is prose with no function call, the selected route may use a remaining round for a fixed submit-only instruction; the app does not replay the provider’s prose. Otherwise, one structurally safe invalid one-off proposal or direct batch recipe may receive exactly one validation-only correction if a round remains. The app checks the full error set first: unsafe, unknown, oversized, authority-bearing, secret-bearing, binary-like, or mixed-error input is rejected rather than corrected. The direct replayable recipe has no parameter tokens, permits at most 64 steps and 16 tags, and requires one exact form for every step; the full technical forms and all 25 advertised photo-action IDs are in [Automation and LLM Tooling](AUTOMATION.md#full-project-request-planning-only). The direct submit schema and its lazy described schema accept only the 22 batch-safe photo actions. In Project Intent V1, Content-Aware Fill, Match Color To Below, and Extract Palette must be `capabilityGaps`: V1 has no durable per-target selection or compatible-layer evidence, and Extract Palette changes shared workspace swatches. The compiler and imported-plan parser enforce this rather than treating those three as a reviewable batch. Every requested outcome must be assigned to the replayable batch, a one-off action, or a capability gap. The result is a **Project Intent Plan** with four review lanes: **Replayable Batch**, **One-Time Review**, **Planning-Only Capabilities**, and **Capability Gaps**. Nothing is edited, no canary is run, no **Jobs** entry is queued, and no bridge or editor command is called. Use **Download Plan JSON** to save the locally validated proposal or **Import Plan JSON** to review it again. A future execution workflow would need its own current-state, schema, consent, and canary review.
+
+If the replayable batch fits the AI Treatment v3 intersection, choose **Prepare Local Handoff**, then **Review in AI Treatment**. At that action, the app revalidates the handoff against the current project and opens a fresh, unverified AI Treatment review. It converts only the compatible replayable recipe, exact ordered targets, and exact representative. Its provenance is neutral local conversion, not a model result. One-time proposals, planning-only proposals, and capability gaps remain in Project Intent; the destination shows category counts only, not their arguments or prose. The one-time and planning-only counts are pairwise checked against the canonical handoff and current source plan, so mixed lanes remain correctly identified. No provider consent, planning activity, canary evidence, approval, **Jobs**, editor mutation, or Library mutation authority transfers. Run a fresh disposable local canary and explicitly approve it before any later rollout.
+
+**Copy AI Treatment Handoff** and **Download AI Treatment Handoff** still produce the fixed `gimpshop-project-intent-treatment-handoff.json` file. It serializes the complete exact source plan, including plan/project/target IDs, recipe metadata, fixed text and operator notes, one-time-action arguments, capability-gap prose, and any paths already present in the plan. The visible lane counts are not a privacy-safe projection of that file. It excludes reviewer annotations and remains review material only—not a provider request or proof, consent reuse, canary evidence, approval, **Jobs** request, or execution authority.
+
+Use **Reviewer Annotations** to mark each review item **Unreviewed**, **Agree**, **Disagree**, or **Defer**, with an optional local note of up to 256 UTF-8 bytes. An unsafe note is rejected with fixed recovery guidance instead of being silently changed. These annotations are advisory: they do not change the plan or approve, authorize, canary, queue, or execute anything. **Copy Review Summary** and **Download Review Summary** create a local privacy-safe Markdown handoff with its source recorded as a **local companion proposal** or **imported plan**, plus safe labels, counts, decisions, validated user notes, and a correlation-only plan fingerprint. A local companion proposal was created through the same-device companion, which may make a separately consented remote Gemini request; that source is not verification, approval, provider authentication, or proof that the proposal was entirely local. The summary excludes model prose, project/target identifiers, tool arguments, capability-gap text, and operator-note content.
+
+If you import a second valid Project Intent Plan while reviewing one, **Plan Comparison** stages it locally and keeps the current plan, annotations, and prepared handoff intact. It shows safe aggregate target and lane changes plus allowlisted replayable step changes; it is never provider input, approval, or execution authority. For an identical candidate, choose **Dismiss Comparison**. For a changed candidate, choose **Keep Current Plan** to dismiss it or **Replace Current Plan** to revalidate the candidate and project at that moment; if it remains current, it replaces the plan, starts fresh **Unreviewed** annotations, and clears the old handoff, review feedback, and local model activity. Nothing is sent, queued, or run by either comparison action.
+
+For either an identical or changed current comparison, **Copy Comparison Summary** or **Download Comparison Summary** creates the fixed local Markdown file `gimpshop-project-plan-comparison.md`. It includes only the two source labels plus safe aggregate target, lane, snapshot/metadata, private-review-reference-change, and allowlisted replayable-step-change signals. It leaves out outcomes/prompts, IDs and fingerprints, recipe/model/capability-gap/annotation prose, images, and paths. Before copying or starting the download, the app revalidates the opaque exact comparison against the current plans and project; stale state fails safely and leaves the current plan unchanged. The summary is descriptive only: it does not replace a plan, contact a provider, create or authorize a canary, queue **Jobs**, approve work, or grant execution authority.
+
+For a changed comparison, select **Review Candidate Plan** to inspect the candidate before choosing **Replace Current Plan**. The modal is clearly labeled **Local Review**, **Unverified Proposal**, and **Current Plan Unchanged**. It identifies a **Local Companion Proposal** or **Imported Plan**, then displays requested outcome (or the imported-plan fallback), scope totals, allowlisted replayable steps, and a correlation-only fingerprint. The source does not establish verified plan truth, provider authentication, approval, or authority to run work.
+
+The exact candidate JSON is not placed in the browser DOM until you choose **Show Exact Candidate JSON**. Read the warning before revealing it: this local payload may include identifiers, model-authored text, arguments, capability-gap prose, and paths already present in the candidate. Once revealed, **Copy Candidate JSON** revalidates the exact current comparison and writes its canonical candidate bytes to the local clipboard. “Copied locally” means the browser clipboard-write promise resolved; it does not promise operating-system clipboard persistence. Fixed success or failure feedback is protected from stale asynchronous completion. If the comparison is stale or the clipboard write fails, the current baseline and local review remain unchanged. **Download Candidate JSON** continues to save the fixed local file `gimpshop-project-intent-candidate.json`. Revealing, copying, closing, or downloading does not replace the current plan, clear annotations/handoff/review feedback/activity, consume consent, contact the local companion or Google, create **Jobs**, run a canary, approve work, or change the editor or Library. The app revalidates the comparison when you open, copy, or download; if it is stale, it closes or fails safely and keeps the current plan. This is local deterministic/browser behavior only—not evidence of a live provider or deployment.
+
+In a development build, choose **Revise With Gemini** from a current Project Intent Plan to prepare one revised proposal without replacing the current plan. The task-first screen puts the focused, visible revision textarea first and briefly explains that the retained baseline is stored locally, unverified, and not approved. It is the current stored comparison object only—not verified plan truth, provider authentication, approval, or execution authority. Its source is **Local Companion Proposal** when created through the same-device companion, which may make a separately consented remote Gemini request, or **Imported Plan** when you supplied it; the former may seed its retained request, while an imported plan begins with an empty revision goal. Next make a fresh representative preview and confirm fresh one-attempt consent. Google receives only the disclosed revision text, gridded representative image, selected-target count, capability index, and bounded schemas. The same-device loopback companion additionally receives the project identity/version plus representative and ordered-target identity/version witnesses only to validate and compile the revision locally; it does not forward those witnesses to Google. The retained plan and its review artifacts, project/document titles, filenames, paths, and other images do not leave the device.
+
+The revised result is staged in the same **Plan Comparison**. **Dismiss Comparison** for an identical result or **Keep Current Plan** for a changed result preserves the exact baseline. **Replace Current Plan** revalidates the project and both plans at that moment; only then does it begin fresh **Unreviewed** annotations and clear the old local handoff, review-summary feedback, and Model Activity. Canceling, failure, and late or stale results leave the baseline in place; a changed project invalidates it. **Start Over** asks for confirmation before clearing the local plan and review/handoff state, but does not change any project document. This revision path cannot run work, authorize a canary, create **Jobs**, or reuse consent, canary evidence, or approval. Static and production builds omit Gemini revision. No live provider revision is claimed as tested here.
+
+The plan is tied to the current project, ordered target set, target revisions, and representative. Editing the goal, changing the representative or its thumbnail, importing a plan, or starting over cancels and fences active planning, clears consent, and prevents a late result from being used. Changing the target selection keeps the prepared representative grid but changes the provider-visible selected-target count, so it invalidates the plan, clears one-attempt consent, and requires fresh consent before another request. Once a request begins, the app records that content was sent or may have been sent. During active planning, the dialog blocks its X button, Escape, outside dismissal, footer **Close**, and **Back**; use **Cancel Planning** as the explicit recovery path. **Cancel Planning** cannot retract content already sent to Google; confirm again for a new attempt. Normal dismissal resumes when planning is idle. **Check Connection** and **Recheck Connection** are provider-free local readiness checks. Failed or canceled safe-stage activity stays visible in **Model Activity**, but raw provider output and reasoning are never shown. Static and production builds cannot make this request; they can import/review a Project Intent Plan and use the same local review exports when the plan is compatible, but cannot dispatch it.
+
+**Model Activity** shows only the reported route/model, bounded stage/round, and a sanitized validated receipt; imported and legacy plans omit that receipt. It never shows hidden reasoning, raw prompts/responses, image bytes/names, or credentials. The local companion is development-only and does not enable provider storage, caching, Files API, or stateful interactions. The following live Gemini results are prior operator-observed local diagnostics; durable receipts are not shipped in this repository and they were not reverified in this current run. Two current-schema-at-the-time GenerateContent canaries used `gemini-3.5-flash-lite`/minimal/`AUTO` and an actual 461 × 288 `A1`–`F6` PNG grid. A safe denoise request returned HTTP 200 in one round with a locally valid denoise-plus-export batch, zero gaps, and zero one-offs. A separate request for Content-Aware Fill, Extract Palette, and Match Color To Below—explicitly asking for gaps and no substitutes—returned HTTP 200 in one round with exactly three gaps, no one-offs, and no replayable photo action. Neither touched the bridge, editor, canary, or **Jobs**. One earlier broad standardization diagnostic validated in one round with `denoise`, `cool-cinema`, fixed text, and a capability gap; a dissimilar anti-anchoring diagnostic selected `bw-film` and did not select denoise, a cinematic look, or text. These are narrow historical contract observations—not a model-quality or price benchmark. A visible UI proof needed one safe correction and completed in two rounds. There were no **Run**, **Queue**, **Approve**, or **Canary** controls and no execution, bridge, or **Jobs** mutation. `AUTO` remains because two experimental `required`/`ANY` diagnostics instead yielded invalid plans after correction. Broad quality, availability, quota, pricing, deployment, and Interactions behavior remain unverified.
+
+Treatment v3 uses one fixed order: optional resize, safe photo actions, optional exact audited Vivid/Matte Fade/Sepia look, fixed text, then a fixed PNG export. Text in v3 requires the leading resize; a v2 no-resize text plan works only for same-size snapshot-backed selections. Handle-backed or mixed-size text targets need resize. Text positions must be exact in-bounds integers, and intentional nonblank whitespace is preserved. Handle-backed sources are rechecked with a local SHA-256 exact-byte witness before use; older metadata-only handle jobs fail closed. Snapshot behavior is unchanged. Slow work and the post-encode download are lease-fenced, but a stopped/interrupted job is never replayed automatically—review it and start a new job.
 
 ## Document Tabs
 
@@ -502,25 +924,33 @@ contextual home while still using them for ranking and the Pro command browser.
 
 ## AI Edit And Automation
 
-In Pro, the Automation panel includes an AI Edit block for OpenAI-backed image edits. From Essentials, switch with the
-top-bar workspace control, View > Use Pro Workspace, or Edit > Preferences to expose the panel. The underlying
-automation bridge and command catalog remain available in both workspaces; Essentials only removes the large panel
-from the dock. Paste an OpenAI API key for the current browser session, choose a model, write an instruction,
-optionally choose a PNG/JPEG/WebP source image, and run the edit. The key stays in `sessionStorage`; there is no
-backend. Source images are opened through the same image-import path as File > Open before the harness sends the
-instruction and visible canvas snapshot to OpenAI.
+In Pro, the Automation panel includes deterministic AI-edit mock controls. From Essentials, switch with the top-bar
+workspace control, View > Use Pro Workspace, or Edit > Preferences to expose the panel. The underlying automation
+bridge and command catalog remain available in both workspaces; Essentials only removes the large panel from the dock.
 
-AI Edit writes a compact run summary plus a Markdown report that records the model, mock/live verification state,
-snapshot label, source image name, response ids, tool calls, and mutation proofs. Use Mock Run to send the current
-typed instruction through the no-key browser harness and deterministic instruction router. Use Mock Smoke to verify
-the local browser bridge without a provider key, or Mock Image to open a tiny embedded PNG and prove the source-image
-edit path without a provider key. Use Live Smoke after pasting a key to prove the real OpenAI Responses API path.
-Agents can run the OpenAI preflight command first; its readiness object includes capabilities and a recommended next
-action, so a missing key stays visibly different from a verified live provider run.
+Use Mock Run to route the typed instruction to a supported editor action, Mock Smoke to verify the local browser bridge,
+or Mock Image to open a tiny embedded PNG and verify the local source-image import path. These controls never make a
+provider request. The browser does not accept provider API keys, session keys, or bearer tokens, and it does not send
+your canvas, source image, or project files to a provider. The resulting report is evidence of deterministic local
+instruction routing and editor mutation, not a live model response.
+
 Browser agents can call `window.gimpshopAutomation.runOpenAiMockEdit(...)`, paste
-`automation-agent-kit/examples/openai-mock-edit-agent-command.json`, or run another visible
-`run-openai-mock-edit` Agent Command for arbitrary no-key proof, then call
-`window.gimpshopAutomation.runOpenAiEdit(...)` or run a visible `run-openai-edit` payload for live provider edits.
+`automation-agent-kit/examples/openai-mock-edit-agent-command.json`, or run a visible `run-openai-mock-edit` Agent
+Command for no-key local proof. Legacy live browser commands are rejected.
+
+If you intentionally want live provider planning, use the external Node CLI described in
+[Automation and LLM Tooling](AUTOMATION.md#llm-use). It defaults to Gemini and requires `GEMINI_API_KEY` (or the
+`GOOGLE_API_KEY` alias); missing Gemini credentials fail closed. Use `--provider openai` to choose OpenAI explicitly,
+which then requires `OPENAI_API_KEY`. Every live run also requires `--live` and
+`--allow-remote-content`; that explicit command sends the instruction and any optional image context to the selected
+provider, then writes validated Agent Command JSON for you to review before running it in the editor. Each live
+`automation:ai-edit`, `automation:ai-smoke`, or `automation:ai-treatment-run` planning attempt has one 60-second
+whole-attempt deadline; it aborts stalled transport/body reads, while mock mode is unchanged. If a reusable
+`automation:ai-edit` queue job ID is rerun, its old `agent-command.json` is removed before the new attempt, so a
+failed rerun does not leave an executable handoff from the prior attempt.
+
+For an at-a-glance statement of what is shipped, gated, unsupported, and proposed, see the
+[Capability Matrix](CAPABILITY_MATRIX.md).
 
 ## Canvas Navigation
 
@@ -604,16 +1034,9 @@ The Inspector edits the selected layer's effect stack. Its dock badge summarizes
 effects and layer styles. Effects are non-destructive AdjustmentNode entries, so changing a parameter re-renders the
 layer without baking the result into pixels.
 
-There are 54 operations across eight categories:
-
-- Tone (11): Brightness-Contrast, Levels, Curves, Exposure, Threshold, Invert, Linear Invert, Desaturate, Posterize, Solarize, Clarity.
-- Color (12): Hue-Saturation, Color Balance, Vibrance, Color Temperature, Black & White, Channel Mixer, Gradient Map, Tritone, Sepia, Photo Filter, Color Fill, Split Toning.
-- Blur (4): Gaussian Blur, Box Blur, Motion Blur, Tilt-Shift.
-- Sharpen (3): Unsharp Mask, Sharpen, High Pass.
-- Noise (3): RGB Noise, HSV Noise, Film Grain.
-- Pixel (1): Pixelize.
-- Stylize (14): Vignette, Emboss, Edge Detect, Glow, Halftone, Oil Paint, Scanlines (CRT), Comic, Sketch, Dither, Lens Flare, Light Leak, Clouds, Glitch.
-- Distort (6): Twirl, Ripple, Pinch/Bulge, Polar Coordinates, Chromatic Aberration, Kaleidoscope.
+There are **59** operations across eight categories: Tone (11), Color (13), Blur (5), Sharpen (3), Noise (4),
+Pixel (1), Stylize (14), and Distort (8). Use the registry-driven Filter and Image menus to browse the current
+operation labels and parameters; the count can be regenerated with `npm run stats`.
 
 Each effect has an Effect Opacity (Fade) control that blends its result with the layer beneath it, so any filter can be dialed back. The Filter and Image menus are registry-driven, so newly registered operations appear automatically.
 

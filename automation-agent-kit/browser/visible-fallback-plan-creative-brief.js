@@ -25,6 +25,12 @@ const command =   {
     }
   };
 const panel = document.querySelector('[data-automation-agent-command="ready"]');
+const disclosure = panel?.closest('details');
+
+if (disclosure instanceof HTMLDetailsElement) {
+  disclosure.open = true;
+}
+
 const textarea = panel?.querySelector('textarea[aria-label="Automation agent command"]');
 const runButton = Array.from(panel?.querySelectorAll('button') ?? [])
   .find((button) => button.textContent?.trim() === 'Run Agent Command');

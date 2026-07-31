@@ -145,47 +145,6 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     },
     {
-      "command": "get-openai-edit-status",
-      "browserMethod": "getOpenAiEditStatus()",
-      "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
-      "input": "none",
-      "producesRunReport": false,
-      "recommendedFor": [
-        "OpenAI AI Edit preflight",
-        "checking model/key/source image readiness before a live provider call"
-      ],
-      "requiresOpenDocument": false,
-      "schemaRef": "none",
-      "sideEffect": "none",
-      "transports": [
-        "window-api",
-        "dom-event",
-        "visible-fallback"
-      ],
-      "validatesWith": "not required; read-only command"
-    },
-    {
-      "command": "run-openai-edit",
-      "browserMethod": "runOpenAiEdit(payload)",
-      "description": "Send a natural-language instruction to the client-side OpenAI AI Edit harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
-      "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; OpenAI API key must already be stored in the AI Edit session field; reaching maxRounds after tool calls reports an incomplete run",
-      "producesRunReport": true,
-      "recommendedFor": [
-        "natural-language image edits",
-        "agent-driven OpenAI harness runs",
-        "using the current canvas snapshot as visual context"
-      ],
-      "requiresOpenDocument": false,
-      "schemaRef": "schemas/visible-agent-command.schema.json",
-      "sideEffect": "document",
-      "transports": [
-        "window-api",
-        "dom-event",
-        "visible-fallback"
-      ],
-      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
-    },
-    {
       "command": "run-openai-mock-edit",
       "browserMethod": "runOpenAiMockEdit(payload)",
       "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
@@ -194,7 +153,7 @@
       "recommendedFor": [
         "no-key proof of arbitrary AI edit instructions",
         "visible Agent Command smoke tests",
-        "source-image handoff verification before a live provider call"
+        "source-image handoff verification"
       ],
       "requiresOpenDocument": false,
       "schemaRef": "schemas/visible-agent-command.schema.json",
@@ -480,6 +439,25 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     },
     {
+      "command": "run-ai-treatment-artifact",
+      "browserMethod": "runAiTreatmentArtifact(artifactJson)",
+      "description": "Replay one low-level, fingerprint- and grammar-verified deterministic AI Treatment plan. It does not establish canary review, approval, project revision, or target identity; the caller must establish review and target authority externally.",
+      "input": "{ artifact: serialized AI Treatment plan JSON }",
+      "producesRunReport": true,
+      "recommendedFor": [
+        "deterministic AI Treatment plan replays after the caller establishes review and target authority externally"
+      ],
+      "requiresOpenDocument": true,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "document",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json; runtime revalidates the embedded artifact fingerprint and grammar"
+    },
+    {
       "command": "run-recipe-variants-by-id",
       "browserMethod": "runRecipeVariantsById(id, jobs)",
       "description": "Run one existing recipe across a named variable queue on the active document.",
@@ -521,6 +499,28 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     },
     {
+      "command": "run-project-batch",
+      "browserMethod": "runProjectBatch(payload)",
+      "description": "Queue one generated recipe across every document in a saved local Library project and return a durable job receipt. Reuse idempotencyKey only to retry the identical request.",
+      "input": "{ projectId, recipe, variables?, idempotencyKey? }",
+      "producesRunReport": false,
+      "recommendedFor": [
+        "project-wide cleanup",
+        "project export recipes",
+        "saved shoot batches"
+      ],
+      "requiresOpenDocument": false,
+      "schemaRef": "schemas/visible-agent-command.schema.json",
+      "sideEffect": "document",
+      "toolName": "gimpshop.run_project_batch",
+      "transports": [
+        "window-api",
+        "dom-event",
+        "visible-fallback"
+      ],
+      "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+    },
+    {
       "command": "run-task-pack-by-id",
       "browserMethod": "runTaskPackById(id)",
       "description": "Run a shipped designer loop pack by id, creating its intended canvas and visible Run Report.",
@@ -542,7 +542,7 @@
       "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
     }
   ],
-  "agentPlaybookMarkdown": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name.",
+  "agentPlaybookMarkdown": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-mock-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Use run-openai-mock-edit for deterministic browser proof without a provider key. For external provider work, download the manifest and use the Node CLI handoff; browser command JSON never contains provider credentials.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-task-pack-command, run-openai-mock-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-ai-treatment-artifact, run-recipe-variants-by-id, run-recipe-json-variants, run-project-batch, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox. Include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL or payload.document when the session needs a known blank canvas first. Use the external Node CLI handoff for live provider runs.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Use run-ai-treatment-artifact only for a serialized AI Treatment plan. It is a low-level, fingerprint- and grammar-verified deterministic plan replay; it does not prove canary review, approval, project revision, or target identity. The caller must establish review and target authority externally; do not synthesize this command in place of normal recipe planning.\n- Use run-project-batch with a saved Library project id and a generated recipe when the same recipe should run across every project document.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name.",
   "apiToolDefinitions": [
     {
       "type": "function",
@@ -1104,17 +1104,21 @@
                                 },
                                 "content": {
                                   "type": "string",
-                                  "minLength": 1
+                                  "minLength": 1,
+                                  "pattern": ".*\\S.*"
                                 },
                                 "fontSize": {
                                   "type": "number",
-                                  "exclusiveMinimum": 0
+                                  "minimum": 6,
+                                  "maximum": 400
                                 },
                                 "italic": {
                                   "type": "boolean"
                                 },
                                 "name": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": ".*\\S.*"
                                 },
                                 "position": {
                                   "type": "object",
@@ -1124,10 +1128,16 @@
                                   ],
                                   "properties": {
                                     "x": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 16383,
+                                      "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                     },
                                     "y": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 16383,
+                                      "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                     }
                                   },
                                   "additionalProperties": false
@@ -1617,17 +1627,21 @@
                                 },
                                 "content": {
                                   "type": "string",
-                                  "minLength": 1
+                                  "minLength": 1,
+                                  "pattern": ".*\\S.*"
                                 },
                                 "fontSize": {
                                   "type": "number",
-                                  "exclusiveMinimum": 0
+                                  "minimum": 6,
+                                  "maximum": 400
                                 },
                                 "italic": {
                                   "type": "boolean"
                                 },
                                 "name": {
-                                  "type": "string"
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": ".*\\S.*"
                                 },
                                 "position": {
                                   "type": "object",
@@ -1637,10 +1651,16 @@
                                   ],
                                   "properties": {
                                     "x": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 16383,
+                                      "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                     },
                                     "y": {
-                                      "type": "number"
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 16383,
+                                      "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                     }
                                   },
                                   "additionalProperties": false
@@ -2011,17 +2031,21 @@
                         },
                         "content": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "fontSize": {
                           "type": "number",
-                          "exclusiveMinimum": 0
+                          "minimum": 6,
+                          "maximum": 400
                         },
                         "italic": {
                           "type": "boolean"
                         },
                         "name": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "position": {
                           "type": "object",
@@ -2031,10 +2055,16 @@
                           ],
                           "properties": {
                             "x": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             },
                             "y": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             }
                           },
                           "additionalProperties": false
@@ -2401,17 +2431,21 @@
                         },
                         "content": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "fontSize": {
                           "type": "number",
-                          "exclusiveMinimum": 0
+                          "minimum": 6,
+                          "maximum": 400
                         },
                         "italic": {
                           "type": "boolean"
                         },
                         "name": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "position": {
                           "type": "object",
@@ -2421,10 +2455,16 @@
                           ],
                           "properties": {
                             "x": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             },
                             "y": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             }
                           },
                           "additionalProperties": false
@@ -2791,17 +2831,21 @@
                         },
                         "content": {
                           "type": "string",
-                          "minLength": 1
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "fontSize": {
                           "type": "number",
-                          "exclusiveMinimum": 0
+                          "minimum": 6,
+                          "maximum": 400
                         },
                         "italic": {
                           "type": "boolean"
                         },
                         "name": {
-                          "type": "string"
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": ".*\\S.*"
                         },
                         "position": {
                           "type": "object",
@@ -2811,10 +2855,16 @@
                           ],
                           "properties": {
                             "x": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             },
                             "y": {
-                              "type": "number"
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 16383,
+                              "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                             }
                           },
                           "additionalProperties": false
@@ -3237,17 +3287,21 @@
                             },
                             "content": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "fontSize": {
                               "type": "number",
-                              "exclusiveMinimum": 0
+                              "minimum": 6,
+                              "maximum": 400
                             },
                             "italic": {
                               "type": "boolean"
                             },
                             "name": {
-                              "type": "string"
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "position": {
                               "type": "object",
@@ -3257,10 +3311,16 @@
                               ],
                               "properties": {
                                 "x": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 },
                                 "y": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 }
                               },
                               "additionalProperties": false
@@ -3655,17 +3715,21 @@
                             },
                             "content": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "fontSize": {
                               "type": "number",
-                              "exclusiveMinimum": 0
+                              "minimum": 6,
+                              "maximum": 400
                             },
                             "italic": {
                               "type": "boolean"
                             },
                             "name": {
-                              "type": "string"
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "position": {
                               "type": "object",
@@ -3675,10 +3739,16 @@
                               ],
                               "properties": {
                                 "x": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 },
                                 "y": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 }
                               },
                               "additionalProperties": false
@@ -3886,6 +3956,445 @@
         }
       },
       "x_gimpshopToolName": "gimpshop.apply_recipe_variant_queue"
+    },
+    {
+      "type": "function",
+      "name": "gimpshop_run_project_batch",
+      "description": "Queue one recipe across every document in a saved local Library project and return a durable local job receipt. It does not synchronously return a combined batch report. Reuse idempotencyKey only to retry the identical request.",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "recipe"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "description": "Id of the saved Library project whose documents will be batched, in the project document order."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 96,
+            "pattern": "^[A-Za-z0-9_-]{8,96}$",
+            "description": "Optional stable key for retrying the identical queued request."
+          },
+          "recipe": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "GIMPshop Automation Recipe",
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "description",
+              "loop",
+              "tags",
+              "steps"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1
+              },
+              "loop": {
+                "type": "string",
+                "enum": [
+                  "social-variants",
+                  "product-cleanup",
+                  "thumbnail-cover",
+                  "watermark-branding",
+                  "proofing-handoff"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "parameters": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "defaultValue": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "required": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "steps": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "presetId"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "apply-look-preset"
+                        },
+                        "presetId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "action"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "apply-photo-action"
+                        },
+                        "action": {
+                          "type": "string",
+                          "enum": [
+                            "adaptive-equalize",
+                            "anisotropic-smooth",
+                            "canny-edges",
+                            "content-aware-fill",
+                            "crosshatch",
+                            "dehaze",
+                            "dither",
+                            "denoise",
+                            "equalize",
+                            "extract-palette",
+                            "halftone",
+                            "ink-sketch",
+                            "low-poly",
+                            "match-color-to-below",
+                            "median-denoise",
+                            "normal-map",
+                            "oil-paint",
+                            "pixel-art",
+                            "pixel-sort",
+                            "quantize-colors",
+                            "retinex",
+                            "stipple",
+                            "surface-blur",
+                            "superpixel-mosaic",
+                            "total-variation-denoise"
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "presetId"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "apply-layer-style-preset"
+                        },
+                        "presetId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "presetId"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "apply-text-style-preset"
+                        },
+                        "presetId": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "text"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "add-text-layer"
+                        },
+                        "text": {
+                          "type": "object",
+                          "required": [
+                            "content"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "align": {
+                              "type": "string",
+                              "enum": [
+                                "left",
+                                "center",
+                                "right"
+                              ]
+                            },
+                            "bold": {
+                              "type": "boolean"
+                            },
+                            "color": {
+                              "type": "string",
+                              "anyOf": [
+                                {
+                                  "pattern": "^#[0-9a-fA-F]{6}$"
+                                },
+                                {
+                                  "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                }
+                              ]
+                            },
+                            "content": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
+                            },
+                            "fontSize": {
+                              "type": "number",
+                              "minimum": 6,
+                              "maximum": 400
+                            },
+                            "italic": {
+                              "type": "boolean"
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
+                            },
+                            "position": {
+                              "type": "object",
+                              "required": [
+                                "x",
+                                "y"
+                              ],
+                              "properties": {
+                                "x": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                },
+                                "y": {
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "color"
+                      ],
+                      "properties": {
+                        "type": {
+                          "enum": [
+                            "set-foreground-color",
+                            "set-background-color"
+                          ]
+                        },
+                        "color": {
+                          "type": "string",
+                          "anyOf": [
+                            {
+                              "pattern": "^#[0-9a-fA-F]{6}$"
+                            },
+                            {
+                              "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                            }
+                          ]
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "width",
+                        "height"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "resize-canvas"
+                        },
+                        "width": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "height": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "anchor": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "fit-to-window"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "export"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": {
+                          "const": "export"
+                        },
+                        "export": {
+                          "type": "object",
+                          "required": [
+                            "fileSuffix",
+                            "format"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "background": {
+                              "type": "string",
+                              "enum": [
+                                "transparent",
+                                "white",
+                                "black"
+                              ]
+                            },
+                            "fileSuffix": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "format": {
+                              "type": "string",
+                              "enum": [
+                                "png",
+                                "jpeg",
+                                "webp"
+                              ]
+                            },
+                            "quality": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 1
+                            },
+                            "scale": {
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "note"
+                      ],
+                      "properties": {
+                        "type": {
+                          "const": "operator-note"
+                        },
+                        "note": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "variables": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "GIMPshop Automation Variables",
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "x_gimpshopToolName": "gimpshop.run_project_batch"
     }
   ],
   "createAndRunRecipeJsonSchema": {
@@ -4144,17 +4653,21 @@
                             },
                             "content": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "fontSize": {
                               "type": "number",
-                              "exclusiveMinimum": 0
+                              "minimum": 6,
+                              "maximum": 400
                             },
                             "italic": {
                               "type": "boolean"
                             },
                             "name": {
-                              "type": "string"
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "position": {
                               "type": "object",
@@ -4164,10 +4677,16 @@
                               ],
                               "properties": {
                                 "x": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 },
                                 "y": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 }
                               },
                               "additionalProperties": false
@@ -4651,17 +5170,21 @@
                             },
                             "content": {
                               "type": "string",
-                              "minLength": 1
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "fontSize": {
                               "type": "number",
-                              "exclusiveMinimum": 0
+                              "minimum": 6,
+                              "maximum": 400
                             },
                             "italic": {
                               "type": "boolean"
                             },
                             "name": {
-                              "type": "string"
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": ".*\\S.*"
                             },
                             "position": {
                               "type": "object",
@@ -4671,10 +5194,16 @@
                               ],
                               "properties": {
                                 "x": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 },
                                 "y": {
-                                  "type": "number"
+                                  "type": "number",
+                                  "minimum": 0,
+                                  "maximum": 16383,
+                                  "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                 }
                               },
                               "additionalProperties": false
@@ -4853,24 +5382,22 @@
       }
     }
   },
-  "generatedAt": "2026-07-11T19:30:17.651Z",
+  "generatedAt": "2026-07-30T16:12:23.306Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
       "README.md",
       "manifest/agent-capabilities.json",
+      "manifest/agent-run-capabilities.json",
       "manifest/openai-tools.json",
       "manifest/gimpshop-automation-tools.json",
       "playbook/agent-playbook.md",
       "prompts/llm-automation-prompt.md",
       "browser/README.md",
       "browser/window-api-plan-creative-brief.js",
-      "browser/openai-edit-preflight.js",
       "browser/openai-mock-ai-edit-smoke.js",
       "browser/openai-mock-source-image-ai-edit-smoke.js",
       "browser/openai-mock-run-ai-edit.js",
-      "browser/openai-live-ai-edit-smoke.js",
-      "browser/openai-run-ai-edit.js",
       "browser/dom-event-plan-creative-brief.js",
       "browser/visible-fallback-plan-creative-brief.js",
       "schemas/automation-creative-brief.schema.json",
@@ -4882,7 +5409,6 @@
       "examples/tool-call-apply-photo-action.json",
       "examples/photo-action-agent-command.json",
       "examples/creative-brief-agent-command.json",
-      "examples/openai-edit-agent-command.json",
       "examples/openai-mock-edit-agent-command.json",
       "examples/automation-job-sheet.json",
       "examples/social-launch-agent-command.json",
@@ -5328,7 +5854,8 @@
       "gimpshop_apply_recipe",
       "gimpshop_apply_photo_action",
       "gimpshop_apply_recipe_with_variables",
-      "gimpshop_apply_recipe_variant_queue"
+      "gimpshop_apply_recipe_variant_queue",
+      "gimpshop_run_project_batch"
     ],
     "command": "npm run automation:tool-call --",
     "example": {
@@ -5375,7 +5902,8 @@
       "gimpshop.apply_recipe",
       "gimpshop.apply_photo_action",
       "gimpshop.apply_recipe_with_variables",
-      "gimpshop.apply_recipe_variant_queue"
+      "gimpshop.apply_recipe_variant_queue",
+      "gimpshop.run_project_batch"
     ],
     "usage": {
       "emitCommand": "npm run automation:tool-call -- --call ./tool-call.json --out ./agent-command.json",
@@ -5393,7 +5921,7 @@
       "--brief path/to/creative-brief.json"
     ]
   },
-  "llmPrompt": "You are preparing a GIMPshop Web automation recipe for a designer.\nReturn only JSON that matches the GIMPshop Automation Recipe schema.\nFor repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.\nWhen running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.\nFor multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.\nIf page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.\nUse the same command names for DOM events and the visible Agent Command inbox.\nRun get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.\nFor a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, and sideEffect.\nOnly set run-editor-command.confirmed after user approval for destructive or external work. Only set allowUi when a human can finish the visible dialog.\nRun get-openai-edit-status before run-openai-edit so a live OpenAI call only happens after the page reports key presence, model, source-image import support, and image-context snapshot readiness; use run-openai-mock-edit for no-key visible-command proof.\nUse the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.\nWhen the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.\nFor common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.\nFor a single image-processing request such as denoise, dehaze, equalize, oil paint, retinex, halftone, or content-aware fill, prefer gimpshop.apply_photo_action before hand-authoring a full recipe.\nPrefer editable steps over destructive edits: apply-photo-action, look presets, text layers, style presets, colors, resize, and export steps.\nUse operator-note for actions that require human file choice, logo replacement, masking, or visual judgement.\nBuilt-in recipe ids: social-pack-starter, product-cleanup-white-bg, thumbnail-cover-system, brand-watermark-export, proof-sheet-handoff",
+  "llmPrompt": "You are preparing a GIMPshop Web automation recipe for a designer.\nReturn only JSON that matches the GIMPshop Automation Recipe schema.\nFor repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.\nWhen running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.\nFor multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.\nFor a saved Library project, call gimpshop.run_project_batch with its projectId and a recipe; it queues a durable local job receipt rather than returning a combined batch report. Supply idempotencyKey only when retrying the identical request.\nIf page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.\nUse the same command names for DOM events and the visible Agent Command inbox.\nRun get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.\nFor a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, and sideEffect.\nOnly set run-editor-command.confirmed after user approval for destructive or external work. Only set allowUi when a human can finish the visible dialog.\nUse run-openai-mock-edit for no-key visible-command proof. For a live provider run, use the external Node CLI handoff; the browser never accepts a provider key.\nUse the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.\nWhen the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.\nFor common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.\nFor a single image-processing request such as denoise, dehaze, equalize, oil paint, retinex, halftone, or content-aware fill, prefer gimpshop.apply_photo_action before hand-authoring a full recipe.\nPrefer editable steps over destructive edits: apply-photo-action, look presets, text layers, style presets, colors, resize, and export steps.\nUse operator-note for actions that require human file choice, logo replacement, masking, or visual judgement.\nBuilt-in recipe ids: social-pack-starter, product-cleanup-white-bg, thumbnail-cover-system, brand-watermark-export, proof-sheet-handoff",
   "designerLoopTaskPacks": [
     {
       "id": "social-launch-variant-pack",
@@ -6032,17 +6560,21 @@
                     },
                     "content": {
                       "type": "string",
-                      "minLength": 1
+                      "minLength": 1,
+                      "pattern": ".*\\S.*"
                     },
                     "fontSize": {
                       "type": "number",
-                      "exclusiveMinimum": 0
+                      "minimum": 6,
+                      "maximum": 400
                     },
                     "italic": {
                       "type": "boolean"
                     },
                     "name": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": ".*\\S.*"
                     },
                     "position": {
                       "type": "object",
@@ -6052,10 +6584,16 @@
                       ],
                       "properties": {
                         "x": {
-                          "type": "number"
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 16383,
+                          "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                         },
                         "y": {
-                          "type": "number"
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 16383,
+                          "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                         }
                       },
                       "additionalProperties": false
@@ -6443,7 +6981,7 @@
   ],
   "toolManifest": {
     "name": "gimpshop-web-automation",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "browserApi": {
       "global": "window.gimpshopAutomation",
       "methods": [
@@ -6454,10 +6992,7 @@
         "listEditorCommands(request?)",
         "previewEditorCommand(request)",
         "runEditorCommand(request)",
-        "getOpenAiEditStatus()",
-        "runOpenAiEdit(payload)",
         "runOpenAiMockEdit(payload)",
-        "runOpenAiLiveSmoke()",
         "runOpenAiMockSmoke()",
         "runOpenAiMockSourceImageSmoke()",
         "getCreativeBriefExample()",
@@ -6473,8 +7008,10 @@
         "deleteCustomRecipe(id)",
         "runRecipeById(id, variables?)",
         "runRecipeJson(json, variables?)",
+        "runAiTreatmentArtifact(artifactJson)",
         "runRecipeVariantsById(id, jobs)",
         "runRecipeJsonVariants(json, jobs)",
+        "runProjectBatch(payload)",
         "runTaskPackById(id)"
       ],
       "domEvents": {
@@ -6487,8 +7024,6 @@
           "list-editor-commands",
           "preview-editor-command",
           "run-editor-command",
-          "get-openai-edit-status",
-          "run-openai-edit",
           "run-openai-mock-edit",
           "get-creative-brief-example",
           "plan-creative-brief",
@@ -6503,8 +7038,10 @@
           "delete-custom-recipe",
           "run-recipe-by-id",
           "run-recipe-json",
+          "run-ai-treatment-artifact",
           "run-recipe-variants-by-id",
           "run-recipe-json-variants",
+          "run-project-batch",
           "run-task-pack-by-id"
         ],
         "manifestElementId": "gimpshop-automation-manifest",
@@ -6534,8 +7071,7 @@
                     "get-creative-brief-example",
                     "get-manifest",
                     "get-prompt",
-                    "get-status",
-                    "get-openai-edit-status"
+                    "get-status"
                   ]
                 }
               }
@@ -6584,6 +7120,459 @@
                       "minimum": 1,
                       "maximum": 500,
                       "default": 60
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "run-project-batch"
+                },
+                "payload": {
+                  "type": "object",
+                  "required": [
+                    "projectId",
+                    "recipe"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "projectId": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "idempotencyKey": {
+                      "type": "string",
+                      "minLength": 8,
+                      "maxLength": 96,
+                      "pattern": "^[A-Za-z0-9_-]{8,96}$"
+                    },
+                    "recipe": {
+                      "oneOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        {
+                          "$schema": "https://json-schema.org/draft/2020-12/schema",
+                          "title": "GIMPshop Automation Recipe",
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "name",
+                            "description",
+                            "loop",
+                            "tags",
+                            "steps"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "description": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "loop": {
+                              "type": "string",
+                              "enum": [
+                                "social-variants",
+                                "product-cleanup",
+                                "thumbnail-cover",
+                                "watermark-branding",
+                                "proofing-handoff"
+                              ]
+                            },
+                            "tags": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "parameters": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "id",
+                                  "label"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "defaultValue": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                                  },
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "required": {
+                                    "type": "boolean"
+                                  }
+                                }
+                              }
+                            },
+                            "steps": {
+                              "type": "array",
+                              "minItems": 1,
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "presetId"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "apply-look-preset"
+                                      },
+                                      "presetId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "action"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "apply-photo-action"
+                                      },
+                                      "action": {
+                                        "type": "string",
+                                        "enum": [
+                                          "adaptive-equalize",
+                                          "anisotropic-smooth",
+                                          "canny-edges",
+                                          "content-aware-fill",
+                                          "crosshatch",
+                                          "dehaze",
+                                          "dither",
+                                          "denoise",
+                                          "equalize",
+                                          "extract-palette",
+                                          "halftone",
+                                          "ink-sketch",
+                                          "low-poly",
+                                          "match-color-to-below",
+                                          "median-denoise",
+                                          "normal-map",
+                                          "oil-paint",
+                                          "pixel-art",
+                                          "pixel-sort",
+                                          "quantize-colors",
+                                          "retinex",
+                                          "stipple",
+                                          "surface-blur",
+                                          "superpixel-mosaic",
+                                          "total-variation-denoise"
+                                        ]
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "presetId"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "apply-layer-style-preset"
+                                      },
+                                      "presetId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "presetId"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "apply-text-style-preset"
+                                      },
+                                      "presetId": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "text"
+                                    ],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "type": {
+                                        "const": "add-text-layer"
+                                      },
+                                      "text": {
+                                        "type": "object",
+                                        "required": [
+                                          "content"
+                                        ],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "align": {
+                                            "type": "string",
+                                            "enum": [
+                                              "left",
+                                              "center",
+                                              "right"
+                                            ]
+                                          },
+                                          "bold": {
+                                            "type": "boolean"
+                                          },
+                                          "color": {
+                                            "type": "string",
+                                            "anyOf": [
+                                              {
+                                                "pattern": "^#[0-9a-fA-F]{6}$"
+                                              },
+                                              {
+                                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                              }
+                                            ]
+                                          },
+                                          "content": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
+                                          },
+                                          "fontSize": {
+                                            "type": "number",
+                                            "minimum": 6,
+                                            "maximum": 400
+                                          },
+                                          "italic": {
+                                            "type": "boolean"
+                                          },
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
+                                          },
+                                          "position": {
+                                            "type": "object",
+                                            "required": [
+                                              "x",
+                                              "y"
+                                            ],
+                                            "properties": {
+                                              "x": {
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                              },
+                                              "y": {
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                              }
+                                            },
+                                            "additionalProperties": false
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "color"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "enum": [
+                                          "set-foreground-color",
+                                          "set-background-color"
+                                        ]
+                                      },
+                                      "color": {
+                                        "type": "string",
+                                        "anyOf": [
+                                          {
+                                            "pattern": "^#[0-9a-fA-F]{6}$"
+                                          },
+                                          {
+                                            "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "width",
+                                      "height"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "resize-canvas"
+                                      },
+                                      "width": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "height": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0
+                                      },
+                                      "anchor": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "fit-to-window"
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "export"
+                                    ],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "type": {
+                                        "const": "export"
+                                      },
+                                      "export": {
+                                        "type": "object",
+                                        "required": [
+                                          "fileSuffix",
+                                          "format"
+                                        ],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "background": {
+                                            "type": "string",
+                                            "enum": [
+                                              "transparent",
+                                              "white",
+                                              "black"
+                                            ]
+                                          },
+                                          "fileSuffix": {
+                                            "type": "string",
+                                            "minLength": 1
+                                          },
+                                          "format": {
+                                            "type": "string",
+                                            "enum": [
+                                              "png",
+                                              "jpeg",
+                                              "webp"
+                                            ]
+                                          },
+                                          "quality": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 1
+                                          },
+                                          "scale": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": [
+                                      "type",
+                                      "note"
+                                    ],
+                                    "properties": {
+                                      "type": {
+                                        "const": "operator-note"
+                                      },
+                                      "note": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "variables": {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "title": "GIMPshop Automation Variables",
+                      "type": "object",
+                      "additionalProperties": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      }
                     }
                   }
                 }
@@ -6648,104 +7637,6 @@
                       "description": "Required for destructive or external side effects."
                     }
                   }
-                }
-              }
-            },
-            {
-              "type": "object",
-              "required": [
-                "command",
-                "payload"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "command": {
-                  "const": "run-openai-edit"
-                },
-                "payload": {
-                  "oneOf": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    {
-                      "type": "object",
-                      "required": [
-                        "instruction"
-                      ],
-                      "additionalProperties": false,
-                      "properties": {
-                        "document": {
-                          "type": "object",
-                          "required": [
-                            "width",
-                            "height"
-                          ],
-                          "additionalProperties": false,
-                          "properties": {
-                            "dpi": {
-                              "type": "number",
-                              "exclusiveMinimum": 0
-                            },
-                            "height": {
-                              "type": "number",
-                              "exclusiveMinimum": 0,
-                              "maximum": 16384
-                            },
-                            "name": {
-                              "type": "string",
-                              "minLength": 1
-                            },
-                            "width": {
-                              "type": "number",
-                              "exclusiveMinimum": 0,
-                              "maximum": 16384
-                            }
-                          }
-                        },
-                        "includeImageContext": {
-                          "type": "boolean"
-                        },
-                        "instruction": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "maxRounds": {
-                          "type": "number",
-                          "minimum": 1,
-                          "maximum": 8
-                        },
-                        "model": {
-                          "type": "string",
-                          "minLength": 1
-                        },
-                        "sourceImage": {
-                          "type": "object",
-                          "required": [
-                            "dataUrl"
-                          ],
-                          "additionalProperties": false,
-                          "properties": {
-                            "dataUrl": {
-                              "type": "string",
-                              "pattern": "^data:image/(png|jpe?g|webp);base64,"
-                            },
-                            "mode": {
-                              "type": "string",
-                              "enum": [
-                                "open",
-                                "place"
-                              ]
-                            },
-                            "name": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          }
-                        }
-                      }
-                    }
-                  ]
                 }
               }
             },
@@ -7458,17 +8349,21 @@
                                           },
                                           "content": {
                                             "type": "string",
-                                            "minLength": 1
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "fontSize": {
                                             "type": "number",
-                                            "exclusiveMinimum": 0
+                                            "minimum": 6,
+                                            "maximum": 400
                                           },
                                           "italic": {
                                             "type": "boolean"
                                           },
                                           "name": {
-                                            "type": "string"
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "position": {
                                             "type": "object",
@@ -7478,10 +8373,16 @@
                                             ],
                                             "properties": {
                                               "x": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               },
                                               "y": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               }
                                             },
                                             "additionalProperties": false
@@ -7978,17 +8879,21 @@
                                           },
                                           "content": {
                                             "type": "string",
-                                            "minLength": 1
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "fontSize": {
                                             "type": "number",
-                                            "exclusiveMinimum": 0
+                                            "minimum": 6,
+                                            "maximum": 400
                                           },
                                           "italic": {
                                             "type": "boolean"
                                           },
                                           "name": {
-                                            "type": "string"
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "position": {
                                             "type": "object",
@@ -7998,10 +8903,16 @@
                                             ],
                                             "properties": {
                                               "x": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               },
                                               "y": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               }
                                             },
                                             "additionalProperties": false
@@ -8457,17 +9368,21 @@
                                       },
                                       "content": {
                                         "type": "string",
-                                        "minLength": 1
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "fontSize": {
                                         "type": "number",
-                                        "exclusiveMinimum": 0
+                                        "minimum": 6,
+                                        "maximum": 400
                                       },
                                       "italic": {
                                         "type": "boolean"
                                       },
                                       "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "position": {
                                         "type": "object",
@@ -8477,10 +9392,16 @@
                                         ],
                                         "properties": {
                                           "x": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           },
                                           "y": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           }
                                         },
                                         "additionalProperties": false
@@ -8943,17 +9864,21 @@
                                       },
                                       "content": {
                                         "type": "string",
-                                        "minLength": 1
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "fontSize": {
                                         "type": "number",
-                                        "exclusiveMinimum": 0
+                                        "minimum": 6,
+                                        "maximum": 400
                                       },
                                       "italic": {
                                         "type": "boolean"
                                       },
                                       "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "position": {
                                         "type": "object",
@@ -8963,10 +9888,16 @@
                                         ],
                                         "properties": {
                                           "x": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           },
                                           "y": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           }
                                         },
                                         "additionalProperties": false
@@ -9340,17 +10271,21 @@
                                               },
                                               "content": {
                                                 "type": "string",
-                                                "minLength": 1
+                                                "minLength": 1,
+                                                "pattern": ".*\\S.*"
                                               },
                                               "fontSize": {
                                                 "type": "number",
-                                                "exclusiveMinimum": 0
+                                                "minimum": 6,
+                                                "maximum": 400
                                               },
                                               "italic": {
                                                 "type": "boolean"
                                               },
                                               "name": {
-                                                "type": "string"
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "pattern": ".*\\S.*"
                                               },
                                               "position": {
                                                 "type": "object",
@@ -9360,10 +10295,16 @@
                                                 ],
                                                 "properties": {
                                                   "x": {
-                                                    "type": "number"
+                                                    "type": "number",
+                                                    "minimum": 0,
+                                                    "maximum": 16383,
+                                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                                   },
                                                   "y": {
-                                                    "type": "number"
+                                                    "type": "number",
+                                                    "minimum": 0,
+                                                    "maximum": 16383,
+                                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                                   }
                                                 },
                                                 "additionalProperties": false
@@ -9533,6 +10474,32 @@
                       }
                     }
                   ]
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "command",
+                "payload"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "run-ai-treatment-artifact"
+                },
+                "payload": {
+                  "type": "object",
+                  "required": [
+                    "artifact"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "artifact": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             },
@@ -9833,17 +10800,21 @@
                                           },
                                           "content": {
                                             "type": "string",
-                                            "minLength": 1
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "fontSize": {
                                             "type": "number",
-                                            "exclusiveMinimum": 0
+                                            "minimum": 6,
+                                            "maximum": 400
                                           },
                                           "italic": {
                                             "type": "boolean"
                                           },
                                           "name": {
-                                            "type": "string"
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "pattern": ".*\\S.*"
                                           },
                                           "position": {
                                             "type": "object",
@@ -9853,10 +10824,16 @@
                                             ],
                                             "properties": {
                                               "x": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               },
                                               "y": {
-                                                "type": "number"
+                                                "type": "number",
+                                                "minimum": 0,
+                                                "maximum": 16383,
+                                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                               }
                                             },
                                             "additionalProperties": false
@@ -10254,22 +11231,6 @@
             }
           },
           {
-            "label": "Check OpenAI AI Edit readiness",
-            "command": {
-              "command": "get-openai-edit-status"
-            }
-          },
-          {
-            "label": "Run an OpenAI AI edit from the session key",
-            "command": {
-              "command": "run-openai-edit",
-              "payload": {
-                "instruction": "Create a clean social proof with crisp contrast, editable headline text, and a web proof export.",
-                "includeImageContext": true
-              }
-            }
-          },
-          {
             "label": "Run a mock OpenAI AI edit without a provider key",
             "command": {
               "command": "run-openai-mock-edit",
@@ -10514,47 +11475,6 @@
         "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
       },
       {
-        "command": "get-openai-edit-status",
-        "browserMethod": "getOpenAiEditStatus()",
-        "description": "Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.",
-        "input": "none",
-        "producesRunReport": false,
-        "recommendedFor": [
-          "OpenAI AI Edit preflight",
-          "checking model/key/source image readiness before a live provider call"
-        ],
-        "requiresOpenDocument": false,
-        "schemaRef": "none",
-        "sideEffect": "none",
-        "transports": [
-          "window-api",
-          "dom-event",
-          "visible-fallback"
-        ],
-        "validatesWith": "not required; read-only command"
-      },
-      {
-        "command": "run-openai-edit",
-        "browserMethod": "runOpenAiEdit(payload)",
-        "description": "Send a natural-language instruction to the client-side OpenAI AI Edit harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
-        "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; OpenAI API key must already be stored in the AI Edit session field; reaching maxRounds after tool calls reports an incomplete run",
-        "producesRunReport": true,
-        "recommendedFor": [
-          "natural-language image edits",
-          "agent-driven OpenAI harness runs",
-          "using the current canvas snapshot as visual context"
-        ],
-        "requiresOpenDocument": false,
-        "schemaRef": "schemas/visible-agent-command.schema.json",
-        "sideEffect": "document",
-        "transports": [
-          "window-api",
-          "dom-event",
-          "visible-fallback"
-        ],
-        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
-      },
-      {
         "command": "run-openai-mock-edit",
         "browserMethod": "runOpenAiMockEdit(payload)",
         "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
@@ -10563,7 +11483,7 @@
         "recommendedFor": [
           "no-key proof of arbitrary AI edit instructions",
           "visible Agent Command smoke tests",
-          "source-image handoff verification before a live provider call"
+          "source-image handoff verification"
         ],
         "requiresOpenDocument": false,
         "schemaRef": "schemas/visible-agent-command.schema.json",
@@ -10849,6 +11769,25 @@
         "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
       },
       {
+        "command": "run-ai-treatment-artifact",
+        "browserMethod": "runAiTreatmentArtifact(artifactJson)",
+        "description": "Replay one low-level, fingerprint- and grammar-verified deterministic AI Treatment plan. It does not establish canary review, approval, project revision, or target identity; the caller must establish review and target authority externally.",
+        "input": "{ artifact: serialized AI Treatment plan JSON }",
+        "producesRunReport": true,
+        "recommendedFor": [
+          "deterministic AI Treatment plan replays after the caller establishes review and target authority externally"
+        ],
+        "requiresOpenDocument": true,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "document",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json; runtime revalidates the embedded artifact fingerprint and grammar"
+      },
+      {
         "command": "run-recipe-variants-by-id",
         "browserMethod": "runRecipeVariantsById(id, jobs)",
         "description": "Run one existing recipe across a named variable queue on the active document.",
@@ -10882,6 +11821,28 @@
         "schemaRef": "schemas/visible-agent-command.schema.json",
         "toolName": "gimpshop.apply_recipe_variant_queue",
         "sideEffect": "document",
+        "transports": [
+          "window-api",
+          "dom-event",
+          "visible-fallback"
+        ],
+        "validatesWith": "npm run automation:validate -- --command ./agent-command.json"
+      },
+      {
+        "command": "run-project-batch",
+        "browserMethod": "runProjectBatch(payload)",
+        "description": "Queue one generated recipe across every document in a saved local Library project and return a durable job receipt. Reuse idempotencyKey only to retry the identical request.",
+        "input": "{ projectId, recipe, variables?, idempotencyKey? }",
+        "producesRunReport": false,
+        "recommendedFor": [
+          "project-wide cleanup",
+          "project export recipes",
+          "saved shoot batches"
+        ],
+        "requiresOpenDocument": false,
+        "schemaRef": "schemas/visible-agent-command.schema.json",
+        "sideEffect": "document",
+        "toolName": "gimpshop.run_project_batch",
         "transports": [
           "window-api",
           "dom-event",
@@ -11451,17 +12412,21 @@
                                   },
                                   "content": {
                                     "type": "string",
-                                    "minLength": 1
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "fontSize": {
                                     "type": "number",
-                                    "exclusiveMinimum": 0
+                                    "minimum": 6,
+                                    "maximum": 400
                                   },
                                   "italic": {
                                     "type": "boolean"
                                   },
                                   "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "position": {
                                     "type": "object",
@@ -11471,10 +12436,16 @@
                                     ],
                                     "properties": {
                                       "x": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       },
                                       "y": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       }
                                     },
                                     "additionalProperties": false
@@ -11962,17 +12933,21 @@
                                   },
                                   "content": {
                                     "type": "string",
-                                    "minLength": 1
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "fontSize": {
                                     "type": "number",
-                                    "exclusiveMinimum": 0
+                                    "minimum": 6,
+                                    "maximum": 400
                                   },
                                   "italic": {
                                     "type": "boolean"
                                   },
                                   "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "position": {
                                     "type": "object",
@@ -11982,10 +12957,16 @@
                                     ],
                                     "properties": {
                                       "x": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       },
                                       "y": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       }
                                     },
                                     "additionalProperties": false
@@ -12354,17 +13335,21 @@
                           },
                           "content": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "fontSize": {
                             "type": "number",
-                            "exclusiveMinimum": 0
+                            "minimum": 6,
+                            "maximum": 400
                           },
                           "italic": {
                             "type": "boolean"
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "position": {
                             "type": "object",
@@ -12374,10 +13359,16 @@
                             ],
                             "properties": {
                               "x": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               },
                               "y": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               }
                             },
                             "additionalProperties": false
@@ -12742,17 +13733,21 @@
                           },
                           "content": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "fontSize": {
                             "type": "number",
-                            "exclusiveMinimum": 0
+                            "minimum": 6,
+                            "maximum": 400
                           },
                           "italic": {
                             "type": "boolean"
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "position": {
                             "type": "object",
@@ -12762,10 +13757,16 @@
                             ],
                             "properties": {
                               "x": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               },
                               "y": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               }
                             },
                             "additionalProperties": false
@@ -13130,17 +14131,21 @@
                           },
                           "content": {
                             "type": "string",
-                            "minLength": 1
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "fontSize": {
                             "type": "number",
-                            "exclusiveMinimum": 0
+                            "minimum": 6,
+                            "maximum": 400
                           },
                           "italic": {
                             "type": "boolean"
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": ".*\\S.*"
                           },
                           "position": {
                             "type": "object",
@@ -13150,10 +14155,16 @@
                             ],
                             "properties": {
                               "x": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               },
                               "y": {
-                                "type": "number"
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 16383,
+                                "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                               }
                             },
                             "additionalProperties": false
@@ -13572,17 +14583,21 @@
                               },
                               "content": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "fontSize": {
                                 "type": "number",
-                                "exclusiveMinimum": 0
+                                "minimum": 6,
+                                "maximum": 400
                               },
                               "italic": {
                                 "type": "boolean"
                               },
                               "name": {
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "position": {
                                 "type": "object",
@@ -13592,10 +14607,16 @@
                                 ],
                                 "properties": {
                                   "x": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   },
                                   "y": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   }
                                 },
                                 "additionalProperties": false
@@ -13988,17 +15009,21 @@
                               },
                               "content": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "fontSize": {
                                 "type": "number",
-                                "exclusiveMinimum": 0
+                                "minimum": 6,
+                                "maximum": 400
                               },
                               "italic": {
                                 "type": "boolean"
                               },
                               "name": {
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "position": {
                                 "type": "object",
@@ -14008,10 +15033,16 @@
                                 ],
                                 "properties": {
                                   "x": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   },
                                   "y": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   }
                                 },
                                 "additionalProperties": false
@@ -14212,6 +15243,443 @@
                         }
                       }
                     }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "gimpshop.run_project_batch",
+        "description": "Queue one recipe across every document in a saved local Library project and return a durable local job receipt. It does not synchronously return a combined batch report. Reuse idempotencyKey only to retry the identical request.",
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "projectId",
+            "recipe"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "Id of the saved Library project whose documents will be batched, in the project document order."
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 96,
+              "pattern": "^[A-Za-z0-9_-]{8,96}$",
+              "description": "Optional stable key for retrying the identical queued request."
+            },
+            "recipe": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "GIMPshop Automation Recipe",
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "loop",
+                "tags",
+                "steps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "loop": {
+                  "type": "string",
+                  "enum": [
+                    "social-variants",
+                    "product-cleanup",
+                    "thumbnail-cover",
+                    "watermark-branding",
+                    "proofing-handoff"
+                  ]
+                },
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "parameters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "defaultValue": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "required": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-look-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "action"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-photo-action"
+                          },
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "adaptive-equalize",
+                              "anisotropic-smooth",
+                              "canny-edges",
+                              "content-aware-fill",
+                              "crosshatch",
+                              "dehaze",
+                              "dither",
+                              "denoise",
+                              "equalize",
+                              "extract-palette",
+                              "halftone",
+                              "ink-sketch",
+                              "low-poly",
+                              "match-color-to-below",
+                              "median-denoise",
+                              "normal-map",
+                              "oil-paint",
+                              "pixel-art",
+                              "pixel-sort",
+                              "quantize-colors",
+                              "retinex",
+                              "stipple",
+                              "surface-blur",
+                              "superpixel-mosaic",
+                              "total-variation-denoise"
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-layer-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "presetId"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "apply-text-style-preset"
+                          },
+                          "presetId": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "text"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "add-text-layer"
+                          },
+                          "text": {
+                            "type": "object",
+                            "required": [
+                              "content"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "align": {
+                                "type": "string",
+                                "enum": [
+                                  "left",
+                                  "center",
+                                  "right"
+                                ]
+                              },
+                              "bold": {
+                                "type": "boolean"
+                              },
+                              "color": {
+                                "type": "string",
+                                "anyOf": [
+                                  {
+                                    "pattern": "^#[0-9a-fA-F]{6}$"
+                                  },
+                                  {
+                                    "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                  }
+                                ]
+                              },
+                              "content": {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
+                              },
+                              "fontSize": {
+                                "type": "number",
+                                "minimum": 6,
+                                "maximum": 400
+                              },
+                              "italic": {
+                                "type": "boolean"
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
+                              },
+                              "position": {
+                                "type": "object",
+                                "required": [
+                                  "x",
+                                  "y"
+                                ],
+                                "properties": {
+                                  "x": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                  },
+                                  "y": {
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "color"
+                        ],
+                        "properties": {
+                          "type": {
+                            "enum": [
+                              "set-foreground-color",
+                              "set-background-color"
+                            ]
+                          },
+                          "color": {
+                            "type": "string",
+                            "anyOf": [
+                              {
+                                "pattern": "^#[0-9a-fA-F]{6}$"
+                              },
+                              {
+                                "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                              }
+                            ]
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "width",
+                          "height"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "resize-canvas"
+                          },
+                          "width": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "height": {
+                            "type": "number",
+                            "exclusiveMinimum": 0
+                          },
+                          "anchor": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "fit-to-window"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "export"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "type": {
+                            "const": "export"
+                          },
+                          "export": {
+                            "type": "object",
+                            "required": [
+                              "fileSuffix",
+                              "format"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "background": {
+                                "type": "string",
+                                "enum": [
+                                  "transparent",
+                                  "white",
+                                  "black"
+                                ]
+                              },
+                              "fileSuffix": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "format": {
+                                "type": "string",
+                                "enum": [
+                                  "png",
+                                  "jpeg",
+                                  "webp"
+                                ]
+                              },
+                              "quality": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1
+                              },
+                              "scale": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              }
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "note"
+                        ],
+                        "properties": {
+                          "type": {
+                            "const": "operator-note"
+                          },
+                          "note": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "variables": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "GIMPshop Automation Variables",
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
                   }
                 ]
               }
@@ -14654,7 +16122,7 @@
     "agentPlaybook": {
       "format": "markdown",
       "title": "GIMPshop Web Automation Agent Playbook",
-      "content": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name."
+      "content": "# GIMPshop Web Automation Agent Playbook\n\nUse this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.\n\n## Choose the transport\n\n1. Prefer window.gimpshopAutomation when the page exposes it.\n2. If page globals are hidden, dispatch gimpshop:automation-command and listen for gimpshop:automation-result plus gimpshop:automation-report.\n3. If globals and events are unavailable, use the visible fallback: fill the textarea labeled Automation agent command inside data-automation-agent-command=\"ready\", then click Run Agent Command.\n\n## Required preflight\n\n- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-mock-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.\n- Use run-openai-mock-edit for deterministic browser proof without a provider key. For external provider work, download the manifest and use the Node CLI handoff; browser command JSON never contains provider credentials.\n- Validate every generated recipe before running it.\n- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.\n- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.\n- For the broader live editor surface, call list-editor-commands, preview-editor-command, then run-editor-command. Semantic ids stay stable across dynamic Show/Hide and Undo/Redo labels; disabled reasons reflect current state.\n- Do not set confirmed unless the user approved the destructive or external side effect. Set allowUi only when a human is present to finish the visible dialog.\n- Use operator-note for human-only work such as file choice, logo replacement, masking judgement, or client approval.\n- Use recipe.parameters and {{parameterId}} placeholders for loops across headlines, colors, suffixes, client names, and proof copy.\n- For campaign or client intake, prefer get-creative-brief-example and plan-creative-brief before hand-authoring a job sheet.\n- Prefer list-task-packs, get-task-pack-command, and run-task-pack-by-id when the user asks for a common social, thumbnail, brand proof, or client handoff loop.\n\n## Visible fallback command shape\n\n- Schema: GIMPshop Visible Agent Command.\n- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-task-pack-command, run-openai-mock-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-ai-treatment-artifact, run-recipe-variants-by-id, run-recipe-json-variants, run-project-batch, run-task-pack-by-id.\n- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.\n- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox. Include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL or payload.document when the session needs a known blank canvas first. Use the external Node CLI handoff for live provider runs.\n- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.\n- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.\n- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.\n- Use create-blank-document when the session only needs a known canvas size before later commands.\n- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.\n- Use run-ai-treatment-artifact only for a serialized AI Treatment plan. It is a low-level, fingerprint- and grammar-verified deterministic plan replay; it does not prove canary review, approval, project revision, or target identity. The caller must establish review and target authority externally; do not synthesize this command in place of normal recipe planning.\n- Use run-project-batch with a saved Library project id and a generated recipe when the same recipe should run across every project document.\n- Read-only commands write data-automation-agent-command-result=\"ready\" with machine-readable text.\n\n## Report contract\n\n- Every successful panel, API, or event run should produce a Run Report.\n- The visible report card exposes data-automation-run-report=\"ready\", data-automation-run-report-sources, and data-automation-run-report-exports.\n- Reports record the recipe id, document/source count, executed steps, exports, resolved parameters, and operator notes.\n- Copy or download the report before continuing a multi-step design handoff.\n\n## Built-in recipe ids\n\n- social-pack-starter: Social Pack Starter\n- product-cleanup-white-bg: Product Cleanup White BG\n- thumbnail-cover-system: Thumbnail Cover System\n- brand-watermark-export: Brand Watermark Export\n- proof-sheet-handoff: Proof Sheet Handoff\n\n## Designer loop task packs\n\n- social-launch-variant-pack: Social Launch Variants - Turn one campaign brief into square social proofs across several headline and accent variants.\n- thumbnail-ab-test-pack: Thumbnail A/B Test - Produce multiple editable YouTube or course-cover thumbnails from one title concept.\n- brand-watermark-proof-pack: Brand Watermark Proof - Create a reusable client proof with editable watermark text and export settings already attached.\n- client-proof-handoff-pack: Client Proof Handoff - Prepare a review-ready proof canvas with clear review labels and a predictable export name."
     }
   },
   "variantQueueSchema": {

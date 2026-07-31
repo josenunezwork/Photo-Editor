@@ -212,17 +212,21 @@
                   },
                   "content": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "pattern": ".*\\S.*"
                   },
                   "fontSize": {
                     "type": "number",
-                    "exclusiveMinimum": 0
+                    "minimum": 6,
+                    "maximum": 400
                   },
                   "italic": {
                     "type": "boolean"
                   },
                   "name": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": ".*\\S.*"
                   },
                   "position": {
                     "type": "object",
@@ -232,10 +236,16 @@
                     ],
                     "properties": {
                       "x": {
-                        "type": "number"
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 16383,
+                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                       },
                       "y": {
-                        "type": "number"
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 16383,
+                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                       }
                     },
                     "additionalProperties": false
