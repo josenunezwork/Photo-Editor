@@ -27,6 +27,7 @@ import type {
   AutomationProjectDocumentAttachmentMeta,
 } from './types';
 import { DEFAULT_AUTOMATION_JOBS_POLICY, utf8AutomationBytes } from './types';
+import type { AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 
 const PROJECT_BATCH_KIND = 'project-batch-v1' as const;
 const PROJECT_VERSION_PREFIX = 'project-updated-at:';
@@ -71,6 +72,9 @@ export interface ProjectBatchPlan {
   approvedCanaryDocumentRefId: string | null;
   plannerProvenance: AutomationJobPlannerProvenance | null;
   projectMissionScope: ProjectMissionScopeV1 | null;
+  /** Decoded only: reader releases must not treat this as execution authority. */
+  goalEnvelopeSnapshot: AdaptiveGoalEnvelopeV1 | null;
+  envelopeFingerprint: string | null;
 }
 
 function exactOrderedIds(project: LibraryProject): string[] {
@@ -367,7 +371,22 @@ export function decodeProjectBatchPlan(plan: AutomationJobPlan): ProjectBatchPla
       || plan.plannerProvenance?.planSource !== 'local-companion'
       || plan.lookPresetSnapshots === undefined) return null;
   }
-  return { projectId, projectName: plan.target.projectName ?? null, projectUpdatedAt: updatedAt, documentRefIds, recipe: deepCloneRecipe(plan.recipeSnapshot), variables: {}, lookPresetSnapshots: (plan.lookPresetSnapshots ?? []).map((preset) => JSON.parse(JSON.stringify(preset)) as LookPresetSnapshotV1), handleWitnesses, approvedCanaryDocumentRefId: approvedCanaryAttachments[0]?.documentRefId ?? null, plannerProvenance: plan.plannerProvenance ? { ...plan.plannerProvenance } : null, projectMissionScope };
+  if (plan.goalEnvelopeSnapshot) {
+    const envelope = plan.goalEnvelopeSnapshot;
+    const localMetrics = new Set(['opacity-basis-points', 'visibility-basis-points']);
+    const exportOnly = plan.recipeSnapshot.steps.some((step) => step.type === 'export')
+      && plan.recipeSnapshot.steps.every((step) => step.type === 'export' || step.type === 'operator-note');
+    if (approvedCanaryAttachments.length !== 1
+      || approvedCanaryAttachments[0]?.documentRefId !== plan.envelopeProvenance?.approvedCanaryDocumentRefId
+      || documentRefIds.length > envelope.maxTargets
+      || envelope.measurement.scope !== 'active-layer'
+      || envelope.measurement.maxSamples < 1 || envelope.measurement.maxSamples > 1_000
+      || !envelope.measurement.metrics.every((metric) => localMetrics.has(metric))
+      || !envelope.requiredPostconditions.every((condition) => localMetrics.has(condition.metric))
+      || !envelope.operations.every((operation) => operation.operation === 'set-layer-opacity')
+      || !exportOnly) return null;
+  }
+  return { projectId, projectName: plan.target.projectName ?? null, projectUpdatedAt: updatedAt, documentRefIds, recipe: deepCloneRecipe(plan.recipeSnapshot), variables: {}, lookPresetSnapshots: (plan.lookPresetSnapshots ?? []).map((preset) => JSON.parse(JSON.stringify(preset)) as LookPresetSnapshotV1), handleWitnesses, approvedCanaryDocumentRefId: approvedCanaryAttachments[0]?.documentRefId ?? null, plannerProvenance: plan.plannerProvenance ? { ...plan.plannerProvenance } : null, projectMissionScope, goalEnvelopeSnapshot: plan.goalEnvelopeSnapshot ?? null, envelopeFingerprint: plan.envelopeFingerprint ?? null };
 }
 
 export function assertProjectBatchProjectCurrent(plan: ProjectBatchPlan, project: LibraryProject | null, _resolveLookPreset: (presetId: string) => OpPreset | undefined = getPreset): asserts project is LibraryProject {

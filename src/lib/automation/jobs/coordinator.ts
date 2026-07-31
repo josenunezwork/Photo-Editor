@@ -48,6 +48,8 @@ export interface AutomationJobCoordinatorOptions {
   /** Clock seam for deterministic lease-boundary tests. */
   now?: () => number;
   resolveLookPreset?: (presetId: string) => OpPreset | undefined;
+  /** Compatibility seam for a later adaptive executor; this reader has none. */
+  adaptiveExecutionCapability?: boolean;
 }
 
 export type AutomationCoordinatorRunResult =
@@ -61,6 +63,15 @@ const PROGRESS_EVENT_INTERVAL = 25;
 const RESERVED_TERMINAL_ARTIFACT_SLOTS = 1;
 const RESERVED_SYSTEM_EVENT_SLOTS = 4;
 const GARBAGE_COLLECTION_INTERVAL_MS = 30_000;
+
+/**
+ * This deployable reader understands adaptive records, but deliberately ships
+ * no resolver or executor. Keep the capability floor false even if a caller
+ * optimistically requests it; a later writer release must replace this gate.
+ */
+function adaptivePlanSupportedByThisRelease(): boolean {
+  return false;
+}
 
 function shouldRecordBatchProgress(
   completed: number,
@@ -267,16 +278,27 @@ export class AutomationJobCoordinator {
       const listing = await this.options.database.list();
       // Interrupted records are intentionally not candidates: an operator must
       // explicitly resume/review them after an uncertain side effect.
-      const candidate = listing.jobs
+      const queuedProjectJobs = listing.jobs
         .filter(
           (job) =>
             job.status === "queued" && job.plan.kind === "project-batch-v1",
+        );
+      const unsupportedAdaptive = queuedProjectJobs.find(
+        (job) => job.plan.goalEnvelopeSnapshot !== undefined
+          && (this.options.adaptiveExecutionCapability !== true || !adaptivePlanSupportedByThisRelease()),
+      );
+      const candidate = queuedProjectJobs
+        .filter(
+          (job) => job.plan.goalEnvelopeSnapshot === undefined
+            || (this.options.adaptiveExecutionCapability === true && adaptivePlanSupportedByThisRelease()),
         )
         .sort(
           (left, right) =>
             left.createdAt - right.createdAt || left.id.localeCompare(right.id),
         )[0];
-      if (!candidate) return { status: "idle" };
+      if (!candidate) return unsupportedAdaptive
+        ? { status: "blocked", jobId: unsupportedAdaptive.id }
+        : { status: "idle" };
       // Keep a queued job queued while the editor surface is temporarily absent.
       if (!this.options.getRuntime())
         return { status: "blocked", jobId: candidate.id };
