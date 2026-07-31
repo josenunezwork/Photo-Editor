@@ -1,0 +1,1089 @@
+import type { AutomationCanvasActions, AutomationDocumentLease, AutomationDocumentMutationAuthority, AutomationExecutionAuthority, AutomationTransientDocumentLease, CanvasActionOutcome, CanvasMutationOptions, ExportRequest, SizeRequest } from '../agent/canvasPort';
+
+import { errorMessage } from '@/lib/errors';
+import { exportExtension } from '@/lib/export/encode';
+import { ensureReadPermission } from '@/lib/fsAccess';
+import { projectDocumentToFile } from '@/lib/library/projectDocuments';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { OpPreset } from '@/engine/ops/presets';
+
+import {
+  bindAutomationRecipeParameters,
+  automationRecipeStepLabel,
+  AUTOMATION_PHOTO_ACTIONS,
+  type AutomationRecipe,
+  type AutomationRecipeStep,
+  type AutomationRecipeVariables,
+  type AutomationVariantJob,
+  type AutomationTextLayerStep,
+  type AutomationPhotoActionId,
+  type AutomationPhotoActionMethod,
+} from './recipes';
+import { automationExecutionGate } from './executionGate';
+import {
+  isSourceFileContentWitness,
+  sourceFileContentWitnessMatches,
+  sourceFileWitnessMatches,
+  type SourceFileWitness,
+} from '../core/sourceFileWitness';
+import {
+  assertLookPresetSnapshotCoverage,
+  materializeLookPresetSnapshotV1,
+  type LookPresetSnapshotV1,
+} from '../project/lookPresetSnapshots';
+
+export interface AutomationEditorAdapter {
+  addTextLayer: (request: AutomationTextLayerStep, authority?: AutomationDocumentMutationAuthority) => void;
+  applyLayerStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  applyLookPreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  /** Applies an immutable job snapshot without resolving a mutable preset ID. */
+  applyCapturedLookPreset?: (preset: OpPreset, authority?: AutomationDocumentMutationAuthority) => void;
+  applyTextStylePreset: (presetId: string, authority?: AutomationDocumentMutationAuthority) => void;
+  getDocumentName: () => string | null;
+  /** Stable identity plus revision for proving synchronous store mutations. */
+  getDocumentWitness?: () => { documentId: string; revision: number } | null;
+  hasDocument: () => boolean;
+  setBackgroundColor: (color: string) => void;
+  setForegroundColor: (color: string) => void;
+  /** Closed local adaptive surface; never provider-backed or recipe-string driven. */
+  measureAdaptiveTarget?: () => Readonly<Record<string, number>> | null;
+  applyAdaptiveDecision?: (decision: ReadonlyArray<{ operation: 'set-layer-opacity' | 'set-layer-visibility' | 'set-effect-enabled'; params: Readonly<Record<string, number>> }>, authority?: AutomationDocumentMutationAuthority, executionAuthority?: AutomationExecutionAuthority) => boolean | Promise<boolean>;
+}
+
+type AutomationPhotoActionAdapter = Partial<Pick<AutomationCanvasActions, AutomationPhotoActionMethod>>;
+
+export interface AutomationActionsAdapter extends AutomationPhotoActionAdapter {
+  exportComposite: (request: ExportRequest) => Promise<void>;
+  fitToWindow: () => void;
+  /** @deprecated Batch execution uses withTransientImageDocument. */
+  openImageFile?: (file: File, mode?: 'open' | 'place') => Promise<void>;
+  resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
+  showToast?: AutomationCanvasActions['showToast'];
+  withRevertedDocumentState?: <T>(callback: (lease: AutomationDocumentLease) => Promise<T>) => Promise<T>;
+  withTransientImageDocument?: <T>(file: File, callback: (lease: AutomationTransientDocumentLease) => Promise<T>, options?: { isolateDocument?: boolean }) => Promise<T>;
+}
+
+export interface AutomationRuntime {
+  actions: AutomationActionsAdapter | null;
+  editor: AutomationEditorAdapter;
+}
+
+export interface AutomationExportArtifact {
+  background?: ExportRequest['background'];
+  fileName: string;
+  format: ExportRequest['format'];
+  quality: number;
+  scale: number;
+}
+
+export interface AutomationStepRunResult {
+  documentWitnessAfter?: AutomationDocumentWitness | null;
+  documentWitnessBefore?: AutomationDocumentWitness | null;
+  artifact?: AutomationExportArtifact;
+  index: number;
+  label: string;
+  note?: string;
+  outcome?: CanvasActionOutcome;
+  status: 'ran' | 'noted';
+  type: AutomationRecipeStep['type'];
+}
+
+export interface AutomationDocumentWitness {
+  documentId: string;
+  revision: number;
+}
+
+export interface AutomationRunResult {
+  documentName: string | null;
+  exportFiles: string[];
+  notes: string[];
+  parameters: Record<string, string>;
+  recipeId: string;
+  recipeName: string;
+  steps: AutomationStepRunResult[];
+}
+
+export interface AutomationBatchRunResult {
+  exportFiles: string[];
+  files: Array<{ name: string; result: AutomationRunResult }>;
+  notes: string[];
+  processedFileCount: number;
+  recipeId: string;
+  recipeName: string;
+}
+
+/** Awaited after each fully completed transient file; carries no pixels. */
+export interface AutomationBatchFileCompleted {
+  file: File;
+  index: number;
+  result: AutomationRunResult;
+}
+export type AutomationBatchObserver = (completed: AutomationBatchFileCompleted) => Promise<void> | void;
+
+/** Awaited immediately after a recipe step completes, before the next step. */
+export interface AutomationBatchStepCompleted {
+  file: File;
+  index: number;
+  step: AutomationStepRunResult;
+}
+export type AutomationBatchStepObserver = (completed: AutomationBatchStepCompleted) => Promise<void> | void;
+
+export interface AutomationRunCheckpointOptions {
+  /**
+   * A browser-visible external effect has already completed. Renew before its
+   * receipt is emitted, but defer a newly observed cancellation until the
+   * observer records that receipt. No later recipe step may start.
+   */
+  afterExternalSideEffect?: boolean;
+}
+
+export interface AutomationVariantRunResult {
+  exportFiles: string[];
+  notes: string[];
+  processedVariantCount: number;
+  recipeId: string;
+  recipeName: string;
+  variants: Array<{ name: string; result: AutomationRunResult; variables: Record<string, string> }>;
+}
+
+/** Cooperative cancellation/lease boundary for automation execution. */
+export interface AutomationRunGuard {
+  assertActive: () => void;
+  /** Propagated to canvas mutations so Stop wins while deferred work is queued. */
+  readonly signal?: AbortSignal;
+  /** Awaited at mutation boundaries to re-establish a durable job fence. */
+  checkpoint?: (options?: AutomationRunCheckpointOptions) => Promise<void>;
+}
+
+/**
+ * An exclusive, short-lived capability for running more than one automation
+ * operation without releasing the automation execution gate between them.
+ * Obtain one with {@link withAutomationRuntimeSession}; methods reject once
+ * the callback that received the session has settled.
+ */
+export class AutomationRuntimeSession {
+  private active = true;
+
+  // The token prevents callers from manufacturing an active session outside
+  // withAutomationRuntimeSession while keeping the capability's type public.
+  constructor(token: symbol) {
+    if (token !== automationRuntimeSessionToken) {
+      throw new Error('Automation runtime sessions must be created by withAutomationRuntimeSession.');
+    }
+  }
+
+  async runRecipe(
+    recipe: AutomationRecipe,
+    runtime: AutomationRuntime,
+    variables: AutomationRecipeVariables = {},
+    guard?: AutomationRunGuard,
+    lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+    mutationAuthority?: AutomationDocumentMutationAuthority,
+  ): Promise<AutomationRunResult> {
+    const capturedLookPresets = capturedLookPresetMap(recipe, lookPresetSnapshots);
+    return runAutomationRecipeUnlocked(recipe, runtime, variables, this.combineGuard(guard), undefined, capturedLookPresets, false, mutationAuthority);
+  }
+
+  async runBatch(
+    recipe: AutomationRecipe,
+    files: readonly File[],
+    runtime: AutomationRuntime,
+    variables: AutomationRecipeVariables = {},
+    guard?: AutomationRunGuard,
+    observer?: AutomationBatchObserver,
+    stepObserver?: AutomationBatchStepObserver,
+  ): Promise<AutomationBatchRunResult> {
+    return runAutomationBatchUnlocked(recipe, files, runtime, variables, this.combineGuard(guard), observer, stepObserver);
+  }
+
+  async runProjectBatch(
+    recipe: AutomationRecipe,
+    documents: readonly LibraryDocumentRef[],
+    runtime: AutomationRuntime,
+    variables: AutomationRecipeVariables = {},
+    deps: ProjectDocumentMaterializationDeps = {},
+    guard?: AutomationRunGuard,
+    observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
+    stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
+    lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  ): Promise<AutomationProjectBatchRunResult> {
+    return runAutomationProjectBatchUnlocked(
+      recipe,
+      documents,
+      runtime,
+      variables,
+      deps,
+      this.combineGuard(guard),
+      observer,
+      stepObserver,
+      lookPresetSnapshots,
+    );
+  }
+
+  async runVariantQueue(
+    recipe: AutomationRecipe,
+    jobs: readonly AutomationVariantJob[],
+    runtime: AutomationRuntime,
+  ): Promise<AutomationVariantRunResult> {
+    this.assertActive();
+    return runAutomationVariantQueueUnlocked(recipe, jobs, runtime, this.activeGuard());
+  }
+
+  /** @internal Called only after the owning session callback has settled. */
+  close(): void {
+    this.active = false;
+  }
+
+  private activeGuard(): AutomationRunGuard {
+    return {
+      assertActive: () => this.assertActive(),
+      checkpoint: async () => this.assertActive(),
+    };
+  }
+
+  private combineGuard(guard?: AutomationRunGuard): AutomationRunGuard {
+    this.assertActive();
+    return combineAutomationRunGuards(this.activeGuard(), guard) as AutomationRunGuard;
+  }
+
+  private assertActive(): void {
+    if (!this.active) {
+      throw new Error('Automation runtime session is no longer active.');
+    }
+  }
+}
+
+/**
+ * Detach and validate a reviewed look collection before the first await. A
+ * supplied collection is an authority boundary: even an empty collection
+ * means this run must never resolve a mutable live preset.
+ */
+function capturedLookPresetMap(
+  recipe: Pick<AutomationRecipe, 'steps'>,
+  lookPresetSnapshots: readonly LookPresetSnapshotV1[] | undefined,
+): ReadonlyMap<string, LookPresetSnapshotV1> | undefined {
+  if (lookPresetSnapshots === undefined) return undefined;
+
+  const snapshots = assertLookPresetSnapshotCoverage(recipe, lookPresetSnapshots);
+  const materialized = snapshots.map((snapshot) => materializeLookPresetSnapshotV1(snapshot));
+  return new Map(materialized.map((snapshot) => [snapshot.id, snapshot] as const));
+}
+
+const automationRuntimeSessionToken = Symbol('automation-runtime-session');
+
+/**
+ * Hold the shared automation execution gate for the complete callback. This
+ * intentionally does not infer lock ownership from async state: only the
+ * capability passed to `work` may use the unlocked runtime helpers.
+ */
+export function withAutomationRuntimeSession<T>(
+  work: (session: AutomationRuntimeSession) => Promise<T> | T,
+  options: { readonly signal?: AbortSignal } = {},
+): Promise<T> {
+  return automationExecutionGate.runExclusive(async () => {
+    const session = new AutomationRuntimeSession(automationRuntimeSessionToken);
+
+    try {
+      return await work(session);
+    } finally {
+      session.close();
+    }
+  }, { signal: options.signal });
+}
+
+function combineAutomationRunGuards(
+  ...guards: Array<AutomationRunGuard | undefined>
+): AutomationRunGuard | undefined {
+  const activeGuards = guards.filter((guard): guard is AutomationRunGuard => guard !== undefined);
+
+  if (activeGuards.length === 0) return undefined;
+
+  return {
+    assertActive: () => {
+      activeGuards.forEach((guard) => guard.assertActive());
+    },
+    checkpoint: async (options) => {
+      for (const guard of activeGuards) await guard.checkpoint?.(options);
+      if (!options?.afterExternalSideEffect) activeGuards.forEach((guard) => guard.assertActive());
+    },
+    signal: activeGuards.find((guard) => guard.signal !== undefined)?.signal,
+  };
+}
+
+function automationPhotoActionDefinition(actionId: AutomationPhotoActionId): (typeof AUTOMATION_PHOTO_ACTIONS)[number] {
+  const action = AUTOMATION_PHOTO_ACTIONS.find((candidate) => candidate.id === actionId);
+
+  if (!action) {
+    throw new Error('Unsupported photo action: ' + actionId);
+  }
+
+  return action;
+}
+
+async function runAutomationPhotoAction(
+  actionId: AutomationPhotoActionId,
+  runtime: AutomationRuntime,
+  guard?: AutomationRunGuard,
+  mutationAuthority?: AutomationDocumentMutationAuthority,
+): Promise<CanvasActionOutcome> {
+  if (!runtime.actions) {
+    throw new Error('Canvas actions are not ready.');
+  }
+
+  const action = automationPhotoActionDefinition(actionId);
+  const runAction = runtime.actions[action.method];
+
+  if (typeof runAction !== 'function') {
+    throw new Error('Photo action is not ready: ' + action.label);
+  }
+
+  guard?.assertActive();
+  // Keep the historical adapter payload byte-for-byte compatible when no
+  // run guard is supplied; Agent Run adds its liveness proof explicitly.
+  const options: CanvasMutationOptions = {
+    ...(mutationAuthority ? { mutationAuthority } : {}),
+    ...(guard ? { assertActive: guard.assertActive } : {}),
+    ...(guard?.signal ? { signal: guard.signal } : {}),
+  };
+  const outcome = await runAction(options);
+  guard?.assertActive();
+
+  const revisionDidNotChange = outcome.sideEffect === 'document'
+    && typeof outcome.documentRevisionBefore === 'number'
+    && typeof outcome.documentRevisionAfter === 'number'
+    && outcome.documentRevisionBefore === outcome.documentRevisionAfter;
+
+  if (outcome.status !== 'applied' || revisionDidNotChange) {
+    throw new Error(outcome.reason ?? (action.label + ' did not change the editor.'));
+  }
+
+  return outcome;
+}
+
+/**
+ * Legacy UI automation adapter only observes a Canvas-owned mutation. Agent
+ * recipe DTOs never reach this adapter: agentLocalToolExecution translates
+ * them to the exact document/resource executors before this runtime is used.
+ */
+function observeCanvasOwnedMutation(
+  runtime: AutomationRuntime,
+  historyLabel: string,
+  mutate: () => void,
+): CanvasActionOutcome | undefined {
+  const before = runtime.editor.getDocumentWitness?.();
+  // General automation retains its historical adapter compatibility. AI
+  // Treatment rejects this missing proof in its stricter canary boundary.
+  if (!before) {
+    mutate();
+    return undefined;
+  }
+  mutate();
+  const after = runtime.editor.getDocumentWitness?.();
+  if (!after || after.documentId !== before.documentId) {
+    return { documentRevisionAfter: after?.revision ?? null, documentRevisionBefore: before.revision, historyLabel, reason: 'Treatment mutation changed the active document.', sideEffect: 'document', status: 'no-op' };
+  }
+  if (after.revision === before.revision) {
+    return { documentRevisionAfter: after.revision, documentRevisionBefore: before.revision, historyLabel, reason: historyLabel + ' did not change the editor.', sideEffect: 'document', status: 'no-op' };
+  }
+  return { documentRevisionAfter: after.revision, documentRevisionBefore: before.revision, historyLabel, sideEffect: 'document', status: 'applied' };
+}
+
+export function automationExportFileName(documentName: string, suffix: string, format: string): string {
+  const base = documentName.trim().replace(/\.(?:png|jpe?g|webp|gimpshop)$/i, '') || 'Untitled';
+  const cleanSuffix = suffix.trim().replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'automation';
+
+  return base + '-' + cleanSuffix + '.' + format;
+}
+
+async function runAutomationStep(
+  step: AutomationRecipeStep,
+  index: number,
+  runtime: AutomationRuntime,
+  capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
+  failClosedOnWitnessedMutationNoop = false,
+  guard?: AutomationRunGuard,
+  mutationAuthority?: AutomationDocumentMutationAuthority,
+): Promise<AutomationStepRunResult> {
+  let outcome: CanvasActionOutcome | undefined;
+  const mutationStep = step.type === 'apply-look-preset' || step.type === 'apply-photo-action' || step.type === 'add-text-layer' || step.type === 'resize-canvas';
+  const documentWitnessBefore = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
+
+  if (step.type === 'apply-look-preset') {
+    const captured = capturedLookPresets?.get(step.presetId);
+    if (capturedLookPresets && !captured) {
+      throw new Error(`Captured look preset “${step.presetId}” is missing from this automation run.`);
+    }
+    outcome = observeCanvasOwnedMutation(runtime, 'Apply look preset', () => {
+      if (captured) {
+        if (!runtime.editor.applyCapturedLookPreset) {
+          throw new Error('This automation runtime cannot apply the captured look preset definition.');
+        }
+        // The snapshot was materialized before execution and contains every
+        // effective parameter, so applying it cannot depend on registry
+        // defaults or mutable preset semantics.
+        runtime.editor.applyCapturedLookPreset(captured, mutationAuthority);
+      } else {
+        runtime.editor.applyLookPreset(step.presetId, mutationAuthority);
+      }
+    });
+  } else if (step.type === 'apply-photo-action') {
+    outcome = await runAutomationPhotoAction(step.action, runtime, guard, mutationAuthority);
+  } else if (step.type === 'apply-layer-style-preset') {
+    runtime.editor.applyLayerStylePreset(step.presetId, mutationAuthority);
+  } else if (step.type === 'apply-text-style-preset') {
+    runtime.editor.applyTextStylePreset(step.presetId, mutationAuthority);
+  } else if (step.type === 'add-text-layer') {
+    outcome = observeCanvasOwnedMutation(runtime, 'Add text layer', () => runtime.editor.addTextLayer({
+      align: step.text.align,
+      bold: step.text.bold,
+      color: step.text.color,
+      content: step.text.content,
+      fontSize: step.text.fontSize,
+      italic: step.text.italic,
+      name: step.text.name,
+      position: step.text.position,
+    }, mutationAuthority));
+  } else if (step.type === 'set-foreground-color') {
+    runtime.editor.setForegroundColor(step.color);
+  } else if (step.type === 'set-background-color') {
+    runtime.editor.setBackgroundColor(step.color);
+  } else if (step.type === 'resize-canvas') {
+    if (!runtime.actions) {
+      throw new Error('Canvas actions are not ready.');
+    }
+    outcome = observeCanvasOwnedMutation(runtime, 'Resize canvas', () => runtime.actions?.resizeCanvas({ width: step.width, height: step.height, anchor: step.anchor }, { mutationAuthority }));
+  } else if (step.type === 'fit-to-window') {
+    if (!runtime.actions) {
+      throw new Error('Canvas actions are not ready.');
+    }
+    runtime.actions.fitToWindow();
+  } else if (step.type === 'export') {
+    if (!runtime.actions) {
+      throw new Error('Canvas actions are not ready.');
+    }
+
+    const documentName = runtime.editor.getDocumentName();
+
+    if (!documentName) {
+      throw new Error('Open or create a document before running export steps.');
+    }
+
+    const format = step.export.format;
+
+    const artifact: AutomationExportArtifact = {
+      background: step.export.background,
+      fileName: automationExportFileName(documentName, step.export.fileSuffix, exportExtension(format)),
+      format,
+      quality: step.export.quality ?? 0.92,
+      scale: step.export.scale ?? 1,
+    };
+
+    await runtime.actions.exportComposite({
+      background: step.export.background,
+      fileName: artifact.fileName,
+      format,
+      quality: artifact.quality,
+      scale: artifact.scale,
+      // This callback is capability-owned by the executor, never recipe data.
+      beforeDownload: guard?.checkpoint,
+    });
+
+    return {
+      artifact,
+      index,
+      label: automationRecipeStepLabel(step),
+      status: 'ran',
+      type: step.type,
+    };
+  } else {
+    runtime.actions?.showToast?.(step.note, 'info');
+
+    return {
+      index,
+      label: automationRecipeStepLabel(step),
+      note: step.note,
+      status: 'noted',
+      type: step.type,
+    };
+  }
+
+  const documentWitnessAfter = mutationStep ? runtime.editor.getDocumentWitness?.() : undefined;
+  if (failClosedOnWitnessedMutationNoop && outcome?.status === 'no-op' && step.type !== 'resize-canvas') {
+    throw new Error(outcome.reason ?? `${outcome.historyLabel} did not change the editor before export.`);
+  }
+  return {
+    ...(mutationStep ? { documentWitnessAfter, documentWitnessBefore } : {}),
+    index,
+    label: automationRecipeStepLabel(step),
+    ...(outcome ? { outcome } : {}),
+    status: 'ran',
+    type: step.type,
+  };
+}
+
+export async function runAutomationRecipe(
+  recipe: AutomationRecipe,
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+): Promise<AutomationRunResult> {
+  return withAutomationRuntimeSession(
+    (session) => session.runRecipe(recipe, runtime, variables, guard, lookPresetSnapshots),
+    { signal: guard?.signal },
+  );
+}
+
+/** @internal Executes inside an already-owned Jobs/Web-Lock and transient lease. */
+export function runAutomationRecipeWhileExclusive(
+  recipe: AutomationRecipe,
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
+  mutationAuthority?: AutomationDocumentMutationAuthority,
+): Promise<AutomationRunResult> {
+  const captured = capturedLookPresetMap(recipe, lookPresetSnapshots);
+  return runAutomationRecipeUnlocked(recipe, runtime, variables, guard, stepObserver, captured, true, mutationAuthority);
+}
+
+async function runAutomationRecipeUnlocked(
+  recipe: AutomationRecipe,
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
+  capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
+  failClosedOnWitnessedMutationNoop = false,
+  mutationAuthority?: AutomationDocumentMutationAuthority,
+): Promise<AutomationRunResult> {
+  const binding = bindAutomationRecipeParameters(recipe, variables);
+  const runnableRecipe = binding.recipe;
+
+  if (capturedLookPresets && runnableRecipe.steps.some((step) => step.type === 'apply-look-preset')
+    && !runtime.editor.applyCapturedLookPreset) {
+    throw new Error('This automation runtime cannot apply the captured look preset definition.');
+  }
+
+  if (!runtime.editor.hasDocument()) {
+    throw new Error('Open or create a document before running an automation recipe.');
+  }
+
+  const documentName = runtime.editor.getDocumentName();
+  const steps: AutomationStepRunResult[] = [];
+  const assertChangedMutation = () => {
+    const witnessedMutations = steps.filter((step) => step.outcome?.sideEffect === 'document');
+    if (witnessedMutations.length > 0 && !witnessedMutations.some((step) => step.outcome?.status === 'applied'
+      && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter)) {
+      throw new Error('Automation did not produce a changed document revision before export.');
+    }
+  };
+
+  for (const [index, step] of runnableRecipe.steps.entries()) {
+    guard?.assertActive();
+    if (step.type === 'export') await guard?.checkpoint?.();
+    if (failClosedOnWitnessedMutationNoop && step.type === 'export') assertChangedMutation();
+    mutationAuthority?.assertActive();
+    const completed = await runAutomationStep(step, index, runtime, capturedLookPresets, failClosedOnWitnessedMutationNoop, guard, mutationAuthority);
+    steps.push(completed);
+    // Always renew after a possibly long operation before publishing its
+    // result. For exports, the download may already be committed: allow the
+    // observer to persist its receipt before a newly observed cancellation is
+    // surfaced by the following assertActive call.
+    await guard?.checkpoint?.(step.type === 'export' ? { afterExternalSideEffect: true } : undefined);
+    await stepObserver?.(completed);
+    guard?.assertActive();
+  }
+
+  if (failClosedOnWitnessedMutationNoop) {
+    assertChangedMutation();
+  }
+
+  return {
+    documentName,
+    exportFiles: steps.flatMap((step) => step.artifact ? [step.artifact.fileName] : []),
+    notes: steps.flatMap((step) => step.note ? [step.note] : []),
+    parameters: binding.variables,
+    recipeId: runnableRecipe.id,
+    recipeName: runnableRecipe.name,
+    steps,
+  };
+}
+
+export async function runAutomationBatch(
+  recipe: AutomationRecipe,
+  files: readonly File[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  observer?: AutomationBatchObserver,
+  stepObserver?: AutomationBatchStepObserver,
+): Promise<AutomationBatchRunResult> {
+  return withAutomationRuntimeSession(
+    (session) => session.runBatch(recipe, files, runtime, variables, guard, observer, stepObserver),
+    { signal: guard?.signal },
+  );
+}
+
+async function runAutomationBatchUnlocked(
+  recipe: AutomationRecipe,
+  files: readonly File[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  observer?: AutomationBatchObserver,
+  stepObserver?: AutomationBatchStepObserver,
+  capturedLookPresets?: ReadonlyMap<string, LookPresetSnapshotV1>,
+  failClosedOnWitnessedMutationNoop = false,
+): Promise<AutomationBatchRunResult> {
+  if (!runtime.actions) {
+    throw new Error('Canvas actions are not ready.');
+  }
+
+  if (!runtime.actions.withTransientImageDocument) {
+    throw new Error('Automation batch lifecycle is not ready.');
+  }
+
+  const withTransientImageDocument = runtime.actions.withTransientImageDocument;
+
+  if (files.length === 0) {
+    throw new Error('Choose batch source images before running a batch.');
+  }
+
+  const results: AutomationBatchRunResult['files'] = [];
+
+  for (const [index, file] of files.entries()) {
+    guard?.assertActive();
+    const result = await withTransientImageDocument(file, async (lease) => {
+      const mutationAuthority = lease.mutationAuthority;
+      if (!mutationAuthority) {
+        throw new Error('Automation transient mutation authority is unavailable.');
+      }
+      mutationAuthority.assertActive();
+      const recipeGuard = combineAutomationRunGuards(guard, lease);
+      recipeGuard?.assertActive();
+      return runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
+        await stepObserver?.({ file, index, step });
+      }, capturedLookPresets, failClosedOnWitnessedMutationNoop, mutationAuthority);
+    }, { isolateDocument: true });
+    guard?.assertActive();
+    results.push({ name: file.name, result });
+    await observer?.({ file, index, result });
+    guard?.assertActive();
+  }
+
+  return {
+    exportFiles: results.flatMap((file) => file.result.exportFiles),
+    files: results,
+    notes: results.flatMap((file) => file.result.notes),
+    processedFileCount: results.length,
+    recipeId: recipe.id,
+    recipeName: recipe.name,
+  };
+}
+
+/**
+ * One project document ref that could not be turned into a batch input, paired
+ * with a human-readable reason. Collected per-ref (never thrown mid-loop) so a
+ * project batch can still run over the documents that *did* materialize while
+ * surfacing exactly what was skipped.
+ */
+export interface ProjectDocumentMaterializationError {
+  documentId: string;
+  message: string;
+  title: string;
+}
+
+export interface ProjectDocumentMaterialization {
+  errors: ProjectDocumentMaterializationError[];
+  files: File[];
+  entries: Array<{ documentId: string; title: string; file: File }>;
+}
+
+/**
+ * Injectable seams so the browser-only handle re-grant and snapshot PNG
+ * reconstruction can be exercised in the Node vitest env. Both default to the
+ * real File System Access ({@link ensureReadPermission}) and library
+ * ({@link projectDocumentToFile}) implementations.
+ */
+export interface ProjectDocumentMaterializationDeps {
+  ensureReadPermission?: (handle: FileSystemFileHandle) => Promise<boolean>;
+  loadSnapshotFile?: (ref: LibraryDocumentRef) => Promise<File | null>;
+  /** Optional source bindings used only by durable project jobs. */
+  handleWitnesses?: Readonly<Record<string, SourceFileWitness>>;
+  /** A durable job must never open a handle that was queued without a witness. */
+  requireHandleWitness?: boolean;
+  /** Abort before mutations when these reviewed refs cannot be materialized. */
+  requiredDocumentIds?: readonly string[];
+}
+
+/**
+ * Materialize a project's document refs into batch-ready {@link File}s, in the
+ * project's own document order. Handle-backed refs re-open losslessly via
+ * `getFile()` (after a read-permission re-grant); snapshot-backed refs are
+ * reconstructed as flattened PNGs via {@link projectDocumentToFile}. Any ref
+ * that cannot be opened — revoked handle, evicted snapshot — is collected into
+ * `errors` rather than aborting the whole batch.
+ */
+export async function materializeProjectDocuments(
+  documents: readonly LibraryDocumentRef[],
+  deps: ProjectDocumentMaterializationDeps = {},
+  guard?: AutomationRunGuard,
+): Promise<ProjectDocumentMaterialization> {
+  const ensurePermission = deps.ensureReadPermission ?? ensureReadPermission;
+  const loadSnapshot = deps.loadSnapshotFile ?? projectDocumentToFile;
+  const files: File[] = [];
+  const entries: ProjectDocumentMaterialization['entries'] = [];
+  const errors: ProjectDocumentMaterializationError[] = [];
+
+  for (const ref of documents) {
+    guard?.assertActive();
+
+    try {
+      if (ref.source.kind === 'handle') {
+        const granted = await ensurePermission(ref.source.handle);
+
+        if (!granted) {
+          errors.push({ documentId: ref.id, message: 'Read permission was denied for "' + ref.title + '".', title: ref.title });
+        } else {
+          const file = await ref.source.handle.getFile();
+          const witness = deps.handleWitnesses?.[ref.id];
+          // Durable automation is byte-bound. Metadata v1 remains accepted by
+          // spatial/legacy readers, but must never authorize reopening an
+          // on-disk source for a queued mutation.
+          const witnessMatches = witness
+            && (deps.requireHandleWitness
+              ? isSourceFileContentWitness(witness) && await sourceFileContentWitnessMatches(file, witness)
+              : sourceFileWitnessMatches(file, witness));
+          if ((deps.requireHandleWitness && !isSourceFileContentWitness(witness)) || (witness && !witnessMatches)) {
+            errors.push({ documentId: ref.id, message: 'The original file changed after this automation was reviewed and was skipped.', title: ref.title });
+          } else {
+            // This same File instance is passed to the runner after the final
+            // witness check, closing the check/use race for this read.
+            files.push(file); entries.push({ documentId: ref.id, title: ref.title, file });
+          }
+        }
+      } else {
+        const file = await loadSnapshot(ref);
+
+        if (!file) {
+          errors.push({ documentId: ref.id, message: 'Could not reconstruct the saved snapshot for "' + ref.title + '".', title: ref.title });
+        } else {
+          files.push(file); entries.push({ documentId: ref.id, title: ref.title, file });
+        }
+      }
+    } catch (error) {
+      errors.push({ documentId: ref.id, message: errorMessage(error, 'Could not open "' + ref.title + '".'), title: ref.title });
+    }
+
+    guard?.assertActive();
+  }
+
+  return { errors, files, entries };
+}
+
+export interface AutomationProjectBatchRunResult {
+  materialization: ProjectDocumentMaterialization;
+  result: AutomationBatchRunResult;
+}
+
+/**
+ * @internal A capability reserved for the durable one-target job runner. The
+ * public project-batch API intentionally continues to throw when every source
+ * is unavailable, because callers outside the item ledger have no durable
+ * place to record a skip reason.
+ */
+export interface AutomationProjectTargetExecutionOptions {
+  /** Return an empty result for one unavailable, non-required durable target. */
+  allowEmptyMaterializationResult?: boolean;
+}
+
+/**
+ * Materialize a project's documents (see {@link materializeProjectDocuments})
+ * and run one recipe across them through the UNCHANGED {@link runAutomationBatch}
+ * path. Throws when nothing could be materialized so callers can surface the
+ * first skip reason; otherwise returns the batch report alongside the per-ref
+ * skip list. This is the shared handler behind both the AutomationPanel
+ * "Project documents" batch source and the `gimpshop.run_project_batch` agent
+ * tool.
+ */
+export async function runAutomationProjectBatch(
+  recipe: AutomationRecipe,
+  documents: readonly LibraryDocumentRef[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  deps: ProjectDocumentMaterializationDeps = {},
+  guard?: AutomationRunGuard,
+  observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+): Promise<AutomationProjectBatchRunResult> {
+  return withAutomationRuntimeSession(
+    (session) => session.runProjectBatch(recipe, documents, runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots),
+    { signal: guard?.signal },
+  );
+}
+
+/**
+ * @internal The durable Jobs coordinator calls this only while it already owns
+ * the origin-wide execution Web Lock. Keeping that lock over recovery and the
+ * run prevents a suspended owner’s short IndexedDB lease from being mistaken
+ * for a crash; public callers must use {@link runAutomationProjectBatch}.
+ */
+export function runAutomationProjectBatchWhileExclusive(
+  recipe: AutomationRecipe,
+  documents: readonly LibraryDocumentRef[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  deps: ProjectDocumentMaterializationDeps = {},
+  guard?: AutomationRunGuard,
+  observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  options?: AutomationProjectTargetExecutionOptions,
+): Promise<AutomationProjectBatchRunResult> {
+  return runAutomationProjectBatchUnlocked(recipe, documents, runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots, options);
+}
+
+/** @internal Run one already-selected project target while a session owns the Web Lock. */
+export function runAutomationProjectTargetWhileExclusive(
+  recipe: AutomationRecipe,
+  document: LibraryDocumentRef,
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  deps: ProjectDocumentMaterializationDeps = {},
+  guard?: AutomationRunGuard,
+  observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  options?: AutomationProjectTargetExecutionOptions,
+): Promise<AutomationProjectBatchRunResult> {
+  return runAutomationProjectBatchUnlocked(recipe, [document], runtime, variables, deps, guard, observer, stepObserver, lookPresetSnapshots, options);
+}
+
+async function runAutomationProjectBatchUnlocked(
+  recipe: AutomationRecipe,
+  documents: readonly LibraryDocumentRef[],
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  deps: ProjectDocumentMaterializationDeps = {},
+  guard?: AutomationRunGuard,
+  observer?: (completed: AutomationBatchFileCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  stepObserver?: (completed: AutomationBatchStepCompleted & { documentId: string; title: string }) => Promise<void> | void,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  options?: AutomationProjectTargetExecutionOptions,
+): Promise<AutomationProjectBatchRunResult> {
+  // Validate/materialize before source I/O so a stale, tampered, or
+  // incompatible reviewed snapshot cannot open a transient editor document.
+  const capturedLookPresets = capturedLookPresetMap(recipe, lookPresetSnapshots);
+  if (capturedLookPresets && recipe.steps.some((step) => step.type === 'apply-look-preset')
+    && !runtime.editor.applyCapturedLookPreset) {
+    throw new Error('This automation runtime cannot apply the captured look preset definition.');
+  }
+  const materialization = await materializeProjectDocuments(documents, deps, guard);
+  // Decoding/reconstructing source bytes can stall longer than a job lease.
+  // Re-establish it before a materialized File can open a transient editor
+  // document, even when the result will later be reported as an empty/required
+  // materialization outcome.
+  await guard?.checkpoint?.();
+  guard?.assertActive();
+
+  const requiredFailure = materialization.errors.find((entry) => deps.requiredDocumentIds?.includes(entry.documentId));
+  if (requiredFailure) throw new Error(requiredFailure.message);
+
+  if (materialization.files.length === 0) {
+    // The durable target executor records this exact materialization error as
+    // a ledger skip. Keep this opt-in and single-target only: public batch
+    // callers must still receive the original hard failure.
+    if (options?.allowEmptyMaterializationResult && documents.length === 1) {
+      return {
+        materialization,
+        result: {
+          exportFiles: [],
+          files: [],
+          notes: [],
+          processedFileCount: 0,
+          recipeId: recipe.id,
+          recipeName: recipe.name,
+        },
+      };
+    }
+    throw new Error(
+      materialization.errors[0]?.message ?? 'This project has no documents to run a batch over.',
+    );
+  }
+
+  const result = await runAutomationBatchUnlocked(recipe, materialization.files, runtime, variables, guard, async (completed) => {
+    const entry = materialization.entries[completed.index];
+    if (!entry) throw new Error('Project batch source attribution was lost.');
+    await observer?.({ ...completed, documentId: entry.documentId, title: entry.title });
+  }, async (completed) => {
+    const entry = materialization.entries[completed.index];
+    if (!entry) throw new Error('Project batch source attribution was lost.');
+    await stepObserver?.({ ...completed, documentId: entry.documentId, title: entry.title });
+  }, capturedLookPresets, true);
+
+  return { materialization, result };
+}
+
+export async function runAutomationVariantQueue(
+  recipe: AutomationRecipe,
+  jobs: readonly AutomationVariantJob[],
+  runtime: AutomationRuntime,
+): Promise<AutomationVariantRunResult> {
+  return withAutomationRuntimeSession((session) => session.runVariantQueue(recipe, jobs, runtime));
+}
+
+async function runAutomationVariantQueueUnlocked(
+  recipe: AutomationRecipe,
+  jobs: readonly AutomationVariantJob[],
+  runtime: AutomationRuntime,
+  guard?: AutomationRunGuard,
+): Promise<AutomationVariantRunResult> {
+  if (jobs.length === 0) {
+    throw new Error('Add at least one variant before running a variant queue.');
+  }
+
+  const variants: AutomationVariantRunResult['variants'] = [];
+
+  for (const [index, job] of jobs.entries()) {
+    guard?.assertActive();
+
+    if (!runtime.actions || !runtime.actions.withRevertedDocumentState) {
+      throw new Error('Canvas actions are not ready.');
+    }
+
+    const withRevertedDocumentState = runtime.actions.withRevertedDocumentState;
+    const result = await withRevertedDocumentState(async (lease) => {
+      const recipeGuard = combineAutomationRunGuards(guard, lease);
+      recipeGuard?.assertActive();
+      return runAutomationRecipeUnlocked(recipe, runtime, job.variables, recipeGuard);
+    });
+    guard?.assertActive();
+    const name = job.name ?? 'Variant ' + (index + 1).toString();
+
+    variants.push({ name, result, variables: result.parameters });
+  }
+
+  return {
+    exportFiles: variants.flatMap((variant) => variant.result.exportFiles),
+    notes: variants.flatMap((variant) => variant.result.notes),
+    processedVariantCount: variants.length,
+    recipeId: recipe.id,
+    recipeName: recipe.name,
+    variants,
+  };
+}
+
+export function automationRunReportMarkdown(result: AutomationRunResult): string {
+  const parameters = Object.entries(result.parameters);
+  const lines = [
+    '# Automation Run: ' + result.recipeName,
+    '',
+    '- Recipe id: ' + result.recipeId,
+    '- Document: ' + (result.documentName ?? 'Untitled'),
+    '- Steps: ' + result.steps.length.toString(),
+    '- Exports: ' + result.exportFiles.length.toString(),
+    '- Notes: ' + result.notes.length.toString(),
+    '',
+    '## Steps',
+    '',
+  ];
+
+  result.steps.forEach((step) => {
+    lines.push((step.index + 1).toString() + '. ' + step.label);
+  });
+
+  if (parameters.length > 0) {
+    lines.push('', '## Parameters', '');
+    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
+  }
+
+  if (result.exportFiles.length > 0) {
+    lines.push('', '## Exports', '');
+    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
+  }
+
+  if (result.notes.length > 0) {
+    lines.push('', '## Operator Notes', '');
+    result.notes.forEach((note) => lines.push('- ' + note));
+  }
+
+  return lines.join('\n');
+}
+
+export function automationBatchReportMarkdown(result: AutomationBatchRunResult): string {
+  const parameters = result.files[0] ? Object.entries(result.files[0].result.parameters) : [];
+  const lines = [
+    '# Automation Batch: ' + result.recipeName,
+    '',
+    '- Recipe id: ' + result.recipeId,
+    '- Source files: ' + result.processedFileCount.toString(),
+    '- Exports: ' + result.exportFiles.length.toString(),
+    '- Notes: ' + result.notes.length.toString(),
+    '',
+    '## Files',
+    '',
+  ];
+
+  result.files.forEach((file) => {
+    lines.push('- ' + file.name + ': ' + file.result.steps.length.toString() + ' steps, ' + file.result.exportFiles.length.toString() + ' exports');
+  });
+
+  if (parameters.length > 0) {
+    lines.push('', '## Parameters', '');
+    parameters.forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
+  }
+
+  if (result.exportFiles.length > 0) {
+    lines.push('', '## Exports', '');
+    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
+  }
+
+  if (result.notes.length > 0) {
+    lines.push('', '## Operator Notes', '');
+    result.notes.forEach((note) => lines.push('- ' + note));
+  }
+
+  return lines.join('\n');
+}
+
+export function automationVariantReportMarkdown(result: AutomationVariantRunResult): string {
+  const lines = [
+    '# Automation Variants: ' + result.recipeName,
+    '',
+    '- Recipe id: ' + result.recipeId,
+    '- Variants: ' + result.processedVariantCount.toString(),
+    '- Exports: ' + result.exportFiles.length.toString(),
+    '- Notes: ' + result.notes.length.toString(),
+    '',
+    '## Variants',
+    '',
+  ];
+
+  result.variants.forEach((variant) => {
+    lines.push('- ' + variant.name + ': ' + variant.result.steps.length.toString() + ' steps, ' + variant.result.exportFiles.length.toString() + ' exports');
+  });
+
+  lines.push('', '## Parameters', '');
+  result.variants.forEach((variant) => {
+    lines.push('### ' + variant.name);
+    Object.entries(variant.variables).forEach(([key, value]) => lines.push('- ' + key + ': ' + value));
+    lines.push('');
+  });
+
+  if (result.exportFiles.length > 0) {
+    lines.push('## Exports', '');
+    result.exportFiles.forEach((fileName) => lines.push('- ' + fileName));
+  }
+
+  if (result.notes.length > 0) {
+    lines.push('', '## Operator Notes', '');
+    result.variants.forEach((variant) => {
+      variant.result.notes.forEach((note) => lines.push('- ' + variant.name + ': ' + note));
+    });
+  }
+
+  return lines.join('\n').trimEnd();
+}
