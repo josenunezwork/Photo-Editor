@@ -56,6 +56,16 @@ async function waitForBridge(page: Page): Promise<void> {
     .toBe(true);
 }
 
+test('keeps adaptive empty-profile focus on the active hub section', async ({ page }) => {
+  const browserErrors = collectBrowserErrors(page);
+  await bootFreshHub(page);
+
+  const activeSection = page.locator('nav[aria-label="Project Hub sections"] button[aria-current="page"]');
+  await expect(activeSection).toHaveText('Start');
+  await expect(activeSection).toBeFocused();
+  browserErrors.assertClean();
+});
+
 test('surfaces the Projects section from the hub and the Project Hub command returns to it after a document visit', async ({ page }) => {
   const browserErrors = collectBrowserErrors(page);
   await bootFreshHub(page);
@@ -121,6 +131,14 @@ test('shows a created project card, opens its detail, and persists notes across 
   await card.click();
   const detail = projectsPane.locator(`[data-project-detail="${created.id}"]`);
   await expect(detail).toBeVisible();
+  await expect(detail.locator('[data-project-detail-title]')).toBeFocused();
+
+  // Returning from detail keeps the keyboard on the card that opened it instead
+  // of dropping focus back on the hub rail.
+  await detail.locator('[data-project-detail-back]').click();
+  await expect(card).toBeFocused();
+  await card.click();
+  await expect(detail.locator('[data-project-detail-title]')).toBeFocused();
 
   // Notes now live in a disclosure that defaults COLLAPSED on a fresh (empty-notes)
   // project (IMP10 D1: `notesDefaultOpen` is false until notes exist), so the
