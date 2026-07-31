@@ -9,11 +9,11 @@ import {
   disposeGeminiNodeResponder,
   geminiNodeResponder,
   resolveGeminiApiKey,
-} from "../src/lib/automation/geminiNodeTransport";
+} from "../src/lib/automation/provider/geminiNodeTransport";
 import type {
   OpenAiAutomationFunctionTool,
   OpenAiResponsesRequest,
-} from "../src/lib/automation/openaiHarness";
+} from "../src/lib/automation/provider/responsesProtocol";
 import { createProviderDeadline } from "./provider-deadline";
 
 const MODEL = "gemini-3.6-flash";

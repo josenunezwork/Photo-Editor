@@ -1,54 +1,54 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { extractAiTreatmentRecipeProposal } from "../src/lib/automation/aiTreatmentPlan";
-import { parseAiTreatmentPlanningDto } from "../src/lib/automation/aiTreatmentPlanningContract";
-import { parseProjectIntentCompanionPlanRequest } from "../src/lib/automation/projectIntentCompanion";
-import { parseProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/projectAnalysisCompanion";
+import { extractAiTreatmentRecipeProposal } from "../src/lib/automation/project/aiTreatmentPlan";
+import { parseAiTreatmentPlanningDto } from "../src/lib/automation/project/aiTreatmentPlanningContract";
+import { parseProjectIntentCompanionPlanRequest } from "../src/lib/automation/provider/projectIntentCompanion";
+import { parseProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/provider/projectAnalysisCompanion";
 import {
   extractProjectVisualAnalysisTerminalResponse,
   projectVisualAnalysisInstruction,
   projectVisualAnalysisSystemInstruction,
   projectVisualAnalysisToolDefinition,
-} from "../src/lib/automation/projectVisualAnalysisPlanning";
+} from "../src/lib/automation/project/projectVisualAnalysisPlanning";
 import {
   compileProjectTargetCriteriaPlanningDto,
   projectTargetCriteriaPlanningInstruction,
   PROJECT_TARGET_CRITERIA_PLANNING_TOOL_DEFINITION,
-} from "../src/lib/automation/projectTargetCriteriaPlanningContract";
+} from "../src/lib/automation/project/projectTargetCriteriaPlanningContract";
 import {
   compileProjectIntentPlanningDto,
   parseProjectIntentPlanningDto,
   projectIntentCapabilityIndex,
   projectIntentDescribeToolResult,
-} from "../src/lib/automation/projectIntentPlanningContract";
+} from "../src/lib/automation/project/projectIntentPlanningContract";
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
-} from "../src/lib/automation/projectIntentPlan";
+} from "../src/lib/automation/project/projectIntentPlan";
 import {
   createRegionSuggestionArtifactV1,
   normalizeRegionSuggestionProviderDto,
   verifyRegionSuggestionArtifactV1,
-} from "../src/lib/automation/regionSuggestion";
+} from "../src/lib/automation/spatial/regionSuggestion";
 import {
   parseRegionSuggestionCompanionRequest,
   regionSuggestionCompanionEvidence,
-} from "../src/lib/automation/regionSuggestionCompanion";
+} from "../src/lib/automation/provider/regionSuggestionCompanion";
 import {
   projectIntentMissingFunctionCallRetryInstruction,
   projectIntentFollowUpInstruction,
   projectIntentPlanningInstruction,
   projectIntentSystemInstruction,
-} from "../src/lib/automation/projectIntentDisclosure";
+} from "../src/lib/automation/project/projectIntentDisclosure";
 import {
   aiTreatmentPlanningToolDefinitionsForRound,
   projectIntentPlanningToolDefinitionsForRound,
-} from "../src/lib/automation/toolCatalog";
-import { runOpenAiAutomationInstruction } from "../src/lib/automation/openaiHarness";
+} from "../src/lib/automation/recipe/toolCatalog";
+import { runOpenAiAutomationInstruction } from "../src/lib/automation/provider/responsesProtocol";
 import {
   geminiInteractionsNodeResponder,
   normalizeGeminiInteractionsAutomationResponse,
-} from "../src/lib/automation/geminiNodeTransport";
+} from "../src/lib/automation/provider/geminiNodeTransport";
 import {
   isLocalAiTreatmentCanaryRecipe,
   createLocalAiCompanionPlanningGate,
@@ -320,7 +320,7 @@ describe("local Project Target Criteria route", () => {
     });
     expect(provider).not.toHaveBeenCalled();
     expect(server.ssrLoadModule.mock.calls.map(([url]) => url)).not.toContain(
-      "/src/lib/automation/geminiNodeTransport.ts",
+      "/src/lib/automation/provider/geminiNodeTransport.ts",
     );
     expect(JSON.parse(end.mock.calls[0]?.[0] as string)).toEqual({
       ready: false,
@@ -1742,7 +1742,7 @@ describe("local companion treatment execution and cancellation boundaries", () =
             geminiNodeResponder: responderFactory,
             geminiInteractionsNodeResponder: responderFactory,
           };
-        if (url.endsWith("openaiHarness.ts"))
+        if (url.endsWith("responsesProtocol.ts"))
           return { runOpenAiAutomationInstruction: runInstruction };
         if (url.endsWith("providerDefaults.ts"))
           return {
@@ -1896,7 +1896,7 @@ describe("local companion treatment execution and cancellation boundaries", () =
             geminiNodeResponder: () => async () => ({}),
             geminiInteractionsNodeResponder: () => async () => ({}),
           };
-        if (url.endsWith("openaiHarness.ts"))
+        if (url.endsWith("responsesProtocol.ts"))
           return {
             runOpenAiAutomationInstruction: async () => ({ executions: [{}] }),
           };
@@ -2055,7 +2055,7 @@ describe("local companion treatment execution and cancellation boundaries", () =
               geminiNodeResponder: () => provider,
               geminiInteractionsNodeResponder: () => provider,
             };
-          if (url.endsWith("openaiHarness.ts"))
+          if (url.endsWith("responsesProtocol.ts"))
             return {
               runOpenAiAutomationInstruction: async (options: {
                 respond: (request: unknown) => Promise<unknown>;
@@ -2378,7 +2378,7 @@ describe("local Project Intent route", () => {
             geminiNodeResponder: responderFactory,
             geminiInteractionsNodeResponder: responderFactory,
           };
-        if (url.endsWith("openaiHarness.ts"))
+        if (url.endsWith("responsesProtocol.ts"))
           return { runOpenAiAutomationInstruction: runInstruction };
         if (url.endsWith("providerDefaults.ts"))
           return {

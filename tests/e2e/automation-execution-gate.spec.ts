@@ -748,7 +748,7 @@ test('preserves correlation-only AI Treatment replay provenance across window an
       width: 24,
     });
 
-    const plans = await import('/src/lib/automation/aiTreatmentPlan.ts');
+    const plans = await import('/src/lib/automation/project/aiTreatmentPlan.ts');
     const artifact = plans.createAiTreatmentPlanArtifact({
       createdAt: '2026-07-28T12:00:00.000Z',
       goal: 'private-goal-must-not-enter-report',

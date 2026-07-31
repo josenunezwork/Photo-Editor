@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ProviderDeadlineError } from './provider-deadline';
-import { disposeGeminiNodeResponder, geminiNodeResponder } from '../src/lib/automation/geminiNodeTransport';
-import { projectTargetCriteriaPlanningInstruction } from '../src/lib/automation/projectTargetCriteriaPlanningContract';
+import { disposeGeminiNodeResponder, geminiNodeResponder } from '../src/lib/automation/provider/geminiNodeTransport';
+import { projectTargetCriteriaPlanningInstruction } from '../src/lib/automation/project/projectTargetCriteriaPlanningContract';
 import {
   createProjectTargetCriteriaGeminiCanaryRequest,
   main,

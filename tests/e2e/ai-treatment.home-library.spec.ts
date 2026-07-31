@@ -1757,7 +1757,7 @@ test("AI Treatment consumes provider consent after one successful planning attem
   if (!project || !target) return;
   const { canaryPlanJson, planJson } = await page.evaluate(
     async ({ documentRefId, projectId, projectUpdatedAt }) => {
-      const planModule = await import("/src/lib/automation/aiTreatmentPlan.ts");
+      const planModule = await import("/src/lib/automation/project/aiTreatmentPlan.ts");
       const recipe = {
         description: "Apply a safe whole-image cleanup and export a new PNG.",
         id: "e2e-successful-companion-plan",
@@ -2712,7 +2712,7 @@ test("Full Project Request sends one consented planning preview, reviews every l
       const plan = await page.evaluate(
         async (request) => {
           const planning =
-            await import("/src/lib/automation/projectIntentPlanningContract.ts");
+            await import("/src/lib/automation/project/projectIntentPlanningContract.ts");
           const result = planning.compileProjectIntentPlanningDto(
             {
               batchRecipe: {
@@ -2925,7 +2925,7 @@ test("Full Project Request sends one consented planning preview, reviews every l
   const changedCandidateText = await page.evaluate(
     async (request) => {
       const planning =
-        await import("/src/lib/automation/projectIntentPlanningContract.ts");
+        await import("/src/lib/automation/project/projectIntentPlanningContract.ts");
       const result = planning.compileProjectIntentPlanningDto(
         {
           batchRecipe: {
@@ -2972,7 +2972,7 @@ test("Full Project Request sends one consented planning preview, reviews every l
       );
       if (!result.plan) throw new Error(result.errors.join(" "));
       const planModule =
-        await import("/src/lib/automation/projectIntentPlan.ts");
+        await import("/src/lib/automation/project/projectIntentPlan.ts");
       return planModule.serializeProjectIntentPlanV1(result.plan);
     },
     outbound as {
@@ -2998,7 +2998,7 @@ test("Full Project Request sends one consented planning preview, reviews every l
   >;
   const representativeOnlyCandidateText = await page.evaluate(
     async ({ text, representativeTargetId }) => {
-      const plans = await import("/src/lib/automation/projectIntentPlan.ts");
+      const plans = await import("/src/lib/automation/project/projectIntentPlan.ts");
       const source = JSON.parse(text) as Record<string, unknown>;
       const {
         kind: _kind,
@@ -4032,7 +4032,7 @@ test("retains a local Project Intent baseline while staging a consented revision
       const plan = await page.evaluate(
         async (input) => {
           const planning =
-            await import("/src/lib/automation/projectIntentPlanningContract.ts");
+            await import("/src/lib/automation/project/projectIntentPlanningContract.ts");
           const revised = input.goal === "Reduce haze without losing texture.";
           const result = planning.compileProjectIntentPlanningDto(
             {
@@ -4082,13 +4082,13 @@ test("retains a local Project Intent baseline while staging a consented revision
       if (request.goal === "Reduce haze without losing texture.") {
         candidateCanonicalJson = await page.evaluate(async (input) => {
           const plans =
-            await import("/src/lib/automation/projectIntentPlan.ts");
+            await import("/src/lib/automation/project/projectIntentPlan.ts");
           return plans.serializeProjectIntentPlanV1(input);
         }, plan);
       } else {
         baselineCanonicalJson = await page.evaluate(async (input) => {
           const plans =
-            await import("/src/lib/automation/projectIntentPlan.ts");
+            await import("/src/lib/automation/project/projectIntentPlan.ts");
           return plans.serializeProjectIntentPlanV1(input);
         }, plan);
       }
@@ -4804,7 +4804,7 @@ test("keeps AI Treatment plan changes local, advisory, and bound to a fresh cana
   const buildPlan = async (action: "denoise" | "dehaze", marker: string) =>
     page.evaluate(
       async ({ action, marker, projectId, projectUpdatedAt, targetId }) => {
-        const plans = await import("/src/lib/automation/aiTreatmentPlan.ts");
+        const plans = await import("/src/lib/automation/project/aiTreatmentPlan.ts");
         const artifact = plans.createAiTreatmentPlanArtifact({
           goal: `private goal ${marker}`,
           modelLabel: `private model ${marker}`,
@@ -5089,7 +5089,7 @@ test("imports a strict text-treatment plan, reviews a real canary, and queues on
   // artifact version. The test never invents a hash or hand-waves validation.
   const planJson = await page.evaluate(
     async ({ projectId, projectUpdatedAt, documentRefId }) => {
-      const planModule = await import("/src/lib/automation/aiTreatmentPlan.ts");
+      const planModule = await import("/src/lib/automation/project/aiTreatmentPlan.ts");
       const recipe = {
         description:
           "Resize the canvas, add a small proof label, then export a new PNG.",
@@ -5377,9 +5377,9 @@ test("imports a compound frozen-look plan, reviews ordered steps, and queues its
   // live-preset lookup.
   const planJson = await page.evaluate(
     async ({ projectId, projectUpdatedAt, documentRefId }) => {
-      const planModule = await import("/src/lib/automation/aiTreatmentPlan.ts");
+      const planModule = await import("/src/lib/automation/project/aiTreatmentPlan.ts");
       const snapshotsModule =
-        await import("/src/lib/automation/lookPresetSnapshots.ts");
+        await import("/src/lib/automation/project/lookPresetSnapshots.ts");
       const presetsModule = await import("/src/engine/ops/presets.ts");
       const preset = presetsModule.getPreset("vivid");
       if (!preset) throw new Error("Vivid fixture preset is unavailable.");
@@ -5615,7 +5615,7 @@ test("Project Intent hands off an exact replayable batch locally and protects th
   // one excluded one-off and one capability gap for aggregate-only transfer.
   const planJson = await page.evaluate(
     async ({ projectId, projectVersion, representativeId, targetRefs }) => {
-      const plans = await import("/src/lib/automation/projectIntentPlan.ts");
+      const plans = await import("/src/lib/automation/project/projectIntentPlan.ts");
       const recipe = {
         description: "Apply denoise and export a new PNG copy.",
         id: "e2e-project-intent-direct-handoff",

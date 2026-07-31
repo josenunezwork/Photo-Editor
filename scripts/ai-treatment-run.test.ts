@@ -8,7 +8,7 @@ import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chromium, type Page } from 'playwright';
 
-import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/openaiHarness';
+import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/provider/responsesProtocol';
 import {
   aiTreatmentProviderInstructions,
   aiTreatmentProviderStatusFromPage,
@@ -38,15 +38,15 @@ import {
   viteExitedEarly,
 } from './ai-treatment-run';
 import { LIVE_PROVIDER_DEADLINE_MS, ProviderDeadlineError } from './provider-deadline';
-import { aiTreatmentProviderStatus } from '../src/lib/automation/aiTreatmentProviderStatus';
-import { createAiTreatmentPlanArtifact } from '../src/lib/automation/aiTreatmentPlan';
+import { aiTreatmentProviderStatus } from '../src/lib/automation/provider/aiTreatmentProviderStatus';
+import { createAiTreatmentPlanArtifact } from '../src/lib/automation/project/aiTreatmentPlan';
 import {
   aiTreatmentRunApprovalTargetsMatch,
   createAiTreatmentRunApproval,
   serializeAiTreatmentRunApproval,
   type AiTreatmentApprovalEvidenceWitness,
   type AiTreatmentRunApprovalArtifact,
-} from '../src/lib/automation/aiTreatmentRunApproval';
+} from '../src/lib/automation/project/aiTreatmentRunApproval';
 
 const temporaryDirectories: string[] = [];
 afterEach(() => {

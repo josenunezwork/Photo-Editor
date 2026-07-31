@@ -169,7 +169,7 @@ export function expectCanvasArtifactsEqual(
 // --- Library / Projects-browser automation surface ------------------------
 //
 // A serializable mirror of the document-agnostic Library methods the automation
-// bridge exposes (see src/ui/automation/AutomationBridge.tsx). Declared here as
+// bridge exposes (see src/app/AutomationBridge.tsx). Declared here as
 // plain shapes so the e2e build never imports app source, matching the local
 // interface pattern in home-library.spec.ts.
 

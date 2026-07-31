@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { relative, resolve } from 'node:path';
 
-import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agentKit';
+import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agent/agentKit';
 
 const root = resolve(import.meta.dirname, '..');
 const agentKitRoot = resolve(root, 'automation-agent-kit');
