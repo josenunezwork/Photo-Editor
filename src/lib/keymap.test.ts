@@ -10,6 +10,8 @@ import {
   isCommandPaletteShortcut,
   isEditableTarget,
   isLocalShortcutBoundary,
+  isAutomationWorkspaceTarget,
+  shouldIgnoreGlobalEditorKeymapEvent,
   shortcutAccessibleLabel,
   shortcutDisplayLabel,
   shortcutPlatform,
@@ -391,6 +393,28 @@ describe('isEditableTarget', () => {
 
     combobox.setAttribute('aria-expanded', 'true');
     expect(isLocalShortcutBoundary(combobox as unknown as EventTarget)).toBe(true);
+  });
+
+  it('yields Jobs Cmd+Z and planner input events to the explicit automation boundary', () => {
+    const jobsButton = new StubHTMLElement();
+    jobsButton.closestResolver = (selector) => (
+      selector.includes('data-automation-workspace-host') ? jobsButton : null
+    );
+    const plannerInput = new StubHTMLElement();
+    plannerInput.closestResolver = jobsButton.closestResolver;
+    const editorCanvas = new StubHTMLElement();
+
+    expect(isAutomationWorkspaceTarget(plannerInput as unknown as EventTarget)).toBe(true);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: 'z',
+      metaKey: true,
+      target: jobsButton as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(true);
+    expect(shouldIgnoreGlobalEditorKeymapEvent({
+      key: 'z',
+      metaKey: true,
+      target: editorCanvas as unknown as EventTarget,
+    } as KeyboardEvent)).toBe(false);
   });
 
   it('returns false for null', () => {

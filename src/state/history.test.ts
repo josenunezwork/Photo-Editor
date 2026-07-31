@@ -4,6 +4,7 @@ import {
   type HistoryIcon,
   clearHistory,
   createHistoryState,
+  disposeHistoryCommands,
   filterHistoryTimelineEntries,
   historyKindFilterCount,
   historyEntryActionLabel,
@@ -14,6 +15,7 @@ import {
   historyPanelSearchMeta,
   historyTimelineStats,
   historyTimelineEntries,
+  planPushCommand,
   pushCommand,
   redoCommand,
   undoCommand,
@@ -350,6 +352,83 @@ describe('history timeline stats', () => {
 });
 
 describe('dispose fires only on permanent drop', () => {
+  it('plans divergent redo disposal without touching resources before the new timeline is published', () => {
+    const dispose = vi.fn(() => { throw new Error('freed then failed'); });
+    let history = createHistoryState();
+    history = pushCommand(history, cmd('a'));
+    history = pushCommand(history, cmd('b', dispose));
+    history = undoCommand(history).history;
+
+    const next = cmd('c');
+    const plan = planPushCommand(history, next);
+
+    expect(dispose).not.toHaveBeenCalled();
+    expect(plan.history.undoStack).toEqual([history.undoStack[0], next]);
+    expect(plan.history.redoStack).toEqual([]);
+    expect(plan.retiredCommands).toEqual([history.redoStack[0]]);
+    // This is the post-publication cleanup phase used by the store.
+    expect(() => disposeHistoryCommands(plan.retiredCommands)).toThrow('Could not dispose every history resource.');
+    expect(plan.history.undoStack).toEqual([history.undoStack[0], next]);
+    expect(plan.history.redoStack).toEqual([]);
+  });
+
+  it('plans depth, memory, and coalesced disposals without leaving retired commands reachable', () => {
+    const disposeDepth = vi.fn();
+    const disposeMemory = vi.fn();
+    const disposeCoalesced = vi.fn();
+    const depth = cmd('depth', disposeDepth);
+    const memory = cmd('memory', disposeMemory, { memoryBytes: 80 });
+    const coalesced = cmd('stroke', disposeCoalesced, { coalesceKey: 'stroke' });
+
+    const depthPlan = planPushCommand(
+      { ...createHistoryState(1), undoStack: [depth], estimatedMemoryBytes: 0 },
+      cmd('new'),
+    );
+    expect(depthPlan.history.undoStack.map((command) => command.label)).toEqual(['new']);
+    expect(depthPlan.retiredCommands).toEqual([depth]);
+    expect(disposeDepth).not.toHaveBeenCalled();
+
+    const memoryPlan = planPushCommand(
+      { ...createHistoryState(120, 100), undoStack: [memory], estimatedMemoryBytes: 80 },
+      cmd('new', undefined, { memoryBytes: 80 }),
+    );
+    expect(memoryPlan.history.undoStack.map((command) => command.label)).toEqual(['new']);
+    expect(memoryPlan.retiredCommands).toEqual([memory]);
+    expect(disposeMemory).not.toHaveBeenCalled();
+
+    const coalescePlan = planPushCommand(
+      { ...createHistoryState(), undoStack: [coalesced] },
+      cmd('stroke', undefined, { coalesceKey: 'stroke' }),
+    );
+    expect(coalescePlan.history.undoStack).toHaveLength(1);
+    expect(coalescePlan.retiredCommands).toEqual([coalesced]);
+    for (const retired of coalescePlan.retiredCommands) {
+      expect(coalescePlan.history.undoStack).not.toContain(retired);
+      expect(coalescePlan.history.redoStack).not.toContain(retired);
+    }
+    expect(disposeCoalesced).not.toHaveBeenCalled();
+
+    disposeHistoryCommands(depthPlan.retiredCommands);
+    disposeHistoryCommands(memoryPlan.retiredCommands);
+    disposeHistoryCommands(coalescePlan.retiredCommands);
+    expect(disposeDepth).toHaveBeenCalledOnce();
+    expect(disposeMemory).toHaveBeenCalledOnce();
+    expect(disposeCoalesced).toHaveBeenCalledOnce();
+  });
+
+  it('continues disposing owned commands after one disposer fails', () => {
+    const first = vi.fn(() => { throw new Error('first failed'); });
+    const second = vi.fn();
+    const history = {
+      ...createHistoryState(),
+      undoStack: [cmd('first', first), cmd('second', second)],
+    };
+
+    expect(() => clearHistory(history)).toThrow('Could not dispose every history resource.');
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+  });
+
   it('disposes the cleared redo branch on a divergent edit', () => {
     const disposeB = vi.fn();
     let h = createHistoryState();
@@ -396,6 +475,20 @@ describe('dispose fires only on permanent drop', () => {
     expect(b).toHaveBeenCalledTimes(1);
     expect(h.undoStack).toHaveLength(0);
     expect(h.redoStack).toHaveLength(0);
+  });
+
+  it('attempts the redo stack even when undo-stack disposal reports an error', () => {
+    const undoDispose = vi.fn(() => { throw new Error('undo failed'); });
+    const redoDispose = vi.fn();
+    const history = {
+      ...createHistoryState(),
+      undoStack: [cmd('undo', undoDispose)],
+      redoStack: [cmd('redo', redoDispose)],
+    };
+
+    expect(() => clearHistory(history)).toThrow('Could not dispose every history resource.');
+    expect(undoDispose).toHaveBeenCalledOnce();
+    expect(redoDispose).toHaveBeenCalledOnce();
   });
 
   it('disposes a superseded command when coalescing', () => {

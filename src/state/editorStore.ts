@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { bumpResizedCanvasDocumentV1 } from '@/lib/automation/agentRecipeDocumentBuilders';
 import {
   getLayerStylePreset,
   instantiateStylePreset,
@@ -25,12 +26,7 @@ import {
   isTransientRenderRevision,
   nextTransientRenderRevision,
 } from '@/lib/layerBlendPreview';
-import {
-  flipGuides,
-  normalizeGuidePosition,
-  rotateGuides90,
-  shiftGuidesForCanvas,
-} from '@/lib/guides';
+import { flipGuides, normalizeGuidePosition, rotateGuides90 } from '@/lib/guides';
 import { LAYER_STYLE_LABELS } from '@/lib/layerStyleMeta';
 import {
   DEFAULT_ACTIVE_ESSENTIAL_PANEL,
@@ -146,10 +142,14 @@ import {
 import {
   clearHistory as clearHistoryState,
   createHistoryState,
-  pushCommand,
+  detachHistory,
+  disposeHistoryCommands,
+  disposeHistoryResources,
+  planPushCommand,
   redoCommand,
   undoCommand,
   type Command,
+  type HistoryPushPlan,
   type HistoryState,
 } from './history';
 
@@ -227,6 +227,8 @@ export interface LayerThumbnail {
 
 export interface LayerResourceBridge {
   createLayer: (layer: Layer, fill?: readonly [number, number, number, number]) => void;
+  /** Atomically allocate, upload, and attest exact Agent text pixels. */
+  installLayerPixelsChecked?: (layer: Layer, width: number, height: number, pixels: Uint8Array) => boolean;
   /** Duplicate a raster source and/or a non-raster layer's mask backing entry. */
   duplicateLayer: (sourceId: string, target: Layer) => void;
   disposeLayer: (layerId: string) => void;
@@ -239,6 +241,9 @@ export interface LayerResourceBridge {
   deleteMask: (layerId: string) => void;
   copyLayer: (sourceId: string, targetId: string) => void;
   restoreLayer: (sourceId: string, targetId: string) => void;
+  /** Checked copy/restore used by transactional raster mutations. */
+  copyLayerChecked?: (sourceId: string, targetId: string) => boolean;
+  restoreLayerChecked?: (sourceId: string, targetId: string) => boolean;
   replaceLayer: (sourceId: string, targetId: string) => void;
   copyMask: (layerId: string, targetId: string) => void;
   restoreMask: (sourceId: string, layerId: string) => void;
@@ -350,6 +355,29 @@ export interface EditorDocumentSession {
   compareEffectsPeek: boolean;
   effectSoloTarget: EffectSoloTarget | null;
   documentStartContext: 'blank-canvas' | null;
+}
+
+/** Exact identity check used before declaring an isolated session restored. */
+export function editorDocumentSessionsEqual(left: EditorDocumentSession, right: EditorDocumentSession): boolean {
+  return left.document === right.document
+    && left.dirty === right.dirty
+    && left.savedProjectName === right.savedProjectName
+    && left.viewport === right.viewport
+    && left.activeLayerId === right.activeLayerId
+    && left.history === right.history
+    && left.layerThumbnails === right.layerThumbnails
+    && left.pendingInitialFit === right.pendingInitialFit
+    && left.opacityDraft === right.opacityDraft
+    && left.effectDraft === right.effectDraft
+    && left.selectedEffectId === right.selectedEffectId
+    && left.activeEditTarget === right.activeEditTarget
+    && left.lastPickedColor === right.lastPickedColor
+    && left.lastPickedColorContext === right.lastPickedColorContext
+    && left.compareEffectsEnabled === right.compareEffectsEnabled
+    && left.compareEffectsSplit === right.compareEffectsSplit
+    && left.compareEffectsPeek === right.compareEffectsPeek
+    && left.effectSoloTarget === right.effectSoloTarget
+    && left.documentStartContext === right.documentStartContext;
 }
 
 const MIN_ZOOM = 0.02;
@@ -684,27 +712,6 @@ function layerFillColor(fill: LayerFill, foregroundColor: string, backgroundColo
   }
 
   return [0, 0, 0, 0];
-}
-
-const CANVAS_ANCHOR_FACTORS: Record<CanvasAnchor, readonly [number, number]> = {
-  'top-left': [0, 0],
-  top: [0.5, 0],
-  'top-right': [1, 0],
-  left: [0, 0.5],
-  center: [0.5, 0.5],
-  right: [1, 0.5],
-  'bottom-left': [0, 1],
-  bottom: [0.5, 1],
-  'bottom-right': [1, 1],
-};
-
-function canvasAnchorOffset(anchor: CanvasAnchor, widthDelta: number, heightDelta: number): Point {
-  const [xFactor, yFactor] = CANVAS_ANCHOR_FACTORS[anchor];
-
-  return {
-    x: Math.round(widthDelta * xFactor),
-    y: Math.round(heightDelta * yFactor),
-  };
 }
 
 function setDocumentForLayerMutation(
@@ -1245,8 +1252,66 @@ function findLayerEffect(document: Document, layerId: string, nodeId: string) {
 
 type DocumentStartContext = 'blank-canvas' | null;
 
-interface DocumentMutationOptions {
+export interface DocumentMutationOptions {
   readonly consumesFreshCanvas?: boolean;
+  /**
+   * Explicit authority for a mutation performed while a transient automation
+   * document is isolated. Normal editor work deliberately does not need one.
+   */
+  readonly isolationToken?: DocumentIsolationToken;
+}
+
+/**
+ * Lifecycle hooks for a completed document resource command. They own only
+ * retained command data (for example, byte-exact CPU snapshots), not live
+ * document resources. Hooks run after the command has permanently left
+ * history; ordinary undo and redo keep that data available.
+ */
+export interface CompletedDocumentResourceCommandOptions extends DocumentMutationOptions {
+  /** Preferred explicit name for releasing retained Agent/raw-CPU snapshots. */
+  readonly disposeRetainedSnapshots?: () => void;
+  /** Compatibility alias for a retained-command retirement hook. */
+  readonly onRetire?: () => void;
+}
+
+/**
+ * Strict isolation is for reviewed transient documents: every document mutation
+ * must carry the live capability.  The permissive mode is deliberately narrower
+ * than "no isolation": it keeps the UI/replacement fence, but preserves the
+ * long-standing generic variant runner whose ordinary Canvas/store commands
+ * cannot propagate a capability yet.  Do not use permissive isolation for a
+ * reviewed export or other operation that needs an exact commit witness.
+ */
+export interface DocumentIsolationOptions {
+  readonly mode?: 'strict' | 'permissive';
+}
+
+/** The exact document state produced by one completed history command. */
+export interface DocumentCommitWitness {
+  readonly documentId: string;
+  readonly revision: number;
+}
+
+declare const documentIsolationTokenBrand: unique symbol;
+
+/**
+ * Opaque capability for the currently isolated transient document. Consumers
+ * can pass a token back to the store, but cannot manufacture an accepted one.
+ */
+export interface DocumentIsolationToken {
+  readonly [documentIsolationTokenBrand]: 'DocumentIsolationToken';
+}
+
+declare const documentTransitionTokenBrand: unique symbol;
+
+/** Opaque capability for the one document-tab transition currently in flight. */
+export interface DocumentTransitionToken {
+  readonly [documentTransitionTokenBrand]: 'DocumentTransitionToken';
+}
+
+export interface AutomationIsolationQuarantine {
+  readonly documentId: string;
+  readonly reason: 'inverse-rollback-failed' | 'restore-integrity-failed';
 }
 
 /**
@@ -1263,7 +1328,26 @@ export interface HistoryMemoryWarning {
 export const HISTORY_MEMORY_WARNING_MESSAGE =
   'This edit is too large to keep earlier undo history — only this step can be undone.';
 
+class CleanupAggregateError extends Error {
+  readonly errors: readonly unknown[];
+
+  constructor(errors: readonly unknown[], message: string) {
+    super(message);
+    this.name = 'AggregateError';
+    this.errors = errors;
+  }
+}
+
 interface EditorState {
+  /**
+   * True while an automation variant owns a disposable document/history branch.
+   * The app shell uses this as a global UI mutation lease: automation may keep
+   * executing through the store, while interactive controls are held inert until
+   * the source session is restored.
+   */
+  automationDocumentIsolationActive: boolean;
+  /** Fatal, truthful guard: this branch was not proven restored and needs operator recovery. */
+  automationIsolationQuarantine: AutomationIsolationQuarantine | null;
   activeTool: ToolId;
   appearance: AppearanceState;
   experienceMode: ExperienceMode;
@@ -1362,12 +1446,46 @@ interface EditorState {
   setCompareEffectsPeek: (peek: boolean) => void;
   setEffectSoloTarget: (target: EffectSoloTarget | null) => void;
   resetWorkspace: () => void;
+  /** Acquire the mutation barrier covering an asynchronous document-tab transition. */
+  acquireDocumentTransition: () => DocumentTransitionToken;
+  /** Release the exact transition capability after isolation or failure cleanup. */
+  releaseDocumentTransition: (token: DocumentTransitionToken) => void;
+  /** Reject supported programmatic mutations while a transition capability is live. */
+  assertDocumentTransitionIdle: () => void;
+  /** Acquire exclusive mutation authority for the current transient document. */
+  acquireDocumentIsolation: (documentId: string, options?: DocumentIsolationOptions) => DocumentIsolationToken;
+  /** Release a previously acquired document-isolation capability after proving restoration. */
+  releaseDocumentIsolation: (token: DocumentIsolationToken, postcondition: () => boolean, finalize?: () => void) => void;
+  /** Throws unless {@link token} is the currently active capability. */
+  /** Preflight a document/GPU mutation before it can touch transient pixels. */
+  assertDocumentMutationAuthority: (token?: DocumentIsolationToken) => void;
+  assertDocumentIsolation: (token: DocumentIsolationToken) => void;
+  /** True only for an exact document object published through this capability. */
+  isolationOwnsDocument: (token: DocumentIsolationToken, document: Document) => boolean;
+  /** Marks a failed automation restore as operator-recovery-required without releasing it. */
+  quarantineDocumentIsolation: (token: DocumentIsolationToken, reason: AutomationIsolationQuarantine['reason']) => void;
   captureDocumentSession: () => EditorDocumentSession;
-  restoreDocumentSession: (session: EditorDocumentSession) => void;
+  restoreDocumentSession: (
+    session: EditorDocumentSession,
+    isolationToken?: DocumentIsolationToken,
+    transitionToken?: DocumentTransitionToken,
+  ) => void;
+  /**
+   * Runs work on a disposable history branch, then restores the complete
+   * document session even when the work throws. Used by automation variants so
+   * one variant cannot leak pixels, history, or UI state into the next.
+   */
+  withRevertedDocumentState: <T>(work: () => Promise<T> | T) => Promise<T>;
   disposeDocumentSession: (session: EditorDocumentSession) => void;
   setDocument: (
     document: Document | null,
-    options?: { dirty?: boolean; savedProjectName?: string | null; startContext?: DocumentStartContext },
+    options?: {
+      dirty?: boolean;
+      savedProjectName?: string | null;
+      startContext?: DocumentStartContext;
+      isolationToken?: DocumentIsolationToken;
+      transitionToken?: DocumentTransitionToken;
+    },
   ) => void;
   previewDocument: (document: Document) => void;
   commitDocumentChange: (
@@ -1375,7 +1493,7 @@ interface EditorState {
     before: Document,
     after: Document,
     options?: DocumentMutationOptions,
-  ) => void;
+  ) => DocumentCommitWitness | null;
   commitCompletedDocumentResourceCommand: (
     label: string,
     before: Document,
@@ -1384,8 +1502,8 @@ interface EditorState {
     undo: () => void,
     backupIds?: string[],
     memoryBytes?: number,
-    options?: DocumentMutationOptions,
-  ) => void;
+    options?: CompletedDocumentResourceCommandOptions,
+  ) => DocumentCommitWitness | null;
   commitCompletedResourceCommand: (
     label: string,
     redo: () => void,
@@ -1393,13 +1511,13 @@ interface EditorState {
     backupIds?: string[],
     memoryBytes?: number,
     options?: DocumentMutationOptions,
-  ) => void;
+  ) => DocumentCommitWitness | null;
   markDocumentDirty: () => void;
   markDocumentSaved: (projectName?: string | null) => void;
   rememberRecentFile: (name: string, kind: RecentFileKind) => void;
   clearRecentFiles: () => void;
   newDocument: (width: number, height: number, fill: NewDocumentFill) => void;
-  resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor) => void;
+  resizeCanvas: (width: number, height: number, anchor?: CanvasAnchor, options?: DocumentMutationOptions) => void;
   addGuide: (orientation: GuideOrientation, position: number) => string | null;
   moveGuide: (guideId: string, position: number) => void;
   deleteGuide: (guideId: string) => void;
@@ -1462,7 +1580,9 @@ interface EditorState {
   setAdjustmentScope: (layerId: string, scope: AdjustmentScope) => void;
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
-  applyPreset: (presetId: string) => void;
+  applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
+  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage. */
+  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions) => void;
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   deleteCustomPreset: (presetId: string) => void;
@@ -1480,12 +1600,12 @@ interface EditorState {
   setLayerStyleParam: (styleId: string, param: string, value: number | string | boolean) => void;
   resetLayerStyleParams: (layerId: string, styleId: string) => void;
   deleteLayerStyle: (styleId: string) => void;
-  applyLayerStylePreset: (presetId: string) => void;
+  applyLayerStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customLayerStylePresets: LayerStylePreset[];
   saveCurrentLayerStylesAsPreset: (label?: string) => void;
   deleteCustomLayerStylePreset: (presetId: string) => void;
-  addTextLayer: (request?: Point | TextLayerOptions) => void;
-  applyTextStylePreset: (presetId: string) => void;
+  addTextLayer: (request?: Point | TextLayerOptions, options?: DocumentMutationOptions) => void;
+  applyTextStylePreset: (presetId: string, options?: DocumentMutationOptions) => void;
   customTextStylePresets: TextStylePreset[];
   saveCurrentTextStyleAsPreset: (label?: string) => void;
   deleteCustomTextStylePreset: (presetId: string) => void;
@@ -1519,9 +1639,214 @@ interface EditorState {
   ungroupLayer: (layerId: string) => void;
 }
 
+// Only completed-document commands have an exact immutable document witness.
+// This lets undo/redo recover the narrow Zustand subscriber-throw case without
+// broadly swallowing command/resource failures.
+const completedDocumentCommandWitnesses = new WeakMap<Command, { before: Document; after: Document }>();
+
+interface CompletedResourceCommandWitness {
+  undoDocument: Document | null;
+  redoDocument: Document | null;
+}
+
+// Resource commands mutate backing pixels first and publish only a revision
+// bump. Keep the exact document objects produced by their later undo/redo
+// bumps so subscriber-throw recovery can distinguish publication from a
+// pre-publication resource failure.
+const completedResourceCommandWitnesses = new WeakMap<Command, CompletedResourceCommandWitness>();
+
+// This deliberately keys by object identity, not document id/revision. Agent
+// receipts need to prove which command published the exact reviewed document;
+// a subscriber may otherwise replace it with an indistinguishable clone.
+const publishedCommandsByDocument = new WeakMap<Document, Command>();
+
+/**
+ * Attempt-local evidence for the narrow window where a command publishes its
+ * document before Zustand synchronously notifies subscribers. A notification
+ * may throw after that publication, so `executeCommand` cannot infer success
+ * merely from a thrown `do()`. Only `setDocumentFromCommand` may populate this
+ * record; a subscriber's direct `setState` substitution therefore never earns
+ * command ownership.
+ */
+interface CommandDocumentPublicationAttempt {
+  readonly command: Command;
+  readonly sourceDocument: Document | null;
+  readonly sourceHistory: HistoryState;
+  publishedDocument: Document | null;
+  phase: 'executing' | 'recovering-from-notification' | 'history-published';
+}
+
 export const useEditorStore = create<EditorState>((set, get) => {
-  const setDocumentFromCommand = (document: Document) => {
-    set((state) => setDocumentForLayerMutation(document, state));
+  // A command whose do/undo closure is currently publishing its document
+  // revision. Reentrant subscribers must not dispose it if their follow-up
+  // temporarily clears its redo branch before the outer history transition
+  // has been reconciled.
+  const historyCommandsInFlight = new Set<Command>();
+  const tombstonedHistoryCommands = new WeakSet<Command>();
+  let activeHistoryTransaction: Command | null = null;
+  let activeCommandDocumentPublication: CommandDocumentPublicationAttempt | null = null;
+  const historyTransactionSentinel: Command = { label: 'History transition', do: () => undefined, undo: () => undefined };
+  let documentReplacementEpoch = 0;
+  let activeDocumentTransition: DocumentTransitionToken | null = null;
+  const assertHistoryTransactionIdle = (): void => {
+    if (activeHistoryTransaction !== null) {
+      throw new Error('An undo or redo transition is already running.');
+    }
+  };
+  const isRejectedNestedHistoryTransition = (error: unknown): boolean => {
+    if (activeHistoryTransaction === null) {
+      return false;
+    }
+    if (error instanceof Error && error.message === 'An undo or redo transition is already running.') {
+      return true;
+    }
+    // history.ts intentionally owns its own aggregate-error type. Recognize
+    // only an aggregate made entirely of the same rejected no-op.
+    if (typeof error === 'object' && error !== null && 'errors' in error) {
+      const errors = (error as { errors?: unknown }).errors;
+      return Array.isArray(errors) && errors.length > 0 && errors.every(isRejectedNestedHistoryTransition);
+    }
+    return false;
+  };
+  let activeDocumentIsolation: {
+    readonly token: DocumentIsolationToken;
+    readonly documentId: string;
+    readonly mode: 'strict' | 'permissive';
+    phase: 'running' | 'releasing' | 'quarantined';
+    readonly ownedDocuments: Set<Document>;
+  } | null = null;
+
+  const isActiveIsolationToken = (token: DocumentIsolationToken | undefined): boolean =>
+    activeDocumentIsolation !== null && token === activeDocumentIsolation.token;
+
+  const assertDocumentTransitionAllowed = (token?: DocumentTransitionToken): void => {
+    if (token !== undefined && token !== activeDocumentTransition) {
+      throw new Error('The document-transition capability is not active.');
+    }
+    if (activeDocumentTransition !== null && token !== activeDocumentTransition) {
+      throw new Error('A document tab is still loading; wait before changing the editor document.');
+    }
+  };
+
+  const recordIsolationDocument = (state: EditorState, token: DocumentIsolationToken | undefined, document: Document | null): void => {
+    const isolation = activeDocumentIsolation;
+    if (!isolation || !document) return;
+    if (isolation.phase !== 'running' || !state.automationDocumentIsolationActive) {
+      throw new Error('Automation recovery is required before editing can continue.');
+    }
+    if (!isActiveIsolationToken(token) && (token !== undefined || isolation.mode !== 'permissive')) return;
+    if (!state.document || !isolation.ownedDocuments.has(state.document) || document.id !== isolation.documentId) {
+      throw new Error('Automation lost ownership of the active document.');
+    }
+    isolation.ownedDocuments.add(document);
+  };
+
+  const assertDocumentMutationAllowed = (
+    token?: DocumentIsolationToken,
+    transitionToken?: DocumentTransitionToken,
+  ): void => {
+    assertDocumentTransitionAllowed(transitionToken);
+    if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
+      throw new Error('Automation recovery is required before editing can continue.');
+    }
+    if (token !== undefined && !isActiveIsolationToken(token)) {
+      throw new Error('The document-isolation capability is not active.');
+    }
+
+    if (activeDocumentIsolation) {
+      const current = get().document;
+      if (
+        !current
+        || current.id !== activeDocumentIsolation.documentId
+        || !activeDocumentIsolation.ownedDocuments.has(current)
+      ) {
+        throw new Error('Automation lost ownership of the active document.');
+      }
+    }
+
+    if (activeDocumentIsolation?.mode === 'strict' && !isActiveIsolationToken(token)) {
+      throw new Error('Automation owns the active document until the variant is restored.');
+    }
+  };
+
+  const assertIsolationWorkspaceAllowed = (): void => {
+    if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
+      throw new Error('Automation recovery is required before editing can continue.');
+    }
+  };
+
+  const assertDocumentReplacementAllowed = (
+    token?: DocumentIsolationToken,
+    transitionToken?: DocumentTransitionToken,
+  ): void => {
+    assertDocumentTransitionAllowed(transitionToken);
+    if (activeDocumentIsolation && (activeDocumentIsolation.phase !== 'running' || !get().automationDocumentIsolationActive)) {
+      throw new Error('Automation recovery is required before editing can continue.');
+    }
+    if (token !== undefined && !isActiveIsolationToken(token)) {
+      throw new Error('The document-isolation capability is not active.');
+    }
+
+    if (activeDocumentIsolation !== null) {
+      // Replacing an isolated document is reserved for restoreDocumentSession;
+      // accepting the token here would let an arbitrary callback replace the
+      // transient document underneath a reviewed operation.
+      void token;
+      throw new Error('Automation owns the active document until the variant is restored.');
+    }
+  };
+
+  // The public restore action opens its own transaction. Variant cleanup is
+  // already inside one, so it uses this shared body to avoid a reentrancy gap.
+  const restoreDocumentSessionWithinTransaction = (
+    session: EditorDocumentSession,
+    isolationToken?: DocumentIsolationToken,
+    transitionToken?: DocumentTransitionToken,
+  ): void => {
+    assertDocumentMutationAllowed(isolationToken, transitionToken);
+    documentReplacementEpoch += 1;
+    set({
+      document: session.document,
+      dirty: session.dirty,
+      savedProjectName: session.savedProjectName,
+      viewport: session.viewport,
+      activeLayerId: session.activeLayerId,
+      history: session.history,
+      layerThumbnails: session.layerThumbnails,
+      pendingInitialFit: session.pendingInitialFit,
+      opacityDraft: session.opacityDraft,
+      effectDraft: session.effectDraft,
+      selectedEffectId: session.selectedEffectId,
+      activeEditTarget: session.activeEditTarget,
+      lastPickedColor: session.lastPickedColor,
+      lastPickedColorContext: session.lastPickedColorContext,
+      compareEffectsEnabled: session.compareEffectsEnabled,
+      compareEffectsSplit: session.compareEffectsSplit,
+      compareEffectsPeek: session.compareEffectsPeek,
+      effectSoloTarget: session.effectSoloTarget,
+      documentStartContext: session.documentStartContext,
+      cursor: null,
+    });
+  };
+
+  const setDocumentFromCommand = (document: Document, isolationToken?: DocumentIsolationToken) => {
+    assertDocumentMutationAllowed(isolationToken);
+    try {
+      set((state) => {
+        recordIsolationDocument(state, isolationToken, document);
+        return setDocumentForLayerMutation(document, state);
+      });
+    } finally {
+      // Zustand applies state before notifying subscribers. Run this in finally
+      // so a subscriber throw still leaves evidence, but only for the exact
+      // document object that this command publisher installed.
+      const attempt = activeCommandDocumentPublication;
+      if (attempt?.command === activeHistoryTransaction
+        && attempt.phase === 'executing'
+        && get().document === document) {
+        attempt.publishedDocument = document;
+      }
+    }
   };
   const renderTextLayerPixels = (layer: Layer): void => {
     if (!layer.text) {
@@ -1579,37 +1904,316 @@ export const useEditorStore = create<EditorState>((set, get) => {
     };
   };
 
-  const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
-    const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
-    contextualCommand.do();
-    const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
-    set((state) => ({
-      history: pushCommand(state.history, contextualCommand, buildHistoryTrimSignalHandler(warningRef)),
-      historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
-      dirty: state.document !== null,
-    }));
+  const publishHistoryCleanupWarning = (): void => {
+    // Cleanup is deliberately non-fatal after publication. Do not surface a
+    // driver/browser exception outside this local UI channel (or to a provider).
+    nextHistoryWarningId += 1;
+    try {
+      set({
+        historyMemoryWarning: {
+          id: nextHistoryWarningId,
+          message: 'An older undo snapshot could not be fully released. Your latest edit is still saved.',
+        },
+      });
+    } catch {
+      // A throwing subscriber cannot make an already-published edit fail.
+    }
   };
 
-  const pushCompletedCommand = (command: Command, options?: DocumentMutationOptions) => {
+  const disposeCommandsThatRemainDetached = (candidates: readonly Command[]): void => {
+    const errors: unknown[] = [];
+    const seen = new Set<Command>();
+    const disposed = new Set<Command>();
+
+    for (const command of candidates) {
+      if (seen.has(command)) {
+        continue;
+      }
+      seen.add(command);
+
+      // Check immediately before each disposer. A prior disposer is arbitrary
+      // code and can reattach a later command through a synchronous store call.
+      const current = get().history;
+      if (historyCommandsInFlight.has(command)
+        || current.undoStack.includes(command)
+        || current.redoStack.includes(command)) {
+        continue;
+      }
+      try {
+        tombstonedHistoryCommands.add(command);
+        disposed.add(command);
+        disposeHistoryCommands([command]);
+      } catch (error) {
+        // A retired-resource disposer can synchronously try Undo. The active
+        // rollback/undo transaction has already made that a harmless no-op;
+        // do not turn its rejected reentry into a false resource leak.
+        if (!isRejectedNestedHistoryTransition(error)) {
+          errors.push(error);
+        }
+      } finally {
+        // A disposer is arbitrary code. If it reattaches its own command after
+        // freeing its backing resource, remove that now-invalid timeline entry
+        // before another user action can invoke it.
+        const afterDispose = get().history;
+        if (afterDispose.undoStack.includes(command) || afterDispose.redoStack.includes(command)) {
+          const undoStack = afterDispose.undoStack.filter((entry) => entry !== command);
+          const redoStack = afterDispose.redoStack.filter((entry) => entry !== command);
+          const detachedHistory = {
+            ...afterDispose,
+            undoStack,
+            redoStack,
+            estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, entry) => total + (entry.memoryBytes ?? 0), 0),
+          };
+          try {
+            set({ history: detachedHistory });
+          } catch (error) {
+            if (get().history !== detachedHistory) {
+              errors.push(error);
+            }
+          }
+        }
+      }
+    }
+
+    // A later disposer can reattach an earlier command after that earlier
+    // command's local post-dispose check. Sweep every command whose disposer
+    // ran before returning so no freed closure remains reachable.
+    if (disposed.size > 0) {
+      const current = get().history;
+      if (current.undoStack.some((command) => disposed.has(command))
+        || current.redoStack.some((command) => disposed.has(command))) {
+        const undoStack = current.undoStack.filter((command) => !disposed.has(command));
+        const redoStack = current.redoStack.filter((command) => !disposed.has(command));
+        const detachedHistory = {
+          ...current,
+          undoStack,
+          redoStack,
+          estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, entry) => total + (entry.memoryBytes ?? 0), 0),
+        };
+        try {
+          set({ history: detachedHistory });
+        } catch (error) {
+          if (get().history !== detachedHistory) {
+            errors.push(error);
+          }
+        }
+      }
+    }
+
+    if (errors.length > 0) {
+      throw new CleanupAggregateError(errors, 'Could not dispose every detached history resource.');
+    }
+  };
+
+  const disposeRetiredHistoryAfterPublish = (plan: HistoryPushPlan): void => {
+    try {
+      disposeCommandsThatRemainDetached(plan.retiredCommands);
+    } catch {
+      publishHistoryCleanupWarning();
+    }
+  };
+
+  const historyContainsFollowUp = (
+    current: HistoryState,
+    before: HistoryState,
+    documentReplacementEpochBefore: number,
+  ): boolean => {
+    // Document-tab replacement owns a fresh timeline. A new command from that
+    // replacement must never be mistaken for a follow-up to this command.
+    if (documentReplacementEpoch !== documentReplacementEpochBefore) {
+      return false;
+    }
+    const priorCommands = new Set<Command>([...before.undoStack, ...before.redoStack]);
+    return [...current.undoStack, ...current.redoStack].some((command) => !priorCommands.has(command));
+  };
+
+  const sanitizeTombstonedHistory = (): void => {
+    const history = get().history;
+    const undoStack = history.undoStack.filter((command) => !tombstonedHistoryCommands.has(command));
+    const redoStack = history.redoStack.filter((command) => !tombstonedHistoryCommands.has(command));
+    if (undoStack.length === history.undoStack.length && redoStack.length === history.redoStack.length) {
+      return;
+    }
+    set({
+      history: {
+        ...history,
+        undoStack,
+        redoStack,
+        estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+      },
+    });
+  };
+
+  const executeCommand = (command: Command, options?: DocumentMutationOptions) => {
+    assertHistoryTransactionIdle();
+    assertDocumentMutationAllowed(options?.isolationToken);
+    const contextualCommand = commandWithFreshCanvasLifecycle(command, options).command;
+    const source = get();
+    const publicationAttempt: CommandDocumentPublicationAttempt = {
+      command: contextualCommand,
+      sourceDocument: source.document,
+      sourceHistory: source.history,
+      publishedDocument: null,
+      phase: 'executing',
+    };
+    try {
+      activeHistoryTransaction = contextualCommand;
+      activeCommandDocumentPublication = publicationAttempt;
+      try {
+        contextualCommand.do();
+      } catch (error) {
+        // A command publisher records only the exact object it installed.
+        // Recover solely from the post-publication subscriber-throw shape:
+        // no later document or history mutation may have intervened. In
+        // particular, do not convert a resource/preflight failure, a nested
+        // command attempt, or a direct state substitution into a history entry.
+        const publishedDocument = publicationAttempt.publishedDocument;
+        const publishedExactlyOnce = publishedDocument !== null
+          && publishedDocument !== publicationAttempt.sourceDocument
+          && get().document === publishedDocument
+          && get().history === publicationAttempt.sourceHistory;
+        if (!publishedExactlyOnce) {
+          throw error;
+        }
+        publicationAttempt.phase = 'recovering-from-notification';
+      }
+      const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
+      const planRef: { value: HistoryPushPlan | null } = { value: null };
+      try {
+        set((state) => {
+          const plan = planPushCommand(state.history, contextualCommand);
+          planRef.value = plan;
+          if (plan.trimSignal) {
+            buildHistoryTrimSignalHandler(warningRef)();
+          }
+          return {
+            history: plan.history,
+            historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+            dirty: state.document !== null,
+          };
+        });
+      } catch (error) {
+        const published = get();
+        const plan = planRef.value;
+        const commandRemainsReachable = plan !== null
+          && (published.history.undoStack.includes(contextualCommand) || published.history.redoStack.includes(contextualCommand));
+        if (!commandRemainsReachable) {
+          throw error;
+        }
+      }
+      if (planRef.value) {
+        const published = get();
+        const publishedDocument = publicationAttempt.publishedDocument;
+        if (publishedDocument
+          && published.document === publishedDocument
+          && (published.history.undoStack.includes(contextualCommand) || published.history.redoStack.includes(contextualCommand))) {
+          // Associate the exact published object before retired-resource
+          // cleanup. A cleanup subscriber must not be able to make a copied or
+          // substituted document inherit this command's witness.
+          publishedCommandsByDocument.set(publishedDocument, contextualCommand);
+        }
+        publicationAttempt.phase = 'history-published';
+        disposeRetiredHistoryAfterPublish(planRef.value);
+      }
+    } finally {
+      activeCommandDocumentPublication = null;
+      activeHistoryTransaction = null;
+    }
+  };
+
+  const pushCompletedCommand = (
+    command: Command,
+    options?: DocumentMutationOptions,
+    completedDocument?: Document,
+  ): DocumentCommitWitness | null => {
+    assertHistoryTransactionIdle();
+    assertDocumentMutationAllowed(options?.isolationToken);
     const contextual = commandWithFreshCanvasLifecycle(command, options);
     const warningRef: { warning: HistoryMemoryWarning | null } = { warning: null };
+    const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
+    const planRef: { value: HistoryPushPlan | null } = { value: null };
+    const publishedDocumentRef: { value: Document | null } = { value: null };
 
-    set((state) => ({
-      document: state.document ? bumpRevision(state.document) : state.document,
-      documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
-      history: pushCommand(state.history, contextual.command, buildHistoryTrimSignalHandler(warningRef)),
-      historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
-      pendingInitialFit: false,
-      dirty: state.document !== null,
-    }));
+    activeHistoryTransaction = contextual.command;
+    try {
+      try {
+        set((state) => {
+        const completed = completedDocument ?? state.document;
+        const document = completed ? bumpRevision(completed) : completed;
+        publishedDocumentRef.value = document;
+
+        recordIsolationDocument(state, options?.isolationToken, document);
+
+        if (document) {
+          // This must be constructed in the updater. Zustand subscribers run
+          // synchronously after set(), so reading get().document afterwards can
+          // observe a re-entrant N+1 mutation rather than this commit's N.
+          witnessRef.value = Object.freeze({ documentId: document.id, revision: document.revision });
+        }
+
+        return {
+          document,
+          documentStartContext: contextual.consumesFreshCanvas ? null : state.documentStartContext,
+          history: (() => {
+            const plan = planPushCommand(state.history, contextual.command);
+            planRef.value = plan;
+            if (plan.trimSignal) {
+              buildHistoryTrimSignalHandler(warningRef)();
+            }
+            return plan.history;
+          })(),
+          historyMemoryWarning: warningRef.warning ?? state.historyMemoryWarning,
+          pendingInitialFit: false,
+          dirty: document !== null,
+        };
+        });
+      } catch (error) {
+        const published = get();
+        const plan = planRef.value;
+        const commandRemainsReachable = plan !== null
+          && (published.history.undoStack.includes(contextual.command) || published.history.redoStack.includes(contextual.command));
+
+      // Zustand applies the next state before synchronously notifying
+      // subscribers. A subscriber may also publish a follow-up command before
+      // it throws, so current-state equality with the outer plan is too strict:
+      // the exact outer command remaining anywhere in the live timeline proves
+      // history ownership. Its plan's retired commands are already detached and
+      // must still be released below; the exact-document resolver intentionally
+      // remains unset unless the outer document is still current.
+        if (!commandRemainsReachable) {
+          throw error;
+        }
+      }
+
+      if (planRef.value) {
+        const plan = planRef.value;
+        const published = get();
+        if (published.document === publishedDocumentRef.value
+          && published.history === plan.history
+          && published.history.undoStack[published.history.undoStack.length - 1] === contextual.command
+          && publishedDocumentRef.value) {
+          publishedCommandsByDocument.set(publishedDocumentRef.value, contextual.command);
+        }
+        disposeRetiredHistoryAfterPublish(plan);
+      }
+
+      return witnessRef.value;
+    } finally {
+      activeHistoryTransaction = null;
+    }
   };
 
-  const bumpCurrentDocument = () => {
-    set((state) => ({
-      document: state.document ? bumpRevision(state.document) : state.document,
-      pendingInitialFit: false,
-      dirty: state.document !== null,
-    }));
+  const bumpCurrentDocument = (
+    isolationToken?: DocumentIsolationToken,
+    onPublished?: (document: Document | null) => void,
+  ) => {
+    assertDocumentMutationAllowed(isolationToken);
+    set((state) => {
+      const document = state.document ? bumpRevision(state.document) : state.document;
+      recordIsolationDocument(state, isolationToken, document);
+      onPublished?.(document);
+      return { document, pendingInitialFit: false, dirty: state.document !== null };
+    });
   };
 
   // Build a history-command dispose() that frees the given ephemeral GPU snapshot textures when the command
@@ -1627,8 +2231,58 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
+      const errors: unknown[] = [];
       for (const id of ids) {
-        bridge.disposeBackup(id);
+        try {
+          bridge.disposeBackup(id);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+
+      if (errors.length > 0) {
+        throw new CleanupAggregateError(errors, 'Could not dispose every document backup.');
+      }
+    };
+  };
+
+  // History may reach a command through several legitimate retirement paths
+  // (trim, divergent redo cleanup, clear, or detached-session cleanup). Keep
+  // the retained snapshot lifecycle idempotent even if an external cleanup
+  // caller presents the same command more than once.
+  const disposeCompletedDocumentResourceCommandRetainedData = (
+    backupIds: string[] | undefined,
+    options: CompletedDocumentResourceCommandOptions | undefined,
+  ): (() => void) | undefined => {
+    const disposers = [
+      disposeBackups(backupIds),
+      options?.disposeRetainedSnapshots,
+      options?.onRetire,
+    ].filter((disposer): disposer is () => void => disposer !== undefined);
+    const uniqueDisposers = [...new Set(disposers)];
+
+    if (uniqueDisposers.length === 0) {
+      return undefined;
+    }
+
+    let disposed = false;
+    return () => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+
+      const errors: unknown[] = [];
+      for (const dispose of uniqueDisposers) {
+        try {
+          dispose();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+
+      if (errors.length > 0) {
+        throw new CleanupAggregateError(errors, 'Could not dispose every retained completed command resource.');
       }
     };
   };
@@ -1659,11 +2313,11 @@ export const useEditorStore = create<EditorState>((set, get) => {
         label,
         do: () => {
           resourceDo?.(before, after);
-          setDocumentFromCommand(after);
+          setDocumentFromCommand(after, options?.isolationToken);
         },
         undo: () => {
           resourceUndo?.(before, after);
-          setDocumentFromCommand(before);
+          setDocumentFromCommand(before, options?.isolationToken);
         },
         memoryBytes,
         dispose: disposeBackups(backupIds),
@@ -1717,6 +2371,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
   const panelDockLayout = loadPanelDockLayoutPrefs();
 
   return {
+    automationDocumentIsolationActive: false,
+    automationIsolationQuarantine: null,
     activeTool: 'move',
     appearance: loadAppearance(),
     experienceMode: loadExperienceMode(),
@@ -1817,21 +2473,21 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       return { experienceMode };
     }),
-    setForegroundColor: (color) => set((state) => {
+    setForegroundColor: (color) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       const normalized = normalizeHexColor(color);
 
       return normalized
         ? { foregroundColor: normalized, recentColors: recentColorsWith(state.recentColors, normalized) }
         : {};
-    }),
-    setBackgroundColor: (color) => set((state) => {
+    }); },
+    setBackgroundColor: (color) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       const normalized = normalizeHexColor(color);
 
       return normalized
         ? { backgroundColor: normalized, recentColors: recentColorsWith(state.recentColors, normalized) }
         : {};
-    }),
-    clearRecentColors: () => set((state) => state.recentColors.length > 0 ? { recentColors: [] } : {}),
+    }); },
+    clearRecentColors: () => { assertIsolationWorkspaceAllowed(); set((state) => state.recentColors.length > 0 ? { recentColors: [] } : {}); },
     addSavedColor: (color) => set((state) => {
       const savedColors = savedColorsWith(state.savedColors, color);
 
@@ -1880,7 +2536,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       persistSavedColors(savedColors);
       return { savedColors };
     }),
-    recordPickedColor: (readout) => set((state) => {
+    recordPickedColor: (readout) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       const normalized = normalizeHexColor(readout.hex);
 
       if (!normalized) {
@@ -1893,7 +2549,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         lastPickedColor,
         lastPickedColorContext: colorSamplerContext(state.document, lastPickedColor),
       };
-    }),
+    }); },
     pinLastPickedColor: (name) => {
       const state = get();
 
@@ -1962,8 +2618,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set({ pinnedColorSamplers });
       return true;
     },
-    swapColors: () => set((state) => ({ foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor })),
-    resetColors: () => set({ foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }),
+    swapColors: () => { assertIsolationWorkspaceAllowed(); set((state) => ({ foregroundColor: state.backgroundColor, backgroundColor: state.foregroundColor })); },
+    resetColors: () => { assertIsolationWorkspaceAllowed(); set({ foregroundColor: DEFAULT_FOREGROUND_COLOR, backgroundColor: DEFAULT_BACKGROUND_COLOR }); },
     updateToolOptions: (options) =>
       set((state) => ({
         toolOptions: {
@@ -2065,7 +2721,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
     togglePerfHud: () => set((state) => ({ showPerfHud: !state.showPerfHud })),
     toggleZenMode: () => set((state) => ({ zenMode: !state.zenMode })),
     setZenMode: (zenMode) => set({ zenMode }),
-    setHubOpen: (open) =>
+    setHubOpen: (open) => {
+      assertIsolationWorkspaceAllowed();
       set((state) => {
         // Guarded invariant: with no live document there is nothing to return to,
         // so leaving the hub is a no-op.
@@ -2073,8 +2730,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           return {};
         }
         return { hubOpen: open };
-      }),
-    setCompareEffectsEnabled: (enabled) => set((state) => {
+      });
+    },
+    setCompareEffectsEnabled: (enabled) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       if (enabled === state.compareEffectsEnabled) {
         return {};
       }
@@ -2084,8 +2742,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       return { compareEffectsEnabled: enabled };
-    }),
-    toggleCompareEffects: () => set((state) => {
+    }); },
+    toggleCompareEffects: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
       if (state.compareEffectsEnabled) {
         return { compareEffectsEnabled: false };
       }
@@ -2093,16 +2751,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
       return effectComparisonSummary(state.document).available
         ? { compareEffectsEnabled: true }
         : {};
-    }),
-    setCompareEffectsSplit: (split) => set((state) => {
+    }); },
+    setCompareEffectsSplit: (split) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       if (!state.compareEffectsEnabled || !effectComparisonSummary(state.document).available) {
         return {};
       }
 
       const compareEffectsSplit = normalizeEffectComparisonSplit(split);
       return compareEffectsSplit === state.compareEffectsSplit ? {} : { compareEffectsSplit };
-    }),
-    setCompareEffectsPeek: (peek) => set((state) => {
+    }); },
+    setCompareEffectsPeek: (peek) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       if (peek === state.compareEffectsPeek) {
         return {};
       }
@@ -2112,8 +2770,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
 
       return { compareEffectsPeek: peek };
-    }),
-    setEffectSoloTarget: (target) => set((state) => {
+    }); },
+    setEffectSoloTarget: (target) => { assertIsolationWorkspaceAllowed(); return set((state) => {
       if (target === null) {
         return state.effectSoloTarget === null ? {} : { effectSoloTarget: null };
       }
@@ -2131,8 +2789,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         && effectSoloTargetAvailable(state.document, target)
         ? { effectSoloTarget: target }
         : {};
-    }),
-    resetWorkspace: () => set((state) => {
+    }); },
+    resetWorkspace: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
       const collapsedPanels = state.experienceMode === 'pro'
         ? { ...state.collapsedPanels }
         : state.collapsedPanels;
@@ -2166,7 +2824,24 @@ export const useEditorStore = create<EditorState>((set, get) => {
         compareEffectsPeek: false,
         effectSoloTarget: null,
       };
-    }),
+    }); },
+    acquireDocumentTransition: () => {
+      if (activeDocumentTransition !== null) {
+        throw new Error('Another document tab is still loading.');
+      }
+      const token = Object.freeze({}) as DocumentTransitionToken;
+      activeDocumentTransition = token;
+      return token;
+    },
+    releaseDocumentTransition: (token) => {
+      if (token !== activeDocumentTransition) {
+        throw new Error('The document-transition capability is not active.');
+      }
+      activeDocumentTransition = null;
+    },
+    assertDocumentTransitionIdle: () => {
+      assertDocumentTransitionAllowed();
+    },
     captureDocumentSession: () => {
       const state = get();
 
@@ -2192,45 +2867,385 @@ export const useEditorStore = create<EditorState>((set, get) => {
         documentStartContext: state.documentStartContext,
       };
     },
-    restoreDocumentSession: (session) => set({
-      document: session.document,
-      dirty: session.dirty,
-      savedProjectName: session.savedProjectName,
-      viewport: session.viewport,
-      activeLayerId: session.activeLayerId,
-      history: session.history,
-      layerThumbnails: session.layerThumbnails,
-      pendingInitialFit: session.pendingInitialFit,
-      opacityDraft: session.opacityDraft,
-      effectDraft: session.effectDraft,
-      selectedEffectId: session.selectedEffectId,
-      activeEditTarget: session.activeEditTarget,
-      lastPickedColor: session.lastPickedColor,
-      lastPickedColorContext: session.lastPickedColorContext,
-      compareEffectsEnabled: session.compareEffectsEnabled,
-      compareEffectsSplit: session.compareEffectsSplit,
-      compareEffectsPeek: session.compareEffectsPeek,
-      effectSoloTarget: session.effectSoloTarget,
-      documentStartContext: session.documentStartContext,
-      cursor: null,
-    }),
-    disposeDocumentSession: (session) => {
-      clearHistoryState(session.history);
-      const bridge = get().resourceBridge;
+    acquireDocumentIsolation: (documentId, options = {}) => {
+      const document = get().document;
 
-      if (!bridge || !session.document) {
-        return;
+      if (!document || document.id !== documentId) {
+        throw new Error('The requested automation document is no longer active.');
       }
 
-      for (const layer of session.document.layers) {
-        // disposeLayer is intentionally idempotent. Raster layers own a source
-        // texture, while masked groups/adjustments own a dummy source plus the
-        // mask in the same resource entry. Visiting every model id also cleans
-        // up a non-raster backing texture left by an older document version.
-        bridge.disposeLayer(layer.id);
+      if (activeDocumentIsolation !== null) {
+        throw new Error('Another automation variant is still restoring the active document.');
+      }
+
+      const token = Object.freeze({}) as DocumentIsolationToken;
+      activeDocumentIsolation = {
+        token,
+        documentId,
+        mode: options.mode ?? 'strict',
+        phase: 'running',
+        ownedDocuments: new Set([document]),
+      };
+
+      try {
+        set({ automationDocumentIsolationActive: true, automationIsolationQuarantine: null });
+        if (!get().automationDocumentIsolationActive) {
+          throw new Error('Document-isolation acquisition was not published by the host.');
+        }
+      } catch (error) {
+        // Opening a transient tab happened before this capability could be
+        // installed. A subscriber failure therefore fails closed: keep the
+        // capability quarantined and restore the public guard instead of
+        // leaving an editable, unowned transient document behind.
+        activeDocumentIsolation.phase = 'quarantined';
+        try {
+          set({
+            automationDocumentIsolationActive: true,
+            automationIsolationQuarantine: { documentId, reason: 'restore-integrity-failed' },
+          });
+        } catch (quarantineError) {
+          throw new CleanupAggregateError([error, quarantineError], 'Could not acquire document isolation safely.');
+        }
+        throw error;
+      }
+
+      return token;
+    },
+    releaseDocumentIsolation: (token, postcondition, finalize) => {
+      if (!isActiveIsolationToken(token)) {
+        throw new Error('The document-isolation capability is not active.');
+      }
+      if (activeDocumentIsolation?.phase !== 'running') {
+        throw new Error('Automation recovery is required before editing can continue.');
+      }
+      if (typeof postcondition !== 'function') {
+        throw new Error('A document-isolation release postcondition is required.');
+      }
+      activeDocumentIsolation.phase = 'releasing';
+      try {
+        set({ automationDocumentIsolationActive: false, automationIsolationQuarantine: null });
+        if (get().automationDocumentIsolationActive !== false) {
+          throw new Error('Automation isolation release did not publish its public guard.');
+        }
+        if (!postcondition()) {
+          throw new Error('Automation isolation release postcondition failed.');
+        }
+        finalize?.();
+      } catch (error) {
+        // Best effort retry: a subscriber can throw after Zustand has applied
+        // the state, but host adapters may also throw before publication.
+        try {
+          activeDocumentIsolation.phase = 'quarantined';
+          set({
+            automationDocumentIsolationActive: true,
+            automationIsolationQuarantine: { documentId: activeDocumentIsolation.documentId, reason: 'restore-integrity-failed' },
+          });
+        } catch (retryError) {
+          throw new CleanupAggregateError([error, retryError], 'Could not release document isolation.');
+        }
+        throw error;
+      }
+      activeDocumentIsolation = null;
+    },
+    assertDocumentIsolation: (token) => {
+      if (!isActiveIsolationToken(token)) {
+        throw new Error('The document-isolation capability is not active.');
       }
     },
-    setDocument: (document, options) =>
+    assertDocumentMutationAuthority: (token) => {
+      assertDocumentMutationAllowed(token);
+    },
+    isolationOwnsDocument: (token, document) =>
+      isActiveIsolationToken(token)
+      && activeDocumentIsolation?.phase === 'running'
+      && activeDocumentIsolation.ownedDocuments.has(document),
+    quarantineDocumentIsolation: (token, reason) => {
+      if (!isActiveIsolationToken(token)) {
+        throw new Error('The document-isolation capability is not active.');
+      }
+      const isolation = activeDocumentIsolation;
+      if (!isolation) {
+        throw new Error('The document-isolation capability is not active.');
+      }
+      isolation.phase = 'quarantined';
+      set({
+        automationDocumentIsolationActive: true,
+        automationIsolationQuarantine: { documentId: isolation.documentId, reason },
+      });
+    },
+    restoreDocumentSession: (session, isolationToken, transitionToken) => {
+      assertHistoryTransactionIdle();
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+        restoreDocumentSessionWithinTransaction(session, isolationToken, transitionToken);
+      } finally {
+        activeHistoryTransaction = null;
+      }
+    },
+    withRevertedDocumentState: async <T,>(work: () => Promise<T> | T): Promise<T> => {
+      const source = get().captureDocumentSession();
+
+      if (!source.document) {
+        throw new Error('Open or create a document before running an automation variant.');
+      }
+
+      const sourceWorkspace = {
+        backgroundColor: get().backgroundColor,
+        foregroundColor: get().foregroundColor,
+        historyMemoryWarning: get().historyMemoryWarning,
+        recentColors: get().recentColors,
+      };
+      // Resource command closures intentionally read the live bridge so normal
+      // undo/redo follows a recovered canvas. A disposable variant cannot make
+      // that tradeoff: its inverse and retirement must prove they still own the
+      // exact runtime that produced the branch, or leave it quarantined.
+      const sourceResourceBridge = get().resourceBridge;
+      const isolationToken = get().acquireDocumentIsolation(source.document.id, { mode: 'permissive' });
+      let result: T | undefined;
+      let workError: unknown;
+      const cleanupErrors: unknown[] = [];
+
+      // This boundary starts immediately after acquisition.  In particular, a
+      // subscriber that throws while we install the disposable history must not
+      // strand the capability or replace the caller's source history.
+      try {
+        // The source history must remain completely untouched: variant commands
+        // may coalesce, clear redo, and trim by memory/depth. An unbounded,
+        // disposable branch isolates those effects and is cleared after undo.
+        set({
+          history: createHistoryState(Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
+          historyMemoryWarning: null,
+        });
+        result = await work();
+      } catch (error) {
+        workError = error;
+      } finally {
+        let inverseRollbackFailed = false;
+        let branchIntegrityFailed = false;
+        const variantResourceBridgeIsIntact = (): boolean => get().resourceBridge === sourceResourceBridge;
+        let branch = get().history;
+        const publicBranch = branch;
+
+        // Inverse publication, branch disposal, and source restoration are one
+        // non-reentrant history transition. A revision subscriber must never be
+        // able to insert a completed command into this stale rollback branch.
+        activeHistoryTransaction = historyTransactionSentinel;
+        try {
+        if (!variantResourceBridgeIsIntact()) {
+          inverseRollbackFailed = true;
+          branchIntegrityFailed = true;
+          cleanupErrors.push(new Error('Automation isolation lost its resource runtime while reverting the variant branch.'));
+        }
+        while (!inverseRollbackFailed && branch.undoStack.length > 0) {
+          const command = branch.undoStack[branch.undoStack.length - 1];
+
+          if (!command) {
+            break;
+          }
+
+          try {
+            // Do not move a command to redo until its inverse completed. If a
+            // GPU inverse fails, older commands depend on its still-applied
+            // state and must remain untouched in undo order.
+            historyCommandsInFlight.add(command);
+            command.undo();
+          } catch (error) {
+            inverseRollbackFailed = true;
+            cleanupErrors.push(error);
+            break;
+          } finally {
+            historyCommandsInFlight.delete(command);
+          }
+
+          const documentWitness = completedDocumentCommandWitnesses.get(command);
+          const resourceWitness = completedResourceCommandWitnesses.get(command);
+          const expectedDocument = documentWitness?.before ?? resourceWitness?.undoDocument;
+          if (get().history !== publicBranch
+            || !variantResourceBridgeIsIntact()
+            || (resourceWitness && (!resourceWitness.undoDocument || get().document !== resourceWitness.undoDocument))
+            || (documentWitness && get().document !== expectedDocument)) {
+            inverseRollbackFailed = true;
+            branchIntegrityFailed = true;
+            cleanupErrors.push(new Error('Automation isolation integrity check failed while reverting the variant branch.'));
+            break;
+          }
+
+          const undo = undoCommand(branch);
+          branch = undo.history;
+        }
+
+        if (!inverseRollbackFailed) {
+          // The local `branch` has moved every command to redo, but the public
+          // store still points at the pre-undo branch. Detach it before any
+          // disposer runs: cleanup hooks are arbitrary code and may otherwise
+          // call undo against already-inverted variant commands.
+          let detachError: unknown = null;
+          let detachedHistory: HistoryState | null = null;
+          try {
+            detachedHistory = detachHistory(publicBranch);
+            set({ history: detachedHistory });
+          } catch (error) {
+            detachError = error;
+          }
+
+          if (detachedHistory === null || get().history !== detachedHistory) {
+            inverseRollbackFailed = true;
+            branchIntegrityFailed = true;
+            cleanupErrors.push(new Error('Automation isolation integrity check failed while detaching the variant branch.'));
+          } else {
+            try {
+              disposeCommandsThatRemainDetached([...branch.undoStack, ...branch.redoStack]);
+            } catch (error) {
+              // Resource disposal is best effort. It is reported, but successful
+              // inverse operations still permit exact source restoration.
+              cleanupErrors.push(error);
+            }
+            if (!variantResourceBridgeIsIntact()) {
+              inverseRollbackFailed = true;
+              branchIntegrityFailed = true;
+              cleanupErrors.push(new Error('Automation isolation lost its resource runtime while retiring the variant branch.'));
+            }
+          }
+          if (detachError) {
+            cleanupErrors.push(detachError);
+          }
+        } else if (!branchIntegrityFailed) {
+          try {
+            // Keep the branch and its backing resources quarantined in state.
+            // Publishing the source model or releasing the capability here
+            // would falsely claim exact rollback after a failed GPU inverse.
+            set({ history: branch });
+          } catch (error) {
+            cleanupErrors.push(error);
+          }
+        }
+
+        if (!inverseRollbackFailed) {
+          try {
+            restoreDocumentSessionWithinTransaction(source, isolationToken);
+          } catch (error) {
+            cleanupErrors.push(error);
+          }
+          const restored = get();
+          const sourceSessionPublished =
+            restored.document !== source.document
+              ? false
+              : restored.dirty === source.dirty
+                && restored.savedProjectName === source.savedProjectName
+                && restored.viewport === source.viewport
+                && restored.activeLayerId === source.activeLayerId
+                && restored.history === source.history
+                && restored.layerThumbnails === source.layerThumbnails
+                && restored.pendingInitialFit === source.pendingInitialFit
+                && restored.opacityDraft === source.opacityDraft
+                && restored.effectDraft === source.effectDraft
+                && restored.selectedEffectId === source.selectedEffectId
+                && restored.activeEditTarget === source.activeEditTarget
+                && restored.lastPickedColor === source.lastPickedColor
+                && restored.lastPickedColorContext === source.lastPickedColorContext
+                && restored.compareEffectsEnabled === source.compareEffectsEnabled
+                && restored.compareEffectsSplit === source.compareEffectsSplit
+                && restored.compareEffectsPeek === source.compareEffectsPeek
+                && restored.effectSoloTarget === source.effectSoloTarget
+                && restored.documentStartContext === source.documentStartContext;
+          if (!sourceSessionPublished) {
+            cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the source session.'));
+          }
+          try {
+            set(sourceWorkspace);
+          } catch (error) {
+            cleanupErrors.push(error);
+          }
+          const restoredWorkspace = get();
+          const sourceWorkspacePublished =
+            restoredWorkspace.backgroundColor !== sourceWorkspace.backgroundColor
+              ? false
+              : restoredWorkspace.foregroundColor === sourceWorkspace.foregroundColor
+                && restoredWorkspace.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                && restoredWorkspace.recentColors === sourceWorkspace.recentColors;
+          const sourceResourceRuntimePublished = variantResourceBridgeIsIntact();
+          if (!sourceWorkspacePublished) {
+            cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the source workspace.'));
+          }
+          if (!sourceResourceRuntimePublished) {
+            cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the source resource runtime.'));
+          }
+          if (sourceSessionPublished && sourceWorkspacePublished && sourceResourceRuntimePublished) {
+            try {
+              get().releaseDocumentIsolation(isolationToken, () => {
+                const current = get();
+                return editorDocumentSessionsEqual(current.captureDocumentSession(), source)
+                  && current.backgroundColor === sourceWorkspace.backgroundColor
+                  && current.foregroundColor === sourceWorkspace.foregroundColor
+                  && current.historyMemoryWarning === sourceWorkspace.historyMemoryWarning
+                  && current.recentColors === sourceWorkspace.recentColors;
+              });
+            } catch (error) {
+              cleanupErrors.push(error);
+            }
+          } else {
+            try {
+              get().quarantineDocumentIsolation(isolationToken, 'restore-integrity-failed');
+            } catch (error) {
+              cleanupErrors.push(error);
+            }
+          }
+        } else {
+          try {
+            get().quarantineDocumentIsolation(isolationToken, branchIntegrityFailed ? 'restore-integrity-failed' : 'inverse-rollback-failed');
+          } catch (error) {
+            cleanupErrors.push(error);
+          }
+          cleanupErrors.push(new Error('Automation rollback did not complete; the isolated branch remains quarantined for recovery.'));
+        }
+        } finally {
+          activeHistoryTransaction = null;
+        }
+      }
+
+      if (workError && cleanupErrors.length > 0) {
+        throw new CleanupAggregateError([workError, ...cleanupErrors], 'Automation variant failed and cleanup was incomplete.');
+      }
+      if (workError) throw workError;
+      if (cleanupErrors.length > 0) {
+        throw new CleanupAggregateError(cleanupErrors, 'Automation variant cleanup was incomplete.');
+      }
+
+      return result as T;
+    },
+    disposeDocumentSession: (session) => {
+      const errors: unknown[] = [];
+      try {
+        clearHistoryState(session.history);
+      } catch (error) {
+        errors.push(error);
+      }
+      const bridge = get().resourceBridge;
+
+      if (bridge && session.document) {
+        for (const layer of session.document.layers) {
+          // disposeLayer is intentionally idempotent. Raster layers own a source
+          // texture, while masked groups/adjustments own a dummy source plus the
+          // mask in the same resource entry. Visiting every model id also cleans
+          // up a non-raster backing texture left by an older document version.
+          try {
+            bridge.disposeLayer(layer.id);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+      }
+
+      if (errors.length > 0) {
+        throw new CleanupAggregateError(errors, 'Could not dispose the document session completely.');
+      }
+    },
+    setDocument: (document, options) => {
+      assertHistoryTransactionIdle();
+      assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
+      documentReplacementEpoch += 1;
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
       set((state) => {
         const canFit = document !== null && hasMeasuredCanvas(state.canvasSize);
 
@@ -2257,68 +3272,100 @@ export const useEditorStore = create<EditorState>((set, get) => {
           pendingInitialFit: document !== null && !canFit,
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
-      }),
-    previewDocument: (document) => set((state) => setDocumentForLayerMutation(document, state)),
+      });
+      } finally {
+        activeHistoryTransaction = null;
+      }
+    },
+    previewDocument: (document) => {
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      set((state) => {
+        recordIsolationDocument(state, undefined, document);
+        return setDocumentForLayerMutation(document, state);
+      });
+    },
     commitDocumentChange: (label, before, after, options) => {
       if (before === after) {
-        return;
+        return null;
       }
 
+      // `pushCompletedCommand` publishes the unbumped completed document once.
+      // Later redo must publish the corresponding committed revision rather than
+      // the pre-commit draft captured by the Agent transaction.
+      const committedAfter = bumpRevision(after);
       const command: Command = {
         label,
-        do: () => setDocumentFromCommand(after),
-        undo: () => setDocumentFromCommand(before),
+        do: () => setDocumentFromCommand(committedAfter, options?.isolationToken),
+        undo: () => setDocumentFromCommand(before, options?.isolationToken),
       };
-      pushCompletedCommand(command, options);
-      setDocumentFromCommand(after);
+      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
+      return pushCompletedCommand(command, options, after);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
-      pushCompletedCommand(
+      const committedAfter = bumpRevision(after);
+      const command: Command =
         {
           label,
           do: () => {
             redo();
-            setDocumentFromCommand(after);
+            setDocumentFromCommand(committedAfter, options?.isolationToken);
           },
           undo: () => {
             undo();
-            setDocumentFromCommand(before);
+            setDocumentFromCommand(before, options?.isolationToken);
           },
           memoryBytes,
-          dispose: disposeBackups(backupIds),
-        },
-        options,
-      );
-      setDocumentFromCommand(after);
+          dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
+        };
+      completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
+      const witness = pushCompletedCommand(command, options, after);
+      return witness;
     },
     commitCompletedResourceCommand: (label, redo, undo, backupIds, memoryBytes, options) => {
-      pushCompletedCommand(
-        {
-          label,
-          do: () => {
-            redo();
-            bumpCurrentDocument();
-          },
-          undo: () => {
-            undo();
-            bumpCurrentDocument();
-          },
-          memoryBytes,
-          dispose: disposeBackups(backupIds),
+      const publication: CompletedResourceCommandWitness = { undoDocument: null, redoDocument: null };
+      const command: Command = {
+        label,
+        do: () => {
+          publication.redoDocument = null;
+          redo();
+          bumpCurrentDocument(options?.isolationToken, (document) => {
+            publication.redoDocument = document;
+          });
         },
-        options,
-      );
+        undo: () => {
+          publication.undoDocument = null;
+          undo();
+          bumpCurrentDocument(options?.isolationToken, (document) => {
+            publication.undoDocument = document;
+          });
+        },
+        memoryBytes,
+        dispose: disposeBackups(backupIds),
+      };
+      completedResourceCommandWitnesses.set(command, publication);
+      return pushCompletedCommand(command, options);
     },
-    markDocumentDirty: bumpCurrentDocument,
-    markDocumentSaved: (projectName) =>
+    markDocumentDirty: () => {
+      assertHistoryTransactionIdle();
+      bumpCurrentDocument();
+    },
+    markDocumentSaved: (projectName) => {
+      assertDocumentMutationAllowed();
       set((state) => ({
         dirty: false,
         savedProjectName: projectName === undefined ? state.savedProjectName : projectName,
-      })),
+      }));
+    },
     rememberRecentFile: (name, kind) => set({ recentFiles: rememberRecentFile({ name, kind }) }),
     clearRecentFiles: () => set({ recentFiles: clearStoredRecentFiles() }),
     newDocument: (width, height) => {
+      assertHistoryTransactionIdle();
+      assertDocumentReplacementAllowed();
+      documentReplacementEpoch += 1;
       const document = createBlankDocument(width, height);
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
       set((state) => {
         const canFit = hasMeasuredCanvas(state.canvasSize);
 
@@ -2346,50 +3393,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
           viewport: canFit ? fitViewport(document, state.canvasSize) : state.viewport,
         };
       });
+      } finally {
+        activeHistoryTransaction = null;
+      }
     },
-    resizeCanvas: (width, height, anchor = 'top-left') => {
+    resizeCanvas: (width, height, anchor = 'top-left', options) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
-      runDocumentCommand('Canvas size', (document) => {
-        if (document.width === safeWidth && document.height === safeHeight) {
-          return document;
-        }
-
-        const offset = canvasAnchorOffset(anchor, safeWidth - document.width, safeHeight - document.height);
-        const layers = document.layers.map((layer) => {
-          if (layer.type === 'group') {
-            return { ...layer, sourceSize: { w: safeWidth, h: safeHeight }, size: { w: safeWidth, h: safeHeight } };
-          }
-
-          if (layer.type === 'adjustment') {
-            return {
-              ...layer,
-              offset: { x: 0, y: 0 },
-              sourceSize: { w: safeWidth, h: safeHeight },
-              size: { w: safeWidth, h: safeHeight },
-            };
-          }
-
-          return {
-            ...layer,
-            offset: {
-              x: layer.offset.x + offset.x,
-              y: layer.offset.y + offset.y,
-            },
-          };
-        });
-
-        return bumpRevision({
-          ...document,
-          width: safeWidth,
-          height: safeHeight,
-          guides: shiftGuidesForCanvas(document.guides, offset, { width: safeWidth, height: safeHeight }),
-          layers,
-          selection: document.selection && document.selection.width === safeWidth && document.selection.height === safeHeight
-            ? document.selection
-            : null,
-        });
-      });
+      runDocumentCommand('Canvas size', (document) => bumpResizedCanvasDocumentV1(document, safeWidth, safeHeight, anchor), undefined, undefined, undefined, undefined, options);
     },
     addGuide: (orientation, position) => {
       const document = get().document;
@@ -2460,7 +3471,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         document.guides.length === 0 ? document : bumpRevision({ ...document, guides: [] })
       ));
     },
-    setViewport: (viewport) =>
+    setViewport: (viewport) => {
+      assertIsolationWorkspaceAllowed();
       set((state) => ({
         viewport: {
           ...state.viewport,
@@ -2468,17 +3480,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
           zoom: viewport.zoom === undefined ? state.viewport.zoom : clampZoom(viewport.zoom),
         },
         pendingInitialFit: false,
-      })),
-    zoomTo: (zoom) =>
-      set((state) => ({
+      }));
+    },
+    zoomTo: (zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => ({
         viewport: {
           ...state.viewport,
           zoom: clampZoom(zoom),
         },
         pendingInitialFit: false,
-      })),
-    zoomAtPoint: (pointX, pointY, zoom) =>
-      set((state) => {
+      })); },
+    zoomAtPoint: (pointX, pointY, zoom) => { assertIsolationWorkspaceAllowed(); return set((state) => {
         const nextZoom = clampZoom(zoom);
         const imageX = (pointX - state.viewport.panX) / state.viewport.zoom;
         const imageY = (pointY - state.viewport.panY) / state.viewport.zoom;
@@ -2491,14 +3502,12 @@ export const useEditorStore = create<EditorState>((set, get) => {
           },
           pendingInitialFit: false,
         };
-      }),
-    fitToWindow: () =>
-      set((state) => ({
+      }); },
+    fitToWindow: () => { assertIsolationWorkspaceAllowed(); return set((state) => ({
         viewport: fitViewport(state.document, state.canvasSize),
         pendingInitialFit: false,
-      })),
-    actualSize: () =>
-      set((state) => {
+      })); },
+    actualSize: () => { assertIsolationWorkspaceAllowed(); return set((state) => {
         if (!state.document) {
           return { viewport: { ...state.viewport, zoom: 1 }, pendingInitialFit: false };
         }
@@ -2511,8 +3520,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           },
           pendingInitialFit: false,
         };
-      }),
-    setActiveLayer: (layerId) =>
+      }); },
+    setActiveLayer: (layerId) => {
+      assertDocumentMutationAllowed();
       set((state) => {
         if (!state.document) {
           return { activeLayerId: null };
@@ -2520,6 +3530,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
         const document = setDocumentActiveLayer(state.document, layerId);
         const activeLayerChanged = document.activeLayerId !== state.document.activeLayerId;
+        recordIsolationDocument(state, undefined, document);
 
         return {
           document,
@@ -2528,8 +3539,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
           effectSoloTarget: activeLayerChanged ? null : state.effectSoloTarget,
           selectedEffectId: activeLayerChanged ? null : state.selectedEffectId,
         };
-      }),
-    setCanvasSize: (canvasSize) =>
+      });
+    },
+    setCanvasSize: (canvasSize) => {
+      assertIsolationWorkspaceAllowed();
       set((state) => {
         const shouldFit = state.pendingInitialFit && state.document !== null && hasMeasuredCanvas(canvasSize);
 
@@ -2538,11 +3551,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
           viewport: shouldFit ? fitViewport(state.document, canvasSize) : state.viewport,
           pendingInitialFit: shouldFit ? false : state.pendingInitialFit,
         };
-      }),
+      });
+    },
     setCursor: (cursor) => set({ cursor }),
     setResourceBridge: (bridge) => set({ resourceBridge: bridge }),
-    setLayerThumbnails: (thumbnails) => set({ layerThumbnails: thumbnails }),
-    setActiveEditTarget: (target) => set({ activeEditTarget: target }),
+    setLayerThumbnails: (thumbnails) => { assertIsolationWorkspaceAllowed(); set({ layerThumbnails: thumbnails }); },
+    setActiveEditTarget: (target) => {
+      assertDocumentMutationAllowed();
+      set({ activeEditTarget: target });
+    },
     applySelection: (selection, mode, label = 'Change selection') => {
       const before = get().document;
 
@@ -2624,57 +3641,260 @@ export const useEditorStore = create<EditorState>((set, get) => {
       }
     },
     undo: () => {
-      const result = undoCommand(get().history);
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      sanitizeTombstonedHistory();
+      const historyBefore = get().history;
+      const documentReplacementEpochBefore = documentReplacementEpoch;
+      const result = undoCommand(historyBefore);
 
       if (!result.command) {
         return;
       }
+      if (tombstonedHistoryCommands.has(result.command)) {
+        // A hostile synchronous subscriber can reinsert a tombstoned command
+        // during the observable sanitization publish. Selection itself is the
+        // authority boundary: never invoke a freed closure.
+        sanitizeTombstonedHistory();
+        return;
+      }
 
-      result.command.undo();
-      set({ history: result.history, dirty: get().document !== null });
+      const witness = completedDocumentCommandWitnesses.get(result.command);
+      const resourceWitness = completedResourceCommandWitnesses.get(result.command);
+      activeHistoryTransaction = result.command;
+      historyCommandsInFlight.add(result.command);
+      let reconciled = false;
+      try {
+        try {
+          result.command.undo();
+        } catch (error) {
+          // A subscriber can throw after publication and may synchronously add
+          // a follow-up command. The inverse is already applied: move this
+          // command out of every live undo stack without replaying it.
+          const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
+          const current = get().history;
+          const resourcePublicationObserved = resourceWitness?.undoDocument !== null;
+          if (!expectedDocument || (!resourcePublicationObserved && get().document !== expectedDocument)) throw error;
+          if (current !== historyBefore && historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
+            const undoStack = current.undoStack.filter((command) => command !== result.command);
+            const redoStack = [...current.redoStack.filter((command) => command !== result.command), result.command];
+            const reconciledHistory = {
+              ...current,
+              undoStack,
+              redoStack,
+              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+            };
+            try {
+              set({ history: reconciledHistory, dirty: get().document !== null });
+            } catch (publicationError) {
+              if (get().history !== reconciledHistory
+                || (!resourcePublicationObserved && get().document !== expectedDocument)) throw publicationError;
+            }
+            reconciled = true;
+          } else if (current !== historyBefore) {
+            // An explicit Clear History detached the timeline; never recreate
+            // the just-inverted command from stale history.
+            reconciled = true;
+          } else {
+            // Same-history subscriber failure: ordinary result publication below
+            // completes the single undo transition.
+          }
+        }
+        if (!reconciled && get().history !== historyBefore) {
+          // A subscriber is allowed to return normally after publishing a
+          // follow-up. The same reconciliation is required; otherwise the
+          // stale `result.history` below silently erases that follow-up.
+          const current = get().history;
+          if (historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
+            const undoStack = current.undoStack.filter((command) => command !== result.command);
+            const redoStack = [...current.redoStack.filter((command) => command !== result.command), result.command];
+            const reconciledHistory = {
+              ...current,
+              undoStack,
+              redoStack,
+              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+            };
+            set({ history: reconciledHistory, dirty: get().document !== null });
+          }
+          reconciled = true;
+        }
+        if (!reconciled) {
+          try {
+            set({ history: result.history, dirty: get().document !== null });
+          } catch (error) {
+            const expectedDocument = witness?.before ?? resourceWitness?.undoDocument;
+            if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
+          }
+        }
+      } finally {
+        historyCommandsInFlight.delete(result.command);
+        const current = get().history;
+        if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
+          try {
+            disposeCommandsThatRemainDetached([result.command]);
+          } catch {
+            publishHistoryCleanupWarning();
+          }
+        }
+        activeHistoryTransaction = null;
+      }
     },
     redo: () => {
-      const result = redoCommand(get().history);
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      sanitizeTombstonedHistory();
+      const historyBefore = get().history;
+      const documentReplacementEpochBefore = documentReplacementEpoch;
+      const result = redoCommand(historyBefore);
 
       if (!result.command) {
         return;
       }
+      if (tombstonedHistoryCommands.has(result.command)) {
+        sanitizeTombstonedHistory();
+        return;
+      }
 
-      result.command.do();
-      set({ history: result.history, dirty: get().document !== null });
+      const witness = completedDocumentCommandWitnesses.get(result.command);
+      const resourceWitness = completedResourceCommandWitnesses.get(result.command);
+      activeHistoryTransaction = result.command;
+      historyCommandsInFlight.add(result.command);
+      let reconciled = false;
+      try {
+        try {
+          result.command.do();
+        } catch (error) {
+          const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
+          const current = get().history;
+          const resourcePublicationObserved = resourceWitness?.redoDocument !== null;
+          if (!expectedDocument || (!resourcePublicationObserved && get().document !== expectedDocument)) throw error;
+          if (current !== historyBefore && historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
+            // Reinsert the already-reapplied command immediately after the
+            // pre-redo past, so a subscriber follow-up remains the latest undo.
+            const suffix = current.undoStack.filter((command) => !historyBefore.undoStack.includes(command) && command !== result.command);
+            const undoStack = [...historyBefore.undoStack, result.command, ...suffix];
+            const redoStack = current.redoStack.filter((command) => command !== result.command);
+            const reconciledHistory = {
+              ...current,
+              undoStack,
+              redoStack,
+              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+            };
+            try {
+              set({ history: reconciledHistory, dirty: get().document !== null });
+            } catch (publicationError) {
+              if (get().history !== reconciledHistory
+                || (!resourcePublicationObserved && get().document !== expectedDocument)) throw publicationError;
+            }
+            reconciled = true;
+          } else if (current !== historyBefore) {
+            reconciled = true;
+          }
+        }
+        if (!reconciled && get().history !== historyBefore) {
+          const current = get().history;
+          if (historyContainsFollowUp(current, historyBefore, documentReplacementEpochBefore)) {
+            const suffix = current.undoStack.filter((command) => !historyBefore.undoStack.includes(command) && command !== result.command);
+            const undoStack = [...historyBefore.undoStack, result.command, ...suffix];
+            const redoStack = current.redoStack.filter((command) => command !== result.command);
+            const reconciledHistory = {
+              ...current,
+              undoStack,
+              redoStack,
+              estimatedMemoryBytes: [...undoStack, ...redoStack].reduce((total, command) => total + (command.memoryBytes ?? 0), 0),
+            };
+            set({ history: reconciledHistory, dirty: get().document !== null });
+          }
+          reconciled = true;
+        }
+        if (!reconciled) {
+          try {
+            set({ history: result.history, dirty: get().document !== null });
+          } catch (error) {
+            const expectedDocument = witness?.after ?? resourceWitness?.redoDocument;
+            if (!expectedDocument || get().history !== result.history || get().document !== expectedDocument) throw error;
+          }
+        }
+      } finally {
+        historyCommandsInFlight.delete(result.command);
+        const current = get().history;
+        if (!current.undoStack.includes(result.command) && !current.redoStack.includes(result.command)) {
+          try {
+            disposeCommandsThatRemainDetached([result.command]);
+          } catch {
+            publishHistoryCleanupWarning();
+          }
+        }
+        activeHistoryTransaction = null;
+      }
     },
     jumpToHistory: (entryIndex) => {
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      sanitizeTombstonedHistory();
       const targetUndoLength = Math.max(0, entryIndex + 1);
-      let history = get().history;
-
-      while (history.undoStack.length > targetUndoLength) {
-        const result = undoCommand(history);
-
-        if (!result.command) {
+      // Route every step through the same publication/reconciliation boundary
+      // as ordinary Undo/Redo. Holding a stale local history while command
+      // closures notify subscribers can otherwise double-apply an inverse or
+      // overwrite a subscriber's follow-up command at the final set().
+      while (get().history.undoStack.length > targetUndoLength) {
+        const before = get().history;
+        get().undo();
+        if (get().history === before) {
           break;
         }
-
-        result.command.undo();
-        history = result.history;
       }
 
-      while (history.undoStack.length < targetUndoLength) {
-        const result = redoCommand(history);
-
-        if (!result.command) {
+      while (get().history.undoStack.length < targetUndoLength) {
+        const before = get().history;
+        get().redo();
+        if (get().history === before) {
           break;
         }
-
-        result.command.do();
-        history = result.history;
       }
-
-      set({ history, dirty: get().document !== null });
     },
     clearHistory: () => {
-      set((state) => ({ history: clearHistoryState(state.history) }));
+      assertHistoryTransactionIdle();
+      assertDocumentMutationAllowed();
+      activeHistoryTransaction = historyTransactionSentinel;
+      try {
+      const history = get().history;
+      // Detach first. A throwing GPU disposer must never leave timeline entries
+      // installed after their resources have been released.
+      const detached = detachHistory(history);
+      let publicationError: unknown = null;
+      try {
+        set({ history: detached });
+      } catch (error) {
+        publicationError = error;
+      }
+
+      // Zustand publishes before notifying subscribers. A subscriber can throw
+      // after detachment (or publish a later command). Dispose only commands
+      // that are still detached from the current timeline, so that an unusual
+      // reentrant restoration cannot free a command it made reachable again.
+      let cleanupError: unknown = null;
+      try {
+        disposeCommandsThatRemainDetached([...history.undoStack, ...history.redoStack]);
+      } catch (error) {
+        cleanupError = error;
+      }
+
+      if (publicationError && cleanupError) {
+        throw new CleanupAggregateError([publicationError, cleanupError], 'History was cleared, but notification and cleanup both failed.');
+      }
+      if (publicationError) {
+        throw publicationError;
+      }
+      if (cleanupError) {
+        throw cleanupError;
+      }
+      } finally {
+        activeHistoryTransaction = null;
+      }
     },
     dismissHistoryMemoryWarning: () => {
+      assertIsolationWorkspaceAllowed();
       set((state) => (state.historyMemoryWarning ? { historyMemoryWarning: null } : {}));
     },
     addLayer: (options = {}) => {
@@ -3264,6 +4484,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       });
     },
     beginLayerOpacityChange: (layerId) => {
+      assertDocumentMutationAllowed();
       const document = get().document;
 
       if (!document) {
@@ -3273,16 +4494,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set({ opacityDraft: { layerId, before: document } });
     },
     previewLayerOpacity: (layerId, opacity) => {
-      const document = get().document;
-
-      if (!document) {
-        return;
-      }
-
+      assertDocumentMutationAllowed();
       const nextOpacity = Math.min(1, Math.max(0, opacity));
-      set((state) => setDocumentForLayerMutation(updateLayer(document, layerId, (layer) => ({ ...layer, opacity: nextOpacity })), state));
+      set((state) => {
+        if (!state.document) return state;
+        const preview = updateLayer(state.document, layerId, (layer) => ({ ...layer, opacity: nextOpacity }));
+        recordIsolationDocument(state, undefined, preview);
+        return setDocumentForLayerMutation(preview, state);
+      });
     },
     commitLayerOpacityChange: (layerId) => {
+      assertDocumentMutationAllowed();
       const draft = get().opacityDraft;
       const after = get().document;
 
@@ -3293,7 +4515,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
 
       const beforeOpacity = draft.before.layers.find((layer) => layer.id === layerId)?.opacity;
       const afterOpacity = after.layers.find((layer) => layer.id === layerId)?.opacity;
-      set({ opacityDraft: null });
+      set((state) => {
+        recordIsolationDocument(state, undefined, state.document);
+        return { opacityDraft: null };
+      });
 
       if (beforeOpacity === afterOpacity || beforeOpacity === undefined || afterOpacity === undefined) {
         return;
@@ -3370,10 +4595,13 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }));
       });
     },
-    selectEffect: (nodeId) => set((state) => ({
-      effectSoloTarget: state.effectSoloTarget?.nodeId === nodeId ? state.effectSoloTarget : null,
-      selectedEffectId: nodeId,
-    })),
+    selectEffect: (nodeId) => {
+      assertDocumentMutationAllowed();
+      set((state) => ({
+        effectSoloTarget: state.effectSoloTarget?.nodeId === nodeId ? state.effectSoloTarget : null,
+        selectedEffectId: nodeId,
+      }));
+    },
     addEffectToActiveLayer: (type) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
@@ -3401,7 +4629,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
       });
     },
-    applyPreset: (presetId) => {
+    applyPreset: (presetId, options) => {
       const before = get().document;
       const layer = before ? activeLayer(before) : null;
 
@@ -3432,14 +4660,48 @@ export const useEditorStore = create<EditorState>((set, get) => {
       executeCommand({
         label: 'Apply ' + preset.label,
         do: () => {
-          setDocumentFromCommand(after);
+          setDocumentFromCommand(after, options?.isolationToken);
           set({ effectSoloTarget: null, selectedEffectId: lastId });
         },
         undo: () => {
-          setDocumentFromCommand(before);
+          setDocumentFromCommand(before, options?.isolationToken);
           set({ effectSoloTarget: null, selectedEffectId: null });
         },
-      });
+      }, options);
+    },
+    applyPresetDefinition: (preset, options) => {
+      const before = get().document;
+      const layer = before ? activeLayer(before) : null;
+
+      if (!before || !layer || layer.type === 'group' || preset.nodes.length === 0) {
+        return;
+      }
+
+      // Clone at this boundary so an immutable durable job can never share a
+      // mutable object with UI or storage state after it was reviewed.
+      const captured = JSON.parse(JSON.stringify(preset)) as OpPreset;
+      const nodes = instantiateOpPresetNodes(
+        captured,
+        opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
+      );
+      if (nodes.length === 0) return;
+
+      const after = updateLayer(before, layer.id, (current) => ({
+        ...current,
+        effects: [...current.effects, ...nodes],
+      }));
+      const lastId = nodes[nodes.length - 1]?.id ?? null;
+      executeCommand({
+        label: 'Apply ' + captured.label,
+        do: () => {
+          setDocumentFromCommand(after, options?.isolationToken);
+          set({ effectSoloTarget: null, selectedEffectId: lastId });
+        },
+        undo: () => {
+          setDocumentFromCommand(before, options?.isolationToken);
+          set({ effectSoloTarget: null, selectedEffectId: null });
+        },
+      }, options);
     },
     saveCurrentLayerAsPreset: (label) => {
       const document = get().document;
@@ -3664,7 +4926,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
       persistCustomLayerStylePresets(customLayerStylePresets);
       set({ customLayerStylePresets });
     },
-    applyLayerStylePreset: (presetId) => {
+    applyLayerStylePreset: (presetId, options) => {
       const preset = getLayerStylePreset(presetId) ?? get().customLayerStylePresets.find((entry) => entry.id === presetId);
 
       if (!preset || preset.styles.length === 0) {
@@ -3680,9 +4942,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }
 
         return updateLayer(document, layer.id, (current) => ({ ...current, styles: [...current.styles, ...styles] }));
-      });
+      }, undefined, undefined, undefined, undefined, options);
     },
-    addTextLayer: (request) => {
+    addTextLayer: (request, mutationOptions) => {
       const before = get().document;
 
       if (!before) {
@@ -3692,7 +4954,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const options = textLayerRequest(request);
       const baseText = createTextContent(before.width, before.height);
       const position = options.position;
-      const content = options.content?.trim() || baseText.content;
+      // Whitespace is significant in reviewed automation text. Trim only to
+      // determine whether the supplied value is blank; otherwise retain the
+      // exact string that was approved (including line endings).
+      const content = options.content?.trim() ? options.content : baseText.content;
       const fontFamily = options.fontFamily?.trim() || baseText.fontFamily;
       const fontSize = clampFiniteNumber(options.fontSize, baseText.fontSize, MIN_TEXT_FONT_SIZE, MAX_TEXT_FONT_SIZE);
       const letterSpacing = clampFiniteNumber(options.letterSpacing, baseText.letterSpacing, MIN_TEXT_LETTER_SPACING, MAX_TEXT_LETTER_SPACING, 10);
@@ -3722,7 +4987,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           }
         : { ...baseText, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight };
       const layer = createRasterLayer({
-        name: options.name?.trim() || layerName(before, 'Text'),
+        name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
         height: before.height,
         parentId: parentForNewLayer(before),
@@ -3734,18 +4999,29 @@ export const useEditorStore = create<EditorState>((set, get) => {
         'Add text layer',
         (document) => insertLayer(document, layer, index),
         () => {
-          get().resourceBridge?.createLayer(layer);
-          renderTextLayerPixels(layer);
+          const bridge = get().resourceBridge;
+
+          try {
+            bridge?.createLayer(layer);
+            renderTextLayerPixels(layer);
+          } catch (error) {
+            // Text rendering is a two-stage allocation: either texture
+            // creation or the initial glyph upload can fail after the layer
+            // id has become resident. Keep the document/history transaction
+            // all-or-nothing, just like Add Layer.
+            bridge?.disposeLayer(layer.id);
+            throw error;
+          }
         },
+        () => get().resourceBridge?.disposeLayer(layer.id),
         undefined,
         undefined,
-        undefined,
-        { consumesFreshCanvas: true },
+        { ...mutationOptions, consumesFreshCanvas: true },
       );
 
       set({ activeLayerId: layer.id, effectSoloTarget: null, selectedEffectId: null });
     },
-    applyTextStylePreset: (presetId) => {
+    applyTextStylePreset: (presetId, options) => {
       const preset = getTextStylePreset(presetId) ?? get().customTextStylePresets.find((entry) => entry.id === presetId);
 
       if (!preset) {
@@ -3779,6 +5055,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         },
         (_before, after) => renderTextLayer(after),
         (before) => renderTextLayer(before),
+        undefined,
+        undefined,
+        { ...options },
       );
     },
     saveCurrentTextStyleAsPreset: (label) => {
@@ -4153,17 +5432,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
       );
     },
     previewEffectOpacity: (layerId, nodeId, value) => {
-      const document = get().document;
-
-      if (!document) {
-        return;
-      }
-
-      const next = setEffectOpacityValue(document, layerId, nodeId, value);
-      const staged = get().effectDraft ? withTransientRevision(next) : next;
-      set((state) => setDocumentForLayerMutation(staged, state));
+      assertDocumentMutationAllowed();
+      set((state) => {
+        if (!state.document) return state;
+        const next = setEffectOpacityValue(state.document, layerId, nodeId, value);
+        const staged = state.effectDraft ? withTransientRevision(next) : next;
+        recordIsolationDocument(state, undefined, staged);
+        return setDocumentForLayerMutation(staged, state);
+      });
     },
     beginEffectParamChange: (layerId, nodeId, kind = 'param') => {
+      assertDocumentMutationAllowed();
       const document = get().document;
 
       if (!document || !findLayerEffect(document, layerId, nodeId)) {
@@ -4173,17 +5452,17 @@ export const useEditorStore = create<EditorState>((set, get) => {
       set({ effectDraft: { layerId, nodeId, kind, before: document } });
     },
     previewEffectParam: (layerId, nodeId, paramName, value) => {
-      const document = get().document;
-
-      if (!document) {
-        return;
-      }
-
-      const next = setEffectParamValue(document, layerId, nodeId, paramName, value);
-      const staged = get().effectDraft ? withTransientRevision(next) : next;
-      set((state) => setDocumentForLayerMutation(staged, state));
+      assertDocumentMutationAllowed();
+      set((state) => {
+        if (!state.document) return state;
+        const next = setEffectParamValue(state.document, layerId, nodeId, paramName, value);
+        const staged = state.effectDraft ? withTransientRevision(next) : next;
+        recordIsolationDocument(state, undefined, staged);
+        return setDocumentForLayerMutation(staged, state);
+      });
     },
     commitEffectParamChange: (layerId, nodeId) => {
+      assertDocumentMutationAllowed();
       const draft = get().effectDraft;
       const after = get().document;
 
@@ -4192,7 +5471,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         return;
       }
 
-      set({ effectDraft: null });
+      set((state) => {
+        recordIsolationDocument(state, undefined, state.document);
+        return { effectDraft: null };
+      });
 
       // Preview ticks may have stamped a transient revision; restore a committed one.
       const committed = committedRevisionAfterPreview(after, draft.before);
@@ -4388,3 +5670,16 @@ export const useEditorStore = create<EditorState>((set, get) => {
     },
   };
 });
+
+/**
+ * Resolves the command that atomically published the exact current document.
+ * This is intentionally local-only and identity-based: copies, stale documents,
+ * and subscriber-replaced states must not inherit another command's authority.
+ */
+export function commandPublishedForDocument(document: Document | null): Command | null {
+  if (!document || useEditorStore.getState().document !== document) {
+    return null;
+  }
+
+  return publishedCommandsByDocument.get(document) ?? null;
+}

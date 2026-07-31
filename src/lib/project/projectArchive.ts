@@ -2,10 +2,11 @@
  * Portable one-file project codec (IMP9 pillar 5). A `.gimpshoproj` file is an
  * outer fflate ZIP holding a `manifest.json` plus, per document, either a
  * full-fidelity `.gimpshop` archive (snapshot sources) or the original file
- * bytes verbatim (handle sources). It is the genuine superset of cloud backup
- * that neither Photoshop/Bridge nor GIMP offer: no account, no cloud, no
- * 64-document / 50 MiB caps — a whole project (culling metadata included) moves
- * between devices as one file.
+ * bytes verbatim (handle sources). It is a separate, local-first transfer
+ * format: no account or cloud service is required, and a whole project
+ * (culling metadata included) moves between devices as one file within the
+ * archive safety limits enforced below. It is not a strict Cloud-backup
+ * superset because unreadable and remote-only documents can be excluded.
  *
  * Everything here is pure/CPU-only and reached exclusively via dynamic import so
  * it stays out of the entry chunk. All IndexedDB/DOM contact — loading a
@@ -30,7 +31,14 @@ import { strFromU8, strToU8, zipSync } from 'fflate';
 import { isRecord } from '@/lib/guards';
 import { createId } from '@/model/Layer';
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { limitedUnzipSync } from '@/lib/archiveLimits';
+import {
+  ArchiveLimitError,
+  assertArchiveCompressedSize,
+  DEFAULT_ARCHIVE_LIMITS,
+  limitedUnzipSync,
+  resolveArchiveLimits,
+  type ArchiveLimits,
+} from '@/lib/archiveLimits';
 import { snapshotToSyncArchive, type SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import type { LoadedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type {
@@ -50,6 +58,18 @@ const MANIFEST_PATH = 'manifest.json';
 const ARCHIVE_LABEL = '.gimpshoproj archive';
 const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
 const PROJECT_ARCHIVE_MIME = 'application/x-gimpshop-project';
+
+/** Bounds per-document import work independently from ZIP entry-count limits. */
+export const MAX_PROJECT_ARCHIVE_DOCUMENTS = 512;
+
+class ProjectArchiveDocumentLimitError extends Error {
+  constructor(count: number) {
+    super(
+      `This .gimpshoproj manifest declares ${count.toString()} documents, above the ${MAX_PROJECT_ARCHIVE_DOCUMENTS.toString()}-document limit.`,
+    );
+    this.name = 'ProjectArchiveDocumentLimitError';
+  }
+}
 
 /** The eight valid project color tags (local copy so the codec stays decoupled from libraryDb). */
 const PROJECT_COLOR_TAGS: ReadonlySet<ProjectColorTag> = new Set<ProjectColorTag>([
@@ -118,21 +138,91 @@ export interface BuildProjectArchiveDeps {
   encodePixels?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
 }
 
+/** Optional archive-writing seams used by tests and constrained callers. */
+export interface BuildProjectArchiveOptions {
+  /** Limits that the resulting archive must also pass when parsed. */
+  limits?: Partial<ArchiveLimits>;
+  /** ZIP implementation seam; production uses fflate's synchronous encoder. */
+  zip?: (files: Record<string, Uint8Array>) => Uint8Array;
+}
+
+/** The bytes and manifest produced by one archive build, without a re-parse. */
+export interface BuiltProjectArchive {
+  bytes: Uint8Array;
+  manifest: ProjectArchiveManifest;
+}
+
 /**
  * Packs an entire project into a portable `.gimpshoproj` byte array. Each
  * document is exported at full fidelity — snapshot sources as a `.gimpshop`
- * archive (per-layer pixels, no cloud size cap), handle sources as their
+ * archive (per-layer pixels, independent of cloud-object limits), handle sources as their
  * original bytes verbatim — and placeholder or unreadable documents are
- * excluded and recorded in `manifest.excluded`. Never throws on a single bad
- * document (per-doc try/catch); throws only if zipping the whole archive fails.
+ * excluded and recorded in `manifest.excluded`. A document read failure remains
+ * an exclusion, but an archive policy limit rejects the entire export: silently
+ * dropping a readable document because the project budget is full would produce
+ * an incomplete portable project. The returned bytes always meet the supplied
+ * parser limits.
  */
 export async function buildProjectArchive(
   project: LibraryProject,
   deps: BuildProjectArchiveDeps,
+  options: BuildProjectArchiveOptions = {},
 ): Promise<Uint8Array> {
+  return (await buildProjectArchiveWithManifest(project, deps, options)).bytes;
+}
+
+/**
+ * Packs a project and returns the exact manifest written alongside its bytes.
+ * Callers that need to describe a partial export must use this instead of
+ * inferring exclusions from the project or parsing/rebuilding the result.
+ */
+export async function buildProjectArchiveWithManifest(
+  project: LibraryProject,
+  deps: BuildProjectArchiveDeps,
+  options: BuildProjectArchiveOptions = {},
+): Promise<BuiltProjectArchive> {
   const files: Record<string, Uint8Array> = {};
   const documents: ProjectArchiveDocumentEntry[] = [];
   const excluded: ProjectArchiveExclusion[] = [];
+  const limits = resolveArchiveLimits(options.limits);
+  let expandedBytes = 0;
+
+  const addFile = (entry: string, bytes: Uint8Array, reserveManifest: boolean): void => {
+    const entryCount = Object.keys(files).length + 1 + (reserveManifest ? 1 : 0);
+
+    if (entryCount > limits.maxEntries) {
+      throw new ArchiveLimitError({
+        actual: entryCount,
+        code: 'entry-count-limit',
+        label: ARCHIVE_LABEL,
+        limit: limits.maxEntries,
+      });
+    }
+
+    if (bytes.byteLength > limits.maxEntryExpandedBytes) {
+      throw new ArchiveLimitError({
+        actual: bytes.byteLength,
+        code: 'entry-expanded-limit',
+        entryName: entry,
+        label: ARCHIVE_LABEL,
+        limit: limits.maxEntryExpandedBytes,
+      });
+    }
+
+    const nextExpandedBytes = expandedBytes + bytes.byteLength;
+    if (nextExpandedBytes > limits.maxTotalExpandedBytes) {
+      throw new ArchiveLimitError({
+        actual: nextExpandedBytes,
+        code: 'total-expanded-limit',
+        entryName: entry,
+        label: ARCHIVE_LABEL,
+        limit: limits.maxTotalExpandedBytes,
+      });
+    }
+
+    files[entry] = bytes;
+    expandedBytes = nextExpandedBytes;
+  };
 
   for (const ref of project.documents) {
     try {
@@ -145,12 +235,14 @@ export async function buildProjectArchive(
         }
 
         const entry = `documents/${ref.id}.gimpshop`;
-        // The 50 MiB MAX_SYNC_OBJECT_BYTES is a cloud-only cap; a local export
-        // has no size ceiling, so disable it explicitly.
-        files[entry] = await snapshotToSyncArchive(snapshot, {
+        const bytes = await snapshotToSyncArchive(snapshot, {
+          // Cloud objects have a separate 50 MiB cap. Portable projects use
+          // their own archive limits, checked immediately below.
           maxObjectBytes: Number.POSITIVE_INFINITY,
           ...(deps.encodePixels ? { encodePixels: deps.encodePixels } : {}),
         });
+        addFile(entry, bytes, true);
+        assertProjectArchiveDocumentCount(documents.length + 1);
         documents.push(documentEntry(ref, 'snapshot', entry));
       } else if (ref.source.kind === 'handle') {
         const file = await deps.resolveHandleFile(ref);
@@ -161,12 +253,16 @@ export async function buildProjectArchive(
         }
 
         const entry = `files/${ref.id}/${sanitizePathSegment(file.name)}`;
-        files[entry] = new Uint8Array(await file.arrayBuffer());
+        addFile(entry, new Uint8Array(await file.arrayBuffer()), true);
+        assertProjectArchiveDocumentCount(documents.length + 1);
         documents.push(documentEntry(ref, 'handle', entry));
       } else {
         excluded.push({ title: ref.title, reason: placeholderReason(ref.source.reason) });
       }
     } catch (error) {
+      if (error instanceof ArchiveLimitError || error instanceof ProjectArchiveDocumentLimitError) {
+        throw error;
+      }
       excluded.push({ title: ref.title, reason: messageOf(error) });
     }
   }
@@ -185,8 +281,10 @@ export async function buildProjectArchive(
     excluded,
   };
 
-  files[MANIFEST_PATH] = strToU8(JSON.stringify(manifest, null, 2));
-  return zipSync(files, { level: 6 });
+  addFile(MANIFEST_PATH, strToU8(JSON.stringify(manifest, null, 2)), false);
+  const archive = (options.zip ?? ((entries) => zipSync(entries, { level: 6 })))(files);
+  assertArchiveCompressedSize(archive.byteLength, ARCHIVE_LABEL, limits);
+  return { bytes: archive, manifest };
 }
 
 /** A parsed archive: its validated manifest plus every inflated ZIP entry. */
@@ -201,8 +299,11 @@ export interface ParsedProjectArchive {
  * validated strictly (unknown-narrowing, no `any`) so a junk or foreign file is
  * rejected with a clear message rather than mis-imported.
  */
-export function parseProjectArchive(bytes: Uint8Array): ParsedProjectArchive {
-  const files = limitedUnzipSync(bytes, ARCHIVE_LABEL);
+export function parseProjectArchive(
+  bytes: Uint8Array,
+  limits: Partial<ArchiveLimits> = DEFAULT_ARCHIVE_LIMITS,
+): ParsedProjectArchive {
+  const files = limitedUnzipSync(bytes, ARCHIVE_LABEL, limits);
   const manifestBytes = files[MANIFEST_PATH];
 
   if (!manifestBytes) {
@@ -245,6 +346,8 @@ export interface CreateImportedProjectInput {
 export interface ImportProjectArchiveResult {
   projectId: string;
   added: number;
+  /** Documents materialized into the new Local project during this import. */
+  addedDocuments: ProjectArchiveExclusion[];
   skipped: ProjectArchiveExclusion[];
 }
 
@@ -272,6 +375,7 @@ export async function importProjectArchive(
 
   // Documents excluded at export time can never be materialized; report them.
   const skipped: ProjectArchiveExclusion[] = manifest.excluded.map((entry) => ({ ...entry }));
+  const addedDocuments: ProjectArchiveExclusion[] = [];
   let added = 0;
 
   for (const entry of manifest.documents) {
@@ -286,12 +390,16 @@ export async function importProjectArchive(
       if (entry.sourceKind === 'snapshot') {
         await importSnapshotDocument(entry, bytes, project.id, deps);
         added += 1;
+        addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
       } else {
         const summary = await deps.ingestFiles(
           [{ file: new File([toArrayBuffer(bytes)], basePath(entry.entry)) }],
           project.id,
         );
         added += summary.added;
+        if (summary.added > 0) {
+          addedDocuments.push({ title: entry.title, reason: 'Added to the Local project.' });
+        }
         for (const failure of summary.skipped) {
           skipped.push({ title: failure.name, reason: failure.reason });
         }
@@ -301,7 +409,7 @@ export async function importProjectArchive(
     }
   }
 
-  return { projectId: project.id, added, skipped };
+  return { projectId: project.id, added, addedDocuments, skipped };
 }
 
 /** `.gimpshoproj` sniff, mirroring `isGimpshopProjectFile` (gimpshop.ts). */
@@ -438,9 +546,39 @@ function parseManifest(value: unknown): ProjectArchiveManifest {
       createdAt: finiteNumber(project.createdAt, 'project.createdAt'),
       updatedAt: finiteNumber(project.updatedAt, 'project.updatedAt'),
     },
-    documents: parseArray(value.documents, 'documents').map(parseDocumentEntry),
+    documents: parseDocuments(value.documents),
     excluded: parseArray(value.excluded, 'excluded').map(parseExclusion),
   };
+}
+
+function parseDocuments(value: unknown): ProjectArchiveDocumentEntry[] {
+  const documents = parseArray(value, 'documents');
+  assertProjectArchiveDocumentCount(documents.length);
+
+  const parsed = documents.map(parseDocumentEntry);
+  const ids = new Set<string>();
+  const entries = new Set<string>();
+
+  for (const document of parsed) {
+    if (ids.has(document.id)) {
+      throw new Error(`This .gimpshoproj manifest contains duplicate document id "${document.id}".`);
+    }
+
+    if (entries.has(document.entry)) {
+      throw new Error(`This .gimpshoproj manifest contains duplicate document entry path "${document.entry}".`);
+    }
+
+    ids.add(document.id);
+    entries.add(document.entry);
+  }
+
+  return parsed;
+}
+
+function assertProjectArchiveDocumentCount(count: number): void {
+  if (count > MAX_PROJECT_ARCHIVE_DOCUMENTS) {
+    throw new ProjectArchiveDocumentLimitError(count);
+  }
 }
 
 function parseDocumentEntry(value: unknown): ProjectArchiveDocumentEntry {

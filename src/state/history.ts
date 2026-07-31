@@ -131,8 +131,22 @@ export interface HistoryTrimSignal {
   keptOversizedEntry: boolean;
 }
 
+/**
+ * A pure history transition. Publishing the returned state and releasing the
+ * returned commands are deliberately separate phases: a resource disposer can
+ * free a GPU snapshot and then throw, so it must never run while the old
+ * timeline is still publicly reachable.
+ */
+export interface HistoryPushPlan {
+  history: HistoryState;
+  /** Commands detached by this transition and safe to dispose after publish. */
+  retiredCommands: readonly Command[];
+  trimSignal: HistoryTrimSignal | null;
+}
+
 interface HistoryTrimResult {
   commands: Command[];
+  retiredCommands: Command[];
   keptOversizedEntry: boolean;
 }
 
@@ -176,6 +190,16 @@ export interface HistoryPanelSearchMeta {
 
 const DEFAULT_MAX_HISTORY_MEMORY = 512 * 1024 * 1024;
 
+class CleanupAggregateError extends Error {
+  readonly errors: readonly unknown[];
+
+  constructor(errors: readonly unknown[], message: string) {
+    super(message);
+    this.name = 'AggregateError';
+    this.errors = errors;
+  }
+}
+
 export function createHistoryState(maxDepth = 120, maxMemoryBytes = DEFAULT_MAX_HISTORY_MEMORY): HistoryState {
   return {
     undoStack: [],
@@ -191,35 +215,52 @@ export function pushCommand(
   command: Command,
   onTrimSignal?: (signal: HistoryTrimSignal) => void,
 ): HistoryState {
+  const plan = planPushCommand(history, command);
+
+  if (plan.trimSignal) {
+    onTrimSignal?.(plan.trimSignal);
+  }
+
+  // Compatibility wrapper for callers outside the store. Store-backed edits
+  // use planPushCommand and publish before they dispose retired commands.
+  disposeHistoryCommands(plan.retiredCommands);
+  return plan.history;
+}
+
+/** Computes a push transition without invoking disposers or callbacks. */
+export function planPushCommand(history: HistoryState, command: Command): HistoryPushPlan {
   const coalescing =
     command.coalesceKey && history.undoStack[history.undoStack.length - 1]?.coalesceKey === command.coalesceKey;
-
-  if (coalescing) {
-    // the superseded command's snapshots are no longer reachable
-    history.undoStack[history.undoStack.length - 1]?.dispose?.();
-  }
+  const superseded = coalescing ? history.undoStack[history.undoStack.length - 1] : undefined;
 
   const mergedUndoStack = coalescing
     ? [...history.undoStack.slice(0, -1), command]
     : [...history.undoStack, command];
-  const { commands: undoStack, keptOversizedEntry } = trimUndoStack(
+  const { commands: undoStack, retiredCommands: trimmedCommands, keptOversizedEntry } = trimUndoStack(
     mergedUndoStack,
     history.maxDepth,
     history.maxMemoryBytes,
   );
 
-  if (keptOversizedEntry) {
-    onTrimSignal?.({ keptOversizedEntry });
-  }
-
-  // a divergent edit discards the redo branch permanently
-  disposeCommands(history.redoStack);
-
-  return {
+  const nextHistory: HistoryState = {
     ...history,
     undoStack,
     redoStack: [],
     estimatedMemoryBytes: estimateRetainedMemory(undoStack, []),
+  };
+
+  // A malformed external caller can reuse command identities. Never dispose a
+  // command that remains reachable in the planned next timeline.
+  const retained = new Set<Command>([...nextHistory.undoStack, ...nextHistory.redoStack]);
+  const retiredCommands = uniqueDetachedCommands(
+    [superseded, ...history.redoStack, ...trimmedCommands],
+    retained,
+  );
+
+  return {
+    history: nextHistory,
+    retiredCommands,
+    trimSignal: keptOversizedEntry ? { keptOversizedEntry: true } : null,
   };
 }
 
@@ -270,15 +311,38 @@ export function redoCommand(history: HistoryState): { history: HistoryState; com
 }
 
 export function clearHistory(history: HistoryState): HistoryState {
-  disposeCommands(history.undoStack);
-  disposeCommands(history.redoStack);
+  const cleared = detachHistory(history);
+  disposeHistoryResources(history);
+  return cleared;
+}
 
+/** Returns a detached empty timeline without touching command resources. */
+export function detachHistory(history: HistoryState): HistoryState {
   return {
     ...history,
     undoStack: [],
     redoStack: [],
     estimatedMemoryBytes: 0,
   };
+}
+
+/** Best-effort resource cleanup for a previously detached timeline. */
+export function disposeHistoryResources(history: HistoryState): void {
+  const errors: unknown[] = [];
+  try {
+    disposeHistoryCommands(history.undoStack);
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    disposeHistoryCommands(history.redoStack);
+  } catch (error) {
+    errors.push(error);
+  }
+
+  if (errors.length > 0) {
+    throw new CleanupAggregateError(errors, 'Could not dispose every history resource.');
+  }
 }
 
 export function nextUndoLabel(history: HistoryState): string | null {
@@ -528,9 +592,22 @@ export function historyPanelSearchMeta(hasDocument: boolean, timelineEntryCount:
   };
 }
 
-function disposeCommands(commands: Command[]): void {
+/** Best-effort cleanup for commands that have already been detached. */
+export function disposeHistoryCommands(commands: readonly Command[]): void {
+  const errors: unknown[] = [];
+
   for (const command of commands) {
-    command.dispose?.();
+    try {
+      command.dispose?.();
+    } catch (error) {
+      // Session cleanup must make a best effort to release every snapshot even
+      // when one WebGL/resource disposer is already failing.
+      errors.push(error);
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new CleanupAggregateError(errors, 'Could not dispose every history resource.');
   }
 }
 
@@ -540,10 +617,11 @@ function labelHasAny(label: string, terms: readonly string[]): boolean {
 
 function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: number): HistoryTrimResult {
   let trimmed = commands;
+  const retiredCommands: Command[] = [];
 
   if (trimmed.length > maxDepth) {
     const dropCount = trimmed.length - maxDepth;
-    disposeCommands(trimmed.slice(0, dropCount));
+    retiredCommands.push(...trimmed.slice(0, dropCount));
     trimmed = trimmed.slice(dropCount);
   }
 
@@ -557,10 +635,26 @@ function trimUndoStack(commands: Command[], maxDepth: number, maxMemoryBytes: nu
     const dropped = trimmed[0];
     trimmed = trimmed.slice(1);
     memory -= dropped?.memoryBytes ?? 0;
-    dropped?.dispose?.();
+    if (dropped) {
+      retiredCommands.push(dropped);
+    }
   }
 
-  return { commands: trimmed, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
+  return { commands: trimmed, retiredCommands, keptOversizedEntry: trimmed.length > 0 && memory > maxMemoryBytes };
+}
+
+function uniqueDetachedCommands(candidates: readonly (Command | undefined)[], retained: ReadonlySet<Command>): Command[] {
+  const seen = new Set<Command>();
+  const detached: Command[] = [];
+
+  for (const command of candidates) {
+    if (command && !retained.has(command) && !seen.has(command)) {
+      seen.add(command);
+      detached.push(command);
+    }
+  }
+
+  return detached;
 }
 
 function estimateStackMemory(commands: Command[]): number {

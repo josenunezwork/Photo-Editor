@@ -1,3 +1,4 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
@@ -16,23 +17,33 @@ import {
 
 /**
  * Fake PNG codec used in place of the browser encoder/decoder. The "encoded"
- * bytes tag the dimensions in an 8-byte header so the matching decoder can
+ * bytes carry a real PNG IHDR followed by raw pixels so the matching decoder can
  * reconstruct an exact {@link PixelBuffer} — no canvas required in node.
  */
 function fakeEncode(pixels: ReadbackPixels): Promise<Uint8Array> {
-  const out = new Uint8Array(8 + pixels.data.byteLength);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, pixels.width);
-  view.setUint32(4, pixels.height);
-  out.set(pixels.data, 8);
+  const out = fakePngHeader(pixels.width, pixels.height, pixels.data.byteLength);
+  out.set(pixels.data, 29);
   return Promise.resolve(out);
+}
+
+function fakePngHeader(width: number, height: number, payloadBytes = 0): Uint8Array {
+  const out = new Uint8Array(29 + payloadBytes);
+  const view = new DataView(out.buffer);
+  out.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  view.setUint32(8, 13);
+  out.set([73, 72, 68, 82], 12);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  out[24] = 8;
+  out[25] = 6;
+  return out;
 }
 
 function fakeDecode(bytes: Uint8Array): Promise<PixelBuffer> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = view.getUint32(0);
-  const height = view.getUint32(4);
-  return Promise.resolve({ width, height, data: bytes.slice(8) });
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return Promise.resolve({ width, height, data: bytes.slice(29) });
 }
 
 function solidBuffer(width: number, height: number, seed: number): PixelBuffer {
@@ -55,7 +66,12 @@ function twoLayerSnapshot(): LoadedProjectDocumentSnapshot {
   const overlay = createRasterLayer({ id: 'overlay', name: 'Overlay', width: 4, height: 2, hasMask: true });
   const document = {
     ...createDocument({ name: 'Backup subject', width: 4, height: 2, layers: [base, overlay] }),
-    selection: createSelectionFromMask(4, 2, new Float32Array(8).fill(0.5), 1),
+    selection: createSelectionFromMask(
+      4,
+      2,
+      new Float32Array([0, 0.5, 1, 0, 0, 0.25, 0.75, 0]),
+      1.5,
+    ),
   };
 
   return {
@@ -78,7 +94,7 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     const parsed = await parseGimpshopProject(projectFile(archive));
     expect(parsed.compositeAsset).toBe('composite.png');
     expect(parsed.manifest.document.compositeAsset).toBe('composite.png');
-    expect(parsed.manifest.document.selection).toMatchObject({ asset: 'selection.png', feather: 1 });
+    expect(parsed.manifest.document.selection).toMatchObject({ asset: 'selection.png', feather: 1.5 });
     expect(parsed.files['composite.png']).toBeInstanceOf(Uint8Array);
 
     const restored = await syncArchiveToSnapshot(archive, { decodePng: fakeDecode });
@@ -88,6 +104,29 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(restored.document.layers.map((layer) => layer.id)).toEqual(['base', 'overlay']);
     expect([...restored.layerPixels.keys()].sort()).toEqual(['base', 'overlay']);
     expect([...restored.maskPixels.keys()]).toEqual(['overlay']);
+
+    expect(restored.document.selection).not.toBeNull();
+    expect(restored.document.selection).toMatchObject({
+      width: 4,
+      height: 2,
+      bounds: { x: 1, y: 0, w: 2, h: 2 },
+      feather: 1.5,
+    });
+    const expectedSelectionMask = [
+      0,
+      128 / 255,
+      1,
+      0,
+      0,
+      64 / 255,
+      191 / 255,
+      0,
+    ];
+    const restoredSelectionMask = Array.from(restored.document.selection?.data ?? []);
+    expect(restoredSelectionMask).toHaveLength(expectedSelectionMask.length);
+    for (const [index, value] of expectedSelectionMask.entries()) {
+      expect(restoredSelectionMask[index]).toBeCloseTo(value, 6);
+    }
 
     // Exact pixel bytes survive the encode → zip → unzip → decode loop.
     expect(restored.composite).toEqual(snapshot.composite);
@@ -138,5 +177,50 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     await expect(syncArchiveToSnapshot(legacyArchive, { decodePng: fakeDecode })).rejects.toThrow(
       /not a backup-enabled archive/i,
     );
+  });
+
+  it('rejects a selection asset whose decoded dimensions do not match the manifest and document', async () => {
+    const archive = await snapshotToSyncArchive(twoLayerSnapshot(), { encodePixels: fakeEncode });
+
+    await expect(syncArchiveToSnapshot(archive, {
+      decodePng: async (bytes) => {
+        const pixels = await fakeDecode(bytes);
+
+        // The selection's first grayscale sample is uniquely zero in this fixture.
+        return pixels.data[0] === 0
+          ? { ...pixels, width: 3 }
+          : pixels;
+      },
+    })).rejects.toThrow(/selection asset dimensions.*manifest and document/i);
+  });
+
+  it('rejects an oversized selection IHDR before the decoder or selection buffers run', async () => {
+    const files = unzipSync(await snapshotToSyncArchive(twoLayerSnapshot(), { encodePixels: fakeEncode }));
+    const manifestBytes = files['manifest.json'];
+
+    if (!manifestBytes) {
+      throw new Error('Expected manifest fixture.');
+    }
+
+    const manifest = JSON.parse(strFromU8(manifestBytes)) as {
+      document: { height: number; selection: { height: number; width: number }; width: number };
+    };
+    manifest.document.width = 4_096;
+    manifest.document.height = 4_096;
+    manifest.document.selection.width = 4_096;
+    manifest.document.selection.height = 4_096;
+    files['manifest.json'] = strToU8(JSON.stringify(manifest));
+    files['selection.png'] = fakePngHeader(4_096, 4_096) as Uint8Array<ArrayBuffer>;
+
+    let oversizedSelectionDecoded = false;
+    await expect(syncArchiveToSnapshot(zipSync(files), {
+      decodePng: async (bytes) => {
+        if (new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16) === 4_096) {
+          oversizedSelectionDecoded = true;
+        }
+        return fakeDecode(bytes);
+      },
+    })).rejects.toThrow(/decoded selection memory.*maximum supported/i);
+    expect(oversizedSelectionDecoded).toBe(false);
   });
 });

@@ -5,17 +5,32 @@ import {
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
   MAX_LIBRARY_THUMBNAIL_BYTES,
   MAX_RECENT_ASSETS,
+  appendProjectDocument,
+  claimTileDeletion,
   clearRecentAssets,
+  completeTileDeletion,
+  deleteProjectWithTileIntegrity,
   deleteProject,
   deleteRecentAsset,
+  failTileDeletion,
+  duplicateProjectWithTileIntegrity,
   loadProject,
+  loadProjectStrict,
   loadProjects,
   loadRecentAsset,
   loadRecentAssets,
+  loadTileMaintenanceRecords,
+  materializeRemotePendingProjectDocument,
+  mutateProject,
+  reconcileTileIntegrity,
+  removeProjectDocument,
+  replaceProjectWithTileIntegrity,
+  reserveTileProvisioning,
   recentAssetId,
   saveProject,
   saveRecentAsset,
 } from './libraryDb';
+import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';
 import type { LibraryProject, LibraryProjectSyncMeta, RecentAsset } from './types';
 
 function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
@@ -100,6 +115,13 @@ describe('libraryDb projects', () => {
     expect(await loadProjects()).toEqual([]);
   });
 
+  it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+
+    await expect(loadProject('missing')).resolves.toBeNull();
+    await expect(loadProjectStrict('missing')).rejects.toThrow('IndexedDB is unavailable');
+  });
+
   it('sorts loaded projects by updatedAt descending', async () => {
     await saveProject(makeProject({ id: 'old', updatedAt: 1 }));
     await saveProject(makeProject({ id: 'new', updatedAt: 9 }));
@@ -171,6 +193,57 @@ describe('libraryDb projects', () => {
     );
 
     expect(await loadProjects()).toHaveLength(12);
+  });
+
+  it('returns changed, no-op, and missing mutation results with durable postimages', async () => {
+    const project = makeProject();
+    await saveProject(project);
+
+    const changed = await mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'Retouched' }));
+    expect(changed).toEqual({
+      status: 'changed',
+      project: { ...project, notes: 'Retouched' },
+    });
+
+    const noOp = await mutateProject(project.id, () => null);
+    expect(noOp).toEqual({ status: 'no-op', project: { ...project, notes: 'Retouched' } });
+    expect(await mutateProject('missing', (fresh) => fresh)).toEqual({ status: 'missing' });
+    expect(await loadProject(project.id)).toEqual({ ...project, notes: 'Retouched' });
+  });
+
+  it('rejects an invalid mutation postimage and leaves the durable row unchanged', async () => {
+    const project = makeProject();
+    await saveProject(project);
+
+    await expect(mutateProject(project.id, (fresh) => ({
+      ...fresh,
+      notes: 'x'.repeat(MAX_LIBRARY_PROJECT_NOTES_CHARS + 1),
+    }))).rejects.toThrow(/notes exceed/);
+
+    expect(await loadProject(project.id)).toEqual(project);
+  });
+
+  it('serializes independent module callers through the IndexedDB transaction lock', async () => {
+    const project = makeProject();
+    await saveProject(project);
+
+    // Resetting the module registry gives the second caller its own module-level
+    // Promise queue, like another tab/bundle realm. Both still share this fake
+    // IndexedDB factory, so retaining both edits proves the IDB transaction is
+    // the serialization boundary.
+    const firstCaller = await import('./libraryDb');
+    vi.resetModules();
+    const secondCaller = await import('./libraryDb');
+
+    await Promise.all([
+      firstCaller.mutateProject(project.id, (fresh) => ({ ...fresh, notes: 'First caller' })),
+      secondCaller.mutateProject(project.id, (fresh) => ({ ...fresh, colorTag: 'blue' })),
+    ]);
+
+    expect(await loadProject(project.id)).toMatchObject({
+      notes: 'First caller',
+      colorTag: 'blue',
+    });
   });
 
   it('loads a raw v1-shaped record with the new IMP7 fields undefined', async () => {
@@ -356,6 +429,60 @@ describe('libraryDb projects', () => {
     expect(await loadProject('bad-sync')).toBeNull();
   });
 
+  it('accepts optional snapshot fidelity and version restore metadata while keeping legacy rows valid', async () => {
+    const legacyVersion = {
+      id: 'v-legacy',
+      tileDocumentId: 'tile-v-legacy',
+      savedAt: 10,
+      estimatedBytes: 100,
+      revisionAtSave: 2,
+    };
+    const modernVersion = {
+      id: 'v-modern',
+      tileDocumentId: 'tile-v-modern',
+      savedAt: 20,
+      estimatedBytes: 200,
+      revisionAtSave: 3,
+      fidelity: 'editable' as const,
+      title: 'Editable Head',
+      width: 640,
+      height: 480,
+      layerCount: 4,
+    };
+    const project = makeProject({
+      id: 'snapshot-fields',
+      documents: [{
+        ...makeProject().documents[0]!,
+        source: {
+          kind: 'snapshot',
+          tileDocumentId: 'library/doc-1',
+          fidelity: 'flattened',
+        },
+        versions: [legacyVersion, modernVersion],
+      }],
+    });
+
+    await saveProject(project);
+    expect(await loadProject(project.id)).toEqual(project);
+  });
+
+  it.each([
+    ['source fidelity', { source: { kind: 'snapshot', tileDocumentId: 'tile', fidelity: 'lossy' } }],
+    ['version fidelity', { versions: [{ id: 'v', tileDocumentId: 'tile-v', savedAt: 1, estimatedBytes: 1, revisionAtSave: 1, fidelity: 'lossy' }] }],
+    ['version title', { versions: [{ id: 'v', tileDocumentId: 'tile-v', savedAt: 1, estimatedBytes: 1, revisionAtSave: 1, title: 42 }] }],
+    ['version width', { versions: [{ id: 'v', tileDocumentId: 'tile-v', savedAt: 1, estimatedBytes: 1, revisionAtSave: 1, width: 0 }] }],
+    ['version height', { versions: [{ id: 'v', tileDocumentId: 'tile-v', savedAt: 1, estimatedBytes: 1, revisionAtSave: 1, height: -1 }] }],
+    ['version layer count', { versions: [{ id: 'v', tileDocumentId: 'tile-v', savedAt: 1, estimatedBytes: 1, revisionAtSave: 1, layerCount: 1.5 }] }],
+  ])('rejects invalid optional snapshot %s metadata', async (_label, documentPatch) => {
+    const raw = {
+      ...makeProject({ id: `bad-${_label.replace(/ /g, '-')}` }),
+      documents: [{ ...makeProject().documents[0], ...documentPatch }],
+    };
+    await expect(saveProject(raw as LibraryProject)).rejects.toThrow(/malformed/);
+    await putRaw('projects', raw);
+    expect(await loadProject(raw.id)).toBeNull();
+  });
+
   it('opens a database created at version 1 and reads it back at version 2', async () => {
     // Simulate a pre-IMP7 install: create the DB at version 1 and write a valid
     // record before the module (which opens at version 2) ever touches it.
@@ -364,6 +491,292 @@ describe('libraryDb projects', () => {
 
     // The first module open triggers the v1 → v2 upgrade; the record survives.
     expect(await loadProject('v1-record')).toEqual(legacy);
+    const request = indexedDB.open('gimpshop-library');
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    expect(db.version).toBe(2);
+    db.close();
+  });
+});
+
+describe('libraryDb tile integrity', () => {
+  beforeEach(() => {
+    vi.stubGlobal('indexedDB', new IDBFactory());
+  });
+
+  const emptyProject = (): LibraryProject => makeProject({ documents: [] });
+  const tileRef = (tileDocumentId: string) => ({
+    id: `ref-${tileDocumentId}`,
+    title: 'snapshot.png',
+    width: 10,
+    height: 10,
+    layerCount: 1,
+    thumbnail: null,
+    source: { kind: 'snapshot' as const, tileDocumentId },
+    addedAt: 1,
+  });
+
+  it('keeps a write-ahead provisioning reservation until attach cancels it atomically', async () => {
+    await saveProject(emptyProject());
+    await reserveTileProvisioning('tile-provision', 100);
+
+    expect(await claimTileDeletion('worker', 100 + TILE_PROVISIONING_GRACE_MS - 1)).toBeNull();
+    expect(await loadTileMaintenanceRecords()).toMatchObject([
+      { tileDocumentId: 'tile-provision', phase: 'provisioning', reason: 'snapshot-provision' },
+    ]);
+
+    await appendProjectDocument('project-1', tileRef('tile-provision'), 200);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+    expect((await loadProject('project-1'))?.documents[0]?.source).toEqual({
+      kind: 'snapshot',
+      tileDocumentId: 'tile-provision',
+    });
+  });
+
+  it('fails closed before a referenced immutable tile id can be provisioned again', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-owned')] }));
+    let reachedTileWrite = false;
+
+    await expect((async () => {
+      await reserveTileProvisioning('tile-owned', 500);
+      reachedTileWrite = true;
+    })()).rejects.toThrow(/already referenced and immutable/);
+
+    expect(reachedTileWrite).toBe(false);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+    expect((await loadProject('project-1'))?.documents[0]?.source).toEqual({
+      kind: 'snapshot',
+      tileDocumentId: 'tile-owned',
+    });
+  });
+
+  it('idempotently refreshes an existing unreferenced provisioning reservation', async () => {
+    await reserveTileProvisioning('tile-pending', 100);
+    await reserveTileProvisioning('tile-pending', 200);
+
+    expect(await loadTileMaintenanceRecords()).toMatchObject([{
+      tileDocumentId: 'tile-pending',
+      phase: 'provisioning',
+      firstObservedAt: 100,
+      updatedAt: 200,
+      notBefore: 200 + TILE_PROVISIONING_GRACE_MS,
+    }]);
+  });
+
+  it('commits metadata removal and a candidate before physical deletion is claimable', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-remove')] }));
+    await removeProjectDocument('project-1', 'ref-tile-remove', 200, 1_000);
+
+    expect((await loadProject('project-1'))?.documents).toEqual([]);
+    expect(await claimTileDeletion('worker', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS - 1)).toBeNull();
+    expect(await claimTileDeletion('worker', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS)).toMatchObject({
+      tileDocumentId: 'tile-remove',
+      fence: 1,
+    });
+  });
+
+  it('fences ack and failure, then retries with backoff', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-retry')] }));
+    await removeProjectDocument('project-1', 'ref-tile-retry', 200, 1_000);
+    const first = await claimTileDeletion('worker-a', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS);
+    expect(first).not.toBeNull();
+    expect(await completeTileDeletion('tile-retry', (first?.fence ?? 0) + 1)).toBe(false);
+    expect(await failTileDeletion('tile-retry', first!.fence, 100_000)).toBe(true);
+    expect(await claimTileDeletion('worker-b', 159_999)).toBeNull();
+    const retry = await claimTileDeletion('worker-b', 160_000);
+    expect(retry?.fence).toBe(2);
+    expect(await completeTileDeletion('tile-retry', first!.fence)).toBe(false);
+    expect(await completeTileDeletion('tile-retry', retry!.fence)).toBe(true);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+  });
+
+  it('cancels a candidate when another durable project adds the shared tile', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-shared')] }));
+    await saveProject({ ...emptyProject(), id: 'project-2' });
+    await removeProjectDocument('project-1', 'ref-tile-shared', 200, 1_000);
+    await appendProjectDocument('project-2', tileRef('tile-shared'), 300);
+
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
+    expect(await claimTileDeletion('worker', Number.MAX_SAFE_INTEGER)).toBeNull();
+  });
+
+  it('serializes duplicate versus delete without a referenced deletion candidate', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-race')] }));
+    const [duplicate] = await Promise.all([
+      duplicateProjectWithTileIntegrity('project-1', (source) => ({
+        ...source,
+        id: 'project-copy',
+        documents: source.documents.map((document) => ({ ...document, id: `copy-${document.id}` })),
+      })),
+      deleteProjectWithTileIntegrity('project-1', 1_000),
+    ]);
+    const durable = await loadProjects();
+    const referenced = new Set(durable.flatMap((project) => project.documents.flatMap((document) => [
+      ...(document.source.kind === 'snapshot' ? [document.source.tileDocumentId] : []),
+      ...(document.versions ?? []).map((version) => version.tileDocumentId),
+    ])));
+    const candidates = await loadTileMaintenanceRecords();
+    for (const candidate of candidates) expect(referenced.has(candidate.tileDocumentId)).toBe(false);
+    if (duplicate) {
+      expect(durable.map((project) => project.id)).toContain('project-copy');
+      expect(candidates.map((record) => record.tileDocumentId)).not.toContain('tile-race');
+    } else {
+      expect(durable).toEqual([]);
+      expect(candidates.map((record) => record.tileDocumentId)).toContain('tile-race');
+    }
+  });
+
+  it('fails closed when adding a tile under a live deleting lease', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-live')] }));
+    await saveProject({ ...emptyProject(), id: 'project-2' });
+    await removeProjectDocument('project-1', 'ref-tile-live', 200, 1_000);
+    await claimTileDeletion('worker', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS);
+
+    await expect(appendProjectDocument(
+      'project-2',
+      tileRef('tile-live'),
+      300,
+      1_000 + TILE_EXPLICIT_DELETE_GRACE_MS + 1,
+    )).rejects.toThrow(/being deleted/);
+    expect((await loadProject('project-2'))?.documents).toEqual([]);
+  });
+
+  it('never reattaches a tile after its deletion lease expires before maintenance finishes', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-expired-delete')] }));
+    await saveProject({ ...emptyProject(), id: 'project-2' });
+    await removeProjectDocument('project-1', 'ref-tile-expired-delete', 200, 1_000);
+    const claim = await claimTileDeletion('worker-a', 1_000 + TILE_EXPLICIT_DELETE_GRACE_MS);
+    expect(claim).toMatchObject({ tileDocumentId: 'tile-expired-delete', fence: 1 });
+
+    await expect(appendProjectDocument(
+      'project-2',
+      tileRef('tile-expired-delete'),
+      300,
+      (claim?.expiresAt ?? 0) + 1,
+    )).rejects.toThrow(/deletion maintenance to finish/);
+    expect((await loadProject('project-2'))?.documents).toEqual([]);
+    expect(await loadTileMaintenanceRecords()).toMatchObject([
+      { tileDocumentId: 'tile-expired-delete', phase: 'deleting', fence: claim?.fence },
+    ]);
+  });
+
+  it('materializes a remote-pending ref from the durable preimage without dropping concurrent metadata', async () => {
+    const pending = {
+      ...tileRef('unused'),
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const },
+    };
+    await saveProject(makeProject({ documents: [pending], notes: 'Keep this note', colorTag: 'blue' }));
+
+    const result = await materializeRemotePendingProjectDocument('project-1', pending.id, {
+      tileDocumentId: 'downloaded-tile', estimatedBytes: 4_096, fidelity: 'editable',
+    });
+
+    expect(result).toMatchObject({ status: 'changed', project: {
+      notes: 'Keep this note', colorTag: 'blue', documents: [{
+        id: pending.id,
+        source: { kind: 'snapshot', tileDocumentId: 'downloaded-tile', fidelity: 'editable' },
+        storageBytes: 4_096,
+      }],
+    } });
+  });
+
+  it('cannot resurrect a removed remote-pending ref when materialization races its deletion', async () => {
+    const pending = {
+      ...tileRef('unused'),
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const },
+    };
+    await saveProject(makeProject({ documents: [pending] }));
+
+    const [materialized] = await Promise.all([
+      materializeRemotePendingProjectDocument('project-1', pending.id, {
+        tileDocumentId: 'downloaded-race-tile', estimatedBytes: 4_096,
+      }),
+      removeProjectDocument('project-1', pending.id, 3_000),
+    ]);
+
+    expect(await loadProject('project-1')).toMatchObject({ documents: [] });
+    if (materialized.status === 'changed') {
+      expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('downloaded-race-tile');
+    }
+  });
+
+  it('returns missing instead of recreating a project deleted before materialization', async () => {
+    const pending = {
+      ...tileRef('unused'),
+      source: { kind: 'placeholder' as const, reason: 'remote-pending' as const },
+    };
+    await saveProject(makeProject({ documents: [pending] }));
+    await deleteProjectWithTileIntegrity('project-1');
+
+    await expect(materializeRemotePendingProjectDocument('project-1', pending.id, {
+      tileDocumentId: 'downloaded-after-delete', estimatedBytes: 4_096,
+    })).resolves.toEqual({ status: 'missing' });
+    expect(await loadProject('project-1')).toBeNull();
+  });
+
+  it('requires two orphan observations plus grace and reports missing references only', async () => {
+    await saveProject(makeProject({ documents: [tileRef('tile-missing')] }));
+    const first = await reconcileTileIntegrity(['tile-orphan'], 100);
+    expect(first.missingReferencedTileIds).toEqual(['tile-missing']);
+    expect(first.orphanTileIds).toEqual(['tile-orphan']);
+    expect(await claimTileDeletion('worker', 100 + TILE_REPAIR_ORPHAN_GRACE_MS + 1)).toBeNull();
+
+    await reconcileTileIntegrity(['tile-orphan'], 200);
+    expect(await claimTileDeletion('worker', 100 + TILE_REPAIR_ORPHAN_GRACE_MS - 1)).toBeNull();
+    expect(await claimTileDeletion('worker', 100 + TILE_REPAIR_ORPHAN_GRACE_MS)).toMatchObject({
+      tileDocumentId: 'tile-orphan',
+      reason: 'repair-orphan',
+    });
+    expect((await loadTileMaintenanceRecords()).some((record) => record.tileDocumentId === 'tile-missing')).toBe(false);
+  });
+
+  it('rejects reserved project ids and generic transforms that change tile references', async () => {
+    await expect(saveProject({ ...emptyProject(), id: '__gimpshop_tile_maintenance_v1__:not-a-project' }))
+      .rejects.toThrow(/malformed/);
+    await saveProject(makeProject({ documents: [tileRef('tile-old')] }));
+    await expect(mutateProject('project-1', (project) => ({
+      ...project,
+      documents: [tileRef('tile-new')],
+    }))).rejects.toThrow(/cannot change tile references/);
+    expect((await loadProject('project-1'))?.documents[0]?.source).toEqual({
+      kind: 'snapshot',
+      tileDocumentId: 'tile-old',
+    });
+  });
+
+  it('journals both dropped heads and versions during an integrity-aware replacement', async () => {
+    const old = makeProject({
+      documents: [{
+        ...tileRef('tile-head'),
+        versions: [
+          { id: 'v1', tileDocumentId: 'tile-version', savedAt: 1, estimatedBytes: 4, revisionAtSave: 1 },
+        ],
+      }],
+    });
+    await saveProject(old);
+    await replaceProjectWithTileIntegrity({ ...old, updatedAt: 3_000, documents: [] }, 'project-replace', 5_000);
+
+    expect((await loadTileMaintenanceRecords()).map((record) => ({
+      tileDocumentId: record.tileDocumentId,
+      reason: record.reason,
+    })).sort((a, b) => a.tileDocumentId.localeCompare(b.tileDocumentId))).toEqual([
+      { tileDocumentId: 'tile-head', reason: 'project-replace' },
+      { tileDocumentId: 'tile-version', reason: 'project-replace' },
+    ]);
+  });
+
+  it('ignores but counts corrupt tagged maintenance rows', async () => {
+    await putRaw('projects', {
+      id: '__gimpshop_tile_maintenance_v1__:broken',
+      recordType: 'tile-maintenance',
+      version: 99,
+    });
+    const report = await reconcileTileIntegrity([], 100);
+    expect(report.corruptMaintenanceRecords).toBe(1);
+    expect(await loadProjects()).toEqual([]);
+    expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_LIBRARY_PROJECT_NOTES_CHARS,
+  loadTileMaintenanceRecords,
   loadProject,
   loadProjects,
   loadRecentAsset,
@@ -32,6 +33,10 @@ import {
 const deleteProjectDocumentSnapshot = vi.fn(async (_id: string) => {});
 vi.mock('@/lib/library/projectDocuments', () => ({
   deleteProjectDocumentSnapshot: (id: string) => deleteProjectDocumentSnapshot(id),
+  reconcileProjectDocumentTileIntegrity: vi.fn(async () => ({
+    report: { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: 0 },
+    deletedTileIds: [],
+  })),
 }));
 
 function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef {
@@ -51,10 +56,12 @@ function snapshotRef(overrides: Partial<LibraryDocumentRef> = {}): LibraryDocume
 function resetStore(): void {
   useLibraryStore.setState({
     hydrated: false,
+    hydrationStatus: 'loading',
     projects: [],
     recentAssets: {},
     hubSection: 'projects',
     hubProjectId: null,
+    projectAutomationProjectId: null,
     cullRequest: null,
     hubSearchHitRefId: null,
     remoteProjects: [],
@@ -85,8 +92,30 @@ describe('useLibraryStore', () => {
 
     const state = useLibraryStore.getState();
     expect(state.hydrated).toBe(true);
+    expect(state.hydrationStatus).toBe('ready');
     expect(state.projects.map((p) => p.id)).toEqual([project.id]);
     expect(state.recentAssets[asset.id]).toEqual(asset);
+  });
+
+  it('surfaces Library hydration failure and succeeds on retry', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+
+    await useLibraryStore.getState().hydrateLibrary();
+
+    expect(useLibraryStore.getState()).toMatchObject({
+      hydrated: false,
+      hydrationStatus: 'error',
+      projects: [],
+      recentAssets: {},
+    });
+
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    await useLibraryStore.getState().hydrateLibrary();
+
+    expect(useLibraryStore.getState()).toMatchObject({
+      hydrated: true,
+      hydrationStatus: 'ready',
+    });
   });
 
   it('creates a project, persisting it to the DB and caching it', async () => {
@@ -96,6 +125,27 @@ describe('useLibraryStore', () => {
     expect(project.documents).toEqual([]);
     expect(useLibraryStore.getState().projects).toContainEqual(project);
     expect(await loadProject(project.id)).toEqual(project);
+  });
+
+  it('opens and closes the ephemeral project automation route', async () => {
+    const project = await useLibraryStore.getState().createProject('Automate');
+
+    useLibraryStore.getState().openProjectAutomation(project.id);
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBe(project.id);
+
+    useLibraryStore.getState().closeProjectAutomation();
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
+  });
+
+  it('closes project detail and automation routes when their project is deleted', async () => {
+    const project = await useLibraryStore.getState().createProject('Delete routes');
+    useLibraryStore.getState().selectHubProject(project.id);
+    useLibraryStore.getState().openProjectAutomation(project.id);
+
+    await useLibraryStore.getState().deleteProject(project.id);
+
+    expect(useLibraryStore.getState().hubProjectId).toBeNull();
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
   });
 
   it('renames a project and bumps updatedAt', async () => {
@@ -142,14 +192,15 @@ describe('useLibraryStore', () => {
     expect((await loadProject(project.id))?.documents).toEqual([]);
   });
 
-  it('cascades snapshot deletion when removing a snapshot-backed document', async () => {
+  it('journals snapshot deletion when removing a snapshot-backed document', async () => {
     const project = await useLibraryStore.getState().createProject('Docs');
     const ref = snapshotRef({ source: { kind: 'snapshot', tileDocumentId: 'library/tile-42' } });
     await useLibraryStore.getState().addDocumentToProject(project.id, ref);
 
     await useLibraryStore.getState().removeDocumentFromProject(project.id, ref.id);
 
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('library/tile-42');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('library/tile-42');
+    expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
   });
 
   it('does not cascade snapshot deletion for handle-backed documents', async () => {
@@ -163,7 +214,7 @@ describe('useLibraryStore', () => {
     expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
   });
 
-  it('deletes a project and cascades snapshot deletions for its documents', async () => {
+  it('deletes a project and journals snapshot deletions for its documents', async () => {
     const project = await useLibraryStore.getState().createProject('Doomed');
     await useLibraryStore.getState().addDocumentToProject(
       project.id,
@@ -176,8 +227,7 @@ describe('useLibraryStore', () => {
 
     await useLibraryStore.getState().deleteProject(project.id);
 
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-a');
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-b');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId).sort()).toEqual(['tile-a', 'tile-b']);
     expect(useLibraryStore.getState().projects).toEqual([]);
     expect(await loadProjects()).toEqual([]);
   });
@@ -216,6 +266,44 @@ describe('useLibraryStore', () => {
     const cleared = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-f');
     expect(cleared?.flag).toBeUndefined();
     expect('flag' in (cleared ?? {})).toBe(false);
+  });
+
+  it('retains concurrent rating and flag edits on the same document', async () => {
+    const project = await useLibraryStore.getState().createProject('Rapid cull');
+    await useLibraryStore.getState().addDocumentToProject(project.id, snapshotRef({ id: 'doc-cull' }));
+
+    await Promise.all([
+      useLibraryStore.getState().setDocumentRating(project.id, 'doc-cull', 5),
+      useLibraryStore.getState().setDocumentFlag(project.id, 'doc-cull', 'pick'),
+    ]);
+
+    const durable = (await loadProject(project.id))?.documents.find((document) => document.id === 'doc-cull');
+    const cached = useLibraryStore.getState().projects
+      .find((candidate) => candidate.id === project.id)?.documents
+      .find((document) => document.id === 'doc-cull');
+    expect(durable).toMatchObject({ rating: 5, flag: 'pick' });
+    expect(cached).toMatchObject({ rating: 5, flag: 'pick' });
+  });
+
+  it('retains rapid independent project metadata edits', async () => {
+    const project = await useLibraryStore.getState().createProject('Before');
+
+    await Promise.all([
+      useLibraryStore.getState().renameProject(project.id, 'After'),
+      useLibraryStore.getState().setProjectNotes(project.id, 'Campaign notes'),
+      useLibraryStore.getState().setProjectColor(project.id, 'purple'),
+    ]);
+
+    expect(await loadProject(project.id)).toMatchObject({
+      name: 'After',
+      notes: 'Campaign notes',
+      colorTag: 'purple',
+    });
+    expect(useLibraryStore.getState().projects.find((candidate) => candidate.id === project.id)).toMatchObject({
+      name: 'After',
+      notes: 'Campaign notes',
+      colorTag: 'purple',
+    });
   });
 
   it('setDocumentRating/Flag are no-ops for unknown project or ref ids', async () => {
@@ -278,7 +366,7 @@ describe('useLibraryStore', () => {
 
     // Deleting the last referrer finally reclaims the tile.
     await useLibraryStore.getState().deleteProject(dup!.id);
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-shared');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-shared');
   });
 
   it('removeDocumentFromProject skips a tile still shared by a duplicate', async () => {
@@ -293,7 +381,7 @@ describe('useLibraryStore', () => {
     expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
 
     await useLibraryStore.getState().removeDocumentFromProject(dup!.id, dupRefId);
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-x');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-x');
   });
 
   it('pushDocumentVersion archives the head, repoints the source, and bumps updatedAt', async () => {
@@ -310,16 +398,27 @@ describe('useLibraryStore', () => {
     await useLibraryStore.getState().pushDocumentVersion(project.id, 'doc-h', {
       tileDocumentId: 'tile-B',
       estimatedBytes: 600,
+      fidelity: 'editable',
+      title: 'Retouched',
+      width: 1200,
+      height: 800,
+      layerCount: 4,
+      revision: 9,
     });
 
     const stored = (await loadProject(project.id))?.documents.find((d) => d.id === 'doc-h');
-    expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-B' });
+    expect(stored?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'tile-B', fidelity: 'editable' });
     expect(stored?.storageBytes).toBe(600);
+    expect(stored).toMatchObject({ title: 'Retouched', width: 1200, height: 800, layerCount: 4, revisionAtAdd: 9 });
     expect(stored?.versions).toHaveLength(1);
     expect(stored?.versions?.[0]).toMatchObject({
       tileDocumentId: 'tile-A',
       estimatedBytes: 500,
       revisionAtSave: 7,
+      title: ref.title,
+      width: ref.width,
+      height: ref.height,
+      layerCount: ref.layerCount,
     });
     expect(useLibraryStore.getState().projects.find((p) => p.id === project.id)!.updatedAt)
       .toBeGreaterThanOrEqual(before);
@@ -354,8 +453,8 @@ describe('useLibraryStore', () => {
         'tile-head-4',
         'tile-head-5',
       ]);
-      expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head-0');
-      expect(deleteProjectDocumentSnapshot).toHaveBeenCalledTimes(1);
+      expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId)).toContain('tile-head-0');
+      expect(deleteProjectDocumentSnapshot).not.toHaveBeenCalled();
     } finally {
       nowSpy.mockRestore();
     }
@@ -437,9 +536,11 @@ describe('useLibraryStore', () => {
 
     await useLibraryStore.getState().deleteProject(project.id);
 
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head');
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver-1');
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver-2');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId).sort()).toEqual([
+      'tile-head',
+      'tile-ver-1',
+      'tile-ver-2',
+    ]);
   });
 
   it('removeDocumentFromProject retains version tiles still shared by a duplicate', async () => {
@@ -462,8 +563,10 @@ describe('useLibraryStore', () => {
 
     // Removing the last referrer finally reclaims both tiles.
     await useLibraryStore.getState().removeDocumentFromProject(dup!.id, dupRefId);
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-head');
-    expect(deleteProjectDocumentSnapshot).toHaveBeenCalledWith('tile-ver');
+    expect((await loadTileMaintenanceRecords()).map((record) => record.tileDocumentId).sort()).toEqual([
+      'tile-head',
+      'tile-ver',
+    ]);
   });
 
   it('never emits per-document versions in the outbound sync row (LOCAL-ONLY)', () => {
