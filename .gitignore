@@ -3,6 +3,8 @@ dist
 coverage
 playwright-report
 test-results
+ai-treatment-runs/
+.tmp/
 *.local
 *.tsbuildinfo
 .DS_Store

@@ -4,7 +4,8 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
 import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
-import { buildCspMetaValue } from './src/lib/security/cspPolicy';
+import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
+import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 
 // Vite evaluates this config in Node, where `process` is defined. Declared
 // locally so we can read an env override without depending on @types/node.
@@ -23,6 +24,15 @@ try {
 }
 
 const hostedBuild = process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
+// This opt-in is intentionally evaluated by Vite's Node config, not exposed
+// through import.meta.env. A production build never installs the local route.
+const localAiCompanionEnabled = process.env.GIMPSHOP_LOCAL_AI === '1';
+const localAgentRunsEnabled = localAiCompanionEnabled && process.env.GIMPSHOP_AGENT_RUNS === '1';
+const cspBuildMode: CspBuildMode = hostedBuild ? 'hosted' : 'standalone';
+// Verification may direct a build to an isolated artifact directory. Keep all
+// post-build rewriting on that same directory instead of silently inspecting
+// or modifying the default dist output.
+const buildOutDir = process.env.GIMPSHOP_BUILD_OUT_DIR ?? 'dist';
 const hostedServiceWorkerKillSwitch = `/* GIMPSHOP_HOSTED_KILL_SWITCH
  * This production artifact replaces any historical offline worker. It owns no
  * fetches: activation clears GIMPshop caches, unregisters, and reloads clients
@@ -60,7 +70,20 @@ function hostedArtifactBoundary() {
         );
     },
     closeBundle() {
-      const dist = resolve(import.meta.dirname, 'dist');
+      const dist = resolve(import.meta.dirname, buildOutDir);
+      // public/_headers is copied before plugins run. Rewrite its CSP from the
+      // same mode-aware policy used by index.html so Cloudflare's HTTP header
+      // cannot retain permissions from the other build mode.
+      const headersPath = resolve(dist, '_headers');
+      const headers = readFileSync(headersPath, 'utf8');
+      writeFileSync(
+        headersPath,
+        headers.replace(
+          /^(\s*Content-Security-Policy:)\s*.*$/m,
+          `$1 ${buildCspHeaderValue(cspBuildMode)}`,
+        ),
+        'utf8',
+      );
       if (hostedBuild) {
         rmSync(resolve(dist, 'manifest.webmanifest'), { force: true });
         writeFileSync(resolve(dist, 'sw.js'), hostedServiceWorkerKillSwitch, 'utf8');
@@ -110,7 +133,7 @@ function hostedArtifactBoundary() {
 // frame-ancestors (spec-invalid in a meta policy); header hosts still enforce
 // framing via X-Frame-Options + the full CSP in _headers.
 function cspMetaInjection() {
-  const metaTag = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue()}" />`;
+  const metaTag = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(cspBuildMode)}" />`;
   return {
     name: 'gimpshop-csp-meta',
     apply: 'build' as const,
@@ -130,13 +153,17 @@ function cspMetaInjection() {
 // project site (https://user.github.io/gimpshop-web/), a root domain, or a
 // local `vite preview`. The app is a single client-side page, so relative
 // asset URLs resolve correctly regardless of the deploy path.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   base: './',
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     __BUILD_SHA__: JSON.stringify(buildSha),
+    // This is a capability-presence flag only; credentials, routes, and model
+    // configuration remain exclusively in the Node companion.
+    __LOCAL_AGENT_RUNS__: JSON.stringify(command === 'serve' && localAgentRunsEnabled),
   },
   server: {
+    ...(localAiCompanionEnabled ? { host: '127.0.0.1' } : {}),
     // Honor a PORT override (used by container/preview tooling); default to 5173.
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
   },
@@ -144,6 +171,7 @@ export default defineConfig({
     port: process.env.PORT ? Number(process.env.PORT) : 4173,
   },
   build: {
+    outDir: buildOutDir,
     chunkSizeWarningLimit: 900,
     // Emit sourcemaps but keep them out of the shipped JS (no sourceMappingURL
     // comment): production stacks stay symbolicatable from the .map files
@@ -157,6 +185,10 @@ export default defineConfig({
         // too creates a vendor<->react import cycle for no caching win. PSD
         // parsing stays isolated so its on-demand import does not inflate startup.
         manualChunks(id) {
+          // The shared keymap is the entry point for stable editor state and
+          // shortcut infrastructure. Keep that eager core in its own cache chunk
+          // so ordinary AppShell changes do not push the main entry over budget.
+          if (id.endsWith('/src/lib/keymap.ts')) return 'editor-core';
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')
@@ -165,7 +197,7 @@ export default defineConfig({
           ) return 'photoshop-vendor';
           // Isolate the Supabase SDK so the lazily-imported hosted access gate
           // keeps it out of the offline/PWA startup vendor chunk.
-          if (id.includes('@supabase')) return 'hosted-vendor';
+          if (hostedBuild && id.includes('@supabase')) return 'hosted-vendor';
           if (id.includes('@radix-ui')) return 'radix';
           if (id.includes('lucide-react')) return 'icons';
           return 'vendor';
@@ -173,10 +205,10 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary()],
+  plugins: [react(), cspMetaInjection(), hostedArtifactBoundary(), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: {
       '@': decodeURIComponent(new URL('./src', import.meta.url).pathname),
     },
   },
-});
+}));
