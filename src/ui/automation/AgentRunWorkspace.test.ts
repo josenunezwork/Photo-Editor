@@ -135,7 +135,7 @@ describe("AgentRunWorkspace safety contract", () => {
     ["fences generations before changing profiles", workspace, "providerExecutionGenerationRef.current += 1;"],
     ["keeps Procedure M draft inert off-profile", workspace, "hidden={workspaceMode !== 'procedure' || authorityProfile !== 'procedure-m'}"],
     ["labels the Procedure M tabpanel from its tab", workspace, "aria-labelledby='agent-run-procedure-tab'"],
-    ["keeps Procedure M audit-only until its interpreter exists", workspace, "executionAvailable={false}"],
+    ["enables Procedure M only through the shared local execution fence", workspace, "executionAvailable={executionAvailable && executionOwner !== 'gemini'}"],
     ["announces tab-driven profile revocation", workspace, "addTimeline('profile-changed-recapture-required', 'ok');"],
     ["explains temporarily disabled profiles", workspace, "agent-authority-profile-unavailable"],
     ["unmounts Interactive S before Project L", workspace, "workspaceMode === 'gemini' && authorityProfile === 'interactive-s' ? <div"],

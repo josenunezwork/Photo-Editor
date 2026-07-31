@@ -50,8 +50,9 @@ export const AGENT_AUTHORITY_PROFILE_SURFACES_V1 = Object.freeze(
   (Object.keys(AGENT_AUTHORITY_PROFILES) as AgentAuthorityProfileId[]).map((id) => Object.freeze({
     id,
     surface: AGENT_AUTHORITY_PROFILES[id].surface,
-    // Procedure M execution is published only with the V3 interpreter lane.
-    ready: id === 'interactive-s' || id === 'project-l',
+    // Every graduated surface now has a local runtime; readiness never grants
+    // provider or mutation authority by itself.
+    ready: true,
   })),
 );
 
