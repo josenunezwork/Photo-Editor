@@ -13,6 +13,10 @@ import {
   type RawTextureSnapshotRole,
 } from './gl/rawTextureSnapshot';
 import { Texture } from './gl/texture';
+import {
+  agentLayerResourceSnapshotsEqual,
+  normalizeAgentLayerResourceSnapshot,
+} from './agentResourceSnapshot';
 
 export interface LayerResources {
   texture: Texture;
@@ -226,6 +230,47 @@ export class ResourceManager {
     this.resources.set(snapshot.id, next);
     previous?.texture.destroy();
     previous?.mask?.destroy();
+  }
+
+  /**
+   * Restores a constrained agent transaction snapshot transactionally, then
+   * reads it back again to prove that the WebGL upload preserved every source
+   * and mask channel. A failed verification leaves the prior resource intact.
+   */
+  restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): string {
+    const checkedLimit = validateRawSnapshotByteLimit(maxBytes);
+    const checkedSnapshot = normalizeAgentLayerResourceSnapshot(snapshot, checkedLimit);
+    this.assertSnapshotFitsContext(checkedSnapshot.source);
+    this.assertSnapshotStorageCompatible(checkedSnapshot.source, this.formats.internalFormat);
+
+    if (checkedSnapshot.mask) {
+      this.assertSnapshotFitsContext(checkedSnapshot.mask);
+      this.assertSnapshotStorageCompatible(checkedSnapshot.mask, this.gl.RGBA8);
+    }
+
+    const next = this.createRestoredLayerResources(checkedSnapshot, checkedLimit);
+    const previous = this.resources.get(checkedSnapshot.id);
+    this.resources.set(checkedSnapshot.id, next);
+
+    try {
+      const restored = this.captureLayerResourceSnapshot(checkedSnapshot.id, checkedLimit);
+      if (!restored || !agentLayerResourceSnapshotsEqual(checkedSnapshot, restored, checkedLimit)) {
+        throw new Error('GPU resource restore did not exactly reproduce the requested source and mask snapshot.');
+      }
+    } catch (error) {
+      if (previous) {
+        this.resources.set(checkedSnapshot.id, previous);
+      } else {
+        this.resources.delete(checkedSnapshot.id);
+      }
+      next.texture.destroy();
+      next.mask?.destroy();
+      throw error;
+    }
+
+    previous?.texture.destroy();
+    previous?.mask?.destroy();
+    return checkedSnapshot.id;
   }
 
   /**

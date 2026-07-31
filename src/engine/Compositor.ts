@@ -28,6 +28,7 @@ import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { captureRawTextureSnapshot, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import { OpExecutor, type SelectionClip } from './ops/executor';
 import { blendModeGLSL } from './shaders/blend';
@@ -1119,6 +1120,12 @@ export class Compositor {
     this.bumpLayerSourceRevision(snapshot.id);
   }
 
+  /** Restore and read back an agent resource transaction before publishing it. */
+  restoreLayerResourceSnapshotChecked(snapshot: LayerResourceSnapshot, maxBytes: number): void {
+    const layerId = this.resources.restoreLayerResourceSnapshotChecked(snapshot, maxBytes);
+    this.bumpLayerSourceRevision(layerId);
+  }
+
   /**
    * Captures live layer sources, masks, retained history backup ids, and the
    * selection texture without color conversion or row flipping.
@@ -1181,6 +1188,69 @@ export class Compositor {
     this.clearLayer(layer.id, fill);
   }
 
+  /**
+   * Closed resource-install primitive for Agent-generated text. It owns the
+   * complete allocation/upload transaction and reports success only after the
+   * exact live raster resource is resident at the requested dimensions.
+   */
+  installLayerPixelsChecked(layer: Layer, width: number, height: number, pixels: Uint8Array): boolean {
+    const expected = layerSourceSize(layer);
+    const expectedBytes = Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
+      ? width * height * 4
+      : -1;
+    if (this.gl.isContextLost() || layer.type !== 'raster' || expected.w !== width || expected.h !== height
+      || expectedBytes < 0 || !Number.isSafeInteger(expectedBytes) || pixels.byteLength !== expectedBytes
+      || this.resources.getTexture(layer.id) !== null || this.gl.getError() !== this.gl.NO_ERROR) {
+      return false;
+    }
+
+    try {
+      const destination = this.resources.createLayerSourceTexture(layer);
+      if (destination.width !== width || destination.height !== height || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('allocation-failed');
+
+      const upload = new Texture(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        upload.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
+        if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('upload-failed');
+        const target = new Framebuffer(this.gl, destination, false);
+        try {
+          target.bind();
+          this.gl.clearColor(0, 0, 0, 0);
+          this.gl.clear(this.gl.COLOR_BUFFER_BIT);
+          this.convertProgram.use();
+          upload.bind(0);
+          this.convertProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          this.quad.drawFullscreen(this.convertProgram);
+          if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error('conversion-failed');
+        } finally {
+          target.destroy();
+        }
+      } finally {
+        upload.destroy();
+      }
+
+      const installed = this.resources.getTexture(layer.id);
+      if (this.gl.isContextLost() || !installed || installed !== destination || installed.width !== width || installed.height !== height
+        || !this.textureMatchesRgba8(installed, width, height, pixels)
+        || this.gl.getError() !== this.gl.NO_ERROR) throw new Error('residency-failed');
+      this.bumpLayerSourceRevision(layer.id);
+      return true;
+    } catch {
+      // This primitive only accepts a fresh Agent layer ID, so every retained
+      // allocation at this point is partial work owned by this failed call.
+      this.disposeLayerResource(layer.id);
+      return false;
+    }
+  }
+
   duplicateLayerTexture(sourceId: string, target: Layer): void {
     if (target.type !== 'raster' && !target.hasMask) {
       return;
@@ -1235,28 +1305,46 @@ export class Compositor {
     this.invalidate();
   }
 
-  copyLayerTexture(sourceId: string, targetId: string): void {
+  copyLayerTexture(sourceId: string, targetId: string): boolean {
     const source = this.resources.getTexture(sourceId);
 
-    if (!source) {
-      return;
+    if (!source || sourceId === targetId) {
+      return false;
     }
 
-    const destination = this.resources.createLayerTexture(targetId, source.width, source.height);
-    this.copyTexture(source, destination);
-    this.bumpLayerSourceRevision(targetId);
+    // A checked copy must never discard an existing history resource before it
+    // has proved it can replace it exactly. Existing backups are therefore only
+    // writable when their dimensions already agree with the source.
+    const existing = this.resources.getTexture(targetId);
+    if (existing && (existing.width !== source.width || existing.height !== source.height)) return false;
+
+    const destination = existing ?? this.resources.createLayerTexture(targetId, source.width, source.height);
+    try {
+      if (!this.copyTextureChecked(source, destination)) throw new Error('copy-failed');
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      if (!existing) this.disposeLayerResource(targetId);
+      return false;
+    }
   }
 
-  restoreLayerTexture(sourceId: string, targetId: string): void {
+  restoreLayerTexture(sourceId: string, targetId: string): boolean {
     const source = this.resources.getTexture(sourceId);
     const destination = this.resources.getTexture(targetId);
 
-    if (!source || !destination) {
-      return;
+    if (!source || !destination || sourceId === targetId
+      || source.width !== destination.width || source.height !== destination.height) {
+      return false;
     }
 
-    this.copyTexture(source, destination);
-    this.bumpLayerSourceRevision(targetId);
+    try {
+      if (!this.copyTextureChecked(source, destination)) return false;
+      this.bumpLayerSourceRevision(targetId);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   replaceLayerTexture(sourceId: string, targetId: string): void {
@@ -1439,22 +1527,26 @@ export class Compositor {
     // lands at framebuffer rows measured from the top → scissor origin (bottom-left) flips Y.
     const scissorY = height - (ry + rh);
 
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
-    this.gl.enable(this.gl.SCISSOR_TEST);
-    this.gl.scissor(rx, scissorY, rw, rh);
-    this.paintCoverageProgram.use();
-    backup.bind(0);
-    coverageTexture.bind(1);
-    this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
-    this.paintCoverageProgram.setUniform('uColor', color);
-    this.paintCoverageProgram.setUniform('uOpacity', opacity);
-    this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
-    this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
-    this.quad.drawFullscreen(this.paintCoverageProgram);
-    this.gl.disable(this.gl.SCISSOR_TEST);
-    target.destroy();
+    this.withGlState(() => {
+      const target = new Framebuffer(this.gl, destination, false);
+      try {
+        target.bind();
+        this.gl.enable(this.gl.SCISSOR_TEST);
+        this.gl.scissor(rx, scissorY, rw, rh);
+        this.paintCoverageProgram.use();
+        backup.bind(0);
+        coverageTexture.bind(1);
+        this.paintCoverageProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.paintCoverageProgram.setUniform('uCoverage', { kind: 'sampler2D', value: 1 });
+        this.paintCoverageProgram.setUniform('uColor', color);
+        this.paintCoverageProgram.setUniform('uOpacity', opacity);
+        this.paintCoverageProgram.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : erase ? 1 : 0 });
+        this.paintCoverageProgram.setUniform('uBlendMode', { kind: 'int', value: paintBlendModeIndex(blendMode) });
+        this.quad.drawFullscreen(this.paintCoverageProgram);
+      } finally {
+        target.destroy();
+      }
+    });
     this.bumpLayerSourceRevision(layerId);
   }
 
@@ -1512,6 +1604,58 @@ export class Compositor {
 
     const sourceSize = layerSourceSize(layer);
     return this.readTextureSrgb(texture, sourceSize.w, sourceSize.h, false);
+  }
+
+  /**
+   * Fixed, local-only GPU primitive for a reviewed Regional Blur. The caller
+   * owns all authority/lease checks; this method deliberately exposes neither
+   * a variable sigma nor arbitrary effect plumbing.
+   */
+  regionalGaussianBlurReviewedMask(layer: Layer, alpha8: Uint8Array, documentWidth: number, documentHeight: number): ReadbackPixels | null {
+    if (layer.type !== 'raster' || !Number.isSafeInteger(documentWidth) || !Number.isSafeInteger(documentHeight)
+      || documentWidth <= 0 || documentHeight <= 0 || documentWidth * documentHeight > 16_777_216
+      || alpha8.length !== documentWidth * documentHeight) {
+      return null;
+    }
+    const source = this.resources.getTexture(layer.id);
+    const sourceSize = layerSourceSize(layer);
+    if (!source || source.width !== sourceSize.w || source.height !== sourceSize.h) return null;
+
+    const reviewedMask = new Texture(this.gl, {
+      width: documentWidth,
+      height: documentHeight,
+      internalFormat: this.gl.R8,
+      format: this.gl.RED,
+      type: this.gl.UNSIGNED_BYTE,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      // alpha8 rows are tightly packed. WebGL's default unpack alignment of 4
+      // corrupts/rejects R8 masks whose document width is not divisible by 4.
+      const unpackAlignment = this.gl.getParameter(this.gl.UNPACK_ALIGNMENT) as number;
+      this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, 1);
+      try {
+        reviewedMask.uploadPixels(alpha8, this.gl.RED, this.gl.UNSIGNED_BYTE);
+      } finally {
+        this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, unpackAlignment);
+      }
+      const result = this.ops.applyFixedRegionalGaussianBlur(
+        source,
+        reviewedMask,
+        [documentWidth, documentHeight],
+        [layer.offset.x, layer.offset.y],
+        [layer.size.w, layer.size.h],
+        layer.rotation,
+      );
+      try {
+        return this.readTextureSrgb(result.texture, sourceSize.w, sourceSize.h, false);
+      } finally {
+        this.ops.release({ texture: result.texture, framebuffer: result });
+      }
+    } finally {
+      reviewedMask.destroy();
+    }
   }
 
   readMaskPixelsSrgb(layer: Layer): ReadbackPixels | null {
@@ -2389,13 +2533,119 @@ export class Compositor {
   }
 
   private copyTexture(source: Texture, destination: Texture): void {
-    const target = new Framebuffer(this.gl, destination, false);
-    target.bind();
-    this.copyProgram.use();
-    source.bind(0);
-    this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    this.quad.drawFullscreen(this.copyProgram);
-    target.destroy();
+    if (source.width !== destination.width || source.height !== destination.height) {
+      throw new Error(`Cannot copy textures with different dimensions: ${source.width}x${source.height} -> ${destination.width}x${destination.height}.`);
+    }
+
+    this.withGlState(() => {
+      this.assertNoGlError('before texture copy');
+      // Copy is a whole-texture primitive. An inherited dirty-rect scissor
+      // must never turn it into a partial history snapshot.
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      const target = new Framebuffer(this.gl, destination, false);
+      try {
+        target.bind();
+        this.copyProgram.use();
+        source.bind(0);
+        this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.quad.drawFullscreen(this.copyProgram);
+        this.assertNoGlError('during texture copy');
+      } finally {
+        target.destroy();
+      }
+    });
+  }
+
+  private copyTextureChecked(source: Texture, destination: Texture): boolean {
+    if (source.width !== destination.width || source.height !== destination.height) return false;
+    // Preserve the destination until the candidate is byte-for-byte proven.
+    // Undo resources routinely pre-exist, so an optimistic draw is not an
+    // acceptable transaction boundary.
+    const rollback = new Texture(this.gl, {
+      width: destination.width,
+      height: destination.height,
+      internalFormat: destination.internalFormat,
+      format: destination.format,
+      type: destination.type,
+      filter: this.gl.NEAREST,
+      wrap: this.gl.CLAMP_TO_EDGE,
+    });
+    try {
+      this.copyTexture(destination, rollback);
+      this.copyTexture(source, destination);
+      const matches = this.textureStorageMatches(source, destination);
+      if (!matches) this.copyTexture(rollback, destination);
+      return matches;
+    } catch (error) {
+      try {
+        this.copyTexture(rollback, destination);
+      } catch {
+        // Preserve the original failure. A context/error fault can make a GL
+        // rollback impossible; the caller still fails closed and never bumps
+        // the revision or publishes the candidate.
+      }
+      throw error;
+    } finally {
+      rollback.destroy();
+    }
+  }
+
+  private textureMatchesRgba8(texture: Texture, width: number, height: number, expected: Uint8Array): boolean {
+    const readback = this.readTextureSrgb(texture, width, height, false);
+    return readback.width === width && readback.height === height && readback.data.length === expected.length
+      && readback.data.every((value, index) => value === expected[index]);
+  }
+
+  /**
+   * Exact native-carrier comparison for history copies. This intentionally
+   * bypasses thumbnail conversion: RGBA16F values that quantize to the same
+   * sRGB8 result must still fail a checked copy.
+   */
+  private textureStorageMatches(source: Texture, destination: Texture): boolean {
+    if (source.width !== destination.width || source.height !== destination.height
+      || source.internalFormat !== destination.internalFormat || source.format !== destination.format
+      || source.type !== destination.type) return false;
+    const sourceSnapshot = captureRawTextureSnapshot(this.gl, source, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    const destinationSnapshot = captureRawTextureSnapshot(this.gl, destination, 'resource-color', MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
+    if (sourceSnapshot.storage !== destinationSnapshot.storage || sourceSnapshot.data.byteLength !== destinationSnapshot.data.byteLength) return false;
+
+    const sourceBytes = new Uint8Array(sourceSnapshot.data.buffer, sourceSnapshot.data.byteOffset, sourceSnapshot.data.byteLength);
+    const destinationBytes = new Uint8Array(destinationSnapshot.data.buffer, destinationSnapshot.data.byteOffset, destinationSnapshot.data.byteLength);
+    return sourceBytes.every((value, index) => value === destinationBytes[index]);
+  }
+
+  private assertNoGlError(stage: string): void {
+    if (this.gl.getError() !== this.gl.NO_ERROR) throw new Error(`WebGL error ${stage}.`);
+  }
+
+  private withGlState<T>(operation: () => T): T {
+    const gl = this.gl;
+    const framebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+    const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
+    const activeTextureBinding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    // All compositor draw paths sample on unit 0. Capture it independently
+    // when the caller was active on another unit.
+    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(gl.TEXTURE0);
+    const texture0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(activeTexture);
+    const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    const scissor = gl.getParameter(gl.SCISSOR_BOX) as Int32Array;
+    const scissorEnabled = gl.isEnabled(gl.SCISSOR_TEST);
+    try {
+      return operation();
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.useProgram(program);
+      gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+      gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
+      if (scissorEnabled) gl.enable(gl.SCISSOR_TEST);
+      else gl.disable(gl.SCISSOR_TEST);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture0);
+      gl.activeTexture(activeTexture);
+      gl.bindTexture(gl.TEXTURE_2D, activeTextureBinding);
+    }
   }
 
   private drawableTexture(layerId: string, kind: DrawableKind): Texture | null {
@@ -2404,29 +2654,35 @@ export class Compositor {
 
   private readTextureSrgb(texture: Texture, width: number, height: number, maskOnly: boolean): ReadbackPixels {
     const byteLength = checkedRgba8BufferByteLength(width, height, 'Readback image');
-    const target = Framebuffer.create(this.gl, {
-      width,
-      height,
-      internalFormat: this.gl.RGBA8,
-      format: this.gl.RGBA,
-      type: this.gl.UNSIGNED_BYTE,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
     const data = new Uint8Array(byteLength);
 
-    try {
-      target.bind();
-      this.thumbnailProgram.use();
-      texture.bind(0);
-      this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-      this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
-      this.quad.drawFullscreen(this.thumbnailProgram);
-
-      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
-    } finally {
-      target.destroy();
-    }
+    this.withGlState(() => {
+      this.assertNoGlError('before texture readback');
+      // This helper renders a full texture into the readback target. Its
+      // result must not depend on a caller's regional-paint scissor.
+      this.gl.disable(this.gl.SCISSOR_TEST);
+      const target = Framebuffer.create(this.gl, {
+        width,
+        height,
+        internalFormat: this.gl.RGBA8,
+        format: this.gl.RGBA,
+        type: this.gl.UNSIGNED_BYTE,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
+      try {
+        target.bind();
+        this.thumbnailProgram.use();
+        texture.bind(0);
+        this.thumbnailProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+        this.thumbnailProgram.setUniform('uMaskOnly', { kind: 'int', value: maskOnly ? 1 : 0 });
+        this.quad.drawFullscreen(this.thumbnailProgram);
+        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        this.assertNoGlError('during texture readback');
+      } finally {
+        target.destroy();
+      }
+    });
 
     return { width, height, data };
   }

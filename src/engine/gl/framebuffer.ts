@@ -17,12 +17,46 @@ export class Framebuffer {
     this.handle = handle;
     this.texture = texture;
     this.ownsTexture = ownsTexture;
-    this.attach();
+    const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    try {
+      this.attach();
+    } catch (error) {
+      // `attach()` can reject after the GL handle exists (for example an
+      // incomplete attachment). Construction never returns in that case, so
+      // no caller can invoke destroy(); release this one owned handle here.
+      gl.deleteFramebuffer(handle);
+      throw error;
+    } finally {
+      // Construction is an allocation primitive, not a bind operation. In
+      // particular, an incomplete attachment must not strand callers on the
+      // failed framebuffer.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
+    }
   }
 
   static create(gl: WebGL2RenderingContext, options: TextureOptions): Framebuffer {
     assertValidTextureDimensions(options.width, options.height, 'framebuffer');
-    return new Framebuffer(gl, new Texture(gl, options), true);
+    const activeTexture = gl.getParameter(gl.ACTIVE_TEXTURE) as number;
+    const activeTextureBinding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(gl.TEXTURE0);
+    const texture0Binding = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    if (activeTexture !== gl.TEXTURE0) gl.activeTexture(activeTexture);
+    let texture: Texture | null = null;
+    try {
+      texture = new Texture(gl, options);
+      return new Framebuffer(gl, texture, true);
+    } catch (error) {
+      // The Framebuffer constructor releases its own GL framebuffer handle on
+      // attach failure, but no instance exists to destroy this factory-owned
+      // texture yet.
+      texture?.destroy();
+      throw error;
+    } finally {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texture0Binding);
+      gl.activeTexture(activeTexture);
+      gl.bindTexture(gl.TEXTURE_2D, activeTextureBinding);
+    }
   }
 
   bind(): void {
