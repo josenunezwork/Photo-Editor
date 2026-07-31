@@ -2125,6 +2125,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
     command: Command,
     options?: DocumentMutationOptions,
     completedDocument?: Document,
+    expectedPredecessor?: Document,
   ): DocumentCommitWitness | null => {
     assertHistoryTransactionIdle();
     assertDocumentMutationAllowed(options?.isolationToken);
@@ -2133,11 +2134,19 @@ export const useEditorStore = create<EditorState>((set, get) => {
     const witnessRef: { value: DocumentCommitWitness | null } = { value: null };
     const planRef: { value: HistoryPushPlan | null } = { value: null };
     const publishedDocumentRef: { value: Document | null } = { value: null };
+    let predecessorMismatch = false;
 
     activeHistoryTransaction = contextual.command;
     try {
       try {
         set((state) => {
+        // The completed command was planned from this exact model object. A
+        // same-id/revision replacement is still a different editor state and
+        // must never be overwritten by an old undoable command.
+        if (expectedPredecessor !== undefined && state.document !== expectedPredecessor) {
+          predecessorMismatch = true;
+          return state;
+        }
         const completed = completedDocument ?? state.document;
         const document = completed ? bumpRevision(completed) : completed;
         publishedDocumentRef.value = document;
@@ -2167,6 +2176,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           dirty: document !== null,
         };
         });
+        if (predecessorMismatch) return null;
       } catch (error) {
         const published = get();
         const plan = planRef.value;
@@ -3300,7 +3310,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
         undo: () => setDocumentFromCommand(before, options?.isolationToken),
       };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
-      return pushCompletedCommand(command, options, after);
+      return pushCompletedCommand(command, options, after, before);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const committedAfter = bumpRevision(after);
@@ -3319,6 +3329,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
           dispose: disposeCompletedDocumentResourceCommandRetainedData(backupIds, options),
         };
       completedDocumentCommandWitnesses.set(command, { before, after: committedAfter });
+      // Resource callers may already have performed a GPU mutation before
+      // publication. Their established recovery/retirement path owns that
+      // case, so the model-only exact-predecessor fence is not applicable.
       const witness = pushCompletedCommand(command, options, after);
       return witness;
     },
