@@ -6,6 +6,7 @@ import {
 } from '../lookPresetSnapshots';
 import { isSourceFileWitness, type SourceFileWitness } from '../sourceFileWitness';
 import { projectBatchActionPolicyErrors } from '../projectBatchActionPolicy';
+import { parseAdaptiveGoalEnvelopeV1, type AdaptiveGoalEnvelopeV1 } from './goalEnvelope';
 import {
   createDetachedProjectMissionScopeV1,
   type ProjectMissionScopeV1,
@@ -119,6 +120,10 @@ export interface AutomationJobPlan {
    * It remains correlation material only; attachments remain execution authority.
    */
   projectMissionScope?: ProjectMissionScopeV1;
+  /** Reviewed, local-only adaptive authority. It deliberately contains only a goal digest. */
+  goalEnvelopeSnapshot?: AdaptiveGoalEnvelopeV1;
+  envelopeFingerprint?: string;
+  envelopeProvenance?: { kind: 'reviewed-adaptive-envelope-v1'; reviewedAt: number; approvedCanaryDocumentRefId: string };
 }
 
 export type AutomationJobAttempt =
@@ -193,6 +198,25 @@ export interface AutomationJobItem {
   /** Browser download requests observed after this target's recipe completed. */
   exportCount: number;
   skipReason: string | null;
+  /** Immutable local measurement/decision receipt written before target execution. */
+  resolvedDecision?: AutomationJobResolvedDecision;
+  /** Fenced after-state receipt written after the local mutation and before export. */
+  adaptiveVerification?: AutomationJobAdaptiveVerificationReceipt;
+}
+
+export interface AutomationJobResolvedDecision {
+  kind: 'adaptive-resolved-decision-v1';
+  digest: string;
+  measurements: Readonly<Record<string, number>>;
+  operations: ReadonlyArray<Readonly<{ operation: 'set-layer-opacity' | 'set-layer-visibility' | 'set-effect-enabled'; params: Readonly<Record<string, number>> }>>;
+  postconditions: ReadonlyArray<Readonly<{ metric: string; passed: boolean; observed: number }>>;
+}
+
+export interface AutomationJobAdaptiveVerificationReceipt {
+  kind: 'adaptive-verification-v1';
+  digest: string;
+  measurements: Readonly<Record<string, number>>;
+  postconditions: ReadonlyArray<Readonly<{ metric: string; passed: boolean; observed: number }>>;
 }
 
 /** Optional so V1/V2 job records remain readable and conservatively non-resumable. */
@@ -547,8 +571,64 @@ function decodeRecipeSnapshot(value: unknown): AutomationRecipe | null {
   return canonicalMetadataJson(parsed.recipe) === canonicalMetadataJson(sanitized) ? sanitized : null;
 }
 
+function decodeAdaptiveEnvelopeProvenance(value: unknown): AutomationJobPlan['envelopeProvenance'] | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'reviewedAt', 'approvedCanaryDocumentRefId'])
+    || value.kind !== 'reviewed-adaptive-envelope-v1' || !isFiniteNumber(value.reviewedAt)
+    || !isNonEmptyString(value.approvedCanaryDocumentRefId)) return null;
+  return { kind: 'reviewed-adaptive-envelope-v1', reviewedAt: value.reviewedAt, approvedCanaryDocumentRefId: value.approvedCanaryDocumentRefId };
+}
+
+function decodeResolvedDecision(value: unknown): AutomationJobResolvedDecision | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'digest', 'measurements', 'operations', 'postconditions'])
+    || value.kind !== 'adaptive-resolved-decision-v1' || typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest)
+    || !isObject(value.measurements) || !Array.isArray(value.operations) || !Array.isArray(value.postconditions)
+    || value.operations.length < 1 || value.operations.length > 3 || value.postconditions.length < 1 || value.postconditions.length > 7) return null;
+  const measurements: Record<string, number> = {};
+  if (Object.keys(value.measurements).length !== 1 || !Object.prototype.hasOwnProperty.call(value.measurements, 'opacity-basis-points')) return null;
+  for (const [key, measurement] of Object.entries(value.measurements)) {
+    if (!isNonEmptyString(key, 64) || !isFiniteNumber(measurement) || Math.abs(measurement) > 1_000_000) return null;
+    measurements[key] = measurement;
+  }
+  const operations: Array<{ operation: 'set-layer-opacity' | 'set-layer-visibility' | 'set-effect-enabled'; params: Record<string, number> }> = [];
+  for (const candidate of value.operations) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['operation', 'params'])
+      || candidate.operation !== 'set-layer-opacity' || !isObject(candidate.params)) return null;
+    const params: Record<string, number> = {};
+    for (const [key, param] of Object.entries(candidate.params)) {
+      if (!isNonEmptyString(key, 32) || !isFiniteNumber(param) || Math.abs(param) > 1_000_000) return null;
+      params[key] = param;
+    }
+    if (Object.keys(params).length !== 1 || !Number.isInteger(params.opacityBps) || params.opacityBps < 1 || params.opacityBps > 9_999) return null;
+    operations.push({ operation: candidate.operation as AutomationJobResolvedDecision['operations'][number]['operation'], params });
+  }
+  const postconditions: Array<{ metric: string; passed: boolean; observed: number }> = [];
+  for (const candidate of value.postconditions) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['metric', 'passed', 'observed']) || candidate.metric !== 'opacity-basis-points' || typeof candidate.passed !== 'boolean' || !isFiniteNumber(candidate.observed)) return null;
+    postconditions.push({ metric: candidate.metric, passed: candidate.passed, observed: candidate.observed });
+  }
+  return { kind: 'adaptive-resolved-decision-v1', digest: value.digest, measurements, operations, postconditions };
+}
+
+function decodeAdaptiveVerification(value: unknown): AutomationJobAdaptiveVerificationReceipt | null {
+  if (!isObject(value) || !hasOnlyKeys(value, ['kind', 'digest', 'measurements', 'postconditions'])
+    || value.kind !== 'adaptive-verification-v1' || typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest)
+    || !isObject(value.measurements) || !Array.isArray(value.postconditions) || value.postconditions.length < 1 || value.postconditions.length > 7) return null;
+  const measurements: Record<string, number> = {};
+  if (Object.keys(value.measurements).length !== 1 || !Object.prototype.hasOwnProperty.call(value.measurements, 'opacity-basis-points')) return null;
+  for (const [key, measurement] of Object.entries(value.measurements)) {
+    if (!isNonEmptyString(key, 64) || !isFiniteNumber(measurement) || Math.abs(measurement) > 1_000_000) return null;
+    measurements[key] = measurement;
+  }
+  const postconditions: Array<{ metric: string; passed: boolean; observed: number }> = [];
+  for (const candidate of value.postconditions) {
+    if (!isObject(candidate) || !hasOnlyKeys(candidate, ['metric', 'passed', 'observed']) || candidate.metric !== 'opacity-basis-points' || typeof candidate.passed !== 'boolean' || !isFiniteNumber(candidate.observed)) return null;
+    postconditions.push({ metric: candidate.metric, passed: candidate.passed, observed: candidate.observed });
+  }
+  return { kind: 'adaptive-verification-v1', digest: value.digest, measurements, postconditions };
+}
+
 export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope'])) return null;
+  if (!isObject(value) || !hasOnlyKeys(value, ['schemaVersion', 'kind', 'recipeId', 'recipeVersion', 'recipeSnapshot', 'target', 'parameters', 'attachments', 'steps', 'lookPresetSnapshots', 'plannerProvenance', 'projectMissionScope', 'goalEnvelopeSnapshot', 'envelopeFingerprint', 'envelopeProvenance'])) return null;
   if (value.schemaVersion !== 1 || !['project-batch-v1', 'generic-v1'].includes(String(value.kind)) || !isNonEmptyString(value.recipeId) || !isNonEmptyString(value.recipeVersion)) return null;
   const recipeSnapshot = decodeRecipeSnapshot(value.recipeSnapshot);
   if (!recipeSnapshot) return null;
@@ -576,6 +656,14 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
     if (value.kind !== 'project-batch-v1') return null;
     try { projectMissionScope = createDetachedProjectMissionScopeV1(value.projectMissionScope); } catch { return null; }
   }
+  const goalEnvelopeSnapshot = value.goalEnvelopeSnapshot === undefined ? undefined : parseAdaptiveGoalEnvelopeV1(value.goalEnvelopeSnapshot);
+  const envelopeFingerprint = value.envelopeFingerprint;
+  const envelopeProvenance = value.envelopeProvenance === undefined ? undefined : decodeAdaptiveEnvelopeProvenance(value.envelopeProvenance);
+  if ((value.goalEnvelopeSnapshot !== undefined && !goalEnvelopeSnapshot)
+    || (envelopeFingerprint !== undefined && (typeof envelopeFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(envelopeFingerprint)))
+    || (value.envelopeProvenance !== undefined && !envelopeProvenance)
+    || ((goalEnvelopeSnapshot !== undefined || envelopeFingerprint !== undefined || envelopeProvenance !== undefined)
+      && (!goalEnvelopeSnapshot || !envelopeFingerprint || !envelopeProvenance || value.kind !== 'project-batch-v1'))) return null;
   if (!Array.isArray(value.attachments) || !Array.isArray(value.steps)) return null;
   const attachments = value.attachments.map(decodeAutomationJobAttachment);
   if (attachments.some((entry) => entry === null)) return null;
@@ -599,7 +687,7 @@ export function decodeAutomationJobPlan(value: unknown): AutomationJobPlan | nul
   // Presence is an authority marker: an explicit empty collection means an
   // AI approval was reviewed and contains no look steps. Preserve it through
   // decoding instead of collapsing it into a legacy omission.
-  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}) };
+  const decoded: AutomationJobPlan = { schemaVersion: 1, kind: value.kind as AutomationJobPlan['kind'], recipeId: value.recipeId, recipeVersion: value.recipeVersion, recipeSnapshot, target, parameters, attachments: attachments as AutomationJobAttachmentMeta[], steps, ...(hasLookPresetSnapshots ? { lookPresetSnapshots: snapshots } : {}), ...(plannerProvenance ? { plannerProvenance: { ...plannerProvenance } } : {}), ...(projectMissionScope ? { projectMissionScope } : {}), ...(goalEnvelopeSnapshot ? { goalEnvelopeSnapshot, envelopeFingerprint: envelopeFingerprint!, envelopeProvenance: envelopeProvenance! } : {}) };
   try { assertDurableAutomationMetadataSafe(decoded); } catch { return null; }
   return decoded;
 }
@@ -669,16 +757,21 @@ function decodeOutcome(value: unknown): AutomationJobOutcome | null {
 }
 
 export function decodeAutomationJobItem(value: unknown): AutomationJobItem | null {
-  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason'])
+  if (!isObject(value) || !hasOnlyKeys(value, ['jobId', 'ordinal', 'attachmentId', 'documentRefId', 'status', 'startedAt', 'endedAt', 'exportCount', 'skipReason', 'resolvedDecision', 'adaptiveVerification'])
     || !isNonEmptyString(value.jobId) || !isNonNegativeInteger(value.ordinal) || !isNonEmptyString(value.attachmentId)
     || !isNonEmptyString(value.documentRefId) || !['pending', 'running', 'succeeded', 'skipped', 'uncertain'].includes(String(value.status))
     || !isNonNegativeInteger(value.exportCount) || !(value.skipReason === null || isSafeDisplayText(value.skipReason, 2_000))) return null;
-  if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.exportCount === 0 && value.skipReason === null ? value as unknown as AutomationJobItem : null;
-  if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? value as unknown as AutomationJobItem : null;
+  const resolvedDecision = value.resolvedDecision === undefined ? undefined : decodeResolvedDecision(value.resolvedDecision);
+  if (value.resolvedDecision !== undefined && !resolvedDecision) return null;
+  const adaptiveVerification = value.adaptiveVerification === undefined ? undefined : decodeAdaptiveVerification(value.adaptiveVerification);
+  if (value.adaptiveVerification !== undefined && !adaptiveVerification) return null;
+  if (adaptiveVerification && !resolvedDecision) return null;
+  if (value.status === 'pending') return value.startedAt === null && value.endedAt === null && value.exportCount === 0 && value.skipReason === null && resolvedDecision === undefined && adaptiveVerification === undefined ? value as unknown as AutomationJobItem : null;
+  if (value.status === 'running') return isFiniteNumber(value.startedAt) && value.endedAt === null && value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
   if (!isFiniteNumber(value.endedAt) || !(value.startedAt === null || isFiniteNumber(value.startedAt))) return null;
-  if (value.status === 'skipped') return value.exportCount === 0 && value.skipReason !== null ? value as unknown as AutomationJobItem : null;
-  if (value.status === 'succeeded') return value.skipReason === null ? value as unknown as AutomationJobItem : null;
-  return value.skipReason !== null ? value as unknown as AutomationJobItem : null;
+  if (value.status === 'skipped') return value.exportCount === 0 && value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
+  if (value.status === 'succeeded') return value.skipReason === null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
+  return value.skipReason !== null ? { ...(value as unknown as AutomationJobItem), ...(resolvedDecision ? { resolvedDecision } : {}), ...(adaptiveVerification ? { adaptiveVerification } : {}) } : null;
 }
 
 export function decodeAutomationJobBatchSummary(value: unknown): AutomationJobBatchSummary | null {

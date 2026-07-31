@@ -45,6 +45,9 @@ export interface AutomationEditorAdapter {
   hasDocument: () => boolean;
   setBackgroundColor: (color: string) => void;
   setForegroundColor: (color: string) => void;
+  /** Closed local adaptive surface; never provider-backed or recipe-string driven. */
+  measureAdaptiveTarget?: () => Readonly<Record<string, number>> | null;
+  applyAdaptiveDecision?: (decision: ReadonlyArray<{ operation: 'set-layer-opacity' | 'set-layer-visibility' | 'set-effect-enabled'; params: Readonly<Record<string, number>> }>, authority?: AutomationDocumentMutationAuthority) => boolean;
 }
 
 type AutomationPhotoActionAdapter = Partial<Pick<CanvasActions, AutomationPhotoActionMethod>>;
@@ -524,6 +527,20 @@ export async function runAutomationRecipe(
     (session) => session.runRecipe(recipe, runtime, variables, guard, lookPresetSnapshots),
     { signal: guard?.signal },
   );
+}
+
+/** @internal Executes inside an already-owned Jobs/Web-Lock and transient lease. */
+export function runAutomationRecipeWhileExclusive(
+  recipe: AutomationRecipe,
+  runtime: AutomationRuntime,
+  variables: AutomationRecipeVariables = {},
+  guard?: AutomationRunGuard,
+  lookPresetSnapshots?: readonly LookPresetSnapshotV1[],
+  stepObserver?: (step: AutomationStepRunResult) => Promise<void> | void,
+  mutationAuthority?: AutomationDocumentMutationAuthority,
+): Promise<AutomationRunResult> {
+  const captured = capturedLookPresetMap(recipe, lookPresetSnapshots);
+  return runAutomationRecipeUnlocked(recipe, runtime, variables, guard, stepObserver, captured, true, mutationAuthority);
 }
 
 async function runAutomationRecipeUnlocked(

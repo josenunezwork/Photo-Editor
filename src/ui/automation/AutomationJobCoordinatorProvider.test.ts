@@ -383,6 +383,19 @@ describe('submitReviewedProjectBatch', () => {
     expect(submitted[0]?.plan.lookPresetSnapshots).toEqual([captureLookPresetSnapshotV1(reviewedLook)]);
   });
 
+  it('does not let async preflight mutate the sealed target array carried to the durable submission', async () => {
+    const current = missionBatchProject();
+    const submission = missionBatchSubmission(current);
+    const submitted: AutomationJobSubmission[] = [];
+    await submitReviewedProjectBatch(submission, {}, {
+      assertExecutionAvailable: vi.fn(), loadProject: vi.fn(async () => current), reviewedProjects: [current], resolveLookPreset: () => undefined,
+      preflight: vi.fn(async (_project, targetIds) => { (targetIds as string[]).push('injected-after-review'); return {}; }),
+      submit: vi.fn(async (value) => { submitted.push(value); return createdSubmitResult(); }),
+    });
+    expect(submitted[0]?.plan.attachments.filter((attachment) => attachment.kind === 'project-document').map((attachment) => attachment.documentRefId)).toEqual(['library-doc-ref-batch-test']);
+    expect(submission.documentRefIds).toEqual(['library-doc-ref-batch-test']);
+  });
+
   it('does not create a job when permission is denied or a reviewed canary witness mismatches', async () => {
     const deniedProject = handleBatchProject({ getFile: vi.fn() } as unknown as FileSystemFileHandle);
     const deniedSubmit = vi.fn(async () => createdSubmitResult());
