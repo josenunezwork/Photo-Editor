@@ -100,8 +100,15 @@ describe("versioned reviewed procedure workspace admission", () => {
       status: "admitted",
       version: "agent-procedure-v2",
       procedure: parsed,
-      audit: { digest },
+      audit: {
+        digest,
+        providerContacted: false,
+        durability: "in-tab-only",
+      },
     });
+    if (result.status !== "admitted" || result.version !== "agent-procedure-v2")
+      throw new Error("Expected V2 route.");
+    expect(result.audit).not.toHaveProperty("execution");
     await expect(
       admitAgentProcedureVersionedWorkspacePolicy(source, "0".repeat(64)),
     ).resolves.toEqual({ status: "rejected", code: "digest-mismatch" });
@@ -122,7 +129,7 @@ describe("versioned reviewed procedure workspace admission", () => {
       procedure: parsed,
       audit: {
         sourceDigest: digest,
-        execution: "not-enabled",
+        execution: "local-only",
         providerContacted: false,
       },
     });

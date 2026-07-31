@@ -11,37 +11,89 @@ const source = readFileSync(
   resolve(process.cwd(), "src/ui/automation/ReviewedProcedureWorkspace.tsx"),
   "utf8",
 );
+const v3Source = readFileSync(
+  resolve(process.cwd(), "src/ui/automation/ReviewedProcedureWorkspaceV3.tsx"),
+  "utf8",
+);
 
 describe("ReviewedProcedureWorkspace source contract", () => {
-  it("routes literal V3 imports to an in-tab audit with no execution surface", () => {
-    const v3 = source.slice(
-      source.indexOf("type ReviewedProcedureWorkspaceV3Props"),
-      source.indexOf("type ReviewedProcedureWorkspaceV2Props"),
-    );
+  it("routes literal V3 imports to the mounted provider-free local interpreter", () => {
     expect(source).toContain("AGENT_PROCEDURE_V3_VERSION");
     expect(source).toContain("admitted.version === AGENT_PROCEDURE_V3_VERSION");
-    expect(v3).toContain(
-      "Procedure V3 execution is not enabled in this release.",
+    expect(source).toMatch(
+      /<ReviewedProcedureWorkspaceV3[\s\S]*executionAvailable=\{executionAvailable\}[\s\S]*acquireExecutionLease=\{acquireExecutionLease\}/,
     );
-    expect(v3).toContain("Audit-Only Boundary");
-    expect(v3).toContain("Target Sets");
-    expect(v3).toContain("Members:");
-    expect(v3).toContain("Worst-Case Bounds");
-    expect(v3).toContain("audit.worstCaseInstructions");
-    expect(v3).toContain("Compiled Primitives and Canonical Args");
-    expect(v3).toContain("source “${step.sourceNodeId}”");
-    expect(v3).toContain("foreachIterationRole");
-    expect(v3).toContain("postconditionParentId");
-    expect(v3).toContain("Program, Inspection Binds, and Assertions");
-    expect(v3).toContain("Per-Iteration Template");
-    expect(v3).toContain("Source Digest:");
-    expect(v3).toContain("Execution Digest:");
-    expect(v3).toContain("Clear Audit");
-    expect(v3).not.toMatch(
-      /ProcedureRoleBindingsV2|captureAdaptiveAgentPreview|acquireExecutionLease|runAgentProcedure|requestAgentCompanionTurn|automationJobsStore|useLibraryStore/,
+    expect(v3Source).toContain("runAgentProcedureInterpreterV3");
+    expect(v3Source).toContain("executeAgentProcedureRoleMutationV3");
+    expect(v3Source).toContain("Prepare Exact Preview");
+    expect(v3Source).toContain("Run Until Next Review");
+    expect(v3Source).toContain("Keep Result & Continue");
+    expect(v3Source).toContain("Revert Native Edit");
+    expect(v3Source).not.toMatch(
+      /runAgentProcedureRoleExecutionV2|AgentProcedureV2|primitiveTemplates|requestAgentCompanionTurn|automationJobsStore|useLibraryStore|localStorage|sessionStorage|\bfetch\s*\(/,
     );
-    expect(v3).not.toMatch(
-      /Prepare Local Preview|Run Until Next Review|Keep Result|Stop Procedure|Prepare Recovery Preview/,
+  });
+
+  it("retains and consumes the exact one-use trusted preview witness", () => {
+    expect(v3Source).toContain("const trusted:");
+    expect(v3Source).toContain("trusted,");
+    expect(v3Source).toContain("record.trusted");
+    expect(v3Source).toMatch(
+      /consumeAgentProcedureReviewActivationV3\(\s*record\.capability,\s*activationOwnerRef\.current,\s*record\.trusted/,
+    );
+    expect(v3Source).not.toMatch(
+      /currentCapability as unknown|\.trusted \?\?|humanApprovedReviewPlanDigest: ""/,
+    );
+    expect(v3Source).toContain("activationRef.current = null;");
+    expect(v3Source).toContain("validateAgentProcedureInterpreterStateV3");
+    expect(v3Source).toContain("checkpointDigest");
+    expect(v3Source).toContain("cursorDigest");
+    expect(v3Source).toContain("documentGeneration: bound.generation");
+  });
+
+  it("persists structured state and makes runnable presentation match capability fences", () => {
+    expect(v3Source).toContain("interpreterStateRef.current = nextState");
+    expect(v3Source).toContain("nextState.checkpoint.cursor.revision");
+    expect(v3Source).toContain("interpreterState?.checkpoint.receipts");
+    expect(v3Source).toContain(
+      "presentationActivation.state === interpreterState",
+    );
+    expect(v3Source).toContain(
+      "snapshot.epoch === presentationActivation.epoch",
+    );
+    expect(v3Source).toContain("disabled={!canRun}");
+    expect(v3Source).toContain("allowInitialCursor: allowInitial");
+  });
+
+  it("uses exact native History Undo for Revert and settles Stop cooperatively", () => {
+    expect(v3Source).toContain("commandPublishedForDocument(after.document)");
+    expect(v3Source).toContain("command !== topCommand");
+    expect(v3Source).toContain("store.history !== witness.afterHistory");
+    expect(v3Source).toContain("useEditorStore.getState().undo()");
+    expect(v3Source).toContain(
+      "last(historyAfter.redoStack) === witness.command",
+    );
+    expect(v3Source).toContain("interpreterStateRef.current = null");
+    expect(v3Source).toContain(
+      "Stop requested. Any possible native publication",
+    );
+    expect(v3Source).toContain("Stop settled after a proven native edit");
+    expect(v3Source).toMatch(
+      /status === "review-required"[\s\S]{0,120}status === "attention-required"[\s\S]{0,120}status === "preview-ready"/,
+    );
+    expect(v3Source).toContain("Bind roles again before retrying");
+    expect(v3Source).toMatch(
+      /result\.status === "complete"[\s\S]{0,900}authorityIsCurrent\(currentAuthority, current\)/,
+    );
+    expect(v3Source).toMatch(
+      /const current = tracker\.snapshot\(\);[\s\S]{0,400}authorityIsCurrent\(expectedAuthority, current\)/,
+    );
+    expect(v3Source).toContain(
+      "Document or History changed while the native command settled",
+    );
+    expect(v3Source).toContain("pendingRevertRef.current !== null");
+    expect(v3Source).not.toMatch(
+      /onClick=\{stop\}[\s\S]{0,600}setBusyState\(false\)/,
     );
   });
   it("projects V2 UI arrays without invoking poisoned numeric array setters", () => {
