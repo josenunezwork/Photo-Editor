@@ -47,6 +47,7 @@ import {
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
 } from "@/lib/automation/agentRunProtocol";
+import type { AgentAuthorityProfileId } from "@/lib/automation/agentAuthorityProfile";
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
@@ -229,6 +230,8 @@ const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
     "Open or create a document before preparing an Agent Run preview.",
   "exact-preview-prepared":
     "Exact preview prepared locally. Review the disclosure and approve the next Gemini turn.",
+  "profile-changed-recapture-required":
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
   "exact-preview-unavailable":
     "The exact preview could not be prepared. The preview was not sent.",
   "provider-turn-requested":
@@ -540,6 +543,8 @@ export function AgentRunWorkspace({
   const [previewTransferState, setPreviewTransferState] =
     useState<PreviewTransferState>("awaiting-consent");
   const [consented, setConsented] = useState(false);
+  const [authorityProfile, setAuthorityProfile] =
+    useState<AgentAuthorityProfileId>("interactive-s");
   const [editAcknowledged, setEditAcknowledged] = useState(false);
   const [stage, setStage] = useState<AgentRunStage>("idle");
   const [statusCode, setStatusCode] = useState("checking-companion");
@@ -572,11 +577,19 @@ export function AgentRunWorkspace({
   const previewGenerationRef = useRef(0);
   /** Consent is valid only for this exact prepared-preview generation. */
   const consentGenerationRef = useRef<number | null>(null);
+  const consentProfileRef = useRef<AgentAuthorityProfileId | null>(null);
   const prepareButtonRef = useRef<HTMLButtonElement | null>(null);
   const geminiTabRef = useRef<HTMLButtonElement | null>(null);
   const procedureTabRef = useRef<HTMLButtonElement | null>(null);
   const capabilityBrowserButtonRef = useRef<HTMLButtonElement | null>(null);
   const reviewConsentRef = useRef<HTMLInputElement | null>(null);
+  const projectLProfileRef = useRef<HTMLButtonElement | null>(null);
+  /**
+   * A Jobs visit is an explicit UI handoff, not execution authority.  Keep a
+   * fresh, component-local token so only the Project L visit we opened can
+   * return focus here when that dialog closes.
+   */
+  const projectLJobsOpenerTokenRef = useRef<string | null>(null);
   const reviewRequiredHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const rendererWarningRef = useRef<HTMLDivElement | null>(null);
   const localRegionRecoveryRef = useRef<HTMLDivElement | null>(null);
@@ -693,7 +706,8 @@ export function AgentRunWorkspace({
       if (
         requiresConsent &&
         (!previewPendingRef.current ||
-          consentGenerationRef.current !== candidate.generation)
+          consentGenerationRef.current !== candidate.generation ||
+          consentProfileRef.current !== "interactive-s")
       )
         return false;
       try {
@@ -768,6 +782,7 @@ export function AgentRunWorkspace({
     if (!options?.preserveGeneration) previewGenerationRef.current = generation;
     previewPendingRef.current = false;
     consentGenerationRef.current = null;
+    consentProfileRef.current = null;
     setPreview(null);
     setPreviewTransferState("awaiting-consent");
     setEditAcknowledged(false);
@@ -818,12 +833,34 @@ export function AgentRunWorkspace({
       localRegionRecoveryRef.current?.focus();
     }
   }, [timeline]);
+  useEffect(() => {
+    const restoreProjectLFocus = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail;
+      if (
+        !detail ||
+        typeof detail !== "object" ||
+        (detail as { opener?: unknown }).opener !== "project-l" ||
+        (detail as { token?: unknown }).token !== projectLJobsOpenerTokenRef.current
+      )
+        return;
+      // One closure signal consumes the token. A late duplicate must not steal
+      // focus from the user's next action.
+      projectLJobsOpenerTokenRef.current = null;
+      window.requestAnimationFrame(() =>
+        projectLProfileRef.current?.focus({ preventScroll: true }),
+      );
+    };
+    window.addEventListener("gimpshop:automation-jobs-closed", restoreProjectLFocus);
+    return () => window.removeEventListener("gimpshop:automation-jobs-closed", restoreProjectLFocus);
+  }, []);
 
   useEffect(
     () => () => {
       mountedRef.current = false;
       previewGenerationRef.current += 1;
       consentGenerationRef.current = null;
+      consentProfileRef.current = null;
       localReviewRecoveryRef.current = null;
       selectRectReviewProposalRef.current = null;
       selectRectReviewLiveRef.current = null;
@@ -2404,10 +2441,57 @@ export function AgentRunWorkspace({
       return;
     selectRectReviewProposalRef.current = null;
     selectRectReviewLiveRef.current = null;
+    const profileForWorkspace: AgentAuthorityProfileId = next === "gemini" ? "interactive-s" : "procedure-m";
+    if (authorityProfile !== profileForWorkspace) {
+      if (executionOwnerRef.current !== null || controllerRef.current) return;
+      providerExecutionGenerationRef.current += 1;
+      procedureExecutionGenerationRef.current += 1;
+      invalidatePreviewAuthority();
+      consentProfileRef.current = null;
+      addTimeline("profile-changed-recapture-required", "ok");
+      setAuthorityProfile(profileForWorkspace);
+    }
     setWorkspaceMode(next);
     window.requestAnimationFrame(() =>
       (next === "gemini" ? geminiTabRef : procedureTabRef).current?.focus(),
     );
+  };
+  const openProjectLJobs = () => {
+    const token = nowRunId();
+    projectLJobsOpenerTokenRef.current = token;
+    window.dispatchEvent(
+      new CustomEvent("gimpshop:open-automation-jobs", {
+        detail: { opener: "project-l", token },
+      }),
+    );
+  };
+  const selectAuthorityProfile = (next: AgentAuthorityProfileId) => {
+    if (next === authorityProfile) {
+      if (next === "project-l") openProjectLJobs();
+      return;
+    }
+    if (executionOwnerRef.current !== null || controllerRef.current) return;
+    // Fence late work before any profile/consent state becomes observable.
+    const fenceProfileTransition = () => {
+      controllerRef.current?.abort();
+      providerExecutionGenerationRef.current += 1;
+      procedureExecutionGenerationRef.current += 1;
+    };
+    fenceProfileTransition();
+    // A consent check binds both the exact preview generation and surface.
+    invalidatePreviewAuthority();
+    consentProfileRef.current = null;
+    addTimeline("profile-changed-recapture-required", "ok");
+    setAuthorityProfile(next);
+    if (next === "procedure-m") {
+      selectWorkspaceTab("procedure");
+      return;
+    }
+    if (next === "project-l") {
+      openProjectLJobs();
+      return;
+    }
+    selectWorkspaceTab("gemini");
   };
   const onWorkspaceTabKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -2491,7 +2575,35 @@ export function AgentRunWorkspace({
           <WandSparkles aria-hidden="true" className="h-4 w-4 text-accent" />
         </div>
       </div>
-      <div
+      <fieldset className="mt-2 rounded border border-border bg-panel p-1">
+        <legend className="sr-only">Automation authority profile</legend>
+        <div className="grid grid-cols-1 gap-1">
+          {([
+            ["interactive-s", "Interactive S", "Runs here · 8 turns, 4 edits, 5 views · review after every edit"],
+            ["procedure-m", "Procedure M", "Audit only · Reviewed Procedure V3 execution is unavailable until its interpreter is merged"],
+            ["project-l", "Project L", "Durable Batch Treatment · route to Jobs · no interactive mutation"],
+          ] as const).map(([id, label, detail]) => (
+            <button aria-describedby={executionOwner !== null || Boolean(controllerRef.current) ? "agent-authority-profile-unavailable" : undefined} aria-pressed={authorityProfile === id} className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active" disabled={executionOwner !== null || Boolean(controllerRef.current)} key={id} onClick={() => selectAuthorityProfile(id)} ref={id === "project-l" ? projectLProfileRef : undefined} type="button">
+              <span className="block font-medium">{label}</span>
+              <span className={authorityProfile === id ? "block text-[10px] leading-4 text-primary" : "block text-[10px] leading-4 text-secondary"}>{detail}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      {executionOwner !== null || controllerRef.current ? <p aria-live="polite" className="mt-1 text-[10px] leading-4 text-secondary" id="agent-authority-profile-unavailable">Authority profiles are temporarily unavailable while the current bounded action holds the execution lease.</p> : null}
+      {statusCode === "profile-changed-recapture-required" &&
+      authorityProfile !== "interactive-s" ? (
+        <p
+          aria-live="polite"
+          className="mt-2 rounded border border-border bg-panel p-2 text-[11px] text-secondary"
+          data-agent-run-status-code={statusCode}
+          role="status"
+        >
+          {statusMessage(statusCode)}
+        </p>
+      ) : null}
+      {authorityProfile === "project-l" ? <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary" role="status">Project L opens durable Batch Treatment in Jobs. It never grants interactive Agent Run mutation authority.</p> : null}
+      {authorityProfile !== "project-l" ? <div
         aria-label="Agent automation mode"
         className="mt-2 grid grid-cols-2 gap-1 rounded border border-border bg-panel p-1"
         role="tablist"
@@ -2539,24 +2651,14 @@ export function AgentRunWorkspace({
         >
           Reviewed Procedure
         </button>
-      </div>
-      <div
-        aria-labelledby="agent-run-procedure-tab"
-        hidden={workspaceMode !== "procedure"}
-        id="agent-run-procedure-workspace"
-        role="tabpanel"
-      >
+      </div> : <section aria-label="Project L authority profile" className="mt-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary" role="status">Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here. Open Jobs to plan or monitor Batch Treatment.</section>}
+      <div aria-hidden={workspaceMode !== "procedure" || authorityProfile !== "procedure-m"} aria-labelledby="agent-run-procedure-tab" {...(workspaceMode === "procedure" && authorityProfile === "procedure-m" ? {} : { inert: "" })} hidden={workspaceMode !== "procedure" || authorityProfile !== "procedure-m"} id="agent-run-procedure-workspace" role="tabpanel">
         <ReviewedProcedureWorkspace
           acquireExecutionLease={acquireProcedureExecutionLease}
-          executionAvailable={executionAvailable && executionOwner !== "gemini"}
+          executionAvailable={false}
         />
       </div>
-      <div
-        aria-labelledby="agent-run-gemini-tab"
-        hidden={workspaceMode !== "gemini"}
-        id="agent-run-gemini-workspace"
-        role="tabpanel"
-      >
+      {workspaceMode === "gemini" && authorityProfile === "interactive-s" ? <div aria-labelledby="agent-run-gemini-tab" id="agent-run-gemini-workspace" role="tabpanel">
         <AgentCapabilityBrowser
           context={capabilityBrowserContext}
           onOpenChange={(open) => {
@@ -2589,7 +2691,7 @@ export function AgentRunWorkspace({
           readOnly={goalLocked}
           value={goal}
         />
-        {!spatialGoal ? (
+        {!spatialGoal && statusCode !== "profile-changed-recapture-required" ? (
           <>
             <div
               className={
@@ -2694,7 +2796,7 @@ export function AgentRunWorkspace({
                 {previewTransferState === "awaiting-consent" ? (
                   <>
                     <p className="mt-2 rounded border border-accent/30 bg-accent/10 p-2 text-[11px] leading-4 text-secondary">
-                      Google Gemini receives this exact preview, your displayed
+                      Interactive S sends Google Gemini this exact preview, your displayed
                       goal, provider-safe observations, and bounded progress
                       receipts for this reviewed segment. Do not send sensitive
                       imagery.
@@ -2702,6 +2804,7 @@ export function AgentRunWorkspace({
                     <label className="mt-2 flex min-h-11 items-center gap-2 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-primary">
                       <input
                         aria-describedby="agent-run-provider-consent-detail"
+                        data-testid="agent-run-interactive-s-consent"
                         checked={consented}
                         className="h-4 w-4 shrink-0"
                         onChange={(event) => {
@@ -2712,15 +2815,18 @@ export function AgentRunWorkspace({
                           consentGenerationRef.current = approved
                             ? renderedPreview.generation
                             : null;
+                          consentProfileRef.current = approved
+                            ? "interactive-s"
+                            : null;
                           setConsented(approved);
                         }}
                         ref={reviewConsentRef}
                         type="checkbox"
                       />
-                      I approve sending this exact preview, the displayed goal,
+                      I approve Interactive S sending this exact preview, the displayed goal,
                       provider-safe observations, and bounded run progress to
                       Google Gemini for this segment of up to {BUDGET.maxTurns}{" "}
-                      turns.
+                      turns and {BUDGET.maxMutations} edits. Review is required after every edit.
                     </label>
                     <p
                       className="mt-1 text-[10px] leading-4 text-muted"
@@ -3121,7 +3227,7 @@ export function AgentRunWorkspace({
             ))}
           </ol>
         ) : null}
-      </div>
+      </div> : null}
     </section>
   );
 }

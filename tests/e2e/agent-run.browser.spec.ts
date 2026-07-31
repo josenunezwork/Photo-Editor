@@ -193,7 +193,7 @@ function primaryAgentAction(workspace: ReturnType<Page["getByRole"]>) {
 }
 
 const AGENT_CONSENT =
-  "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.";
+  "I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.";
 const AGENT_EDIT_ACKNOWLEDGEMENT =
   "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
 
@@ -491,6 +491,85 @@ test("runs an imported reviewed procedure locally with an exact review between n
   browserErrors.assertClean();
 });
 
+test("recaptures consent on authority-profile changes and returns focus from Project L Jobs", async ({
+  page,
+}) => {
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Authority profile UX proof");
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
+  const goalText = "Inspect the active layer without changing pixels.";
+  await goal.fill(goalText);
+  await workspace.getByRole("button", { name: "Prepare Exact Preview" }).click();
+  const consent = workspace.getByTestId("agent-run-interactive-s-consent");
+  await expect(consent).toHaveAccessibleName(AGENT_CONSENT);
+  await consent.check();
+
+  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
+  await expect(consent).toHaveCount(0);
+  const recaptureStatus = workspace.locator(
+    '[data-agent-run-status-code="profile-changed-recapture-required"]',
+  );
+  await expect(recaptureStatus).toHaveText(
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+  );
+  await expect(recaptureStatus).toBeVisible();
+  await workspace.getByRole("tab", { name: "Gemini Run" }).click();
+  await expect(goal).toHaveValue(goalText);
+  await expect(recaptureStatus).toHaveCount(1);
+  await expect(recaptureStatus).toHaveText(
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+  );
+
+  const projectL = workspace.getByRole("button", { name: /Project L/u });
+  await projectL.click();
+  await expect(workspace).toContainText(
+    "Project L is a durable Jobs route. Interactive Gemini and Reviewed Procedure execution are unavailable here.",
+  );
+  const jobs = page.getByRole("dialog", { name: "Automation Jobs" });
+  await expect(jobs).toBeVisible();
+  await jobs.getByRole("button", { name: "Close automation jobs" }).click();
+  await expect(projectL).toBeFocused();
+  const globalJobs = page.getByRole("button", { name: /Open automation jobs/u });
+  await expect(globalJobs).toBeVisible();
+  await globalJobs.click();
+  await expect(jobs).toBeVisible();
+  await jobs.getByRole("button", { name: "Close automation jobs" }).click();
+  await expect(globalJobs).toBeFocused();
+  await expect(workspace.getByTestId("agent-run-interactive-s-consent")).toHaveCount(0);
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
+test("keeps the settled Procedure M recapture status visible at 390px", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const browserErrors = collectBrowserErrors(page);
+  const requestCount = await installReadyCompanion(page, () => ({
+    kind: "finish",
+    outcomeCode: "completed",
+  }));
+  await openAgentRun(page, "Compact procedure profile status");
+
+  const workspace = page.getByRole("region", { name: "Agent Run" });
+  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
+  await expect(
+    workspace.locator(
+      '[data-agent-run-status-code="profile-changed-recapture-required"]',
+    ),
+  ).toHaveText(
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+  );
+  expect(requestCount()).toBe(0);
+  browserErrors.assertClean();
+});
+
 test("revokes an imported procedure preview on exact-object replacement and does not resume it after reload", async ({
   page,
 }) => {
@@ -728,9 +807,7 @@ test("rejects a same-ID same-revision document replacement after exact preview r
   }));
   await openAgentRun(page, "Agent Run exact-object proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
-  const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
-  });
+  const consent = workspace.getByTestId("agent-run-interactive-s-consent");
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
     .fill("Inspect the active photo.");
@@ -750,8 +827,7 @@ test("rejects a same-ID same-revision document replacement after exact preview r
   await expect(consent).toHaveCount(0);
   await expect(
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
-  ).toBeVisible();
-  await expect(consent).not.toBeChecked();
+  ).toHaveCount(0);
   await expect(primaryAgentAction(workspace)).toBeDisabled();
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
@@ -769,9 +845,7 @@ test("revokes checked preview consent synchronously while a replacement capture 
 
   const workspace = page.getByRole("region", { name: "Agent Run" });
   const goal = workspace.getByRole("textbox", { name: "Agent Run goal" });
-  const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
-  });
+  const consent = workspace.getByTestId("agent-run-interactive-s-consent");
   await goal.fill("Inspect the active photo.");
   await workspace
     .getByRole("button", { name: "Prepare Exact Preview" })
@@ -812,9 +886,7 @@ test("revokes checked preview consent synchronously while a replacement capture 
       window as Window & { releaseDeferredAgentPreview?: () => void }
     ).releaseDeferredAgentPreview?.(),
   );
-  const freshConsent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
-  });
+  const freshConsent = workspace.getByTestId("agent-run-interactive-s-consent");
   await expect(freshConsent).toBeVisible();
   await freshConsent.check();
   await acknowledgeInitialAgentEdit(workspace);

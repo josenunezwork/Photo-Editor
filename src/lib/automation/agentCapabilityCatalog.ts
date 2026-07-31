@@ -5,6 +5,11 @@ import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import { AGENT_LAYER_STACK_ACTIONS_V1, AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1 } from './agentLayerStack';
 import { AGENT_SELECTION_OPERATIONS_V1 } from './agentSelection';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from './recipes';
+import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './agentAuthorityProfile';
+import {
+  AGENT_RESIZE_CANVAS_CHECKED_LOCAL_STATUS_V1,
+  type AgentCheckedLocalInvariantKindV1,
+} from './agentCheckedLocalInvariantProof';
 
 /** A small, display-safe vocabulary: it describes consent, never an internal handle. */
 export type AgentCapabilityAvailability = 'agent-run' | 'reviewed-local' | 'manual-only';
@@ -23,6 +28,10 @@ export interface AgentCapabilityItem {
   readonly keywords: readonly string[];
   /** Bounded display labels for a family of local operations. */
   readonly operations?: readonly string[];
+  /** Consent surface metadata; this never adds a provider-callable operation. */
+  readonly profiles?: readonly AgentAuthorityProfileId[];
+  /** Exact local postcondition families that may be proven by a later surface. */
+  readonly checkedLocalProofKinds?: readonly AgentCheckedLocalInvariantKindV1[];
 }
 
 export interface AgentCapabilitySearchOptions {
@@ -36,11 +45,23 @@ const MAX_PROVIDER_CAPABILITY_SUMMARY_CHARS = 4_096;
 const MAX_SEARCH_RESULTS = 48;
 const UNSAFE_PROVIDER_TEXT = /(?:layer-[0-9]|\b(?:file|folder|path|seed)\b|\b(?:coordinate|coordinates)\b|\b[xy]\s*:)/iu;
 
+/** Surface readiness is UI-facing only; it must not be used to mint provider authority. */
+export const AGENT_AUTHORITY_PROFILE_SURFACES_V1 = Object.freeze(
+  (Object.keys(AGENT_AUTHORITY_PROFILES) as AgentAuthorityProfileId[]).map((id) => Object.freeze({
+    id,
+    surface: AGENT_AUTHORITY_PROFILES[id].surface,
+    // Procedure M execution is published only with the V3 interpreter lane.
+    ready: id === 'interactive-s' || id === 'project-l',
+  })),
+);
+
 function freezeItem(item: AgentCapabilityItem): AgentCapabilityItem {
   return Object.freeze({
     ...item,
     keywords: Object.freeze([...item.keywords]),
     ...(item.operations ? { operations: Object.freeze([...item.operations]) } : {}),
+    ...(item.profiles ? { profiles: Object.freeze([...item.profiles]) } : {}),
+    ...(item.checkedLocalProofKinds ? { checkedLocalProofKinds: Object.freeze([...item.checkedLocalProofKinds]) } : {}),
   });
 }
 
@@ -78,16 +99,16 @@ export const AGENT_PORTABLE_LOOK_LABELS_V1 = Object.freeze(AI_TREATMENT_PORTABLE
  */
 export const AGENT_CAPABILITY_CATALOG_V1: readonly AgentCapabilityItem[] = Object.freeze([
   freezeItem({ id: 'inspect-document', intent: 'inspect', title: 'Inspect Document and Image', description: 'Read the current document state, visible preview, and approved image measurements before choosing an edit.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['status', 'preview', 'histogram', 'measurement', 'analyze'] }),
-  freezeItem({ id: 'non-destructive-effects', intent: 'adjust', title: 'Non-Destructive Effects', description: 'Add, tune, disable, or remove scalar-safe adjustment and filter effects without baking pixels.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['tone', 'color', 'blur', 'sharpen', 'noise', 'stylize', 'filter', 'adjustment'], operations: AGENT_SCALAR_EFFECT_LABELS_V1 }),
+  freezeItem({ id: 'non-destructive-effects', intent: 'adjust', title: 'Non-Destructive Effects', description: 'Add, tune, disable, or remove scalar-safe adjustment and filter effects without baking pixels.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['tone', 'color', 'blur', 'sharpen', 'noise', 'stylize', 'filter', 'adjustment'], operations: AGENT_SCALAR_EFFECT_LABELS_V1, profiles: ['interactive-s', 'procedure-m'], checkedLocalProofKinds: ['set-effect-enabled'] }),
   freezeItem({ id: 'portable-looks', intent: 'adjust', title: 'Portable Looks', description: 'Apply a small reviewed look set as editable local effects.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['look', 'vivid', 'matte', 'sepia', 'grade'], operations: AGENT_PORTABLE_LOOK_LABELS_V1 }),
   freezeItem({ id: 'photo-actions', intent: 'adjust', title: 'Reviewed Photo Actions', description: 'Propose one bounded whole-image cleanup or stylization action and review the exact result before continuing.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['denoise', 'dehaze', 'equalize', 'stylize', 'cleanup'], operations: AGENT_PHOTO_ACTION_LABELS_V1 }),
-  freezeItem({ id: 'layer-properties', intent: 'layers', title: 'Layer Properties', description: 'Change visibility, opacity, blend mode, and compatible adjustment-layer settings through an observed layer target.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['visibility', 'opacity', 'blend', 'adjustment'] }),
+  freezeItem({ id: 'layer-properties', intent: 'layers', title: 'Layer Properties', description: 'Change visibility, opacity, blend mode, and compatible adjustment-layer settings through an observed layer target.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['visibility', 'opacity', 'blend', 'adjustment'], profiles: ['interactive-s', 'procedure-m'], checkedLocalProofKinds: ['set-layer-opacity', 'set-layer-visibility'] }),
   freezeItem({ id: 'layer-stack', intent: 'layers', title: 'Layer Stack and Groups', description: 'Rename and organize compatible layer stacks, groups, clipping, locks, labels, and adjustment scope with a fresh review after each change.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['rename', 'group', 'ungroup', 'clipping', 'lock', 'label', 'scope'], operations: AGENT_LAYER_STACK_ACTION_LABELS_V1 }),
   freezeItem({ id: 'layer-style-presets', intent: 'layers', title: 'Layer Style Presets', description: 'Apply editable built-in layer styles to a compatible observed layer.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['shadow', 'outline', 'glow', 'stroke', 'bevel', 'style'], operations: AGENT_LAYER_STYLE_PRESET_LABELS_V1 }),
   freezeItem({ id: 'selection-algebra', intent: 'selection', title: 'Selection Algebra', description: 'Use whole-document selection operations and local feather, grow, shrink, or border refinements. It does not ask a provider to draw a target.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['select', 'invert', 'feather', 'grow', 'shrink', 'border'], operations: AGENT_SELECTION_LABELS_V1 }),
   freezeItem({ id: 'layer-transform', intent: 'transform', title: 'Layer Transform and Alignment', description: 'Set position, rotate, center, align, fit, or fill a compatible observed layer using document or existing-selection context.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['move', 'rotate', 'align', 'center', 'fit', 'fill'] }),
   freezeItem({ id: 'raster-layer-flip', intent: 'transform', title: 'Whole Raster Layer Flip', description: 'Flip the current editable raster layer horizontally or vertically only when there is no active selection and the current Canvas renderer can capture exact source and mask snapshots for undo and redo. Every flip requires a fresh visual review.', availability: 'agent-run', authority: 'checked-local', keywords: ['flip', 'mirror', 'horizontal', 'vertical', 'raster', 'undo', 'redo'] }),
-  freezeItem({ id: 'canvas-size', intent: 'transform', title: 'Canvas Size', description: 'Resize the canvas within local memory limits and review the result before the next action.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['resize', 'canvas', 'dimensions'] }),
+  freezeItem({ id: 'canvas-size', intent: 'transform', title: 'Canvas Size', description: 'Resize the canvas within local memory limits and review the result before the next action.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['resize', 'canvas', 'dimensions'], profiles: ['interactive-s'], ...(AGENT_RESIZE_CANVAS_CHECKED_LOCAL_STATUS_V1.available ? {} : { checkedLocalProofKinds: [] }) }),
   freezeItem({ id: 'text-creation', intent: 'text', title: 'Text Creation', description: 'Add reviewed text with font family, size, weight, stretch, tracking, line height, alignment, color, and italic choices. Existing text remains a local editing task.', availability: 'agent-run', authority: 'agent-with-review', keywords: ['text', 'title', 'caption', 'font', 'typography', 'tracking', 'line height'] }),
   freezeItem({ id: 'paint-and-fill', intent: 'retouch', title: 'Paint, Erase, Fill, and Gradients', description: 'Available locally with the editor tools. A person chooses the stroke or area because these alter pixels.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['paint', 'brush', 'eraser', 'bucket', 'fill', 'gradient'] }),
   freezeItem({ id: 'healing-and-clone', intent: 'retouch', title: 'Healing and Clone Retouching', description: 'Available locally with explicit source and target choice. The agent can explain a workflow but cannot select either area.', availability: 'reviewed-local', authority: 'human-target-and-review', keywords: ['heal', 'clone', 'retouch', 'blemish', 'repair'] }),

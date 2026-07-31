@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/jobs';
@@ -57,6 +59,13 @@ describe('openJobProjectDestination', () => {
     expect(AUTOMATION_JOBS_LAUNCHER_BASE_CLASS).toContain('min-h-11');
     expect(automationJobsLauncherPositionClass(false)).toBe('bottom-3 right-3 sm:bottom-4 sm:right-4');
     expect(automationJobsLauncherPositionClass(true)).toBe('top-3 right-3 sm:top-4 sm:right-4');
+  });
+
+  it('keeps Project L focus restoration token-scoped instead of broadcasting it to every Jobs entry', () => {
+    const source = readFileSync(new URL('./AutomationWorkspaceHost.tsx', import.meta.url), 'utf8');
+    expect(source).toContain("{ readonly kind: 'project-l'; readonly token: string }");
+    expect(source).toContain("detail: { opener: 'project-l', token: returnTarget.token }");
+    expect(source).toContain("jobsLauncherRef.current?.focus({ preventScroll: true })");
   });
 
   it('closes Jobs and Automate Project before routing and focusing the selected project', () => {
