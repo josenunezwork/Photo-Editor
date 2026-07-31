@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+
+import { AgentCheckpointDiffBaselineStoreV1 } from './agentCheckpointDiff';
+
+const digest = (value: string) => value.repeat(64).slice(0, 64);
+function capture(document: object, revision: number, data: number[], overrides: Record<string, unknown> = {}) {
+  return {
+    document, documentId: 'local-document', revision, previewDigest: digest('a'),
+    samplerVersion: 'canvas-sample-v1', scope: 'document' as const,
+    documentWidth: 2, documentHeight: 1,
+    pixels: { width: 2, height: 1, data: new Uint8Array(data) }, ...overrides,
+  };
+}
+
+describe('agent checkpoint diff baseline', () => {
+  it('uses absolute RGBA bytes, including alpha, and only returns numeric receipts', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const document = {};
+    const request = store.capture(capture(document, 4, [0, 2, 4, 255, 9, 8, 7, 6]));
+    const result = store.diff(capture(document, 5, [1, 2, 4, 0, 9, 8, 7, 6]));
+    expect(request?.algorithm).toBe('srgb8-rgba-absolute-v1');
+    expect(result?.metrics).toEqual({ 'changed-pixel-coverage': 5000, 'mean-absolute-rgba-delta': 1255, 'max-absolute-rgba-delta': 10000 });
+    expect(JSON.stringify(result)).not.toContain('local-document');
+  });
+
+  it('rejects ABA objects and every identity, dimension, scope, and sample-shape drift', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const original = {}; const replacement = {};
+    expect(store.capture(capture(original, 4, [0, 0, 0, 0, 0, 0, 0, 0]))).not.toBeNull();
+    expect(store.diff(capture(replacement, 5, [0, 0, 0, 0, 0, 0, 0, 0]))).toBeNull();
+    expect(store.diff(capture(original, 5, [0, 0, 0, 0, 0, 0, 0, 0], { documentId: 'other' }))).toBeNull();
+    expect(store.diff(capture(original, 5, [0, 0, 0, 0], { documentWidth: 1, rect: { x: 0, y: 0, width: 1, height: 1 }, pixels: { width: 1, height: 1, data: new Uint8Array(4) } }))).toBeNull();
+    expect(store.diff(capture(original, 5, [0, 0, 0, 0, 0, 0, 0, 0], { scope: 'selection' }))).toBeNull();
+  });
+
+  it('copies at most 65,536 pixels and refuses oversized or malformed input', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const document = {};
+    expect(store.capture(capture(document, 1, new Array(65_537 * 4).fill(0), { pixels: { width: 65_537, height: 1, data: new Uint8Array(65_537 * 4) } }))).toBeNull();
+    expect(store.capture(capture(document, 1, [0, 0, 0, 0, 0, 0, 0, 0], { pixels: { width: 2, height: 1, data: new Uint8Array(7) } }))).toBeNull();
+  });
+
+  it('permits only a capability-bound newer immutable document, rejecting equal-revision ABA replacement', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1(); const before = {}; const after = {}; const replacement = {};
+    const captured = store.captureWithCapability(capture(before, 4, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(captured).not.toBeNull();
+    expect(store.diffWithCapability(captured!.capability, capture(after, 5, [1, 0, 0, 255, 0, 0, 0, 255]))?.metrics['changed-pixel-coverage']).toBe(5000);
+    expect(store.diffWithCapability(captured!.capability, capture(replacement, 4, [1, 0, 0, 255, 0, 0, 0, 255]))).toBeNull();
+  });
+
+  it('consumes a capability once and rejects replay after reset or ABA replacement', () => {
+    const store = new AgentCheckpointDiffBaselineStoreV1();
+    const before = {};
+    const after = {};
+    const reset = {};
+    const captured = store.captureWithCapability(capture(before, 7, [0, 0, 0, 255, 0, 0, 0, 255]));
+    expect(captured).not.toBeNull();
+
+    const first = store.diffWithCapability(captured!.capability, capture(after, 8, [1, 0, 0, 255, 0, 0, 0, 255]));
+    expect(first).not.toBeNull();
+    // A provider retry/replay cannot reuse the one-use post-commit authority.
+    expect(store.diffWithCapability(captured!.capability, capture(after, 8, [1, 0, 0, 255, 0, 0, 0, 255]))).toBeNull();
+    // Resetting the same document's baseline must revoke any not-yet-consumed
+    // capability rather than allowing a stale post-commit proof to leak into a
+    // later run.
+    const resetCapability = store.captureWithCapability(capture(reset, 9, [2, 0, 0, 255, 2, 0, 0, 255]));
+    expect(resetCapability).not.toBeNull();
+    store.capture(capture(reset, 10, [3, 0, 0, 255, 3, 0, 0, 255]));
+    expect(store.diffWithCapability(resetCapability!.capability, capture(after, 11, [4, 0, 0, 255, 4, 0, 0, 255]))).toBeNull();
+    // Equal-revision replacement remains an ABA failure even after reset.
+    const replacement = {};
+    const replacementCapture = store.captureWithCapability(capture(reset, 11, [2, 0, 0, 255, 2, 0, 0, 255]));
+    expect(replacementCapture).not.toBeNull();
+    expect(store.diffWithCapability(replacementCapture!.capability, capture(replacement, 11, [3, 0, 0, 255, 3, 0, 0, 255]))).toBeNull();
+  });
+});

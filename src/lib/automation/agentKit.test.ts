@@ -373,7 +373,8 @@ describe('automation agent kit', () => {
     });
     expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames).toHaveLength(6);
     expect(agentRunManifest.providerFunctionSelection.rasterLayerFlipFunctionNames.length).toBeLessThanOrEqual(agentRunManifest.providerFunctionSelection.maxDeclarationsPerRequest);
-    expect(agentRunManifest.protocolToolNames).toHaveLength(15);
+    expect(agentRunManifest.protocolToolNames).toHaveLength(16);
+    expect(agentRunManifest.protocolToolNames).toContain('gimpshop.inspect_rect');
     expect(agentRunManifest.remoteProvider).toEqual({
       model: 'gemini-3.6-flash',
       thinking: 'medium',
