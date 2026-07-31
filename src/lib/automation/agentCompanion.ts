@@ -143,7 +143,10 @@ function agentCompanionWire(value: unknown): JsonWireValue {
 }
 
 function serializeAgentCompanionRequest(request: AgentTurnRequestV1): string {
-  return JSON.stringify(agentCompanionWire(request));
+  const wire = agentCompanionWire(request) as Record<string, JsonWireValue>;
+  // Preserve the V1 wire shape when no V2 checkpoint evidence exists.
+  if (Array.isArray(request.checkpointDiffResults) && request.checkpointDiffResults.length === 0) delete wire.checkpointDiffResults;
+  return JSON.stringify(wire);
 }
 
 async function boundedResponseText(response: Response, signal: AbortSignal): Promise<string | null> {
@@ -310,7 +313,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   const localDocumentId = request.observation.localBinding?.documentId;
   let parsed: AgentTurnResponseV1 | null;
   try {
-    parsed = parseAgentTurnResponseV1(proposal, localDocumentId);
+    parsed = parseAgentTurnResponseV1(proposal, localDocumentId, request.observation.summary.document ? { width: request.observation.summary.document.width, height: request.observation.summary.document.height } : undefined);
   } catch {
     throw new AgentCompanionFailureError('invalid-response');
   }

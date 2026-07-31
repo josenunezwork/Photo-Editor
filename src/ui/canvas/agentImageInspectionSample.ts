@@ -1,6 +1,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Selection } from '@/model/Selection';
 import { selectionValue } from './pixelOps/coverage';
+import type { AgentImageInspectionRect } from '@/lib/automation/agentImageInspection';
 
 /**
  * The inspection primitive deliberately reads at most 256 KiB from the GPU.
@@ -66,4 +67,42 @@ export function maskAgentImageInspectionSelectionSample(
     }
   }
   return { width: pixels.width, height: pixels.height, data };
+}
+
+/**
+ * Retains only pixels whose downsampled cell centres fall in trusted document
+ * bounds. The input was already GPU-capped, so this never materialises a
+ * document-sized readback or returns source coordinates/pixels to a caller.
+ */
+export function cropAgentImageInspectionRectSample(
+  pixels: ReadbackPixels,
+  documentWidth: number,
+  documentHeight: number,
+  rect: AgentImageInspectionRect,
+): ReadbackPixels | null {
+  if (!agentImageInspectionReadbackIsBounded(pixels)
+    || !Number.isSafeInteger(documentWidth) || !Number.isSafeInteger(documentHeight)
+    || documentWidth < 1 || documentHeight < 1 || !Number.isSafeInteger(rect.x)
+    || !Number.isSafeInteger(rect.y) || !Number.isSafeInteger(rect.width)
+    || !Number.isSafeInteger(rect.height) || rect.x < 0 || rect.y < 0
+    || rect.width < 1 || rect.height < 1 || rect.x + rect.width > documentWidth
+    || rect.y + rect.height > documentHeight) return null;
+  const columns: number[] = []; const rows: number[] = [];
+  for (let x = 0; x < pixels.width; x += 1) {
+    const documentX = Math.min(documentWidth - 1, Math.floor(((x + 0.5) * documentWidth) / pixels.width));
+    if (documentX >= rect.x && documentX < rect.x + rect.width) columns.push(x);
+  }
+  for (let y = 0; y < pixels.height; y += 1) {
+    const documentY = Math.min(documentHeight - 1, Math.floor(((y + 0.5) * documentHeight) / pixels.height));
+    if (documentY >= rect.y && documentY < rect.y + rect.height) rows.push(y);
+  }
+  if (columns.length === 0 || rows.length === 0 || columns.length * rows.length > AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS) return null;
+  const data = new Uint8Array(columns.length * rows.length * 4);
+  for (let y = 0; y < rows.length; y += 1) for (let x = 0; x < columns.length; x += 1) {
+    const source = ((rows[y] ?? 0) * pixels.width + (columns[x] ?? 0)) * 4;
+    const destination = (y * columns.length + x) * 4;
+    data[destination] = pixels.data[source] ?? 0; data[destination + 1] = pixels.data[source + 1] ?? 0;
+    data[destination + 2] = pixels.data[source + 2] ?? 0; data[destination + 3] = pixels.data[source + 3] ?? 0;
+  }
+  return { width: columns.length, height: rows.length, data };
 }

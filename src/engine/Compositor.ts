@@ -1691,6 +1691,23 @@ export class Compositor {
     return this.readTextureSrgb(composite.texture, width, height, false);
   }
 
+  /** Bounded direct rect resample; avoids global-grid phase dropping a 1px region. */
+  captureCompositeRectSample(document: Document, rect: { x: number; y: number; width: number; height: number }, maxPixels = 65_536): ReadbackPixels {
+    if (!Number.isSafeInteger(rect.x) || !Number.isSafeInteger(rect.y) || !Number.isSafeInteger(rect.width) || !Number.isSafeInteger(rect.height)
+      || !Number.isSafeInteger(maxPixels) || maxPixels < 1 || rect.x < 0 || rect.y < 0 || rect.width < 1 || rect.height < 1 || rect.x + rect.width > document.width || rect.y + rect.height > document.height) throw new Error('Invalid composite sample rect.');
+    const scale = Math.min(1, Math.sqrt(maxPixels / (rect.width * rect.height)));
+    let width = Math.max(1, Math.floor(rect.width * scale)); let height = Math.max(1, Math.floor(rect.height * scale));
+    while (width * height > maxPixels) { if (width >= height && width > 1) width -= 1; else if (height > 1) height -= 1; else throw new Error('Composite sample cap is invalid.'); }
+    const composite = this.composite(document);
+    const target = Framebuffer.create(this.gl, { width, height, internalFormat: this.formats.internalFormat, format: this.gl.RGBA, type: this.formats.type, filter: this.gl.LINEAR, wrap: this.gl.CLAMP_TO_EDGE });
+    try {
+      target.bind(); this.resampleProgram.use(); composite.texture.setFilter(this.gl.LINEAR); composite.texture.bind(0);
+      this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 }); this.resampleProgram.setUniform('uSourceSize', [document.width, document.height]);
+      this.resampleProgram.setUniform('uSourceRect', [rect.x, rect.y, rect.width, rect.height]); this.quad.drawFullscreen(this.resampleProgram);
+      return this.readTextureSrgb(target.texture, width, height, false);
+    } finally { composite.texture.setFilter(this.gl.NEAREST); target.destroy(); }
+  }
+
   sampleCompositePixel(document: Document, x: number, y: number): RgbaColor | null {
     if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
       return null;

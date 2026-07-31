@@ -21,6 +21,7 @@ import {
 import { executeAgentManageSelectionV1 } from "./agentSelectionExecution";
 import {
   parseAgentImageInspectionRequestV1,
+  parseAgentRectInspectionRequestV2,
   type AgentImageInspectionV1,
 } from "./agentImageInspection";
 import type { AgentObservationV1, AgentToolNameV1 } from "./agentRunProtocol";
@@ -282,8 +283,10 @@ export async function executeAgentLocalToolV1(
       input.getStatus();
       return frozen({ kind: "read", revision: revisionBefore });
     }
-    if (input.tool === "gimpshop.inspect_image") {
-      const request = parseAgentImageInspectionRequestV1(input.args);
+    if (input.tool === "gimpshop.inspect_image" || input.tool === "gimpshop.inspect_rect") {
+      const request = input.tool === "gimpshop.inspect_rect"
+        ? parseAgentRectInspectionRequestV2(input.args)
+        : parseAgentImageInspectionRequestV1(input.args);
       if (!input.actions || !request)
         return rejected(input, "image-inspection-unavailable");
       const inspection = await input.actions.inspectImage({

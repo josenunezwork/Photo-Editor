@@ -36,6 +36,7 @@ import {
   type OpenAiResponsesRequest,
 } from './openaiHarness';
 import { automationApiSafeToolName, automationCanonicalToolName } from './recipes';
+import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 
 const TERMINAL_TOOL_NAMES = {
   agentReview: 'gimpshop.request_agent_review',
@@ -51,6 +52,7 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
   'Follow an inspect, act, verify, adapt loop. Inspect only when required state is missing, never repeat a successful operation without new evidence, and request a visual check after a pixel-changing operation before claiming completion. After a successful mutation with no later successful visual observation in the journal, request the visual-check review next; never propose another mutation until that observation succeeds.',
   'Use only the functions supplied in this request. Read tools are safe observations. apply_photo_action is a bounded local proposal that requires later local policy review and is only available for a document with exactly one active, unlocked raster layer.',
   'Use inspect_image only for on-demand bounded numeric metrics when the current observation and prior readResults cannot answer the question. Its result is local, privacy-safe numerical evidence, not pixels. At most one inspection call per turn.',
+  'Use inspect_rect only for a bounded read-only numeric inspection of an explicit rectangle. It cannot select, crop, mask, mutate, or authorize treatment; a proposed rectangle always requires Local Region Review before any spatial action.',
   'Use add_adjustment only for explicit goal parameters and only with an opaque current graph handle when targeting a layer. Never invent a parameter, selection, mask, or spatial extent. Use transform_layer only for the exact active opaque handle and exact requested geometry; never infer coordinates or resize intent. For rotate, milliDegrees is the absolute target angle in degrees multiplied by 1,000 (90 degrees is 90000), never radians or a delta: accept only “rotate/set to” or “at” an angle, never “by” an angle. graph rotationMilliDegrees is also an absolute angle.',
   'Use transform_raster_layer only for an explicit requested whole-layer flip of the current observed editable raster layer. Its only operations are flip-horizontal and flip-vertical. Never use it with an active selection, to infer a spatial region, or with rotation, coordinates, IDs, masks, pixels, or files. The checked local transaction and a fresh visual review are mandatory after it succeeds.',
   'Use revert_last_agent_change only to reverse the immediately preceding mutation from this same Agent Run. It cannot undo a human edit or another run. After any mutation or revert, request a visual check before another mutation or completion.',
@@ -71,6 +73,31 @@ const AGENT_PROVIDER_SYSTEM_INSTRUCTIONS = [
 const CORRECTION = 'Return exactly one allowed function call and no prose. For a multi-operation goal, return only the earliest still-incomplete operation. Do not include any authority-bearing arguments.';
 const GAUSSIAN_CORRECTION = 'Return exactly one gimpshop.manage_effect function call and no prose. Add Gaussian Blur to the current active layer with action "add", target "layer", op "gaussian-blur", and params containing exactly stdDevX and stdDevY, both equal to the explicit requested radius. Do not include any other argument.';
 const AUTHORITY_KEYS = new Set(['allowui', 'confirmed', 'authority', 'authorization', 'credential', 'secret', 'token', 'password']);
+
+/**
+ * Provider errors are deliberately reduced to this closed local taxonomy.
+ * It is safe to persist or display the code; never attach provider text or
+ * arguments to a receipt. Only the known, side-effect-free Gaussian alias
+ * has a deterministic one-tool correction.
+ */
+export const AGENT_PROVIDER_REJECTION_CODES_V1 = [
+  'gaussian-alias-mismatch', 'invalid-tool', 'invalid-arguments', 'authority',
+  'spatial-authority', 'consent', 'policy', 'budget', 'stale-after-mutation',
+  'commit-uncertain', 'provider-output-invalid',
+] as const;
+export type AgentProviderRejectionCodeV1 = typeof AGENT_PROVIDER_REJECTION_CODES_V1[number];
+export interface AgentProviderRejectionV1 {
+  readonly code: AgentProviderRejectionCodeV1;
+  readonly correctionInstruction: string | null;
+  readonly retryable: boolean;
+}
+export function classifyAgentProviderRejectionV1(code: AgentProviderRejectionCodeV1): AgentProviderRejectionV1 {
+  return Object.freeze({
+    code,
+    correctionInstruction: code === 'gaussian-alias-mismatch' ? GAUSSIAN_CORRECTION : null,
+    retryable: code === 'gaussian-alias-mismatch',
+  });
+}
 const AGENT_PROVIDER_PHOTO_ACTION_IDS: readonly string[] = AGENT_PROVIDER_SAFE_PHOTO_ACTION_IDS_V1;
 const AGENT_PROVIDER_PHOTO_ACTION_SCHEMA = {
   additionalProperties: false,
@@ -98,6 +125,20 @@ const AGENT_INSPECT_IMAGE_SCHEMA = {
     scope: { enum: ['document', 'active-layer', 'selection'], type: 'string' },
   },
   required: ['scope', 'metrics'], type: 'object',
+} as const;
+const AGENT_INSPECT_RECT_SCHEMA = {
+  additionalProperties: false,
+  properties: {
+    metrics: { items: { enum: ['luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage'], type: 'string' }, maxItems: 7, minItems: 1, type: 'array' },
+    rect: { additionalProperties: false, properties: { x: { minimum: 0, type: 'integer' }, y: { minimum: 0, type: 'integer' }, width: { minimum: 1, type: 'integer' }, height: { minimum: 1, type: 'integer' } }, required: ['x', 'y', 'width', 'height'], type: 'object' },
+    scope: { enum: ['rect'], type: 'string' },
+  },
+  required: ['scope', 'rect', 'metrics'], type: 'object',
+} as const;
+const AGENT_SELECT_RECT_REVIEW_SCHEMA = {
+  additionalProperties: false,
+  properties: { disposition: { enum: ['local-region-review-required'], type: 'string' }, rect: { additionalProperties: false, properties: { x: { minimum: 0, type: 'integer' }, y: { minimum: 0, type: 'integer' }, width: { minimum: 1, type: 'integer' }, height: { minimum: 1, type: 'integer' } }, required: ['x', 'y', 'width', 'height'], type: 'object' }, version: { enum: ['agent-select-rect-v2'], type: 'string' } },
+  required: ['version', 'rect', 'disposition'], type: 'object',
 } as const;
 const AGENT_ADD_ADJUSTMENT_SCHEMA = {
   additionalProperties: false,
@@ -322,6 +363,9 @@ function isRepairableGaussianAlias(call: OpenAiAutomationFunctionCall, request: 
   const value = params[paramKeys[0] ?? ''];
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 300 && value === radius;
 }
+function awaitableSelectRectProposal(value: unknown, width: number, height: number): AgentSelectRectProposalV2 | null {
+  return parseAgentSelectRectProposalV2(value, { width, height });
+}
 
 function tool(name: string, description: string, parameters: unknown): OpenAiAutomationFunctionTool {
   return { description, name: automationApiSafeToolName(name), parameters, strict: false, type: 'function' };
@@ -332,6 +376,8 @@ export function agentProviderTurnToolDefinitionsV1(): readonly OpenAiAutomationF
   return [
     tool('gimpshop.get_status', 'Read the current privacy-safe editor status.', { additionalProperties: false, properties: {}, type: 'object' }),
     tool('gimpshop.inspect_image', 'Request one bounded local numerical image inspection. It returns metrics only; it never exposes pixels, names, paths, or local identifiers.', AGENT_INSPECT_IMAGE_SCHEMA),
+    tool('gimpshop.inspect_rect', 'Request one bounded read-only numerical inspection of an explicit document rectangle. Local bounds are authoritative. This never selects a region, creates a mask, or authorizes a treatment.', AGENT_INSPECT_RECT_SCHEMA),
+    tool('gimpshop.select_rect', 'Propose a rectangle only for Local Region Review. It never selects pixels, creates a mask, or authorizes treatment.', AGENT_SELECT_RECT_REVIEW_SCHEMA),
     tool('gimpshop.apply_photo_action', 'Propose one closed, reversible image-wide photo action only for a single active unlocked raster-layer document. Spatial, context-dependent, and palette actions are unavailable.', AGENT_PROVIDER_PHOTO_ACTION_SCHEMA),
     tool('gimpshop.set_layer_properties', 'Propose one atomic, reversible layer visibility, opacity, or blend-mode change using an opaque handle from documentGraph. Locked state is read-only.', AGENT_SET_LAYER_PROPERTIES_SCHEMA),
     tool('gimpshop.add_adjustment', 'Propose one non-destructive adjustment with only explicit goal parameters. A layer target uses a current opaque graph handle.', AGENT_ADD_ADJUSTMENT_SCHEMA),
@@ -400,6 +446,8 @@ const AGENT_PROVIDER_GOAL_FAMILIES_V1: readonly AgentProviderGoalFamilyV1[] = [
   goalFamily('gimpshop.add_text_layer', ['text layer', 'caption', 'title', 'add text', 'add words', 'add headline', 'add a headline', 'add copy']),
   goalFamily('gimpshop.manage_effect', [...AGENT_EFFECT_OPS_V1, ...AGENT_SCALAR_EFFECT_LABELS_V1, 'gaussian blur', 'non destructive effect', 'non destructive filter']),
   goalFamily('gimpshop.manage_selection', [...AGENT_SELECTION_OPERATIONS_V1, ...AGENT_SELECTION_LABELS_V1, 'selection', 'select all', 'deselect']),
+  goalFamily('gimpshop.inspect_rect', ['inspect rectangle', 'inspect rect', 'measure rectangle', 'measure rect', 'rect inspection']),
+  goalFamily('gimpshop.select_rect', ['select rectangle', 'select rect', 'propose rectangle', 'mark rectangle']),
   goalFamily('gimpshop.manage_layer_stack', [...AGENT_LAYER_STACK_ACTIONS_V1, ...AGENT_LAYER_STACK_ACTION_LABELS_V1, ...AGENT_LAYER_STACK_STYLE_PRESET_IDS_V1, ...AGENT_LAYER_STYLE_PRESET_LABELS_V1, 'lock', 'unlock', 'color label', 'clipping', 'clip active layer to below', 'unclip active layer from below', 'grouping', 'style preset', 'enable the active layer mask', 'disable the active layer mask', 'enable layer mask', 'disable layer mask', 'adjustment scope', 'backdrop', 'clipping base']),
 ];
 
@@ -421,6 +469,9 @@ export function agentProviderTurnToolDefinitionsForGoalV1(goal: string, priorToo
     .sort((left, right) => left.index - right.index);
   const priorFamilies = priorTools.map(providerFamilyForPriorTool);
   const explicitTools = [...new Set(explicit.map((entry) => entry.family.tool))];
+  // Descriptive modifiers (for example “Inspect the bounded rectangle”) must
+  // not hide the only read-only rect declaration from the provider.
+  if (/\binspect\b/u.test(normalized) && /\b(rect|rectangle)\b/u.test(normalized) && !explicitTools.includes('gimpshop.inspect_rect')) explicitTools.unshift('gimpshop.inspect_rect');
   const recentPrior = [...priorFamilies].reverse().find((toolName) => toolName !== 'gimpshop.get_status' && toolName !== 'gimpshop.inspect_image');
   // Keep continuity bounded: the current prompt gets eight action slots when
   // a prior family exists, with one final slot for only the most recent prior
@@ -467,6 +518,12 @@ function sanitizedReadResults(request: AgentTurnRequestV1): readonly Record<stri
     result: entry.result,
   }));
 }
+function sanitizedCheckpointDiffResults(request: AgentTurnRequestV1): readonly Record<string, unknown>[] {
+  return (request.checkpointDiffResults ?? []).map((entry) => ({
+    observationDigest: entry.observationDigest,
+    result: entry.result,
+  }));
+}
 
 function providerInstruction(request: AgentTurnRequestV1): string {
   const observation = request.observation;
@@ -474,6 +531,7 @@ function providerInstruction(request: AgentTurnRequestV1): string {
     budget: request.budget,
     goal: request.goal,
     journal: sanitizedJournal(request),
+    checkpointDiffResults: sanitizedCheckpointDiffResults(request),
     readResults: sanitizedReadResults(request),
     observation: {
       commandCatalogGeneration: observation.commandCatalogGeneration,
@@ -492,7 +550,7 @@ function providerPreview(request: AgentTurnRequestV1) {
 function proposalFromCall(call: OpenAiAutomationFunctionCall): AgentProposalV1 | null {
   const customName = Object.values(TERMINAL_TOOL_NAMES).find((name) => automationApiSafeToolName(name) === call.name);
   const semanticName = [
-    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack',
+    'gimpshop.set_layer_properties', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.select_rect', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack',
   ].find((name) => automationApiSafeToolName(name) === call.name) ?? null;
   const toolName = customName ?? semanticName ?? automationCanonicalToolName(call.name);
   if (hasAuthority(call.arguments)) return null;
@@ -503,6 +561,12 @@ function proposalFromCall(call: OpenAiAutomationFunctionCall): AgentProposalV1 |
   }
   if (toolName === TERMINAL_TOOL_NAMES.finish) return parseAgentProposalV1({ kind: 'finish', outcomeCode: call.arguments.outcomeCode });
   if (toolName === TERMINAL_TOOL_NAMES.capabilityGap) return parseAgentProposalV1({ kind: 'capability-gap', reasonCode: call.arguments.reasonCode });
+  if (toolName === 'gimpshop.select_rect') {
+    const args = plainRecord(call.arguments); const rect = args && plainRecord(args.rect);
+    if (!args || args.version !== 'agent-select-rect-v2' || args.disposition !== 'local-region-review-required' || !rect
+      || !['x', 'y', 'width', 'height'].every((key) => Number.isSafeInteger(rect[key])) || (rect.width as number) < 1 || (rect.height as number) < 1 || (rect.x as number) < 0 || (rect.y as number) < 0) return null;
+    return parseAgentProposalV1({ kind: 'local-region-review', reasonCode: 'human-choice-required' });
+  }
   if (toolName === 'gimpshop.apply_photo_action') {
     const args = plainRecord(call.arguments);
     if (!args || Object.keys(args).length !== 1 || typeof args.action !== 'string' || !AGENT_PROVIDER_PHOTO_ACTION_IDS.includes(args.action)) return null;
@@ -512,7 +576,7 @@ function proposalFromCall(call: OpenAiAutomationFunctionCall): AgentProposalV1 |
       tool: 'gimpshop.apply_recipe',
     });
   }
-  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack'].includes(toolName)) return null;
+  if (!['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.inspect_rect', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', AGENT_RASTER_TRANSFORM_TOOL_V1, 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack'].includes(toolName)) return null;
   return parseAgentProposalV1({ kind: 'tool-call', tool: toolName, args: call.arguments });
 }
 
@@ -534,6 +598,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   }
   const definitions = agentProviderTurnToolDefinitionsForGoalV1(request.goal, request.journal.map((entry) => entry.tool));
   let accepted: AgentProposalV1 | null = null;
+  let reviewProposalV2: AgentSelectRectProposalV2 | null = null;
   let gaussianRepairPending = false;
   try {
     await runOpenAiAutomationInstruction({
@@ -550,6 +615,13 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
       respond: options.responder,
       systemInstructions: AGENT_PROVIDER_SYSTEM_INSTRUCTIONS,
       terminalFunctionCallDecision: (call) => {
+        if (call.name === automationApiSafeToolName('gimpshop.select_rect')) {
+          const document = request.observation.summary.document;
+          const proposal = document ? (awaitableSelectRectProposal(call.arguments, document.width, document.height)) : null;
+          if (!proposal) return 'rejected';
+          reviewProposalV2 = proposal; accepted = { kind: 'local-region-review', reasonCode: 'human-choice-required' };
+          return 'accepted';
+        }
         if (gaussianRepairPending) {
           if (call.name !== automationApiSafeToolName('gimpshop.manage_effect') || !parseAgentManageEffectV1(call.arguments)) return 'rejected';
           const proposal = proposalFromCall(call);
@@ -559,7 +631,8 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
         }
         if (isRepairableGaussianAlias(call, request)) {
           gaussianRepairPending = true;
-          return { correctionInstruction: GAUSSIAN_CORRECTION, retryableInvalidResult: Object.freeze({ code: 'gaussian-alias-mismatch' }), stateless: true };
+          const rejection = classifyAgentProviderRejectionV1('gaussian-alias-mismatch');
+          return { correctionInstruction: rejection.correctionInstruction!, retryableInvalidResult: Object.freeze({ code: rejection.code }), stateless: true };
         }
         if (call.name === automationApiSafeToolName('gimpshop.manage_effect') && !parseAgentManageEffectV1(call.arguments)) {
           return 'rejected';
@@ -594,6 +667,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
     runId: request.runId,
     turn: request.turn,
     version: AGENT_RUN_PROTOCOL_VERSION,
+    ...(reviewProposalV2 ? { reviewProposalV2 } : {}),
   });
 }
 

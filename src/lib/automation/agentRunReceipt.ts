@@ -7,6 +7,7 @@ import {
   AGENT_TOOL_NAMES,
   canonicalStableJson,
   parseAgentImageInspectionResultV1,
+  parseAgentRectInspectionResultV2,
   type AgentJournalEntryV1,
   type AgentReadResultV1,
   type AgentRunBudgetV1,
@@ -109,6 +110,7 @@ const JOURNAL_ERROR_CODES = new Set([
 const READ_TOOLS = new Set([
   "gimpshop.get_status",
   "gimpshop.inspect_image",
+  "gimpshop.inspect_rect",
   "gimpshop.validate_recipe",
 ]);
 const MUTATION_TOOLS = new Set<string>(
@@ -318,7 +320,7 @@ function inspections(value: unknown): readonly ParsedInspection[] | null {
     ]);
     if (!item) return null;
     const documentRevision = integer(item.documentRevision, 0, 2 ** 31 - 1);
-    const result = parseAgentImageInspectionResultV1(item.result);
+    const result = (ownDataRecord(item.result)?.scope === "rect" ? parseAgentRectInspectionResultV2(item.result) : parseAgentImageInspectionResultV1(item.result));
     if (
       documentRevision === null ||
       !result ||
@@ -508,7 +510,7 @@ function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
     if (
       !match ||
       match.kind !== "execution" ||
-      match.tool !== "gimpshop.inspect_image" ||
+      (match.tool !== "gimpshop.inspect_image" && match.tool !== "gimpshop.inspect_rect") ||
       match.outcome !== "ok" ||
       match.sideEffect !== "none" ||
       match.summaryCode !== "executed" ||
