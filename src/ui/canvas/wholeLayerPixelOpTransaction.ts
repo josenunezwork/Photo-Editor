@@ -1,0 +1,106 @@
+import type { ReadbackPixels } from '@/engine/Compositor';
+import type { DocumentCommitWitness } from '@/state/editorStore';
+
+/** Every channel and dimension must round-trip before a raster mutation is published. */
+export function wholeLayerPixelOpReadbackMatches(expected: ReadbackPixels, actual: ReadbackPixels | null): boolean {
+  if (!actual || actual.width !== expected.width || actual.height !== expected.height
+    || actual.data.length !== expected.data.length) {
+    return false;
+  }
+  for (let index = 0; index < expected.data.length; index += 1) {
+    if (actual.data[index] !== expected.data[index]) return false;
+  }
+  return true;
+}
+
+export interface WholeLayerPixelOpTransaction {
+  backupId: string;
+  finalId: string;
+  layerId: string;
+  /** The history publication must witness this exact deferred document revision. */
+  expectedDocumentId: string;
+  expectedRevision: number;
+  /** Exact readback made after the deferred document/resource fence. */
+  original: ReadbackPixels;
+  expected: ReadbackPixels;
+  copyLayer: (sourceId: string, targetId: string) => boolean;
+  upload: () => void;
+  readback: () => ReadbackPixels | null;
+  restoreLayer: (sourceId: string, targetId: string) => boolean;
+  disposeBackup: (backupId: string) => void;
+  /** Synchronous history publication, returning its authoritative revision witness. */
+  commit: () => DocumentCommitWitness | null;
+}
+
+export class WholeLayerPixelOpIntegrityError extends Error {
+  readonly cause: unknown;
+
+  constructor(message: string, cause: unknown) {
+    super(message);
+    this.name = 'WholeLayerPixelOpIntegrityError';
+    this.cause = cause;
+  }
+}
+
+/**
+ * Applies a whole-layer CPU result as a small synchronous transaction.  The
+ * caller must establish its document/resource fence directly before calling
+ * this function; this function deliberately contains no await or event yield
+ * between that fence, upload, final snapshot, and history publication.
+ */
+export function commitWholeLayerPixelOpTransaction(
+  transaction: WholeLayerPixelOpTransaction,
+): DocumentCommitWitness {
+  let backupAttempted = false;
+  let finalAttempted = false;
+  let uploadAttempted = false;
+
+  try {
+    backupAttempted = true;
+    if (!transaction.copyLayer(transaction.layerId, transaction.backupId)) {
+      throw new Error('Could not create a verified pre-operation backup.');
+    }
+    uploadAttempted = true;
+    transaction.upload();
+    if (!wholeLayerPixelOpReadbackMatches(transaction.expected, transaction.readback())) {
+      throw new Error('Whole-layer operation readback did not match the expected pixels.');
+    }
+    finalAttempted = true;
+    if (!transaction.copyLayer(transaction.layerId, transaction.finalId)) {
+      throw new Error('Could not create a verified post-operation snapshot.');
+    }
+    const witness = transaction.commit();
+    if (!witness) {
+      throw new Error('Could not confirm the whole-layer operation history commit.');
+    }
+    if (witness.documentId !== transaction.expectedDocumentId || witness.revision !== transaction.expectedRevision) {
+      throw new Error('Whole-layer operation history commit did not match the fenced document revision.');
+    }
+    return witness;
+  } catch (error) {
+    let rollbackConfirmed = !uploadAttempted;
+    if (uploadAttempted) {
+      try {
+        rollbackConfirmed = transaction.restoreLayer(transaction.backupId, transaction.layerId)
+          && wholeLayerPixelOpReadbackMatches(transaction.original, transaction.readback());
+      } catch {
+        rollbackConfirmed = false;
+      }
+    }
+    // Neither snapshot can be history-owned if commit did not return its
+    // witness, so both are safe to free. Always attempt every cleanup.
+    if (finalAttempted) {
+      try { transaction.disposeBackup(transaction.finalId); } catch { /* best-effort cleanup */ }
+    }
+    if (backupAttempted) {
+      try { transaction.disposeBackup(transaction.backupId); } catch { /* best-effort cleanup */ }
+    }
+    if (!rollbackConfirmed) {
+      throw new WholeLayerPixelOpIntegrityError(
+        'Whole-layer operation could not confirm rollback after a partial pixel mutation.',
+        error,
+      );
+    }
+    throw error;
+  }
+}
