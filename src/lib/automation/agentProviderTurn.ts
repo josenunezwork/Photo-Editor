@@ -38,6 +38,27 @@ import {
 import { automationApiSafeToolName, automationCanonicalToolName } from './recipes';
 import { parseAgentSelectRectProposalV2, type AgentSelectRectProposalV2 } from './agentObservationContractV2';
 
+const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
+
+async function fingerprintAgentResponseCorrelationV2(
+  proposal: AgentProposalV1,
+  reviewProposalV2: AgentSelectRectProposalV2 | null,
+): Promise<Readonly<{ actionDigest: string }>> {
+  // Existing non-spatial responses retain their V1 proposal digest. A rectangle
+  // is still review-only, but its exact advisory is response-correlated so it
+  // cannot be substituted between the local companion and the human review.
+  if (!reviewProposalV2) return fingerprintAgentProposalV1(proposal);
+  const bytes = new TextEncoder().encode(canonicalStableJson({
+    proposal,
+    reviewProposalV2,
+    version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1,
+  }));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  let actionDigest = '';
+  for (const byte of digest) actionDigest += byte.toString(16).padStart(2, '0');
+  return Object.freeze({ actionDigest });
+}
+
 const TERMINAL_TOOL_NAMES = {
   agentReview: 'gimpshop.request_agent_review',
   capabilityGap: 'gimpshop.report_agent_capability_gap',
@@ -656,7 +677,7 @@ export async function runAgentProviderTurnV1(options: AgentProviderTurnOptionsV1
   if (!accepted) throw new AgentProviderTurnError('Agent provider returned no valid proposal.');
   const actionId = options.idFactory?.() ?? defaultId();
   if (typeof actionId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/.test(actionId)) throw new AgentProviderTurnError('Agent action ID is invalid.');
-  const actionDigest = (await fingerprintAgentProposalV1(accepted)).actionDigest;
+  const actionDigest = (await fingerprintAgentResponseCorrelationV2(accepted, reviewProposalV2)).actionDigest;
   return Object.freeze({
     actionDigest,
     actionId,

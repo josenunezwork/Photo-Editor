@@ -359,25 +359,46 @@ canonical JSON at 262,144 bytes, traversal at 8,192 nodes, and total text at
 131,072 units. See [ADR 0005](adr/0005-reviewed-agent-procedures.md) for V1 and
 [ADR 0006](adr/0006-reviewed-procedure-v2-symbolic-authority.md) for V2.
 
-##### Procedure V3 Phase 1A: Local Audit Only
+##### Procedure V3 And Procedure M Milestones
 
-The same tab also accepts a literal `agent-procedure-v3` document. V3 is a
-closed parser/compiler and admission foundation, not a runnable procedure. Its
-body can express bounded image inspections, assertions, `if` branches, and one
-level of static target-set `foreach` iteration; its only mutation-shaped
-primitive is the existing typed layer-property operation. The compiler checks
-each expanded primitive again through the V2 parser, produces a bounded,
-identity-free audit, and reports a worst-case count before any execution could
-exist.
+The same tab accepts a literal `agent-procedure-v3` document. Its closed,
+bounded language supports inspection/assertion values, `if`, static target-set
+`foreach`, and typed layer-property primitives. The compiler revalidates every
+expanded primitive, produces an identity-free audit, and reports its worst-case
+count before any execution can begin.
 
-In this Phase 1A release, V3 is deliberately inert: it binds no roles, prepares
-no exact preview, contacts no companion or Gemini endpoint, writes no checkpoint
-or receipt, creates no **Jobs** or Library record, changes no editor state, and
-offers no **Run** control. The imported audit is retained only in the current
-tab. A future interpreter must separately define the ordering of control flow,
-postcondition reads, commit proof, exact preview, and human checkpoint review;
-the V2 linear runner cannot safely supply those semantics by implication. See
-[ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md).
+Procedure V3 runs in the local **Procedure M** profile. First bind every symbolic
+role to an exact current layer. Its default policy remains review after every
+mutation and admits at most four mutations; this path has no schedule control.
+Only an import that explicitly asks for checked-local milestones and whose
+compiled calls qualify can show **Approve Procedure M Schedule**. That local
+schedule acknowledgement permits preparation of an exact preview; it does not
+run anything. The reviewed preview mints a one-use local activation, bound to
+the exact import, binding, checkpoint, cursor, document, revision, epoch,
+generation, and preview. Running consumes it. The opted-in policy admits at most
+**16** local mutations in one procedure and at most **four checked-local
+mutations** in one approved milestone span; prepare and review a fresh exact
+preview before a later milestone. The schedule acknowledgement remains valid
+through normal milestone document, revision, and checkpoint changes for the same
+compiled import/execution plan, binding, and schedule; it cannot cross a
+different import, execution plan, binding, or schedule. Every changed exact
+state requires a fresh reviewed-preview one-use activation.
+
+Every accepted native mutation has a checkpoint and is fenced by the exact
+procedure, role binding, document object, epoch, generation, revision, cursor,
+and receipt chain. At a milestone boundary, trailing read, postcondition, or any
+uncertain settlement, the workspace stops for an exact local review. A failed
+preview, checkpoint, History, or publication witness keeps the result local and
+offers recovery review or the applicable native **Revert** path; it never treats
+an uncertain result as accepted. Final human review remains mandatory.
+
+Procedure M is local and in-tab only. It sends no companion or Gemini request;
+creates no **Jobs**, Library record, export, filesystem, shell, Python,
+direct-store, PSD/import-export, generic browser-automation, project-scale, or
+spatial/regional-treatment authority; and does not resume after reload. It does
+not make a provider plan executable. See
+[ADR 0007](adr/0007-adaptive-project-analysis-and-procedure-v3-foundation.md)
+and [ADR 0008](adr/0008-graduated-agent-authority.md).
 
 The provider-free mounted V2 browser suite independently passed 4/4 in 31.0
 seconds: explicit duplicate/locked/incompatible/forged binding rejection with
@@ -476,6 +497,39 @@ Keep evidence classes distinct when reporting this work:
 - **Real editor/browser evidence** is this live browser command. It is the only
   one of these four categories that exercises a provider-backed turn against a
   mounted editor, but it remains scenario-specific.
+
+#### Evidence Ladder
+
+The default `npm run automation:agent-eval-ladder` CLI is deterministic and
+provider-free: it produces R1–R5 local evidence only. It makes no
+provider, browser, file, or native/visual-mutation call. The separate
+provider-free mounted-evidence wrapper,
+`npx vite-node scripts/run-agent-ladder-mounted-evidence.ts`, validates a
+transient, unique-temp source/spec-digest-bound artifact for its exact local
+browser scenario and emits only `{ "status", "digest" }`; it neither exposes nor
+persists the artifact path. The evaluator's injected-responder mode is an
+untrusted API/test evidence class, not a default CLI result. Live provider
+proposal or replay canaries are separate commands and evidence lanes, excluded
+from the ladder; provider and deployment claims remain unavailable unless
+separately evidenced. The deterministic ladder has no browser credit, and neither
+lane proves a provider result or broad model or image quality, cost, quota,
+retention, availability, compatibility, or hosted/deployment behavior.
+
+#### Proposal-Only Invariant Canaries
+
+These development-only, Keychain-wrapped canaries test whether one Gemini
+proposal is accepted for a fixed checked-local command. Run either exact command:
+
+    ~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity
+
+    ~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable
+
+Each has an explicit live/remote-content opt-in, a one-dispatch cap, and a
+60-second deadline. It never opens an editor document or emits provider text,
+IDs, prompts, pixels, files, or credentials. A pass is narrow transport and
+proposal-acceptance evidence for that fixed command only—not editor/browser or
+native mutation, image/file handling, quality, cost, availability, compatibility,
+or deployment evidence.
 
 The current hardened live-browser run passed two exact full-title cases: setting
 the active-layer opacity to 42%, and horizontally flipping the active raster

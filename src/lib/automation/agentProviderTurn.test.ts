@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION } from './agentRunProtocol';
+import { AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, fingerprintAgentProposalV1 } from './agentRunProtocol';
 import { buildAgentObservationV1 } from './agentObservation';
 import type { AutomationEditorStatus } from './status';
 import {
@@ -385,6 +385,21 @@ describe('agent provider turn v1', () => {
     await expect(run(call('gimpshop_request_agent_review', { reasonCode: 'ambiguous-region', reviewType: 'local-region-review' }))).resolves.toMatchObject({ proposal: { kind: 'local-region-review', reasonCode: 'ambiguous-region' } });
     await expect(run(call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }))).resolves.toMatchObject({ proposal: { kind: 'finish', outcomeCode: 'completed' } });
     await expect(run(call('gimpshop_report_agent_capability_gap', { reasonCode: 'unsupported-command' }))).resolves.toMatchObject({ proposal: { kind: 'capability-gap', reasonCode: 'unsupported-command' } });
+  });
+
+  it('correlates an exact review-only select-rect advisory without changing ordinary proposal digests', async () => {
+    const selectRect = (rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }) => run(call('gimpshop_select_rect', {
+      disposition: 'local-region-review-required', rect, version: 'agent-select-rect-v2',
+    }));
+    const first = await selectRect({ x: 12, y: 24, width: 60, height: 80 });
+    const substituted = await selectRect({ x: 13, y: 24, width: 60, height: 80 });
+    expect(first).toMatchObject({
+      proposal: { kind: 'local-region-review', reasonCode: 'human-choice-required' },
+      reviewProposalV2: { disposition: 'local-region-review-required', rect: { x: 12, y: 24, width: 60, height: 80 }, version: 'agent-select-rect-v2' },
+    });
+    expect(substituted.actionDigest).not.toBe(first.actionDigest);
+    const ordinary = await run(call('gimpshop_finish_agent_run', { outcomeCode: 'completed' }));
+    expect(ordinary.actionDigest).toBe((await fingerprintAgentProposalV1(ordinary.proposal)).actionDigest);
   });
 
   it('rejects missing, multiple, prose, malformed, unsafe and unavailable calls', async () => {

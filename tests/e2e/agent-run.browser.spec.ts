@@ -6,6 +6,8 @@ import {
   parseAgentRunBudgetV1,
   parseAgentProposalV1,
 } from "../../src/lib/automation/agentRunProtocol";
+import { fingerprintAgentResponseCorrelationV2 } from "../../src/lib/automation/agentCompanion";
+import type { AgentSelectRectProposalV2 } from "../../src/lib/automation/agentObservationContractV2";
 import {
   canvasArtifact,
   collectBrowserErrors,
@@ -121,7 +123,12 @@ async function installReadyCompanion(
       throw new Error(
         "Agent Run browser fixture returned an invalid proposal.",
       );
-    const { actionDigest } = await fingerprintAgentProposalV1(parsedProposal);
+    const { actionDigest } = isSelectRectProposal
+      ? await fingerprintAgentResponseCorrelationV2(
+          parsedProposal,
+          proposal.args as AgentSelectRectProposalV2,
+        )
+      : await fingerprintAgentProposalV1(parsedProposal);
     await route.fulfill({
       contentType: "application/json",
       body: JSON.stringify({
@@ -516,14 +523,14 @@ test("recaptures consent on authority-profile changes and returns focus from Pro
     '[data-agent-run-status-code="profile-changed-recapture-required"]',
   );
   await expect(recaptureStatus).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   );
   await expect(recaptureStatus).toBeVisible();
   await workspace.getByRole("tab", { name: "Gemini Run" }).click();
   await expect(goal).toHaveValue(goalText);
   await expect(recaptureStatus).toHaveCount(1);
   await expect(recaptureStatus).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   );
 
   const projectL = workspace.getByRole("button", { name: /Project L/u });
@@ -564,7 +571,7 @@ test("keeps the settled Procedure M recapture status visible at 390px", async ({
       '[data-agent-run-status-code="profile-changed-recapture-required"]',
     ),
   ).toHaveText(
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   );
   expect(requestCount()).toBe(0);
   browserErrors.assertClean();
@@ -2089,7 +2096,7 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
     workspace.getByRole("img", { name: "Exact reviewed Agent Run preview" }),
   ).toBeVisible();
   const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    name: AGENT_CONSENT,
   });
   await consent.check();
   await goal.fill(
@@ -2100,7 +2107,7 @@ test("runs a reversible edit through fresh consent and verifies it with a new ex
     .getByRole("button", { name: "Prepare Exact Preview" })
     .click();
   const refreshedConsent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    name: AGENT_CONSENT,
   });
   await expect(refreshedConsent).not.toBeChecked();
   await refreshedConsent.check();
@@ -2167,7 +2174,7 @@ test("routes a multiline spatial goal into the exact human-owned local review wi
   ).toHaveCount(0);
   await expect(
     workspace.getByRole("checkbox", {
-      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+      name: AGENT_CONSENT,
     }),
   ).toHaveCount(0);
   expect(requestCount()).toBe(0);
@@ -2249,7 +2256,7 @@ test("pauses after the first confirmed mutation instead of dispatching an unrevi
     .click();
   await workspace
     .getByRole("checkbox", {
-      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+      name: AGENT_CONSENT,
     })
     .check();
   await acknowledgeInitialAgentEdit(workspace);
@@ -2315,7 +2322,7 @@ test("pauses before a turn-eight visual check after a confirmed mutation", async
     .click();
   await workspace
     .getByRole("checkbox", {
-      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+      name: AGENT_CONSENT,
     })
     .check();
   await acknowledgeInitialAgentEdit(workspace);
@@ -2353,7 +2360,7 @@ test("runs a whole-image denoise recipe with a witnessed local edit and fresh vi
   await openAgentRun(page, "Denoise Agent proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
   const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    name: AGENT_CONSENT,
   });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -2404,7 +2411,7 @@ test("creates a fresh consent checkpoint immediately after the first local mutat
   await openAgentRun(page, "Repeated denoise checkpoint proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
   const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    name: AGENT_CONSENT,
   });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -2507,7 +2514,7 @@ test("prepares an exact local-only review when a provider turn fails after a con
   await openAgentRun(page, "Post-mutation provider failure proof");
   const workspace = page.getByRole("region", { name: "Agent Run" });
   const consent = workspace.getByRole("checkbox", {
-    name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+    name: AGENT_CONSENT,
   });
   await workspace
     .getByRole("textbox", { name: "Agent Run goal" })
@@ -2577,7 +2584,7 @@ for (const terminal of [
     await openAgentRun(page, `Post-mutation ${terminal.name} proof`);
     const workspace = page.getByRole("region", { name: "Agent Run" });
     const consent = workspace.getByRole("checkbox", {
-      name: "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.",
+      name: AGENT_CONSENT,
     });
     await workspace
       .getByRole("textbox", { name: "Agent Run goal" })

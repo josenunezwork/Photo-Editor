@@ -51,7 +51,7 @@ edit a document, invoke the bridge, run a canary, approve a plan, or create a
 Jobs record. Any later AI Treatment handoff starts a new unverified review with
 its established canary and approval boundaries.
 
-### Procedure V3 Phase 1A
+### Procedure V3 And Procedure M
 
 Introduce a literal `agent-procedure-v3` closed parser/compiler and workspace
 admission path. The language permits bounded typed image inspection and
@@ -61,10 +61,28 @@ target set, computes worst-case counts, and revalidates each primitive template
 through the V2 parser. It emits an identity-free audit IR with source and
 execution digests.
 
-Phase 1A is audit-only. A V3 import may be parsed and displayed in the current
-tab, but it does not bind a role, prepare a preview, contact a provider, write a
-checkpoint or receipt, execute an editor operation, create a Jobs/Library
-record, or expose a Run control.
+V3 execution is a separate, local Procedure M path. The default policy is review
+after every mutation and admits at most four mutations; it has no schedule
+control. Only a source request for checked-local milestones whose compiled calls
+qualify can show a derived schedule. A person binds each symbolic role to an
+exact current layer and approves that schedule before preparing an exact local
+preview. The schedule acknowledgement is not execution authority: the reviewed
+preview mints the one-use local activation, bound to the compiled procedure,
+role binding, checkpoint, cursor, document, revision, epoch, generation, and
+preview. Running consumes that activation. The qualifying route receives the
+16-mutation admission envelope and no more than four checked-local mutations in
+one milestone span. Each mutation remains checkpointed; a milestone boundary,
+trailing read, postcondition, drift, or uncertain settlement returns to exact
+local review. Final human review remains mandatory.
+
+The schedule acknowledgement remains valid through normal milestone document,
+revision, and checkpoint changes for the same compiled import/execution plan,
+binding, and schedule; it cannot cross a different import, execution plan,
+binding, or schedule. Every changed exact state requires a fresh reviewed-preview
+one-use activation. Procedure M is in-tab only and does not
+resume after reload. It sends no provider or companion request and creates no
+Jobs/Library record, export, file/shell/Python capability, generic browser
+automation, project-scale execution, or spatial/regional-treatment authority.
 
 ## Consequences
 
@@ -73,13 +91,11 @@ large project as one unrestricted upload. The precise count and exact-byte
 review make the scope legible, but do not establish cost savings, model quality,
 provider availability, or deployment behavior.
 
-Procedure V3 gains a narrow, testable language/admission boundary without
-borrowing V2's linear execution authority. A future V3 interpreter must make a
-separate decision for branch selection, inspection freshness, postcondition
-failure, role binding, native commit proof, exact preview creation, and one
-human review checkpoint after every mutation. It must preserve the no-provider,
-no-Jobs, no-spatial, no-file, and no-generic-script boundaries unless those are
-explicitly redesigned and reviewed.
+Procedure V3 gains a narrow, testable execution boundary without borrowing V2's
+linear runner. The dedicated interpreter defines branch selection, inspection
+freshness, postcondition failure, role binding, native commit proof, exact preview
+creation, checked-local milestone spans, recovery, and final review. It preserves
+the no-provider, no-Jobs, no-spatial, no-file, and no-generic-script boundaries.
 
 ## References
 
@@ -93,9 +109,14 @@ explicitly redesigned and reviewed.
   fresh reviewed-details consent, and planning-only UI.
 - `src/lib/automation/agentProcedureV3.ts` — V3 parser/compiler and V2
   primitive revalidation.
-- `src/lib/automation/agentProcedureWorkspacePolicyV3.ts` — audit-only V3
-  workspace admission.
-- `src/ui/automation/ReviewedProcedureWorkspace.tsx` — in-tab V3 audit UI.
+- `src/lib/automation/agentProcedureExecutionContractV3.ts` — digest-bound V3
+  review plan, activation witness, and milestone permit contract.
+- `src/lib/automation/agentProcedureInterpreterV3.ts` — V3 control-flow and
+  checkpoint interpreter.
+- `src/lib/automation/agentProcedureWorkspacePolicyV3.ts` — local V3 workspace
+  admission and Procedure M schedule policy.
+- `src/ui/automation/ReviewedProcedureWorkspaceV3.tsx` — in-tab V3 review,
+  activation, milestone, and recovery UI.
 - [ADR 0005](0005-reviewed-agent-procedures.md) and
   [ADR 0006](0006-reviewed-procedure-v2-symbolic-authority.md) — existing
   procedure execution and symbolic-authority boundaries.

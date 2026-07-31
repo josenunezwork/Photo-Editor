@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_COMPANION_FAILURE_CODES,
   AgentCompanionFailureError,
+  fingerprintAgentResponseCorrelationV2,
   getAgentCompanionStatus,
   LOCAL_AGENT_COMPANION_STATUS_PATH,
   LOCAL_AGENT_COMPANION_TURN_PATH,
@@ -170,6 +171,23 @@ describe('Agent Run local companion browser boundary', () => {
     await expect(attempt(response({ actionDigest: hash('f') }))).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt(response({ model: 'gemini-3.5-flash-lite' }))).rejects.toMatchObject({ code: 'invalid-response' });
     await expect(attempt(response())).resolves.toMatchObject({ actionDigest: FINISH_ACTION_DIGEST, model: 'gemini-3.6-flash' });
+  });
+
+  it('fails closed when a response substitutes its review-only rectangle advisory', async () => {
+    const proposal = { kind: 'local-region-review', reasonCode: 'human-choice-required' } as const;
+    const original = {
+      disposition: 'local-region-review-required' as const,
+      rect: { height: 24, width: 32, x: 8, y: 8 },
+      version: 'agent-select-rect-v2' as const,
+    };
+    const actionDigest = (await fingerprintAgentResponseCorrelationV2(proposal, original)).actionDigest;
+    const attempt = async (reviewProposalV2: typeof original) => requestAgentCompanionTurn(request, {
+      documentRef,
+      fetcher: async () => new Response(JSON.stringify({ proposal: response({ actionDigest, proposal, reviewProposalV2 }) })),
+      locationRef,
+    });
+    await expect(attempt(original)).resolves.toMatchObject({ actionDigest, reviewProposalV2: original });
+    await expect(attempt({ ...original, rect: { ...original.rect, x: 9 } })).rejects.toMatchObject({ code: 'invalid-response' });
   });
 
   it('rejects malformed, document-echoing, and stale replies without exposing their body', async () => {

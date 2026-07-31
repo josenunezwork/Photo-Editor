@@ -12,7 +12,7 @@ const TURN_PATH = "/__gimpshop/local-ai/agent/turn";
 const STATUS_PATH = "/__gimpshop/local-ai/agent/status";
 const LOCAL_AI_PREFIX = "/__gimpshop/local-ai/";
 const CONSENT =
-  "I approve sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns.";
+  "I approve Interactive S sending this exact preview, the displayed goal, provider-safe observations, and bounded run progress to Google Gemini for this segment of up to 8 turns and 4 edits. Review is required after every edit.";
 const EDIT_ACKNOWLEDGEMENT =
   "I understand this click may allow at most one locally validated reversible edit before Agent Run pauses for review.";
 

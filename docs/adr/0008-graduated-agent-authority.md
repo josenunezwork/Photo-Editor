@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted for contract-first implementation. Runtime execution remains disabled until its dedicated lanes land.
+Accepted. Interactive S remains available, Procedure M has a dedicated local
+reviewed-procedure lane, and Project L remains reader-first/non-mutating.
 
 ## Context
 
@@ -16,7 +17,17 @@ Three policy descriptions are closed and non-authorizing: interactive S (8 turns
 
 ### Procedure Review and Compatibility
 
-Procedure M is future explicit opt-in only. A separately human-approved, derived review plan binds the normalized source, compiled execution, binding, profile, checkpoints, and preview state. Checked-local steps may use milestone review only when their declared invariant is machine-checked; this does not weaken the mandatory final human review. Imported plans are proposals and inactive; a local, non-importable activation witness is required at runtime. V1 and V2 execution remain unchanged. A reader-first adaptive-job rollout (read, measure, and present only) is required before any project-scale mutation rollout.
+Procedure M is explicit local opt-in only. Its default policy is review after
+every mutation with the interactive four-mutation cap. Only a separately
+human-approved, derived schedule for a qualifying checked-local import is
+available. That acknowledgement permits an exact preview but is not execution
+authority. The exact reviewed preview mints the local, non-importable one-use
+activation witness required at runtime; running consumes it. That path admits at
+most 16 mutations and spans of at most four checked-local mutations when their
+declared invariant is machine-checked; this does not weaken mandatory final human
+review. Imported plans are proposals and inactive. V1 and V2 execution remain
+unchanged. A reader-first adaptive-job rollout (read, measure, and present only)
+is required before any project-scale mutation rollout.
 
 ### Observation Algorithm
 
@@ -36,15 +47,26 @@ All wire parsers use detached, frozen exact schemas and reject accessors, symbol
 
 ## Compatibility
 
-V2 execution is not reused by V3. Existing V2 procedures and after-every-mutation flows keep their semantics. These contracts introduce no provider call, upload, editor mutation, or persisted capability.
+V2 execution is not reused by V3. Existing V2 procedures and
+after-every-mutation flows keep their semantics. Procedure M introduces only its
+dedicated local reviewed execution: no provider call, upload, durable capability,
+Jobs record, file/shell/Python access, general browser automation, project-scale
+execution, or spatial authority.
 
 ## Rollback
 
-Disable the future M/L admission points and discard in-memory capability state. S remains available with its present per-mutation review. No durable migration or editor-pixel upload is introduced.
+Disable the Procedure M and future Project L admission points and discard
+in-memory capability state. Interactive S remains available with its present
+per-mutation review. No durable migration or editor-pixel upload is introduced.
 
 ## Evidence
 
-Focused contract tests cover parsing, descriptor and mask-digest checks, token and capability consumption, and terminal retry classification. Typecheck and project verification are required before enabling a runtime lane.
+Focused Procedure M coverage exercises the derived review plan and schedule
+boundary, one-use exact activation and milestone-permit consumption, policy
+caps, and terminal recovery. Mounted local browser coverage exercises qualifying
+approval, the after-every-mutation fallback, preview/review boundaries,
+revert/recovery, and the absence of companion or Jobs activity. Typecheck and
+relevant project verification remain required for changes to the runtime lane.
 
 ### Evidence Limitations
 

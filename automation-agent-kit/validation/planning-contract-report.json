@@ -249,7 +249,7 @@
       ],
       "utf8RequestBytes": [
         21524,
-        7208
+        6984
       ]
     },
     "reject-prose-call": {
@@ -345,7 +345,7 @@
         ]
       ],
       "utf8RequestBytes": [
-        21791
+        21529
       ]
     },
     "reject-oversize": {

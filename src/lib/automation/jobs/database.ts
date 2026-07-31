@@ -46,6 +46,47 @@ const RUNNING_LEASE_CLOCK_AHEAD_TOLERANCE_MS = 1_000;
 // claims for at most this additional interval.
 const MAX_RUNNING_LEASE_FUTURE_HORIZON_MS = 60_000;
 
+/**
+ * The envelope proves that each receipt is structurally canonical, but it
+ * cannot prove that an after-state receipt belongs to this item's approved
+ * mutation. Keep that correlation local to the ledger: for every current
+ * closed adaptive operation, its resolved target, predicted postcondition,
+ * after-state measurement, and after-state postcondition must agree exactly
+ * before the receipt can authorize a successful settlement.
+ */
+function adaptiveVerificationMatchesDecision(
+  decision: AutomationJobResolvedDecision,
+  verification: AutomationJobAdaptiveVerificationReceipt,
+): boolean {
+  const operationTargets = decision.operations.map((operation) => {
+    if (operation.operation !== 'set-layer-opacity') return null;
+    return { metric: 'opacity-basis-points', value: operation.params.opacityBps };
+  });
+  if (operationTargets.some((target) => target === null)
+    || operationTargets.length !== decision.postconditions.length
+    || operationTargets.length !== verification.postconditions.length
+    || operationTargets.length !== Object.keys(verification.measurements).length) return false;
+  return operationTargets.every((target) => {
+    if (!target || !Number.isInteger(target.value)) return false;
+    const decisionConditions = decision.postconditions.filter((condition) => condition.metric === target.metric);
+    const verificationConditions = verification.postconditions.filter((condition) => condition.metric === target.metric);
+    const measurement = verification.measurements[target.metric];
+    return decisionConditions.length === 1
+      && verificationConditions.length === 1
+      && decisionConditions[0]!.passed
+      && verificationConditions[0]!.passed
+      && target.value === decisionConditions[0]!.observed
+      && target.value === measurement
+      && target.value === verificationConditions[0]!.observed;
+  });
+}
+
+interface AdaptiveSettlementPreflight {
+  envelopeJson: string;
+  decisionJson: string;
+  verificationJson: string;
+}
+
 export interface AutomationJobsDatabaseOptions {
   databaseName?: string;
   indexedDb?: IDBFactory;
@@ -929,6 +970,7 @@ export class AutomationJobsDatabase {
       if (!record.plan.goalEnvelopeSnapshot || JSON.stringify(record.plan.goalEnvelopeSnapshot) !== envelopeJson || record.batchSummary?.activeOrdinal !== ordinal) return { status: 'invalid-transition' };
       const itemStore = store(AUTOMATION_JOB_ITEMS_STORE); const item = decodeAutomationJobItem(await requestResult(itemStore.get([jobId, ordinal])));
       if (!item || item.status !== 'running' || !item.resolvedDecision) return { status: 'invalid-transition' };
+      if (!adaptiveVerificationMatchesDecision(item.resolvedDecision, verification)) return { status: 'invalid-transition' };
       if (item.adaptiveVerification) return item.adaptiveVerification.digest === verification.digest ? { status: 'updated', job: record } : { status: 'invalid-transition' };
       const nextItem: AutomationJobItem = { ...item, adaptiveVerification: verification };
       const next = assertRecordStorable({ ...record, updatedAt: bumpedTime(record, now) }, this.policy);
@@ -984,6 +1026,27 @@ export class AutomationJobsDatabase {
     assertTextSafe(reason, 'item uncertainty reason', 2_000); return this.settleItem(jobId, fence, ordinal, 'uncertain', 0, reason);
   }
   private async settleItem(jobId: string, fence: AutomationJobFence, ordinal: number, status: 'succeeded' | 'skipped' | 'uncertain', exportCount: number, reason: string | null): Promise<AutomationJobMutationResult> {
+    // Canonical replay uses WebCrypto and therefore cannot run inside the
+    // short-lived IDB write transaction. Capture the complete adaptive state,
+    // validate it before opening that transaction, then require those exact
+    // snapshots again under the live lease fence below.
+    let adaptivePreflight: AdaptiveSettlementPreflight | null = null;
+    if (status === 'succeeded') {
+      const checked = await this.load(jobId);
+      if (!checked.job) return checked.corrupt ? { status: 'corrupt' } : { status: 'missing' };
+      const envelope = checked.job.plan.goalEnvelopeSnapshot;
+      if (envelope) {
+        const item = (await this.listItems(jobId)).items.find((candidate) => candidate.ordinal === ordinal);
+        if (!item || !item.resolvedDecision || !item.adaptiveVerification
+          || !await adaptiveDecisionMatchesEnvelope(envelope, item.resolvedDecision)
+          || !await adaptiveVerificationMatchesEnvelope(envelope, item.adaptiveVerification)) return { status: 'invalid-transition' };
+        adaptivePreflight = {
+          envelopeJson: JSON.stringify(envelope),
+          decisionJson: JSON.stringify(item.resolvedDecision),
+          verificationJson: JSON.stringify(item.adaptiveVerification),
+        };
+      }
+    }
     return this.transact([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_ITEMS_STORE], 'readwrite', async ({ store }) => {
       const jobs = store(AUTOMATION_JOBS_STORE); const raw = await requestResult(jobs.get(jobId)); const record = decodeAutomationJobRecord(raw); const now = this.now;
       if (!record) return raw === undefined ? { status: 'missing' } : { status: 'corrupt' }; if (!isLeaseCurrent(record, fence, now)) return { status: 'fenced' };
@@ -992,7 +1055,11 @@ export class AutomationJobsDatabase {
       // Streaming observers commit exports as they happen. A final result can
       // only fill in exports the observer did not expose; it must never erase
       // an already confirmed receipt from a later failure/uncertainty path.
-      if (status === 'succeeded' && record.plan.goalEnvelopeSnapshot && (!item.resolvedDecision || !item.adaptiveVerification || !item.adaptiveVerification.postconditions.every((condition) => condition.passed) || Math.max(item.exportCount, exportCount) < 1)) return { status: 'invalid-transition' };
+      if (adaptivePreflight && (!record.plan.goalEnvelopeSnapshot
+        || JSON.stringify(record.plan.goalEnvelopeSnapshot) !== adaptivePreflight.envelopeJson
+        || !item.resolvedDecision || JSON.stringify(item.resolvedDecision) !== adaptivePreflight.decisionJson
+        || !item.adaptiveVerification || JSON.stringify(item.adaptiveVerification) !== adaptivePreflight.verificationJson)) return { status: 'invalid-transition' };
+      if (status === 'succeeded' && record.plan.goalEnvelopeSnapshot && (!item.resolvedDecision || !item.adaptiveVerification || !adaptiveVerificationMatchesDecision(item.resolvedDecision, item.adaptiveVerification) || Math.max(item.exportCount, exportCount) < 1)) return { status: 'invalid-transition' };
       const nextExportCount = status === 'succeeded' ? Math.max(item.exportCount, exportCount) : item.exportCount;
       const additionalExports = nextExportCount - item.exportCount;
       const nextItem: AutomationJobItem = { ...item, status, endedAt: now, exportCount: nextExportCount, skipReason: reason };

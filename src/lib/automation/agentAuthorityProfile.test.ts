@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_AUTHORITY_PROFILES, hasExactDataKeys, isDenseDataArray, parseAgentAuthorityProfile } from "./agentAuthorityProfile";
+import { AGENT_AUTHORITY_PROFILES, hasExactDataKeys, isDenseDataArray, parseAgentAuthorityProfile, readDenseDataArray } from "./agentAuthorityProfile";
 
 describe("agent authority profile boundary", () => {
   const wire = { version: "agent-authority-profile-v1", id: "interactive-s" };
@@ -25,5 +25,23 @@ describe("agent authority profile boundary", () => {
   it("accepts only dense ordinary data arrays", () => {
     expect(isDenseDataArray([1, 2], 2)).toBe(true); expect(isDenseDataArray([, 2], 2)).toBe(false);
     expect(isDenseDataArray(Object.assign([1], { x: 2 }), 2)).toBe(false); expect(hasExactDataKeys(wire, ["version", "id"])).toBe(true);
+  });
+  it("copies dense descriptor values without invoking a poisoned numeric Array prototype setter", () => {
+    const input = ["descriptor value"];
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, "0");
+    let setterCalls = 0;
+    let copied: unknown[] | null = null;
+    let parsed: ReturnType<typeof parseAgentAuthorityProfile> = null;
+    try {
+      Object.defineProperty(Array.prototype, "0", { configurable: true, set: () => { setterCalls += 1; } });
+      copied = readDenseDataArray(input, 1);
+      parsed = parseAgentAuthorityProfile(wire);
+    } finally {
+      if (original) Object.defineProperty(Array.prototype, "0", original);
+      else delete (Array.prototype as unknown as Record<string, unknown>)["0"];
+    }
+    expect(setterCalls).toBe(0);
+    expect(copied).toEqual(["descriptor value"]);
+    expect(parsed?.id).toBe("interactive-s");
   });
 });

@@ -83,10 +83,10 @@ test("mounted evidence R3 records current V3 per-mutation reviews and exact base
   await procedure.getByRole("button", { name: "Prepare Exact Preview" }).click(); await recordPreview("Exact local procedure preview");
   await procedure.getByRole("button", { name: "Keep Result & Continue" }).click();
   await expect(procedure).toHaveAttribute("data-agent-procedure-v3-status", "review-required");
-  await procedure.getByRole("button", { name: "Prepare Exact Preview" }).click(); await recordPreview("Exact local procedure preview");
-  await procedure.getByRole("button", { name: "Keep Result & Continue" }).click();
-  await expect(procedure).toHaveAttribute("data-agent-procedure-v3-status", "complete");
+  await expect(procedure).toHaveAttribute("data-agent-procedure-v3-final-review", "required");
   await recordPreview("Final exact local procedure preview");
+  await procedure.getByRole("button", { name: "Accept Final Result" }).click();
+  await expect(procedure).toHaveAttribute("data-agent-procedure-v3-status", "complete");
   const terminal = await page.evaluate(async () => {
     const editor = await import("/src/state/editorStore.ts");
     const state = editor.useEditorStore.getState();

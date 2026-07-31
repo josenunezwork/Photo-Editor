@@ -12,6 +12,7 @@
   "protocolToolNames": [
     "gimpshop.get_status",
     "gimpshop.inspect_image",
+    "gimpshop.inspect_rect",
     "gimpshop.validate_recipe",
     "gimpshop.apply_recipe",
     "gimpshop.set_layer_properties",
@@ -29,6 +30,8 @@
   "providerFunctionCatalogNames": [
     "gimpshop_get_status",
     "gimpshop_inspect_image",
+    "gimpshop_inspect_rect",
+    "gimpshop_select_rect",
     "gimpshop_apply_photo_action",
     "gimpshop_set_layer_properties",
     "gimpshop_add_adjustment",
@@ -60,6 +63,8 @@
   "providerFunctionNames": [
     "gimpshop_get_status",
     "gimpshop_inspect_image",
+    "gimpshop_inspect_rect",
+    "gimpshop_select_rect",
     "gimpshop_apply_photo_action",
     "gimpshop_set_layer_properties",
     "gimpshop_add_adjustment",
@@ -79,6 +84,7 @@
   "toolNames": [
     "gimpshop.get_status",
     "gimpshop.inspect_image",
+    "gimpshop.inspect_rect",
     "gimpshop.validate_recipe",
     "gimpshop.apply_recipe",
     "gimpshop.set_layer_properties",

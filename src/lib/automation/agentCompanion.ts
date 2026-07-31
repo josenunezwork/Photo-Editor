@@ -1,13 +1,16 @@
 import {
   AGENT_RUN_PROFILE,
   AGENT_RUN_PROTOCOL_VERSION,
+  canonicalStableJson,
   fingerprintAgentProposalV1,
   MAX_AGENT_JSON_BYTES,
   parseAgentTurnRequestV1,
   parseAgentTurnResponseV1,
+  type AgentProposalV1,
   type AgentTurnRequestV1,
   type AgentTurnResponseV1,
 } from './agentRunProtocol';
+import type { AgentSelectRectProposalV2 } from './agentObservationContractV2';
 import {
   LOCAL_AI_COMPANION_NONCE_HEADER,
   localAiCompanionNonce,
@@ -21,6 +24,28 @@ export const LOCAL_AGENT_COMPANION_TURN_PATH = '/__gimpshop/local-ai/agent/turn'
 export const LOCAL_AGENT_COMPANION_MODEL = 'gemini-3.6-flash' as const;
 const STATUS_TIMEOUT_MS = 4_000;
 const TURN_TIMEOUT_MS = 45_000;
+const AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1 = 'agent-response-review-advisory-v1' as const;
+
+/**
+ * Correlates the local-only rectangle advisory with the otherwise executable
+ * proposal. The advisory remains non-authoritative: this only prevents a
+ * different rectangle from being displayed as part of the same response.
+ */
+export async function fingerprintAgentResponseCorrelationV2(
+  proposal: AgentProposalV1,
+  reviewProposalV2?: AgentSelectRectProposalV2,
+): Promise<Readonly<{ actionDigest: string }>> {
+  if (!reviewProposalV2) return fingerprintAgentProposalV1(proposal);
+  const bytes = new TextEncoder().encode(canonicalStableJson({
+    proposal,
+    reviewProposalV2,
+    version: AGENT_RESPONSE_REVIEW_ADVISORY_DIGEST_VERSION_V1,
+  }));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  let actionDigest = '';
+  for (const byte of digest) actionDigest += byte.toString(16).padStart(2, '0');
+  return Object.freeze({ actionDigest });
+}
 
 /**
  * Readiness is deliberately all-or-nothing: a compatible planning companion
@@ -324,7 +349,7 @@ export async function requestAgentCompanionTurn(requestValue: unknown | AgentTur
   if (parsed.model !== LOCAL_AGENT_COMPANION_MODEL) throw new AgentCompanionFailureError('invalid-response');
   let fingerprint: Readonly<{ actionDigest: string }>;
   try {
-    fingerprint = await fingerprintAgentProposalV1(parsed.proposal);
+    fingerprint = await fingerprintAgentResponseCorrelationV2(parsed.proposal, parsed.reviewProposalV2);
   } catch {
     throw new AgentCompanionFailureError('invalid-response');
   }

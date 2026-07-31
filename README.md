@@ -617,6 +617,21 @@ These narrow inspect → Exposure and text-path proofs do not establish broad te
 quality, cost, availability, deployment, or spatial-removal behavior. See [Automation and LLM Tooling](./docs/AUTOMATION.md#bounded-local-agent-runs)
 and [ADR 0004](./docs/adr/0004-agent-runs.md).
 
+Reviewed Procedure V3 also provides a local **Procedure M** lane. Its default is
+review after every mutation and at most four mutations. When an import requests
+checked-local milestones and its compiled calls qualify, it can show a separate
+human-approved schedule. That acknowledgement permits an exact preview but does
+not run anything; the reviewed preview mints the one-use activation that running
+consumes. That route permits no more than four checked-local mutations in a
+milestone and no more than 16 in that procedure. It is in-tab only and has no
+provider, **Jobs**, file, project-scale, or spatial-treatment authority; final
+human review is still required. The default evidence-ladder CLI is deterministic
+and provider-free R1–R5 only. Its mounted evidence is a separate provider-free
+wrapper that validates a transient unique-temp source/spec-bound artifact and
+emits only `{ "status", "digest" }`, never an artifact path. Live-provider
+canaries remain separate commands; provider and deployment claims require
+separate evidence.
+
 ### Useful scripts
 
 | Script | Purpose |
@@ -632,6 +647,10 @@ and [ADR 0004](./docs/adr/0004-agent-runs.md).
 | `npm run stats` | Print live feature counts from the registries (`-- --json` for JSON) |
 | `npm run automation:check` | Validate the generated automation manifest contract |
 | `npm run automation:agent-companion` | Start the separately enabled loopback Agent Run companion; run through the Keychain wrapper above |
+| `npm run automation:agent-eval-ladder` | Produce deterministic, provider-free R1–R5 local evidence; it does not run provider, browser, file, or native/visual-mutation work |
+| `npx vite-node scripts/run-agent-ladder-mounted-evidence.ts` | Validate the separate provider-free transient unique-temp source/spec-bound artifact for its exact local browser scenario; output is only `{ "status", "digest" }`, never an artifact path |
+| `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=layer-opacity` | Run the one-dispatch, proposal-only layer-opacity transport canary |
+| `~/.config/ai-keys/run.zsh npm run automation:agent-invariant-gemini-canary -- --live --allow-remote-content --max-provider-dispatches=1 --scenario=effect-disable` | Run the one-dispatch, proposal-only effect-disable transport canary |
 
 ### Feature stats
 
