@@ -153,6 +153,43 @@ function snapshotArrays(snapshot: ResourceManagerSnapshot): number[][] {
 }
 
 describe('ResourceManager raw recovery snapshots', () => {
+  it('checked layer restores read back exact source and mask bytes before replacing the prior resource', () => {
+    const sourceHarness = fakeGlHarness();
+    const source = new ResourceManager(sourceHarness.gl, floatFormats(sourceHarness.gl));
+    const desired = source.createLayerTexture('layer', 2, 1);
+    desired.uploadPixels(new Float32Array([2, 3, 4, 5, 6, 7, 8, 9]), sourceHarness.gl.RGBA, sourceHarness.gl.FLOAT);
+    source.uploadMaskData('layer', 2, 1, new Float32Array([0.25, 0.75]));
+    const expected = source.captureLayerResourceSnapshot('layer', 1024);
+    if (!expected) throw new Error('Expected source layer snapshot.');
+
+    const targetHarness = fakeGlHarness();
+    const target = new ResourceManager(targetHarness.gl, floatFormats(targetHarness.gl));
+    const prior = target.createLayerTexture('layer', 2, 1);
+    prior.uploadPixels(new Float32Array([9, 8, 7, 6, 5, 4, 3, 2]), targetHarness.gl.RGBA, targetHarness.gl.FLOAT);
+    target.uploadMaskData('layer', 2, 1, new Float32Array([1, 0]));
+    const priorSnapshot = target.captureLayerResourceSnapshot('layer', 1024);
+    if (!priorSnapshot) throw new Error('Expected prior layer snapshot.');
+
+    target.restoreLayerResourceSnapshotChecked(expected, 1024);
+    expect(target.captureLayerResourceSnapshot('layer', 1024)).toEqual(expected);
+
+    targetHarness.readPixels.mockImplementationOnce((
+      _x: number,
+      _y: number,
+      _width: number,
+      _height: number,
+      _format: number,
+      _type: number,
+      destination: Float32Array | Uint8Array,
+    ) => destination.fill(0));
+    expect(() => target.restoreLayerResourceSnapshotChecked(expected, 1024)).toThrow(/did not exactly reproduce/);
+    expect(target.captureLayerResourceSnapshot('layer', 1024)).toEqual(expected);
+
+    // Prove the rollback has a meaningful baseline rather than a deleted entry.
+    target.restoreLayerResourceSnapshotChecked(priorSnapshot, 1024);
+    expect(target.captureLayerResourceSnapshot('layer', 1024)).toEqual(priorSnapshot);
+  });
+
   it('round-trips the complete resource map, masks, backups, and selection exactly', () => {
     const sourceHarness = fakeGlHarness();
     const manager = new ResourceManager(sourceHarness.gl, floatFormats(sourceHarness.gl));

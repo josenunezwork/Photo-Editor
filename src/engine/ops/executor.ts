@@ -29,6 +29,7 @@ import { copyFragmentShader, downsampleFragmentShader, effectFadeFragmentShader,
 import { chromaticAberrationFragmentShader, kaleidoscopeFragmentShader, lensDistortionFragmentShader, pinchFragmentShader, polarFragmentShader, rippleFragmentShader, twirlFragmentShader, wavesFragmentShader } from '../shaders/ops/distort';
 import { cloudsFragmentShader, filmGrainFragmentShader, spreadFragmentShader } from '../shaders/ops/noise';
 import { oilPaintFragmentShader, pixelizeFragmentShader } from '../shaders/ops/pixel';
+import { regionalGaussianBlurMixFragmentShader } from '../shaders/ops/regionalGaussianBlur';
 import { brightPassFragmentShader, comicFragmentShader, ditherFragmentShader, edgeDetectFragmentShader, embossFragmentShader, glitchFragmentShader, halftoneFragmentShader, lensFlareFragmentShader, lightLeakFragmentShader, scanlinesFragmentShader, sketchFragmentShader, solarizeFragmentShader, vignetteFragmentShader } from '../shaders/ops/stylize';
 import { curvesFragmentShader, levelsFragmentShader, pointFragmentShader } from '../shaders/ops/tone';
 
@@ -143,6 +144,48 @@ export class OpExecutor {
   release(result: EffectResult): void {
     if (result.framebuffer) {
       this.pool.release(result.framebuffer);
+    }
+  }
+
+  /**
+   * Deliberately narrow public primitive for reviewed Regional Blur. This is
+   * not a general mask/effect API: sigma and the 53-tap FIR kernel are fixed
+   * by the guarded workflow contract.
+   */
+  applyFixedRegionalGaussianBlur(
+    source: Texture,
+    reviewedMask: Texture,
+    documentSize: readonly [number, number],
+    layerOffset: readonly [number, number],
+    layerSize: readonly [number, number],
+    layerRotation: number,
+  ): Framebuffer {
+    let blurred: Framebuffer | null = null;
+    let target: Framebuffer | null = null;
+    try {
+      blurred = this.applyGaussianBlurDirect(source, source.width, source.height, 8, 8, true, true);
+      target = this.pool.acquire(source.width, source.height);
+      const program = this.program('reviewed-regional-gaussian-blur-v1', regionalGaussianBlurMixFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      blurred.texture.bind(1);
+      reviewedMask.bind(2);
+      program.setUniform('uOriginal', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uBlurred', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uMask', { kind: 'sampler2D', value: 2 });
+      program.setUniform('uSourceSize', [source.width, source.height]);
+      program.setUniform('uDocumentSize', documentSize);
+      program.setUniform('uLayerOffset', layerOffset);
+      program.setUniform('uLayerSize', layerSize);
+      program.setUniform('uLayerRotation', layerRotation);
+      this.quad.drawFullscreen(program);
+      return target;
+    } catch (error) {
+      if (target) this.pool.release(target);
+      throw error;
+    } finally {
+      if (blurred) this.pool.release(blurred);
     }
   }
 
@@ -503,24 +546,29 @@ export class OpExecutor {
     let current: Texture = source;
     let owned: Framebuffer | null = null;
 
-    if (xSigma > 1e-6) {
-      const lastPass = ySigma <= 1e-6;
-      owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], premultiplyInput, lastPass && unpremultiplyOutput);
-      current = owned.texture;
-    }
-
-    if (ySigma > 1e-6) {
-      const firstPass = owned === null;
-      const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], firstPass && premultiplyInput, unpremultiplyOutput);
-
-      if (owned) {
-        this.pool.release(owned);
+    try {
+      if (xSigma > 1e-6) {
+        const lastPass = ySigma <= 1e-6;
+        owned = this.applyGaussianPass(current, width, height, xSigma, [1, 0], premultiplyInput, lastPass && unpremultiplyOutput);
+        current = owned.texture;
       }
 
-      owned = pass;
-    }
+      if (ySigma > 1e-6) {
+        const firstPass = owned === null;
+        const pass = this.applyGaussianPass(current, width, height, ySigma, [0, 1], firstPass && premultiplyInput, unpremultiplyOutput);
 
-    return owned ?? this.copyToTemp(source, width, height);
+        if (owned) {
+          this.pool.release(owned);
+        }
+
+        owned = pass;
+      }
+
+      return owned ?? this.copyToTemp(source, width, height);
+    } catch (error) {
+      if (owned) this.pool.release(owned);
+      throw error;
+    }
   }
 
   // Large-sigma path: downsample by powers of two (per axis) until the residual sigma fits the FIR
@@ -612,18 +660,23 @@ export class OpExecutor {
   ): Framebuffer {
     const half = gaussianHalf(sigma);
     const target = this.pool.acquire(width, height);
-    const program = this.program('gaussian-' + half.toString(), gaussianFragmentShader(half));
-    target.bind();
-    program.use();
-    source.bind(0);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uTexel', [1 / width, 1 / height]);
-    program.setUniform('uDir', dir);
-    program.setUniform('uSigma', sigma);
-    program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
-    program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
-    this.quad.drawFullscreen(program);
-    return target;
+    try {
+      const program = this.program('gaussian-' + half.toString(), gaussianFragmentShader(half));
+      target.bind();
+      program.use();
+      source.bind(0);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTexel', [1 / width, 1 / height]);
+      program.setUniform('uDir', dir);
+      program.setUniform('uSigma', sigma);
+      program.setUniform('uPremultiplyInput', { kind: 'int', value: premultiplyInput ? 1 : 0 });
+      program.setUniform('uUnpremultiplyOutput', { kind: 'int', value: unpremultiplyOutput ? 1 : 0 });
+      this.quad.drawFullscreen(program);
+      return target;
+    } catch (error) {
+      this.pool.release(target);
+      throw error;
+    }
   }
 
   private applyUnsharp(source: Texture, width: number, height: number, stdDev: number, scale: number, threshold: number): Framebuffer {

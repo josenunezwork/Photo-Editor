@@ -9,6 +9,7 @@ import {
   createEmptySelection,
   createFullSelection,
   createSelectionFromMask,
+  createSelectionFromNormalizedMask,
   featherSelection,
   growSelection,
   invertSelection,
@@ -92,6 +93,17 @@ describe('createSelectionFromMask', () => {
     data[2 * 4 + 3] = 0.5; // x=3,y=2
     const sel = createSelectionFromMask(4, 4, data);
     expect(sel.bounds).toEqual({ x: 2, y: 1, w: 2, h: 2 });
+  });
+});
+
+describe('createSelectionFromNormalizedMask', () => {
+  it('retains caller-owned normalized coverage without a second full-mask copy', () => {
+    const coverage = mask(0, 0.5, 1, 0);
+    const selection = createSelectionFromNormalizedMask(2, 2, coverage, 2);
+
+    expect(selection.data).toBe(coverage);
+    expect(selection.bounds).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    expect(selection.feather).toBe(2);
   });
 });
 

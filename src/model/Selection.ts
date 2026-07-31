@@ -93,12 +93,30 @@ export function createSelectionFromMask(
     clamped[index] = clamp01(data[index] ?? 0);
   }
 
+  return createSelectionFromNormalizedMask(width, height, clamped, feather);
+}
+
+/**
+ * Creates a selection from caller-owned coverage that is already normalized to
+ * the inclusive 0..1 range. This avoids a second full-mask copy while loading
+ * trusted decoded data; callers must not mutate `data` after handing it off.
+ */
+export function createSelectionFromNormalizedMask(
+  width: number,
+  height: number,
+  data: Float32Array,
+  feather = 0,
+): Selection {
+  if (data.length !== width * height) {
+    throw new Error('Selection mask size does not match its dimensions.');
+  }
+
   return {
     id: createSelectionId(),
     width,
     height,
-    data: clamped,
-    bounds: boundsFromMask(width, height, clamped),
+    data,
+    bounds: boundsFromMask(width, height, data),
     feather,
   };
 }
