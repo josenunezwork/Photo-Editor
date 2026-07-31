@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT_RUN_PROFILE, AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_MUTATIONS, MAX_AGENT_TURNS, MAX_AGENT_VISUAL_OBSERVATIONS, canonicalStableJson, fingerprintAgentObservationV1,
+  agentJournalHasPostMutationVisualEvidenceV1,
+  parseAgentImageInspectionResultV1, parseAgentProposalV1, parseAgentTurnRequestV1, parseAgentTurnResponseV1, proposalConsumesMutationV1,
+  proposalConsumesVisualBudgetV1,
+} from './agentRunProtocol';
+
+const hash = 'a'.repeat(64);
+const observation = { localBinding: { documentId: 'local-doc-1', revision: 4, width: 640, height: 480 }, observationDigest: hash, commandCatalogGeneration: 'b'.repeat(64), summary: { document: { width: 640, height: 480, revision: 4 }, activeLayer: { type: 'raster', visible: true, locked: false, effectCount: 1, maskCount: 0, styleCount: 0 }, selection: null, structure: { layerCount: 2, groupCount: 0, visibleLayerCount: 2 } } };
+const request = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, goal: 'Improve contrast', budget: { maxTurns: MAX_AGENT_TURNS, maxMutations: MAX_AGENT_MUTATIONS, maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS }, observation, journal: [], allowRemoteContent: true };
+
+describe('agent run protocol', () => {
+  it('allows one initial preview plus fresh review for each permitted mutation', () => {
+    expect(MAX_AGENT_VISUAL_OBSERVATIONS).toBe(MAX_AGENT_MUTATIONS + 1);
+  });
+  it('accepts a bounded round trip and fingerprints snapshots', async () => {
+    const parsed = parseAgentTurnRequestV1(request); expect(parsed?.observation.localBinding?.documentId).toBe('local-doc-1');
+    const fingerprint = await fingerprintAgentObservationV1(parsed!.observation); expect(fingerprint.observationDigest).toMatch(/^[a-f0-9]{64}$/); expect(Object.getPrototypeOf(fingerprint)).toBeNull(); expect(Object.isFrozen(fingerprint)).toBe(true);
+    const differentLocalId = { ...parsed!.observation, localBinding: { ...parsed!.observation.localBinding!, documentId: 'different-local-doc' } };
+    expect((await fingerprintAgentObservationV1(differentLocalId)).observationDigest).toBe(fingerprint.observationDigest);
+    const proposal = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } }); expect(proposal && proposalConsumesMutationV1(proposal)).toBe(true);
+  });
+  it('accepts ordinary multiline goals while rejecting unsafe controls and bidi formatting', () => {
+    expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\nThen denoise.' })).not.toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\u0000Then denoise.' })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, goal: 'Fix exposure.\u202eThen denoise.' })).toBeNull();
+  });
+  it('rejects legacy provider-visible undo history fields', () => {
+    expect(parseAgentTurnRequestV1({ ...request, observation: { ...observation, summary: { ...observation.summary, structure: { ...observation.summary.structure, historyCount: 73_191 } } } })).toBeNull();
+  });
+  it('rejects hostile objects, symbols, accessors and thenable prototypes', () => {
+    const accessor = Object.create(null) as Record<string, unknown>; Object.defineProperty(accessor, 'kind', { enumerable: true, get: () => 'finish' }); accessor.outcomeCode = 'completed';
+    expect(parseAgentProposalV1(accessor)).toBeNull();
+    const thenable = Object.create({ then: () => undefined }); thenable.kind = 'finish'; thenable.outcomeCode = 'completed'; expect(parseAgentProposalV1(thenable)).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'finish', outcomeCode: 'completed', [Symbol('x')]: 1 })).toBeNull();
+    expect(() => canonicalStableJson({ toJSON: () => 'nope' })).toThrow();
+  });
+  it('rejects accessors without consulting a poisoned array iterator', () => {
+    const iterator = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
+    const accessor = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(accessor, 'kind', { enumerable: true, get: () => 'finish' });
+    accessor.outcomeCode = 'completed';
+    let rejected = false;
+    let accepted = false;
+    try {
+      Object.defineProperty(Array.prototype, Symbol.iterator, { configurable: true, value: () => ({ next: () => ({ done: true, value: undefined }) }) });
+      rejected = parseAgentProposalV1(accessor) === null;
+      accepted = parseAgentProposalV1({ kind: 'finish', outcomeCode: 'completed' }) !== null;
+    } finally {
+      if (iterator) Object.defineProperty(Array.prototype, Symbol.iterator, iterator); else delete (Array.prototype as { [Symbol.iterator]?: unknown })[Symbol.iterator];
+    }
+    expect(rejected).toBe(true);
+    expect(accepted).toBe(true);
+  });
+  it('keeps canonical JSON and digest inputs intact under poisoned Array prototype methods', () => {
+    const methods = ['map', 'filter', 'some', 'find', 'push', 'sort', 'join', 'toJSON'] as const;
+    const originals: (PropertyDescriptor | undefined)[] = [];
+    for (let index = 0; index < methods.length; index += 1) originals[index] = Object.getOwnPropertyDescriptor(Array.prototype, methods[index]!);
+    const iterator = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
+    let canonical = '';
+    try {
+      for (let index = 0; index < methods.length; index += 1) Object.defineProperty(Array.prototype, methods[index]!, { configurable: true, value: () => [] });
+      Object.defineProperty(Array.prototype, Symbol.iterator, { configurable: true, value: () => ({ next: () => ({ done: true, value: undefined }) }) });
+      canonical = canonicalStableJson({ version: 'agent-procedure-v2', roles: [{ key: 'base' }], steps: [{ id: 'hide' }] });
+    } finally {
+      for (let index = 0; index < methods.length; index += 1) { const original = originals[index]; if (original) Object.defineProperty(Array.prototype, methods[index]!, original); else Reflect.deleteProperty(Array.prototype, methods[index]!); }
+      if (iterator) Object.defineProperty(Array.prototype, Symbol.iterator, iterator); else delete (Array.prototype as { [Symbol.iterator]?: unknown })[Symbol.iterator];
+    }
+    expect(canonical).toBe('{"roles":[{"key":"base"}],"steps":[{"id":"hide"}],"version":"agent-procedure-v2"}');
+  });
+  it('keeps V1 fingerprints and normalized array output intact under poisoned array construction helpers and numeric setters', async () => {
+    const parsedObservation = parseAgentTurnRequestV1(request)!.observation;
+    const baseline = await fingerprintAgentObservationV1(parsedObservation);
+    const arrayFrom = Object.getOwnPropertyDescriptor(Array, 'from');
+    const join = Object.getOwnPropertyDescriptor(Array.prototype, 'join');
+    const zero = Object.getOwnPropertyDescriptor(Array.prototype, '0');
+    const journal = [{ turn: 1, actionId: 'observed-1', kind: 'observation', tool: 'gimpshop.get_status', outcome: 'ok', sideEffect: 'none', revisionBefore: 4, revisionAfter: 4, summaryCode: 'observed', errorCode: null }];
+    const result = { digest: 'c'.repeat(64), metrics: { noise: { localResidual: 123 } }, sampleCount: 42, scope: 'document', version: 'agent-image-inspection-v1' };
+    const readResults = [{ actionId: 'inspect-1', documentRevision: 4, observationDigest: hash, result }];
+    let fingerprint = '';
+    let requestAccepted = false;
+    let recipeAccepted = false;
+    try {
+      Object.defineProperty(Array, 'from', { configurable: true, value: () => { throw new Error('poisoned Array.from'); } });
+      Object.defineProperty(Array.prototype, 'join', { configurable: true, value: () => { throw new Error('poisoned join'); } });
+      Object.defineProperty(Array.prototype, '0', { configurable: true, set: () => { throw new Error('poisoned numeric setter'); } });
+      fingerprint = (await fingerprintAgentObservationV1(parsedObservation)).observationDigest;
+      requestAccepted = parseAgentTurnRequestV1({ ...request, turn: 2, journal, readResults }) !== null;
+      recipeAccepted = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } }) !== null;
+    } finally {
+      if (arrayFrom) Object.defineProperty(Array, 'from', arrayFrom); else Reflect.deleteProperty(Array, 'from');
+      if (join) Object.defineProperty(Array.prototype, 'join', join); else Reflect.deleteProperty(Array.prototype, 'join');
+      if (zero) Object.defineProperty(Array.prototype, '0', zero); else Reflect.deleteProperty(Array.prototype, '0');
+    }
+    expect(fingerprint).toBe(baseline.observationDigest);
+    expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(requestAccepted).toBe(true);
+    expect(recipeAccepted).toBe(true);
+  });
+  it('fails closed rather than trusting poisoned collection helpers during request, journal, and response validation', () => {
+    const arrayMethods = ['forEach', 'some', 'every', 'includes', 'filter'] as const;
+    const originals: (PropertyDescriptor | undefined)[] = [];
+    for (let index = 0; index < arrayMethods.length; index += 1) originals[index] = Object.getOwnPropertyDescriptor(Array.prototype, arrayMethods[index]!);
+    const originalValues = Object.getOwnPropertyDescriptor(Object, 'values');
+    try {
+      for (let index = 0; index < arrayMethods.length; index += 1) Object.defineProperty(Array.prototype, arrayMethods[index]!, { configurable: true, value: () => [] });
+      Object.defineProperty(Object, 'values', { configurable: true, value: () => [] });
+      expect(parseAgentTurnRequestV1(request)).not.toBeNull();
+      const mutation = { turn: 1, actionId: 'mutation', kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: 4, revisionAfter: 5, summaryCode: 'executed', errorCode: null } as const;
+      expect(agentJournalHasPostMutationVisualEvidenceV1([mutation])).toBe(false);
+      const nestedLocalId = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'local-doc-1', visible: false } }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+      expect(parseAgentTurnResponseV1(nestedLocalId, 'local-doc-1')).toBeNull();
+    } finally {
+      for (let index = 0; index < arrayMethods.length; index += 1) { const original = originals[index]; if (original) Object.defineProperty(Array.prototype, arrayMethods[index]!, original); else Reflect.deleteProperty(Array.prototype, arrayMethods[index]!); }
+      if (originalValues) Object.defineProperty(Object, 'values', originalValues); else Reflect.deleteProperty(Object, 'values');
+    }
+  });
+  it('rejects authority-bearing arguments and classifies visual work', () => {
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.get_status', args: { allowUi: true } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.get_status', args: { nested: { credential: 'x' } } })).toBeNull();
+    const proposal = parseAgentProposalV1({ kind: 'visual-check', reasonCode: 'verify-result' }); expect(proposal && proposalConsumesVisualBudgetV1(proposal)).toBe(true);
+    const sparse: unknown[] = []; sparse[1] = 'x';
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.get_status', args: { sparse } })).toBeNull();
+  });
+  it('rejects removed generic editor-command tools while preserving typed recipe parsing', () => {
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.list_editor_commands', args: {} })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.preview_editor_command', args: { id: 'editor.view.fit-image' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.run_editor_command', args: { id: 'editor.view.fit-image' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ action: 'denoise', type: 'apply-photo-action' }] } })).not.toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_recipe', args: { steps: [{ id: 'smuggled', type: 'fit-to-window' }] } })).toBeNull();
+  });
+  it('accepts only the strict opaque layer-property primitive', () => {
+    const proposal = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-2', visible: false, opacityBps: 5000 } });
+    expect(proposal).toMatchObject({ args: { layer: 'layer-2', visible: false, opacityBps: 5000 } });
+    expect(proposal && proposalConsumesMutationV1(proposal)).toBe(true);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-2' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'layer-2', visible: false, layerId: 'private' } })).toBeNull();
+  });
+  it('accepts only exact typed inspection, adjustment, transform, and same-run revert proposals', () => {
+    const inspect = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' } });
+    expect(inspect).toMatchObject({ args: { metrics: ['noise', 'edge-sharpness'], scope: 'document' }, tool: 'gimpshop.inspect_image' });
+    expect(proposalConsumesMutationV1(inspect!)).toBe(false);
+    const adjustment = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.add_adjustment', args: { action: 'add', op: 'vibrance', params: { vibrance: 0.25 }, target: 'document' } });
+    expect(adjustment && proposalConsumesMutationV1(adjustment)).toBe(true);
+    const transform = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.transform_layer', args: { layer: 'layer-1', operation: 'rotate', milliDegrees: 90_000 } });
+    expect(transform && proposalConsumesMutationV1(transform)).toBe(true);
+    const rasterFlip = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.transform_raster_layer', args: { layer: 'layer-1', operation: 'flip-horizontal' } });
+    expect(rasterFlip).toMatchObject({ args: { layer: 'layer-1', operation: 'flip-horizontal' }, tool: 'gimpshop.transform_raster_layer' });
+    expect(proposalConsumesMutationV1(rasterFlip!)).toBe(true);
+    const revert = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change', args: {} });
+    expect(revert && proposalConsumesMutationV1(revert)).toBe(true);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.inspect_image', args: { metrics: ['noise', 'noise'], scope: 'document' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.add_adjustment', args: { action: 'add', op: 'vibrance', params: { vibrance: 0.25 }, target: 'document', documentId: 'private' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.transform_layer', args: { layer: 'layer-1', operation: 'rotate', milliDegrees: 90_000, x: 1 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.transform_raster_layer', args: { layer: 'layer-1', operation: 'rotate' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.transform_raster_layer', args: { layer: 'layer-1', operation: 'flip-horizontal', x: 1 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.revert_last_agent_change', args: { actionId: 'not-authority' } })).toBeNull();
+    for (const proposal of [
+      { args: { anchor: 'center', height: 800, width: 1200 }, tool: 'gimpshop.resize_canvas' },
+      { args: { layer: 'layer-1', presetId: 'vivid' }, tool: 'gimpshop.apply_portable_look' },
+      { args: { content: 'Summer sale', fontSize: 48 }, tool: 'gimpshop.add_text_layer' },
+    ] as const) {
+      const parsed = parseAgentProposalV1({ kind: 'tool-call', ...proposal });
+      expect(parsed && proposalConsumesMutationV1(parsed)).toBe(true);
+    }
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.resize_canvas', args: { anchor: 'center', height: 800, width: 1200, documentId: 'private' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.apply_portable_look', args: { layer: 'layer-1', presetId: 'custom' } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.add_text_layer', args: { content: 'safe', x: 12 } })).toBeNull();
+  });
+  it('accepts only the safe effect, non-spatial selection, and layer-stack contracts as mutations', () => {
+    const zeroParameterEffect = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { action: 'add', op: 'invert-perceptual', target: 'document' } });
+    expect(zeroParameterEffect).toMatchObject({ args: { action: 'add', op: 'invert-perceptual', target: 'document' }, tool: 'gimpshop.manage_effect' });
+    expect(proposalConsumesMutationV1(zeroParameterEffect!)).toBe(true);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_effect', args: { action: 'add', op: 'noise-rgb', params: { seed: 1 }, target: 'document' } })).toBeNull();
+    const selection = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'feather', radius: 4 } });
+    expect(selection).toMatchObject({ args: { operation: 'feather', radius: 4 }, tool: 'gimpshop.manage_selection' });
+    expect(proposalConsumesMutationV1(selection!)).toBe(true);
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'select-all', x: 4 } })).toBeNull();
+    expect(parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_selection', args: { operation: 'feather', radius: 513 } })).toBeNull();
+    const layerStack = parseAgentProposalV1({ kind: 'tool-call', tool: 'gimpshop.manage_layer_stack', args: { action: 'rename', layer: 'layer-1', name: 'Retouch' } });
+    expect(layerStack).toMatchObject({ args: { action: 'rename', layer: 'layer-1', name: 'Retouch' }, tool: 'gimpshop.manage_layer_stack' });
+    expect(proposalConsumesMutationV1(layerStack!)).toBe(true);
+  });
+  it('bounds safe numerical read results and rejects pixels, local identity, accessors, and malformed metrics', () => {
+    const result = { digest: 'c'.repeat(64), metrics: { noise: { localResidual: 123 } }, sampleCount: 42, scope: 'document', version: 'agent-image-inspection-v1' };
+    expect(parseAgentImageInspectionResultV1(result)).toMatchObject({ metrics: { noise: { localResidual: 123 } }, sampleCount: 42 });
+    const withResults = { ...request, readResults: [{ actionId: 'inspect-1', documentRevision: 4, observationDigest: hash, result }] };
+    expect(parseAgentTurnRequestV1(withResults)?.readResults).toHaveLength(1);
+    expect(parseAgentTurnRequestV1({ ...withResults, readResults: Array.from({ length: 5 }, (_, index) => ({ ...withResults.readResults[0], actionId: `inspect-${index}` })) })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...withResults, readResults: [{ ...withResults.readResults[0], result: { ...result, pixels: 'no' } }] })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...withResults, readResults: [{ ...withResults.readResults[0], documentId: 'local-doc-1' }] })).toBeNull();
+    const accessor = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(accessor, 'result', { enumerable: true, get: () => result });
+    accessor.actionId = 'inspect-1'; accessor.observationDigest = hash; accessor.documentRevision = 4;
+    expect(parseAgentTurnRequestV1({ ...request, readResults: [accessor] })).toBeNull();
+  });
+  it('enforces journal order, budget, and preview binding', () => {
+    expect(parseAgentTurnRequestV1({ ...request, journal: [{ turn: 1, actionId: 'a', kind: 'execution', tool: 'none', outcome: 'ok', sideEffect: 'none', revisionBefore: 4, revisionAfter: 4, summaryCode: 'ok', errorCode: null }] })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, budget: { maxTurns: 1, maxMutations: 4, maxVisualObservations: 3 }, turn: 2 })).toBeNull();
+    const mutations = Array.from({ length: 5 }, (_, index) => ({ turn: 1, actionId: `mutation-${index}`, kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: index, revisionAfter: index + 1, summaryCode: 'executed', errorCode: null }));
+    expect(parseAgentTurnRequestV1({ ...request, turn: 2, journal: mutations })).toBeNull();
+    const partialMutation = [{ turn: 1, actionId: 'partial', kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'failed', sideEffect: 'mutation', revisionBefore: 4, revisionAfter: 5, summaryCode: 'no-safe-action', errorCode: 'execution-failed' }];
+    expect(parseAgentTurnRequestV1({ ...request, budget: { ...request.budget, maxMutations: 0 }, turn: 2, journal: partialMutation })).toBeNull();
+    expect(parseAgentTurnRequestV1({ ...request, observation: { ...observation, localBinding: { ...observation.localBinding, width: 641 } } })).toBeNull();
+    const preview = { dataUrl: 'data:image/png;base64,iVBORw0KGgo=', sha256: hash, byteLength: 8, width: 1, height: 1 };
+    expect(parseAgentTurnRequestV1({ ...request, observation: { ...observation, preview } }, true)?.observation.preview).toEqual(preview);
+  });
+  it('requires successful visual evidence after the latest mutation before completion', () => {
+    const mutation = { turn: 1, actionId: 'mutation', kind: 'execution', tool: 'gimpshop.apply_recipe', outcome: 'ok', sideEffect: 'mutation', revisionBefore: 4, revisionAfter: 5, summaryCode: 'executed', errorCode: null } as const;
+    const visual = { turn: 2, actionId: 'visual', kind: 'validation', tool: 'none', outcome: 'ok', sideEffect: 'visual-observation', revisionBefore: 5, revisionAfter: 5, summaryCode: 'review-required', errorCode: null } as const;
+    expect(agentJournalHasPostMutationVisualEvidenceV1([])).toBe(true);
+    expect(agentJournalHasPostMutationVisualEvidenceV1([mutation])).toBe(false);
+    expect(agentJournalHasPostMutationVisualEvidenceV1([mutation, visual])).toBe(true);
+    expect(agentJournalHasPostMutationVisualEvidenceV1([visual, mutation])).toBe(false);
+  });
+  it('never accepts a response that echoes the local document id', () => {
+    const response = { version: AGENT_RUN_PROTOCOL_VERSION, runId: 'run-1', turn: 1, model: 'gemini', profile: AGENT_RUN_PROFILE, proposal: { kind: 'finish', outcomeCode: 'completed' }, actionId: 'action-1', actionDigest: hash, basedOnObservationDigest: 'b'.repeat(64) };
+    expect(parseAgentTurnResponseV1(response, 'local-doc-1')).not.toBeNull();
+    expect(parseAgentTurnResponseV1({ ...response, model: 'local-doc-1' }, 'local-doc-1')).toBeNull();
+    expect(parseAgentTurnResponseV1(response, 'a')).not.toBeNull();
+    const nested = { ...response, proposal: { kind: 'tool-call', tool: 'gimpshop.set_layer_properties', args: { layer: 'local-doc-1', visible: false } } };
+    expect(parseAgentTurnResponseV1(nested, 'local-doc-1')).toBeNull();
+  });
+});

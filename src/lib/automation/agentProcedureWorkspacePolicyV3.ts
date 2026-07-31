@@ -1,0 +1,227 @@
+/**
+ * Local, review-only admission for Procedure V3.
+ *
+ * It parses and compiles a closed source document into an immutable audit, but
+ * deliberately does not bind a symbolic role, render a preview, execute a
+ * primitive, create a checkpoint/receipt/Job, or contact a provider.
+ */
+import { MAX_AGENT_MUTATIONS, canonicalStableJson } from "./agentRunProtocol";
+import {
+  MAX_AGENT_PROCEDURE_V3_JSON_BYTES,
+  compileAgentProcedureV3,
+  parseAgentProcedureV3,
+  type AgentProcedureV3,
+  type AgentProcedureV3Instruction,
+} from "./agentProcedureV3";
+
+const DIGEST = /^[a-f0-9]{64}$/;
+const INVALID_JSON = Symbol("invalid-json");
+
+export type AgentProcedureWorkspacePolicyFailureCodeV3 =
+  | "invalid-json"
+  | "invalid-procedure"
+  | "compilation-rejected"
+  | "mutation-budget-exceeded"
+  | "invalid-expected-digest"
+  | "digest-unavailable"
+  | "digest-mismatch";
+
+export interface AgentProcedureWorkspaceAuditV3 {
+  readonly title: string;
+  /** Symbolic names are review copy only; there are no local layer bindings. */
+  readonly roles: readonly Readonly<{
+    readonly key: string;
+    readonly label: string;
+    readonly accepts: readonly string[];
+  }>[];
+  /** Membership is symbolic role membership, never editor or project identifiers. */
+  readonly targetSets: readonly Readonly<{
+    readonly key: string;
+    readonly label: string;
+    readonly roles: readonly string[];
+  }>[];
+  readonly sourceDigest: string;
+  readonly executionDigest: string;
+  readonly sourceNodeCount: number;
+  readonly expandedPrimitiveCount: number;
+  readonly worstCasePrimitiveExecutions: number;
+  readonly worstCaseMutations: number;
+  readonly worstCaseInspections: number;
+  readonly worstCaseAssertions: number;
+  readonly worstCaseInstructions: number;
+  /** The number of future exact reviews needed; this admission captures none. */
+  readonly worstCaseReviews: number;
+  readonly previewsCaptured: 0;
+  readonly reviewPolicy: "after-every-mutation";
+  readonly assertionFailurePolicy: "stop-for-review";
+  /** Closed, canonical V2 primitives for inert audit rendering only. */
+  readonly compiledSteps: readonly Readonly<{
+    readonly id: string;
+    readonly title: string;
+    readonly tool: string;
+    readonly canonicalArgsJson: string;
+    readonly sourceNodeId: string;
+    readonly kind: "inspect" | "call" | "postcondition";
+    readonly targetRole?: string;
+    readonly foreachIterationRole?: string;
+    readonly foreachIterationOrdinal?: number;
+    readonly postconditionParentId?: string;
+  }>[];
+  readonly instructions: readonly AgentProcedureV3Instruction[];
+  readonly execution: "not-enabled";
+  readonly providerContacted: false;
+  readonly durability: "in-tab-only";
+}
+
+export type AgentProcedureWorkspacePolicyResultV3 =
+  | Readonly<{
+      readonly status: "admitted";
+      readonly procedure: AgentProcedureV3;
+      readonly audit: AgentProcedureWorkspaceAuditV3;
+    }>
+  | Readonly<{
+      readonly status: "rejected";
+      readonly code: AgentProcedureWorkspacePolicyFailureCodeV3;
+    }>;
+
+function freeze<T>(value: T): Readonly<T> {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    const names = Object.getOwnPropertyNames(value);
+    for (let index = 0; index < names.length; index += 1) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, names[index]!);
+      if (
+        descriptor &&
+        Object.prototype.hasOwnProperty.call(descriptor, "value")
+      )
+        freeze(descriptor.value);
+    }
+    if (Array.isArray(value)) Object.setPrototypeOf(value, null);
+    Object.freeze(value);
+  }
+  return value;
+}
+function rejected(
+  code: AgentProcedureWorkspacePolicyFailureCodeV3,
+): AgentProcedureWorkspacePolicyResultV3 {
+  return freeze({ status: "rejected" as const, code });
+}
+function imported(value: unknown): unknown | typeof INVALID_JSON {
+  if (typeof value !== "string") return value;
+  if (value.length > MAX_AGENT_PROCEDURE_V3_JSON_BYTES) return INVALID_JSON;
+  try {
+    if (
+      new TextEncoder().encode(value).byteLength >
+      MAX_AGENT_PROCEDURE_V3_JSON_BYTES
+    )
+      return INVALID_JSON;
+    return JSON.parse(value) as unknown;
+  } catch {
+    return INVALID_JSON;
+  }
+}
+
+export async function admitAgentProcedureWorkspacePolicyV3(
+  input: unknown,
+  expectedDigest?: unknown,
+): Promise<AgentProcedureWorkspacePolicyResultV3> {
+  const source = imported(input);
+  if (source === INVALID_JSON) return rejected("invalid-json");
+  const procedure = parseAgentProcedureV3(source);
+  if (!procedure) return rejected("invalid-procedure");
+  if (
+    expectedDigest !== undefined &&
+    (typeof expectedDigest !== "string" || !DIGEST.test(expectedDigest))
+  )
+    return rejected("invalid-expected-digest");
+
+  let compiled: Awaited<ReturnType<typeof compileAgentProcedureV3>>;
+  try {
+    compiled = await compileAgentProcedureV3(procedure);
+  } catch {
+    return rejected("digest-unavailable");
+  }
+  // The compiler intentionally exposes a closed null outcome (for example,
+  // unsafe expansion).  Do not pretend that is a hashing outage.
+  if (!compiled) return rejected("compilation-rejected");
+  if (compiled.budget.mutations > MAX_AGENT_MUTATIONS)
+    return rejected("mutation-budget-exceeded");
+  if (expectedDigest !== undefined && compiled.sourceDigest !== expectedDigest)
+    return rejected("digest-mismatch");
+
+  const roles: AgentProcedureWorkspaceAuditV3["roles"][number][] = [];
+  Object.setPrototypeOf(roles, null);
+  for (let index = 0; index < compiled.roles.length; index += 1) {
+    const role = compiled.roles[index]!;
+    roles[index] = freeze({
+      key: role.key,
+      label: role.label,
+      accepts: role.accepts,
+    });
+  }
+  const targetSets: AgentProcedureWorkspaceAuditV3["targetSets"][number][] = [];
+  Object.setPrototypeOf(targetSets, null);
+  for (let index = 0; index < procedure.targetSets.length; index += 1) {
+    const targetSet = procedure.targetSets[index]!;
+    targetSets[index] = freeze({
+      key: targetSet.key,
+      label: targetSet.label,
+      roles: targetSet.roles,
+    });
+  }
+  const compiledSteps: AgentProcedureWorkspaceAuditV3["compiledSteps"][number][] =
+    [];
+  Object.setPrototypeOf(compiledSteps, null);
+  for (let index = 0; index < compiled.primitiveTemplates.length; index += 1) {
+    const step = compiled.primitiveTemplates[index]!;
+    const link = compiled.primitiveLinks[index]!;
+    compiledSteps[index] = freeze({
+      id: step.id,
+      title: step.title,
+      tool: step.tool,
+      canonicalArgsJson: canonicalStableJson(step.args),
+      sourceNodeId: link.sourceNodeId,
+      kind: link.kind,
+      ...(link.targetRole ? { targetRole: link.targetRole } : {}),
+      ...(link.foreachIterationRole
+        ? { foreachIterationRole: link.foreachIterationRole }
+        : {}),
+      ...(link.foreachIterationOrdinal !== undefined
+        ? { foreachIterationOrdinal: link.foreachIterationOrdinal }
+        : {}),
+      ...(link.postconditionParentId
+        ? { postconditionParentId: link.postconditionParentId }
+        : {}),
+    });
+  }
+  // A procedure needs an initial exact review plus one fresh review after each
+  // possible mutation. Phase 1A records that requirement but captures no
+  // preview bytes or witnesses here.
+  const worstCaseReviews = 1 + compiled.budget.mutations;
+  return freeze({
+    status: "admitted" as const,
+    procedure,
+    audit: freeze({
+      title: procedure.title,
+      roles,
+      targetSets,
+      sourceDigest: compiled.sourceDigest,
+      executionDigest: compiled.executionDigest,
+      sourceNodeCount: compiled.budget.nodes,
+      expandedPrimitiveCount: compiled.budget.primitiveTemplates,
+      worstCasePrimitiveExecutions: compiled.budget.worstCaseExecutions,
+      worstCaseMutations: compiled.budget.mutations,
+      worstCaseInspections: compiled.budget.inspections,
+      worstCaseAssertions: compiled.budget.assertions,
+      worstCaseInstructions: compiled.budget.instructions,
+      worstCaseReviews,
+      previewsCaptured: 0 as const,
+      reviewPolicy: procedure.policy.review,
+      assertionFailurePolicy: procedure.policy.assertionFailure,
+      compiledSteps,
+      instructions: compiled.instructions,
+      execution: "not-enabled" as const,
+      providerContacted: false as const,
+      durability: "in-tab-only" as const,
+    }),
+  });
+}

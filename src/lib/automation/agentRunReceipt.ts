@@ -1,0 +1,591 @@
+import {
+  AGENT_RUN_PROFILE,
+  MAX_AGENT_JOURNAL_ENTRIES,
+  MAX_AGENT_MUTATIONS,
+  MAX_AGENT_TURNS,
+  MAX_AGENT_VISUAL_OBSERVATIONS,
+  AGENT_TOOL_NAMES,
+  canonicalStableJson,
+  parseAgentImageInspectionResultV1,
+  type AgentJournalEntryV1,
+  type AgentReadResultV1,
+  type AgentRunBudgetV1,
+} from "./agentRunProtocol";
+
+export const AGENT_RUN_RECEIPT_VERSION = "agent-run-receipt-v1" as const;
+export const AGENT_RUN_RECEIPT_FILENAME =
+  "gimpshop-agent-run-receipt.json" as const;
+
+type ReceiptStage = "idle" | "active" | "paused" | "finished" | "stopped";
+
+export interface AgentRunReceiptV1 {
+  readonly version: typeof AGENT_RUN_RECEIPT_VERSION;
+  readonly model: string;
+  readonly profile: typeof AGENT_RUN_PROFILE;
+  readonly budget: AgentRunBudgetV1;
+  readonly counts: Readonly<{
+    turns: number;
+    provenMutations: number;
+    mutationAuthorityConsumed: number;
+    visualObservations: number;
+  }>;
+  readonly terminal: Readonly<{ stage: ReceiptStage; status: string }>;
+  readonly journal: readonly Readonly<
+    Pick<
+      AgentJournalEntryV1,
+      | "turn"
+      | "kind"
+      | "tool"
+      | "outcome"
+      | "sideEffect"
+      | "revisionBefore"
+      | "revisionAfter"
+      | "summaryCode"
+      | "errorCode"
+    >
+  >[];
+  readonly inspections: readonly Readonly<{
+    documentRevision: number;
+    scope: string;
+    sampleCount: number;
+    metrics: Readonly<Record<string, unknown>>;
+  }>[];
+}
+
+const OWN = Object.prototype.hasOwnProperty;
+const CODE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
+const DIGEST = /^[a-f0-9]{64}$/;
+const METRIC_KEY = /^[A-Za-z][A-Za-z0-9]*$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const STAGES = new Set<ReceiptStage>([
+  "idle",
+  "active",
+  "paused",
+  "finished",
+  "stopped",
+]);
+const FINISHED_AGENT_STATUSES = new Set([
+  "agent-completed",
+  "agent-needs-user-input",
+  "agent-budget-exhausted",
+  "agent-no-safe-action",
+]);
+const JOURNAL_KINDS = new Set<AgentJournalEntryV1["kind"]>([
+  "observation",
+  "tool-call",
+  "proposal",
+  "execution",
+  "validation",
+]);
+const JOURNAL_TOOLS = new Set<string>(["none", ...AGENT_TOOL_NAMES]);
+const JOURNAL_OUTCOMES = new Set<AgentJournalEntryV1["outcome"]>([
+  "ok",
+  "rejected",
+  "failed",
+  "skipped",
+]);
+const JOURNAL_SIDE_EFFECTS = new Set<AgentJournalEntryV1["sideEffect"]>([
+  "none",
+  "visual-observation",
+  "mutation",
+  "local-region-review",
+]);
+const JOURNAL_SUMMARY_CODES = new Set([
+  "observed",
+  "proposed",
+  "executed",
+  "validated",
+  "review-required",
+  "no-safe-action",
+]);
+const JOURNAL_ERROR_CODES = new Set([
+  "invalid-observation",
+  "budget-exhausted",
+  "validation-failed",
+  "execution-failed",
+  "capability-gap",
+]);
+const READ_TOOLS = new Set([
+  "gimpshop.get_status",
+  "gimpshop.inspect_image",
+  "gimpshop.validate_recipe",
+]);
+const MUTATION_TOOLS = new Set<string>(
+  AGENT_TOOL_NAMES.filter((tool) => !READ_TOOLS.has(tool)),
+);
+
+function ownDataRecord(value: unknown): Record<string, unknown> | null {
+  try {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      return null;
+    const prototype = Object.getPrototypeOf(value);
+    if (
+      (prototype !== Object.prototype && prototype !== null) ||
+      Object.getOwnPropertySymbols(value).length !== 0
+    )
+      return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    for (const descriptor of Object.values(descriptors))
+      if (!OWN.call(descriptor, "value") || !descriptor.enumerable) return null;
+    return value as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function exact(
+  value: unknown,
+  keys: readonly string[],
+): Record<string, unknown> | null {
+  const record = ownDataRecord(value);
+  if (!record) return null;
+  const actual = Object.keys(record);
+  return actual.length === keys.length &&
+    actual.every((key) => keys.includes(key))
+    ? record
+    : null;
+}
+
+function integer(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+): number | null {
+  return typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= minimum &&
+    value <= maximum
+    ? value
+    : null;
+}
+
+function immutable<T extends object>(value: T): Readonly<T> {
+  return Object.freeze(value);
+}
+function immutableArray<T>(items: readonly T[]): readonly T[] {
+  return Object.freeze(items.slice());
+}
+
+function budget(value: unknown): AgentRunBudgetV1 | null {
+  const record = exact(value, [
+    "maxTurns",
+    "maxMutations",
+    "maxVisualObservations",
+  ]);
+  if (!record) return null;
+  const maxTurns = integer(record.maxTurns, 1, MAX_AGENT_TURNS);
+  const maxMutations = integer(record.maxMutations, 0, MAX_AGENT_MUTATIONS);
+  const maxVisualObservations = integer(
+    record.maxVisualObservations,
+    0,
+    MAX_AGENT_VISUAL_OBSERVATIONS,
+  );
+  return maxTurns === null ||
+    maxMutations === null ||
+    maxVisualObservations === null
+    ? null
+    : immutable({ maxTurns, maxMutations, maxVisualObservations });
+}
+
+function numericMetricValue(value: unknown, depth = 0): unknown | null {
+  if (typeof value === "number")
+    return Number.isSafeInteger(value) && value >= 0 && value <= 10_000
+      ? value
+      : null;
+  if (depth > 1 || Array.isArray(value)) return null;
+  const record = ownDataRecord(value);
+  if (
+    !record ||
+    Object.keys(record).length === 0 ||
+    Object.keys(record).length > 7
+  )
+    return null;
+  const output: Record<string, unknown> = Object.create(null);
+  for (const key of Object.keys(record).sort()) {
+    // Inspection result validation above already fixes the metric grammar.
+    // Metric property names intentionally include camel-case fields such as
+    // p01ToP99 and adjacentRgbDelta; they are labels, never user text.
+    if (!METRIC_KEY.test(key)) return null;
+    const child = numericMetricValue(record[key], depth + 1);
+    if (child === null) return null;
+    output[key] = child;
+  }
+  return immutable(output);
+}
+
+type ParsedJournalEntry = Readonly<{
+  actionId: string;
+  receipt: AgentRunReceiptV1["journal"][number];
+}>;
+
+type ParsedInspection = Readonly<{
+  actionId: string;
+  observationDigest: string;
+  resultDigest: string;
+  receipt: AgentRunReceiptV1["inspections"][number];
+}>;
+
+function journal(value: unknown): readonly ParsedJournalEntry[] | null {
+  if (
+    !Array.isArray(value) ||
+    value.length > MAX_AGENT_JOURNAL_ENTRIES ||
+    Object.keys(value).length !== value.length
+  )
+    return null;
+  const output: ParsedJournalEntry[] = [];
+  const actionIds = new Set<string>();
+  let priorTurn = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const entry = exact(value[index], [
+      "turn",
+      "actionId",
+      "kind",
+      "tool",
+      "outcome",
+      "sideEffect",
+      "revisionBefore",
+      "revisionAfter",
+      "summaryCode",
+      "errorCode",
+    ]);
+    if (!entry) return null;
+    const turn = integer(entry.turn, 1, MAX_AGENT_TURNS);
+    const revisionBefore = integer(entry.revisionBefore, 0, 2 ** 31 - 1);
+    const revisionAfter = integer(entry.revisionAfter, 0, 2 ** 31 - 1);
+    if (
+      turn === null ||
+      revisionBefore === null ||
+      revisionAfter === null ||
+      typeof entry.actionId !== "string" ||
+      !ACTION_ID.test(entry.actionId) ||
+      actionIds.has(entry.actionId) ||
+      typeof entry.kind !== "string" ||
+      !JOURNAL_KINDS.has(entry.kind as AgentJournalEntryV1["kind"]) ||
+      typeof entry.tool !== "string" ||
+      !JOURNAL_TOOLS.has(entry.tool) ||
+      typeof entry.outcome !== "string" ||
+      !JOURNAL_OUTCOMES.has(entry.outcome as AgentJournalEntryV1["outcome"]) ||
+      typeof entry.sideEffect !== "string" ||
+      !JOURNAL_SIDE_EFFECTS.has(
+        entry.sideEffect as AgentJournalEntryV1["sideEffect"],
+      ) ||
+      typeof entry.summaryCode !== "string" ||
+      !JOURNAL_SUMMARY_CODES.has(entry.summaryCode) ||
+      (entry.errorCode !== null &&
+        (typeof entry.errorCode !== "string" ||
+          !JOURNAL_ERROR_CODES.has(entry.errorCode)))
+    )
+      return null;
+    if (turn < priorTurn) return null;
+    actionIds.add(entry.actionId);
+    priorTurn = turn;
+    output.push(
+      immutable({
+        actionId: entry.actionId,
+        receipt: immutable({
+          turn,
+          kind: entry.kind as AgentJournalEntryV1["kind"],
+          tool: entry.tool,
+          outcome: entry.outcome as AgentJournalEntryV1["outcome"],
+          sideEffect: entry.sideEffect as AgentJournalEntryV1["sideEffect"],
+          revisionBefore,
+          revisionAfter,
+          summaryCode: entry.summaryCode as AgentJournalEntryV1["summaryCode"],
+          errorCode: entry.errorCode as AgentJournalEntryV1["errorCode"],
+        }),
+      }),
+    );
+  }
+  return immutableArray(output);
+}
+
+function inspections(value: unknown): readonly ParsedInspection[] | null {
+  if (
+    !Array.isArray(value) ||
+    value.length > 4 ||
+    Object.keys(value).length !== value.length
+  )
+    return null;
+  const output: ParsedInspection[] = [];
+  const actionIds = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const item = exact(value[index], [
+      "actionId",
+      "observationDigest",
+      "documentRevision",
+      "result",
+    ]);
+    if (!item) return null;
+    const documentRevision = integer(item.documentRevision, 0, 2 ** 31 - 1);
+    const result = parseAgentImageInspectionResultV1(item.result);
+    if (
+      documentRevision === null ||
+      !result ||
+      typeof item.actionId !== "string" ||
+      !ACTION_ID.test(item.actionId) ||
+      actionIds.has(item.actionId) ||
+      typeof item.observationDigest !== "string" ||
+      !DIGEST.test(item.observationDigest) ||
+      !DIGEST.test(result.digest)
+    )
+      return null;
+    const metrics = numericMetricValue(result.metrics);
+    if (!metrics || typeof metrics !== "object" || Array.isArray(metrics))
+      return null;
+    actionIds.add(item.actionId);
+    output.push(
+      immutable({
+        actionId: item.actionId,
+        observationDigest: item.observationDigest,
+        resultDigest: result.digest,
+        receipt: immutable({
+          documentRevision,
+          scope: result.scope,
+          sampleCount: result.sampleCount,
+          metrics: metrics as Readonly<Record<string, unknown>>,
+        }),
+      }),
+    );
+  }
+  return immutableArray(output);
+}
+
+function hasValidSuccessfulSemantics(
+  entry: AgentRunReceiptV1["journal"][number],
+): boolean {
+  if (entry.outcome !== "ok") return true;
+  if (entry.errorCode !== null) return false;
+
+  if (entry.sideEffect === "mutation")
+    return (
+      entry.kind === "execution" &&
+      MUTATION_TOOLS.has(entry.tool) &&
+      entry.summaryCode === "executed"
+    );
+  if (entry.sideEffect === "visual-observation")
+    return (
+      entry.kind === "validation" && entry.summaryCode === "review-required"
+    );
+  if (entry.sideEffect === "local-region-review")
+    return (
+      entry.kind === "validation" && entry.summaryCode === "review-required"
+    );
+  if (entry.kind === "observation")
+    return entry.tool === "none" && entry.summaryCode === "observed";
+  if (entry.kind !== "execution" || !READ_TOOLS.has(entry.tool)) return false;
+  return entry.tool === "gimpshop.validate_recipe"
+    ? entry.summaryCode === "validated"
+    : entry.summaryCode === "executed";
+}
+
+function hasCoherentTerminal(
+  stage: ReceiptStage,
+  status: string,
+): boolean {
+  if (status === "provider-turn-requested") return stage === "active";
+  if (
+    status === "pause-requested" ||
+    status === "paused-after-bounded-action" ||
+    status === "visual-check-required" ||
+    status === "local-region-review-required"
+  )
+    return stage === "paused";
+  if (
+    status === "run-cleared" ||
+    status === "run-stopped" ||
+    status === "stop-requested"
+  )
+    return stage === "stopped";
+  if (
+    status === "turn-budget-exhausted" ||
+    status === "visual-budget-exhausted" ||
+    FINISHED_AGENT_STATUSES.has(status) ||
+    status.startsWith("capability-gap-")
+  )
+    return stage === "finished";
+  return true;
+}
+
+function buildAgentRunReceiptUnsafe(value: unknown): AgentRunReceiptV1 | null {
+  const input = exact(value, [
+    "model",
+    "profile",
+    "budget",
+    "counts",
+    "terminal",
+    "journal",
+    "readResults",
+  ]);
+  if (
+    !input ||
+    typeof input.model !== "string" ||
+    !MODEL.test(input.model) ||
+    input.profile !== AGENT_RUN_PROFILE
+  )
+    return null;
+  const parsedBudget = budget(input.budget);
+  const counts = exact(input.counts, [
+    "turns",
+    "mutations",
+    "visualObservations",
+  ]);
+  const terminal = exact(input.terminal, ["stage", "status"]);
+  const parsedJournal = journal(input.journal);
+  const parsedInspections = inspections(input.readResults);
+  if (
+    !parsedBudget ||
+    !counts ||
+    !terminal ||
+    !parsedJournal ||
+    !parsedInspections ||
+    typeof terminal.stage !== "string" ||
+    !STAGES.has(terminal.stage as ReceiptStage) ||
+    typeof terminal.status !== "string" ||
+    !CODE.test(terminal.status)
+  )
+    return null;
+  const turns = integer(counts.turns, 0, parsedBudget.maxTurns);
+  const mutations = integer(counts.mutations, 0, parsedBudget.maxMutations);
+  const visualObservations = integer(
+    counts.visualObservations,
+    0,
+    parsedBudget.maxVisualObservations,
+  );
+  if (turns === null || mutations === null || visualObservations === null)
+    return null;
+  const highestJournalTurn = parsedJournal.reduce(
+    (highest, entry) => Math.max(highest, entry.receipt.turn),
+    0,
+  );
+  const mutationReceipts = parsedJournal.filter(
+    (entry) => entry.receipt.sideEffect === "mutation",
+  ).length;
+  const visualReceipts = parsedJournal.filter(
+    (entry) =>
+      entry.receipt.outcome === "ok" &&
+      entry.receipt.sideEffect === "visual-observation",
+  ).length;
+  if (
+    highestJournalTurn > turns ||
+    mutationReceipts > mutations ||
+    visualReceipts > visualObservations ||
+    !hasCoherentTerminal(terminal.stage as ReceiptStage, terminal.status)
+  )
+    return null;
+  let priorSuccessfulMutation: AgentRunReceiptV1["journal"][number] | null = null;
+  for (const parsedEntry of parsedJournal) {
+    const entry = parsedEntry.receipt;
+    if (!hasValidSuccessfulSemantics(entry)) return null;
+    if (entry.outcome === "ok" && entry.sideEffect === "mutation") {
+      if (entry.tool === "gimpshop.revert_last_agent_change") {
+        const isImmutableUndo = entry.revisionAfter === entry.revisionBefore - 1;
+        const isResourceRestore =
+          entry.revisionAfter === entry.revisionBefore + 1;
+        if (!isImmutableUndo && !isResourceRestore) return null;
+      } else if (entry.revisionAfter !== entry.revisionBefore + 1) return null;
+    }
+    if (
+      entry.outcome === "ok" &&
+      entry.sideEffect !== "mutation" &&
+      entry.revisionAfter !== entry.revisionBefore
+    )
+      return null;
+    if (entry.outcome === "ok" && entry.sideEffect === "mutation") {
+      if (
+        priorSuccessfulMutation &&
+        entry.revisionBefore !== priorSuccessfulMutation.revisionAfter
+      )
+        return null;
+      priorSuccessfulMutation = entry;
+    }
+  }
+  const journalByActionId = new Map(
+    parsedJournal.map((entry) => [entry.actionId, entry.receipt]),
+  );
+  for (const inspection of parsedInspections) {
+    const match = journalByActionId.get(inspection.actionId);
+    if (
+      !match ||
+      match.kind !== "execution" ||
+      match.tool !== "gimpshop.inspect_image" ||
+      match.outcome !== "ok" ||
+      match.sideEffect !== "none" ||
+      match.summaryCode !== "executed" ||
+      match.errorCode !== null ||
+      match.revisionBefore !== inspection.receipt.documentRevision ||
+      match.revisionAfter !== inspection.receipt.documentRevision
+    )
+      return null;
+  }
+  return immutable({
+    version: AGENT_RUN_RECEIPT_VERSION,
+    model: input.model,
+    profile: AGENT_RUN_PROFILE,
+    budget: parsedBudget,
+    counts: immutable({
+      turns,
+      provenMutations: parsedJournal.filter(
+        (entry) =>
+          entry.receipt.outcome === "ok" &&
+          entry.receipt.sideEffect === "mutation",
+      ).length,
+      mutationAuthorityConsumed: mutations,
+      visualObservations,
+    }),
+    terminal: immutable({
+      stage: terminal.stage as ReceiptStage,
+      status: terminal.status,
+    }),
+    journal: immutableArray(parsedJournal.map((entry) => entry.receipt)),
+    inspections: immutableArray(parsedInspections.map((entry) => entry.receipt)),
+  });
+}
+
+/**
+ * Produces a local, identity-free handoff. It accepts only exact own data so
+ * getters, prototypes, promises, and provider-shaped extras cannot influence
+ * the exported receipt.
+ */
+export function buildAgentRunReceiptV1(value: unknown): AgentRunReceiptV1 | null {
+  // Receipts may be assembled from cross-window or revoked-proxy values. Every
+  // reflective read above is therefore contained by this final fail-closed fence.
+  try {
+    return buildAgentRunReceiptUnsafe(value);
+  } catch {
+    return null;
+  }
+}
+
+export function agentRunReceiptJsonV1(receipt: AgentRunReceiptV1): string {
+  return canonicalStableJson(receipt);
+}
+
+export function agentRunReceiptMarkdownV1(receipt: AgentRunReceiptV1): string {
+  const lines = [
+    "# GIMPshop Web Agent Run Receipt",
+    "",
+    `- Format: \`${receipt.version}\``,
+    `- Model: \`${receipt.model}\``,
+    `- Profile: \`${receipt.profile}\``,
+    `- Run state: \`${receipt.terminal.stage}\` / \`${receipt.terminal.status}\``,
+    `- Counts: ${receipt.counts.turns}/${receipt.budget.maxTurns} turns, ${receipt.counts.provenMutations} proven edits, ${receipt.counts.mutationAuthorityConsumed}/${receipt.budget.maxMutations} mutation-authority units consumed, ${receipt.counts.visualObservations}/${receipt.budget.maxVisualObservations} visual observations`,
+    "",
+    "## Journal",
+    ...(receipt.journal.length === 0
+      ? ["No journal entries."]
+      : receipt.journal.map(
+          (entry) =>
+            `- Turn ${entry.turn}: ${entry.kind} · ${entry.tool} · ${entry.outcome} · ${entry.sideEffect} · revision ${entry.revisionBefore} → ${entry.revisionAfter} · ${entry.summaryCode}${entry.errorCode ? ` · ${entry.errorCode}` : ""}`,
+        )),
+    "",
+    "## Numeric Inspections",
+    ...(receipt.inspections.length === 0
+      ? ["No numeric inspections."]
+      : receipt.inspections.map(
+          (inspection) =>
+            `- Revision ${inspection.documentRevision}: ${inspection.scope}, ${inspection.sampleCount} samples — ${canonicalStableJson(inspection.metrics)}`,
+        )),
+  ];
+  return lines.join("\n");
+}
