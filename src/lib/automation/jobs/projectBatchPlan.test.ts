@@ -57,6 +57,26 @@ function localMissionRequest(current: LibraryProject, overrides: Record<string, 
 }
 
 describe('project batch plan', () => {
+  it('validates optional adaptive metadata only while decoding a persisted project batch', () => {
+    const current = project();
+    const submission = buildProjectBatchSubmission({
+      dedupeKey: 'adaptive-reader', projectId: current.id, projectUpdatedAt: current.updatedAt, documentRefIds: ['a'],
+      recipe: { id: 'adaptive-export', name: 'Adaptive Export', description: 'Export an approved adaptive result.', loop: 'proofing-handoff', tags: ['adaptive'], steps: [{ type: 'export', export: { fileSuffix: 'adaptive', format: 'png', background: 'transparent', scale: 1 } }] },
+      approvedCanaryDocumentRefId: 'a',
+    }, current);
+    const plan = {
+      ...submission.plan,
+      goalEnvelopeSnapshot: { version: 'adaptive-goal-envelope-v1' as const, profileId: 'project-l' as const, goalDigest: 'a'.repeat(64), operations: [{ operation: 'set-layer-opacity' as const, parameterBounds: [{ key: 'opacityBps', min: 1, max: 9999, unit: 'basis-points' as const }] }], requiredPostconditions: [{ metric: 'opacity-basis-points' as const, comparator: 'gte' as const, value: 1, tolerance: 0 }], measurement: { scope: 'active-layer' as const, metrics: ['opacity-basis-points' as const], maxSamples: 1 }, maxTargets: 1, maxMutationsPerTarget: 1 },
+      envelopeFingerprint: 'b'.repeat(64),
+      envelopeProvenance: { kind: 'reviewed-adaptive-envelope-v1' as const, reviewedAt: 1, approvedCanaryDocumentRefId: 'a' },
+    };
+    const decoded = decodeAutomationJobPlan(plan);
+    expect(decoded && decodeProjectBatchPlan(decoded)?.goalEnvelopeSnapshot?.goalDigest).toBe('a'.repeat(64));
+    const invalid = { ...plan, envelopeProvenance: { ...plan.envelopeProvenance, approvedCanaryDocumentRefId: 'b' } };
+    const invalidDecoded = decodeAutomationJobPlan(invalid);
+    expect(invalidDecoded && decodeProjectBatchPlan(invalidDecoded)).toBeNull();
+  });
+
   it.each(PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS)('rejects %s when reviewing or building a project batch', (action) => {
     const current = project();
     const unsafeRecipe: AutomationRecipe = { ...recipe, steps: [{ type: 'apply-photo-action', action }] };
