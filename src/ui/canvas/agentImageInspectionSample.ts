@@ -1,0 +1,69 @@
+import type { ReadbackPixels } from '@/engine/Compositor';
+import type { Selection } from '@/model/Selection';
+import { selectionValue } from './pixelOps/coverage';
+
+/**
+ * The inspection primitive deliberately reads at most 256 KiB from the GPU.
+ * This is separate from its metric sample cap: the latter limits CPU work,
+ * while this cap prevents a provider request from first materialising a large
+ * document-sized Uint8Array.
+ */
+export const AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS = 65_536;
+
+export function agentImageInspectionMaxEdge(width: number, height: number): number | null {
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) return null;
+  const longest = Math.max(width, height);
+  const shortest = Math.min(width, height);
+  let edge = Math.min(longest, Math.max(1, Math.floor(Math.sqrt((AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS * longest) / shortest))));
+  while (edge > 1) {
+    const scale = Math.min(1, edge / longest);
+    if (Math.max(1, Math.round(width * scale)) * Math.max(1, Math.round(height * scale)) <= AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS) return edge;
+    edge -= 1;
+  }
+  return 1;
+}
+
+/** Returns false instead of trusting a compositor implementation to respect the cap. */
+export function agentImageInspectionReadbackIsBounded(pixels: ReadbackPixels): boolean {
+  return Number.isSafeInteger(pixels.width)
+    && Number.isSafeInteger(pixels.height)
+    && pixels.width > 0
+    && pixels.height > 0
+    && pixels.width * pixels.height <= AGENT_IMAGE_INSPECTION_MAX_READBACK_PIXELS
+    && pixels.data.byteLength >= pixels.width * pixels.height * 4;
+}
+
+/**
+ * Applies the document selection at the already-downsampled readback grid.
+ * RGB outside the selection is zeroed as defense in depth; alpha carries the
+ * product of composited opacity and feather coverage, which the numerical
+ * inspector uses as its statistical weight. No unselected RGB can influence
+ * a metric even if a later consumer mishandles alpha.
+ */
+export function maskAgentImageInspectionSelectionSample(
+  pixels: ReadbackPixels,
+  documentWidth: number,
+  documentHeight: number,
+  selection: Selection,
+): ReadbackPixels | null {
+  if (!agentImageInspectionReadbackIsBounded(pixels)
+    || !Number.isSafeInteger(documentWidth) || !Number.isSafeInteger(documentHeight)
+    || documentWidth < 1 || documentHeight < 1) return null;
+
+  const data = new Uint8Array(pixels.width * pixels.height * 4);
+  for (let y = 0; y < pixels.height; y += 1) {
+    const documentY = Math.min(documentHeight - 1, Math.floor(((y + 0.5) * documentHeight) / pixels.height));
+    for (let x = 0; x < pixels.width; x += 1) {
+      const documentX = Math.min(documentWidth - 1, Math.floor(((x + 0.5) * documentWidth) / pixels.width));
+      const coverage = Math.max(0, Math.min(1, selectionValue(selection, documentX, documentY)));
+      if (coverage <= 0) continue;
+      const offset = (y * pixels.width + x) * 4;
+      const sourceAlpha = pixels.data[offset + 3] ?? 0;
+      data[offset] = pixels.data[offset] ?? 0;
+      data[offset + 1] = pixels.data[offset + 1] ?? 0;
+      data[offset + 2] = pixels.data[offset + 2] ?? 0;
+      data[offset + 3] = Math.round(sourceAlpha * coverage);
+    }
+  }
+  return { width: pixels.width, height: pixels.height, data };
+}

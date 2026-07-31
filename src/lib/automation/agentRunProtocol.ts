@@ -1,0 +1,450 @@
+/**
+ * Deliberately small, deny-by-default wire contract for the local AI companion.
+ * It is not the editor command schema: it only carries bounded, provider-safe
+ * observations and proposals between the browser and the companion.
+ */
+
+import {
+  parseAgentDocumentGraphV1,
+  parseAgentSetLayerPropertiesV1,
+  type AgentDocumentGraphV1,
+} from './agentDocumentGraph';
+import {
+  AGENT_IMAGE_INSPECTION_V1,
+  parseAgentImageInspectionRequestV1,
+  type AgentImageInspectionMetric,
+  type AgentImageInspectionScope,
+  type AgentImageInspectionV1,
+} from './agentImageInspection';
+import { parseAgentAddAdjustmentV1 } from './agentAdjustment';
+import { parseAgentManageEffectV1 } from './agentEffect';
+import { parseAgentLayerTransformV1 } from './agentLayerTransform';
+import { parseAgentManageLayerStackV1 } from './agentLayerStack';
+import { AGENT_RASTER_TRANSFORM_TOOL_V1, parseAgentRasterTransformV1 } from './agentRasterTransform';
+import {
+  parseAgentAddTextLayerV1,
+  parseAgentApplyPortableLookV1,
+  parseAgentResizeCanvasV1,
+} from './agentRecipeActions';
+import { parseAgentManageSelectionV1 } from './agentSelection';
+
+export const AGENT_RUN_PROTOCOL_VERSION = 'agent-run-v1' as const;
+export const AGENT_RUN_PROFILE = 'agentic-reasoning-v1' as const;
+export const MAX_AGENT_TURNS = 8;
+export const MAX_AGENT_MUTATIONS = 4;
+// One initial preview plus one fresh exact review after each of the four
+// permitted local mutations. This keeps a valid edit→verify flow reachable.
+export const MAX_AGENT_VISUAL_OBSERVATIONS = 5;
+export const MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL = 1;
+export const MAX_AGENT_JOURNAL_ENTRIES = 24;
+export const MAX_AGENT_JSON_BYTES = 1_048_576;
+
+export interface AgentRunBudgetV1 { maxTurns: number; maxMutations: number; maxVisualObservations: number; }
+export interface AgentLocalBindingV1 { documentId: string; revision: number; width: number; height: number; }
+export interface AgentPreviewV1 { dataUrl: string; sha256: string; byteLength: number; width: number; height: number; }
+export interface AgentObservationV1 {
+  localBinding: AgentLocalBindingV1 | null;
+  observationDigest: string;
+  commandCatalogGeneration: string;
+  /** Provider-safe opaque layer handles, bound to this observation revision. */
+  documentGraph?: AgentDocumentGraphV1;
+  summary: {
+    document: { width: number; height: number; revision: number } | null;
+    activeLayer: { type: 'raster' | 'group' | 'adjustment' | 'unknown'; visible: boolean; locked: boolean; effectCount: number; maskCount: number; styleCount: number } | null;
+    selection: { x: number; y: number; width: number; height: number; feather: number } | null;
+    structure: { layerCount: number; groupCount: number; visibleLayerCount: number };
+  };
+  preview?: AgentPreviewV1;
+}
+export type AgentJournalKindV1 = 'observation' | 'tool-call' | 'proposal' | 'execution' | 'validation';
+export type AgentJournalOutcomeV1 = 'ok' | 'rejected' | 'failed' | 'skipped';
+export type AgentSideEffectV1 = 'none' | 'visual-observation' | 'mutation' | 'local-region-review';
+export interface AgentJournalEntryV1 { turn: number; actionId: string; kind: AgentJournalKindV1; tool: string; outcome: AgentJournalOutcomeV1; sideEffect: AgentSideEffectV1; revisionBefore: number; revisionAfter: number; summaryCode: string; errorCode: string | null; }
+/** A prior local numerical read, safe to disclose back to the provider. */
+export interface AgentReadResultV1 {
+  readonly actionId: string;
+  readonly observationDigest: string;
+  readonly documentRevision: number;
+  readonly result: AgentImageInspectionV1;
+}
+export interface AgentTurnRequestV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; goal: string; budget: AgentRunBudgetV1; observation: AgentObservationV1; journal: readonly AgentJournalEntryV1[]; /** Latest first, capped local inspection receipts. */ readResults: readonly AgentReadResultV1[]; allowRemoteContent: true; }
+
+export const AGENT_TOOL_NAMES = ['gimpshop.get_status', 'gimpshop.inspect_image', 'gimpshop.validate_recipe', 'gimpshop.apply_recipe', 'gimpshop.set_layer_properties', 'gimpshop.add_adjustment', 'gimpshop.transform_layer', 'gimpshop.revert_last_agent_change', 'gimpshop.resize_canvas', 'gimpshop.apply_portable_look', 'gimpshop.add_text_layer', 'gimpshop.manage_effect', 'gimpshop.manage_selection', 'gimpshop.manage_layer_stack', AGENT_RASTER_TRANSFORM_TOOL_V1] as const;
+export type AgentToolNameV1 = typeof AGENT_TOOL_NAMES[number];
+export type AgentProposalV1 =
+  | { kind: 'tool-call'; tool: AgentToolNameV1; args: Record<string, unknown> }
+  | { kind: 'visual-check'; reasonCode: 'verify-preview' | 'verify-result' | 'inspect-state' }
+  | { kind: 'local-region-review'; reasonCode: 'sensitive-location' | 'ambiguous-region' | 'human-choice-required' }
+  | { kind: 'finish'; outcomeCode: 'completed' | 'no-safe-action' | 'needs-user-input' | 'budget-exhausted' }
+  | { kind: 'capability-gap'; reasonCode: 'unsupported-command' | 'missing-observation' | 'local-companion-unavailable' };
+export interface AgentTurnResponseV1 { version: typeof AGENT_RUN_PROTOCOL_VERSION; runId: string; turn: number; model: string; profile: typeof AGENT_RUN_PROFILE; proposal: AgentProposalV1; actionId: string; actionDigest: string; basedOnObservationDigest: string; }
+
+const HASH = /^[a-f0-9]{64}$/;
+const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,95}$/;
+const CODE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+const GOAL_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u;
+const JOURNAL_SUMMARY_CODES = ['observed', 'proposed', 'executed', 'validated', 'review-required', 'no-safe-action'] as const;
+const JOURNAL_ERROR_CODES = ['invalid-observation', 'budget-exhausted', 'validation-failed', 'execution-failed', 'capability-gap'] as const;
+const encoder = new TextEncoder();
+// Capture only reflection primordials. Do not depend on mutable Array.prototype
+// methods while canonicalizing an untrusted procedure or its digest domain.
+const objectKeys = Object.keys;
+const ownDescriptor = Object.getOwnPropertyDescriptor;
+const ownDescriptors = Object.getOwnPropertyDescriptors;
+const ownSymbols = Object.getOwnPropertySymbols;
+const objectPrototypeOf = Object.getPrototypeOf;
+const arrayIsArray = Array.isArray;
+const defineOwn = Object.defineProperty;
+const own = Object.prototype.hasOwnProperty;
+
+function appendArrayItem<T>(target: T[], item: T): void {
+  // Defining an own slot avoids an ambient Array.prototype numeric setter.
+  defineOwn(target, String(target.length), { configurable: true, enumerable: true, value: item, writable: true });
+}
+function detachedKeyCopy(source: readonly string[]): string[] {
+  const output: string[] = [];
+  for (let index = 0; index < source.length; index += 1) appendArrayItem(output, source[index]!);
+  return output;
+}
+
+function ownRecord(value: unknown): Record<string, unknown> | null {
+  if (value === null || typeof value !== 'object' || arrayIsArray(value)) return null;
+  const prototype = objectPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null || ownSymbols(value).length !== 0) return null;
+  const descriptors = ownDescriptors(value);
+  const keys = objectKeys(descriptors);
+  for (let index = 0; index < keys.length; index += 1) {
+    const descriptor = descriptors[keys[index]!];
+    if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) return null;
+  }
+  return value as Record<string, unknown>;
+}
+function containsString(values: readonly string[], needle: string): boolean {
+  for (let index = 0; index < values.length; index += 1) if (values[index] === needle) return true;
+  return false;
+}
+function hasExactKeys(record: Record<string, unknown>, expected: readonly string[]): boolean {
+  const actual = objectKeys(record);
+  if (actual.length !== expected.length) return false;
+  for (let index = 0; index < actual.length; index += 1) if (!containsString(expected, actual[index]!)) return false;
+  return true;
+}
+function hasRequiredAndOnlyKeys(record: Record<string, unknown>, required: readonly string[], allowed: readonly string[]): boolean {
+  const actual = objectKeys(record);
+  if (actual.length < required.length || actual.length > allowed.length) return false;
+  for (let index = 0; index < required.length; index += 1) if (!containsString(actual, required[index]!)) return false;
+  for (let index = 0; index < actual.length; index += 1) if (!containsString(allowed, actual[index]!)) return false;
+  return true;
+}
+function denseDataArray(value: unknown, maximum: number): value is readonly unknown[] {
+  if (!arrayIsArray(value) || value.length > maximum || ownSymbols(value).length !== 0 || objectKeys(value).length !== value.length) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = ownDescriptor(value, String(index));
+    if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) return false;
+  }
+  return true;
+}
+function exact(value: unknown, keys: readonly string[]): Record<string, unknown> | null {
+  const record = ownRecord(value); if (!record) return null;
+  return hasExactKeys(record, keys) ? record : null;
+}
+function safeText(value: unknown, min: number, max: number): string | null {
+  if (typeof value !== 'string' || value.length < min || value.length > max || INVISIBLE.test(value) || value !== value.normalize('NFKC')) return null;
+  return value;
+}
+function safeGoalText(value: unknown, min: number, max: number): string | null {
+  if (typeof value !== 'string' || value.length < min || value.length > max || GOAL_FORBIDDEN.test(value) || value !== value.normalize('NFKC')) return null;
+  return value;
+}
+function int(value: unknown, min: number, max: number): number | null { return typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : null; }
+function bool(value: unknown): boolean | null { return typeof value === 'boolean' ? value : null; }
+function hash(value: unknown): string | null { return typeof value === 'string' && HASH.test(value) ? value : null; }
+function id(value: unknown): string | null { return typeof value === 'string' && ID.test(value) && !INVISIBLE.test(value) ? value : null; }
+function code(value: unknown): string | null { return typeof value === 'string' && CODE.test(value) ? value : null; }
+function enumValue<T extends string>(value: unknown, choices: readonly T[]): T | null { return typeof value === 'string' && containsString(choices, value) ? value as T : null; }
+function freeze<T>(value: T): T { return Object.freeze(value); }
+function dangerousArgumentKey(key: string): boolean {
+  const compact = key.replace(/[^a-z0-9]/giu, '').toLowerCase();
+  return compact === 'id' || compact.endsWith('id') || containsString(['confirmed', 'allowui', 'authority', 'authoritytoken', 'authorization', 'credential', 'credentials', 'secret', 'token', 'password', 'path', 'filepath', 'file', 'url', 'provider', 'providercallid', 'callid', 'thoughtsignature', 'documentid', 'layerid', 'pixel', 'pixels', 'image', 'remotecontent'], compact);
+}
+
+export function normalizeAgentRunBudgetV1(value: unknown): AgentRunBudgetV1 | null {
+  const r = exact(value, ['maxTurns', 'maxMutations', 'maxVisualObservations']); if (!r) return null;
+  const maxTurns = int(r.maxTurns, 1, MAX_AGENT_TURNS), maxMutations = int(r.maxMutations, 0, MAX_AGENT_MUTATIONS), maxVisualObservations = int(r.maxVisualObservations, 0, MAX_AGENT_VISUAL_OBSERVATIONS);
+  return maxTurns === null || maxMutations === null || maxVisualObservations === null ? null : freeze({ maxTurns, maxMutations, maxVisualObservations });
+}
+export const parseAgentRunBudgetV1 = normalizeAgentRunBudgetV1;
+
+function parseBinding(value: unknown): AgentLocalBindingV1 | null {
+  const r = exact(value, ['documentId', 'revision', 'width', 'height']); if (!r) return null;
+  const documentId = id(r.documentId), revision = int(r.revision, 0, 2 ** 31 - 1), width = int(r.width, 1, 100_000), height = int(r.height, 1, 100_000);
+  return documentId === null || revision === null || width === null || height === null ? null : freeze({ documentId, revision, width, height });
+}
+function parsePreview(value: unknown): AgentPreviewV1 | null {
+  const r = exact(value, ['dataUrl', 'sha256', 'byteLength', 'width', 'height']); if (!r) return null;
+  const dataUrl = safeText(r.dataUrl, 22, 1_398_126), sha256 = hash(r.sha256), byteLength = int(r.byteLength, 1, 1_048_576), width = int(r.width, 1, 768), height = int(r.height, 1, 768);
+  if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,') || !sha256 || byteLength === null || width === null || height === null) return null;
+  const payload = dataUrl.slice('data:image/png;base64,'.length);
+  const decodedBytes = Math.floor(payload.length * 3 / 4) - (payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0);
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || decodedBytes !== byteLength || decodedBytes > 1_048_576 || !payload.startsWith('iVBORw0KGgo')) return null;
+  return freeze({ dataUrl, sha256, byteLength, width, height });
+}
+function parseObservationSummary(value: unknown): AgentObservationV1['summary'] | null {
+  const source = ownRecord(value); if (!source) return null;
+  const r = exact(value, ['document', 'activeLayer', 'selection', 'structure']); if (!r) return null;
+  let document: AgentObservationV1['summary']['document'] = null;
+  if (r.document !== null) { const d = exact(r.document, ['width', 'height', 'revision']); if (!d) return null; const width = int(d.width, 1, 100_000), height = int(d.height, 1, 100_000), revision = int(d.revision, 0, 2 ** 31 - 1); if (width === null || height === null || revision === null) return null; document = freeze({ width, height, revision }); }
+  let activeLayer: AgentObservationV1['summary']['activeLayer'] = null;
+  if (r.activeLayer !== null) { const a = exact(r.activeLayer, ['type', 'visible', 'locked', 'effectCount', 'maskCount', 'styleCount']); if (!a) return null; const type = enumValue(a.type, ['raster', 'group', 'adjustment', 'unknown'] as const), visible = bool(a.visible), locked = bool(a.locked), effectCount = int(a.effectCount, 0, 10_000), maskCount = int(a.maskCount, 0, 10_000), styleCount = int(a.styleCount, 0, 10_000); if (!type || visible === null || locked === null || effectCount === null || maskCount === null || styleCount === null) return null; activeLayer = freeze({ type, visible, locked, effectCount, maskCount, styleCount }); }
+  let selection: AgentObservationV1['summary']['selection'] = null;
+  if (r.selection !== null) { const s = exact(r.selection, ['x', 'y', 'width', 'height', 'feather']); if (!s) return null; const x = int(s.x, -100_000, 100_000), y = int(s.y, -100_000, 100_000), width = int(s.width, 0, 100_000), height = int(s.height, 0, 100_000), feather = int(s.feather, 0, 100_000); if (x === null || y === null || width === null || height === null || feather === null) return null; selection = freeze({ x, y, width, height, feather }); }
+  const st = exact(r.structure, ['layerCount', 'groupCount', 'visibleLayerCount']); if (!st) return null;
+  const layerCount = int(st.layerCount, 0, 100_000), groupCount = int(st.groupCount, 0, 100_000), visibleLayerCount = int(st.visibleLayerCount, 0, 100_000);
+  if (layerCount === null || groupCount === null || visibleLayerCount === null || groupCount > layerCount || visibleLayerCount > layerCount) return null;
+  const structure = freeze({ layerCount, groupCount, visibleLayerCount });
+  return freeze({ document, activeLayer, selection, structure });
+}
+export function parseAgentObservationV1(value: unknown, allowPreview = false): AgentObservationV1 | null {
+  const r = ownRecord(value); if (!r) return null;
+  const required = ['localBinding','observationDigest','commandCatalogGeneration','summary'];
+  const allowed = [...required, 'documentGraph', ...(allowPreview ? ['preview'] : [])];
+  if (!hasRequiredAndOnlyKeys(r, required, allowed)) return null;
+  const localBinding = r.localBinding === null ? null : parseBinding(r.localBinding), observationDigest = hash(r.observationDigest), commandCatalogGeneration = hash(r.commandCatalogGeneration), summary = parseObservationSummary(r.summary), documentGraph = r.documentGraph === undefined ? undefined : parseAgentDocumentGraphV1(r.documentGraph), preview = allowPreview && r.preview !== undefined ? parsePreview(r.preview) : undefined;
+  if ((r.localBinding !== null && !localBinding) || !observationDigest || !commandCatalogGeneration || !summary || (r.documentGraph !== undefined && !documentGraph) || (allowPreview && r.preview !== undefined && !preview)) return null;
+  if (localBinding && summary.document && (localBinding.revision !== summary.document.revision || localBinding.width !== summary.document.width || localBinding.height !== summary.document.height)) return null;
+  if (documentGraph && (!localBinding
+    || documentGraph.document.revision !== localBinding.revision
+    || documentGraph.document.width !== localBinding.width
+    || documentGraph.document.height !== localBinding.height
+    || documentGraph.layers.length !== summary.structure.layerCount)) return null;
+  return freeze({
+    localBinding,
+    observationDigest,
+    commandCatalogGeneration,
+    summary,
+    ...(documentGraph ? { documentGraph } : {}),
+    ...(preview ? { preview } : {}),
+  });
+}
+
+function parseJournal(value: unknown): readonly AgentJournalEntryV1[] | null {
+  if (!denseDataArray(value, MAX_AGENT_JOURNAL_ENTRIES)) return null;
+  const parsed: AgentJournalEntryV1[] = [];
+  for (let index = 0; index < value.length; index++) { const r = exact(value[index], ['turn','actionId','kind','tool','outcome','sideEffect','revisionBefore','revisionAfter','summaryCode','errorCode']); if (!r) return null; const turn = int(r.turn, 1, MAX_AGENT_TURNS), actionId = id(r.actionId), kind = enumValue(r.kind, ['observation','tool-call','proposal','execution','validation'] as const), tool = enumValue(r.tool, ['none', ...AGENT_TOOL_NAMES] as const), outcome = enumValue(r.outcome, ['ok','rejected','failed','skipped'] as const), sideEffect = enumValue(r.sideEffect, ['none','visual-observation','mutation','local-region-review'] as const), revisionBefore = int(r.revisionBefore, 0, 2 ** 31 - 1), revisionAfter = int(r.revisionAfter, 0, 2 ** 31 - 1), summaryCode = enumValue(r.summaryCode, JOURNAL_SUMMARY_CODES), errorCode = r.errorCode === null ? null : enumValue(r.errorCode, JOURNAL_ERROR_CODES); if (turn === null || !actionId || !kind || !tool || !outcome || !sideEffect || revisionBefore === null || revisionAfter === null || !summaryCode || errorCode === null && r.errorCode !== null) return null; if (index > 0 && parsed[index - 1]!.turn > turn) return null; for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null; appendArrayItem(parsed, freeze({ turn, actionId, kind, tool, outcome, sideEffect, revisionBefore, revisionAfter, summaryCode, errorCode })); }
+  return freeze(parsed);
+}
+function plainArgs(value: unknown, depth = 0): unknown | null {
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') return safeText(value, 0, 2_000);
+  if (depth >= 5) return null;
+  if (arrayIsArray(value)) { if (!denseDataArray(value, 32)) return null; const output: unknown[] = []; for (let index = 0; index < value.length; index += 1) { const item = value[index]; const parsed = plainArgs(item, depth + 1); if (parsed === null && item !== null) return null; appendArrayItem(output, parsed); } return freeze(output); }
+  const record = ownRecord(value); if (!record || objectKeys(record).length > 32) return null; const output: Record<string, unknown> = Object.create(null); const keys = objectKeys(record); for (let index = 0; index < keys.length; index += 1) { const key = keys[index]!; if (!safeText(key, 1, 64) || dangerousArgumentKey(key)) return null; const parsed = plainArgs(record[key], depth + 1); if (parsed === null && record[key] !== null) return null; output[key] = parsed; } return freeze(output);
+}
+function singleRecipeArgs(value: unknown): Readonly<Record<string, unknown>> | null {
+  const source = exact(value, ['steps']);
+  if (!source || !denseDataArray(source.steps, MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL) || source.steps.length !== MAX_AGENT_RECIPE_STEPS_PER_PROPOSAL) return null;
+  const parsed = plainArgs(value);
+  return parsed && !arrayIsArray(parsed) ? ownRecord(parsed) : null;
+}
+const INSPECTION_METRICS = [
+  'luminance-percentiles', 'channel-means', 'clipping', 'contrast', 'noise', 'edge-sharpness', 'alpha-coverage',
+] as const satisfies readonly AgentImageInspectionMetric[];
+const INSPECTION_SCOPES = ['document', 'active-layer', 'selection'] as const satisfies readonly AgentImageInspectionScope[];
+
+/** Strict request parser paired with the local numerical inspection primitive. */
+function parseAgentInspectImageArgsV1(value: unknown): Readonly<{ scope: AgentImageInspectionScope; metrics: readonly AgentImageInspectionMetric[] }> | null {
+  const parsed = parseAgentImageInspectionRequestV1(value);
+  if (!parsed) return null;
+  const metrics: AgentImageInspectionMetric[] = [];
+  for (let index = 0; index < parsed.metrics.length; index += 1) {
+    const descriptor = ownDescriptor(parsed.metrics, String(index));
+    if (!descriptor || !('value' in descriptor)) return null;
+    appendArrayItem(metrics, descriptor.value as AgentImageInspectionMetric);
+  }
+  return freeze({ scope: parsed.scope, metrics: freeze(metrics) });
+}
+
+function emptyArgs(value: unknown): Readonly<Record<string, never>> | null {
+  return exact(value, []) ? freeze(Object.create(null) as Record<string, never>) : null;
+}
+
+function parseInspectionMetricValue(metric: AgentImageInspectionMetric, value: unknown): unknown | null {
+  const keys = metric === 'luminance-percentiles' ? ['p01', 'p50', 'p99']
+    : metric === 'channel-means' ? ['blue', 'green', 'red']
+      : metric === 'clipping' ? ['highlights', 'shadows']
+        : metric === 'contrast' ? ['p01ToP99']
+          : metric === 'noise' ? ['localResidual']
+            : metric === 'edge-sharpness' ? ['adjacentRgbDelta']
+              : ['meanOpacity', 'nonTransparent'];
+  const r = exact(value, keys);
+  if (!r) return null;
+  const output: Record<string, number> = Object.create(null);
+  for (let index = 0; index < keys.length; index += 1) { const key = keys[index]!; const parsed = int(r[key], 0, 10_000); if (parsed === null) return null; output[key] = parsed; }
+  return freeze(output);
+}
+
+/** Exact safe result parser. It intentionally admits only numeric measurements, never pixels or identity. */
+export function parseAgentImageInspectionResultV1(value: unknown): AgentImageInspectionV1 | null {
+  const r = exact(value, ['version', 'scope', 'sampleCount', 'metrics', 'digest']);
+  if (!r || r.version !== AGENT_IMAGE_INSPECTION_V1) return null;
+  const scope = enumValue(r.scope, INSPECTION_SCOPES), sampleCount = int(r.sampleCount, 1, 65_536), digest = hash(r.digest);
+  const metricsRecord = ownRecord(r.metrics);
+  if (!scope || sampleCount === null || !digest || !metricsRecord || objectKeys(metricsRecord).length < 1 || objectKeys(metricsRecord).length > INSPECTION_METRICS.length) return null;
+  const metrics: Record<string, unknown> = Object.create(null);
+  const metricKeys = objectKeys(metricsRecord);
+  for (let index = 0; index < metricKeys.length; index += 1) {
+    const key = metricKeys[index]!;
+    const metric = enumValue(key, INSPECTION_METRICS);
+    if (!metric) return null;
+    const parsed = parseInspectionMetricValue(metric, metricsRecord[key]);
+    if (!parsed) return null;
+    metrics[metric] = parsed;
+  }
+  return freeze({ version: AGENT_IMAGE_INSPECTION_V1, scope, sampleCount, metrics: freeze(metrics), digest });
+}
+
+function parseReadResults(value: unknown): readonly AgentReadResultV1[] | null {
+  if (value === undefined) return freeze([]);
+  if (!denseDataArray(value, 4)) return null;
+  const parsed: AgentReadResultV1[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = ownDescriptor(value, String(index));
+    const r = descriptor && 'value' in descriptor ? exact(descriptor.value, ['actionId', 'observationDigest', 'documentRevision', 'result']) : null;
+    const actionId = r ? id(r.actionId) : null, observationDigest = r ? hash(r.observationDigest) : null;
+    const documentRevision = r ? int(r.documentRevision, 0, 2 ** 31 - 1) : null;
+    const result = r ? parseAgentImageInspectionResultV1(r.result) : null;
+    if (!descriptor?.enumerable || !r || !actionId || !observationDigest || documentRevision === null || !result) return null;
+    for (let prior = 0; prior < parsed.length; prior += 1) if (parsed[prior]!.actionId === actionId) return null;
+    appendArrayItem(parsed, freeze({ actionId, observationDigest, documentRevision, result }));
+  }
+  return freeze(parsed);
+}
+export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
+  const r = ownRecord(value); if (!r || typeof r.kind !== 'string') return null;
+  if (r.kind === 'tool-call') { const x = exact(r, ['kind','tool','args']); if (!x) return null; const tool = enumValue(x.tool, AGENT_TOOL_NAMES); const args = tool === 'gimpshop.set_layer_properties' ? parseAgentSetLayerPropertiesV1(x.args) : tool === 'gimpshop.inspect_image' ? parseAgentInspectImageArgsV1(x.args) : tool === 'gimpshop.add_adjustment' ? parseAgentAddAdjustmentV1(x.args) : tool === 'gimpshop.transform_layer' ? parseAgentLayerTransformV1(x.args) : tool === AGENT_RASTER_TRANSFORM_TOOL_V1 ? parseAgentRasterTransformV1(x.args) : tool === 'gimpshop.resize_canvas' ? parseAgentResizeCanvasV1(x.args) : tool === 'gimpshop.apply_portable_look' ? parseAgentApplyPortableLookV1(x.args) : tool === 'gimpshop.add_text_layer' ? parseAgentAddTextLayerV1(x.args) : tool === 'gimpshop.manage_effect' ? parseAgentManageEffectV1(x.args) : tool === 'gimpshop.manage_selection' ? parseAgentManageSelectionV1(x.args) : tool === 'gimpshop.manage_layer_stack' ? parseAgentManageLayerStackV1(x.args) : tool === 'gimpshop.revert_last_agent_change' || tool === 'gimpshop.get_status' ? emptyArgs(x.args) : tool === 'gimpshop.apply_recipe' || tool === 'gimpshop.validate_recipe' ? singleRecipeArgs(x.args) : tool ? plainArgs(x.args) : null; return tool && args && !arrayIsArray(args) ? freeze({ kind: 'tool-call', tool, args: args as Record<string, unknown> }) : null; }
+  if (r.kind === 'visual-check') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['verify-preview','verify-result','inspect-state'] as const); return reasonCode ? freeze({ kind: 'visual-check', reasonCode }) : null; }
+  if (r.kind === 'local-region-review') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['sensitive-location','ambiguous-region','human-choice-required'] as const); return reasonCode ? freeze({ kind: 'local-region-review', reasonCode }) : null; }
+  if (r.kind === 'finish') { const x = exact(r, ['kind','outcomeCode']); const outcomeCode = x && enumValue(x.outcomeCode, ['completed','no-safe-action','needs-user-input','budget-exhausted'] as const); return outcomeCode ? freeze({ kind: 'finish', outcomeCode }) : null; }
+  if (r.kind === 'capability-gap') { const x = exact(r, ['kind','reasonCode']); const reasonCode = x && enumValue(x.reasonCode, ['unsupported-command','missing-observation','local-companion-unavailable'] as const); return reasonCode ? freeze({ kind: 'capability-gap', reasonCode }) : null; }
+  return null;
+}
+export function proposalSideEffectV1(proposal: AgentProposalV1): AgentSideEffectV1 { if (proposal.kind === 'visual-check' || proposal.kind === 'local-region-review') return proposal.kind === 'visual-check' ? 'visual-observation' : 'local-region-review'; return proposal.kind === 'tool-call' && (proposal.tool === 'gimpshop.apply_recipe' || proposal.tool === 'gimpshop.set_layer_properties' || proposal.tool === 'gimpshop.add_adjustment' || proposal.tool === 'gimpshop.transform_layer' || proposal.tool === AGENT_RASTER_TRANSFORM_TOOL_V1 || proposal.tool === 'gimpshop.revert_last_agent_change' || proposal.tool === 'gimpshop.resize_canvas' || proposal.tool === 'gimpshop.apply_portable_look' || proposal.tool === 'gimpshop.add_text_layer' || proposal.tool === 'gimpshop.manage_effect' || proposal.tool === 'gimpshop.manage_selection' || proposal.tool === 'gimpshop.manage_layer_stack') ? 'mutation' : 'none'; }
+export const proposalConsumesMutationV1 = (proposal: AgentProposalV1): boolean => proposalSideEffectV1(proposal) === 'mutation';
+export const proposalConsumesVisualBudgetV1 = (proposal: AgentProposalV1): boolean => proposalSideEffectV1(proposal) === 'visual-observation';
+export function agentJournalHasPostMutationVisualEvidenceV1(journal: readonly AgentJournalEntryV1[]): boolean {
+  let lastMutation = -1;
+  let lastVisual = -1;
+  for (let index = 0; index < journal.length; index += 1) {
+    const entry = journal[index];
+    if (!entry) return false;
+    if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') lastMutation = index;
+    if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') lastVisual = index;
+  }
+  return lastMutation < 0 || lastVisual > lastMutation;
+}
+
+export function parseAgentTurnRequestV1(value: unknown, allowPreview = false): AgentTurnRequestV1 | null {
+  const candidate = ownRecord(value);
+  if (!candidate) return null;
+  const required = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent'];
+  const allowed = ['version','runId','turn','goal','budget','observation','journal','allowRemoteContent','readResults'];
+  if (!hasRequiredAndOnlyKeys(candidate, required, allowed)) return null;
+  const r = candidate; if (r.version !== AGENT_RUN_PROTOCOL_VERSION || r.allowRemoteContent !== true) return null;
+  const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), goal = safeGoalText(r.goal, 1, 2000), budget = parseAgentRunBudgetV1(r.budget), observation = parseAgentObservationV1(r.observation, allowPreview), journal = parseJournal(r.journal), readResults = parseReadResults(r.readResults);
+  if (!runId || turn === null || !goal || !/[^\s]/u.test(goal) || !budget || !observation || !journal || !readResults || turn > budget.maxTurns) return null;
+  let mutations = 0;
+  let visuals = 0;
+  for (let index = 0; index < journal.length; index += 1) {
+    const entry = journal[index];
+    if (!entry || entry.turn >= turn) return null;
+    if (entry.sideEffect === 'mutation' && entry.outcome !== 'skipped') mutations += 1;
+    if (entry.sideEffect === 'visual-observation' && entry.outcome === 'ok') visuals += 1;
+  }
+  return mutations > budget.maxMutations || visuals > budget.maxVisualObservations ? null : freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, goal, budget, observation, journal, readResults, allowRemoteContent: true });
+}
+export function parseAgentTurnResponseV1(value: unknown, localDocumentId?: string): AgentTurnResponseV1 | null {
+  const r = exact(value, ['version','runId','turn','model','profile','proposal','actionId','actionDigest','basedOnObservationDigest']); if (!r || r.version !== AGENT_RUN_PROTOCOL_VERSION || r.profile !== AGENT_RUN_PROFILE) return null;
+  const runId = id(r.runId), turn = int(r.turn, 1, MAX_AGENT_TURNS), model = safeText(r.model, 1, 100), proposal = parseAgentProposalV1(r.proposal), actionId = id(r.actionId), actionDigest = hash(r.actionDigest), basedOnObservationDigest = hash(r.basedOnObservationDigest);
+  if (!runId || turn === null || !model || !proposal || !actionId || !actionDigest || !basedOnObservationDigest || (localDocumentId && containsExactString(value, localDocumentId))) return null;
+  return freeze({ version: AGENT_RUN_PROTOCOL_VERSION, runId, turn, model, profile: AGENT_RUN_PROFILE, proposal, actionId, actionDigest, basedOnObservationDigest });
+}
+
+function containsExactString(value: unknown, needle: string, depth = 0): boolean {
+  if (depth > 12) return true;
+  if (typeof value === 'string') return value === needle;
+  if (arrayIsArray(value)) {
+    if (!denseDataArray(value, 1_024)) return true;
+    for (let index = 0; index < value.length; index += 1) if (containsExactString(value[index], needle, depth + 1)) return true;
+    return false;
+  }
+  const record = ownRecord(value);
+  if (!record) return false;
+  const keys = objectKeys(record);
+  for (let index = 0; index < keys.length; index += 1) if (containsExactString(record[keys[index]!], needle, depth + 1)) return true;
+  return false;
+}
+
+function canonical(value: unknown, depth = 0, count = { value: 0 }): string {
+  if (depth > 12) throw new TypeError('Protocol value exceeds maximum depth.');
+  if (++count.value > 1_024) throw new RangeError('Protocol value exceeds maximum item count.');
+  if (value === null || typeof value === 'boolean' || typeof value === 'number' || typeof value === 'string') { if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('Protocol value contains non-finite number.'); return JSON.stringify(value); }
+  if (arrayIsArray(value)) {
+    let output = '[';
+    for (let index = 0; index < value.length; index += 1) {
+      const descriptor = ownDescriptor(value, String(index));
+      if (!descriptor || !own.call(descriptor, 'value') || !descriptor.enumerable) throw new TypeError('Protocol array is not dense data.');
+      if (index) output += ',';
+      output += canonical(descriptor.value, depth + 1, count);
+    }
+    return `${output}]`;
+  }
+  const r = ownRecord(value); if (!r) throw new TypeError('Protocol value is not a plain data object.');
+  const keys = detachedKeyCopy(objectKeys(r));
+  // Insertion sort is deliberate: it avoids inheriting a poisoned `.sort()`.
+  for (let index = 1; index < keys.length; index += 1) {
+    const key = keys[index]!;
+    let cursor = index - 1;
+    while (cursor >= 0 && keys[cursor]! > key) { keys[cursor + 1] = keys[cursor]!; cursor -= 1; }
+    keys[cursor + 1] = key;
+  }
+  let output = '{';
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index]!;
+    if (index) output += ',';
+    output += `${JSON.stringify(key)}:${canonical(r[key], depth + 1, count)}`;
+  }
+  return `${output}}`;
+}
+function encodedWithin(text: string, maximum: number): boolean { if (text.length > maximum) return false; try { return encoder.encode(text).byteLength <= maximum; } catch { return false; } }
+export function canonicalStableJson(value: unknown): string { const result = canonical(value); if (!encodedWithin(result, MAX_AGENT_JSON_BYTES)) throw new RangeError('Protocol JSON exceeds byte limit.'); return result; }
+export function parseAgentRunJsonV1(text: string): unknown | null { if (typeof text !== 'string' || !encodedWithin(text, MAX_AGENT_JSON_BYTES)) return null; try { const parsed: unknown = JSON.parse(text); canonicalStableJson(parsed); return parsed; } catch { return null; } }
+async function sha256Json(value: unknown): Promise<string> {
+  const copy = canonicalStableJson(value);
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(copy)));
+  let hex = '';
+  for (let index = 0; index < bytes.length; index += 1) {
+    const byteHex = bytes[index]!.toString(16);
+    hex += byteHex.length === 1 ? `0${byteHex}` : byteHex;
+  }
+  return hex;
+}
+export async function fingerprintAgentObservationV1(observation: AgentObservationV1): Promise<Readonly<{ observationDigest: string }>> {
+  const preview = observation.preview
+    ? {
+        byteLength: observation.preview.byteLength,
+        height: observation.preview.height,
+        sha256: observation.preview.sha256,
+        width: observation.preview.width,
+      }
+    : null;
+  const providerVisible = {
+    commandCatalogGeneration: observation.commandCatalogGeneration,
+    documentGraph: observation.documentGraph ?? null,
+    preview,
+    summary: observation.summary,
+  };
+  return freeze(Object.assign(Object.create(null), { observationDigest: await sha256Json(providerVisible) }));
+}
+export async function fingerprintAgentProposalV1(proposal: AgentProposalV1): Promise<Readonly<{ actionDigest: string }>> { return freeze(Object.assign(Object.create(null), { actionDigest: await sha256Json(proposal) })); }
