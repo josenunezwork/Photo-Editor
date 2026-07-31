@@ -1826,6 +1826,8 @@ export function AiTreatmentWorkspace({
       ? initialAgentLocalRegionHandoff.reviewedGoal
       : null,
   );
+  const [localRegionCleanupSuggestedRegion, setLocalRegionCleanupSuggestedRegion] =
+    useState(() => initialAgentLocalRegionHandoff?.suggestion ?? null);
   const [consentNotice, setConsentNotice] = useState<string | null>(null);
   const [approving, setApproving] = useState(false);
   const [preparedPreview, setPreparedPreview] = useState<{
@@ -3859,12 +3861,14 @@ export function AiTreatmentWorkspace({
           setLocalRegionCleanupAdvisory(null);
           setLocalRegionCleanupReviewedGoal(null);
           setLocalRegionCleanupInitialSuggestionQuery(null);
+          setLocalRegionCleanupSuggestedRegion(null);
           window.requestAnimationFrame(() =>
             localRegionCleanupButtonRef.current?.focus(),
           );
         }}
         advisoryTreatment={localRegionCleanupAdvisory}
         initialRegionSuggestionQuery={localRegionCleanupInitialSuggestionQuery}
+        initialSuggestedRegion={localRegionCleanupSuggestedRegion}
         reviewedLocalGoal={localRegionCleanupReviewedGoal}
         project={project}
         onStateChange={onLocalCleanupStateChange}

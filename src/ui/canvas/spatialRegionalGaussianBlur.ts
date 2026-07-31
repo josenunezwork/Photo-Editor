@@ -6,6 +6,7 @@ import type {
   SpatialContentAwareFillRequest,
   SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
+import type { ApprovedMaskCapabilityContextV1, ApprovedMaskHashV1 } from '@/lib/automation/approvedMaskAuthority';
 
 /** Fixed contract limit, checked before the GPU path allocates a reviewed mask. */
 export const SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS = 8_388_608;
@@ -18,7 +19,34 @@ export function regionalGaussianBlurSourceFitsBound(width: unknown, height: unkn
     && width * height <= SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS;
 }
 
-export type SpatialRegionalGaussianBlurRequest = SpatialContentAwareFillRequest;
+/** Optional private capability for the post-review native blur transaction.
+ * Its opaque capability is verified only by the Canvas boundary. */
+export interface SpatialRegionalGaussianBlurApprovedAuthorityV1 {
+  capability: object;
+  context: Omit<ApprovedMaskCapabilityContextV1, 'alpha8' | 'width' | 'height' | 'family' | 'stdDev' | 'hashMask'>;
+  hashMask: ApprovedMaskHashV1;
+}
+export interface SpatialRegionalGaussianBlurRequest extends SpatialContentAwareFillRequest {
+  approvedMaskAuthority?: SpatialRegionalGaussianBlurApprovedAuthorityV1;
+}
+/** Closed approved-execution variant. Preview callers must use the legacy request. */
+export interface SpatialRegionalGaussianBlurApprovedRequest extends SpatialContentAwareFillRequest {
+  approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthorityV1;
+}
+const APPROVED_REQUEST_KEYS = ['alpha8', 'width', 'height', 'expectedDocumentId', 'expectedDocumentRevision', 'activeRasterLayerId', 'lease', 'approvedMaskAuthority'] as const;
+
+/** Detaches the only public approved-execution envelope without invoking getters. */
+export function parseSpatialRegionalGaussianBlurApprovedRequest(value: unknown): { request: SpatialContentAwareFillRequest; approvedMaskAuthority: SpatialRegionalGaussianBlurApprovedAuthorityV1 } | null {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype || Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (Object.keys(descriptors).length !== APPROVED_REQUEST_KEYS.length || APPROVED_REQUEST_KEYS.some((key) => !Object.prototype.hasOwnProperty.call(descriptors, key))) return null;
+    for (const key of APPROVED_REQUEST_KEYS) { const descriptor = descriptors[key]; if (!descriptor || !('value' in descriptor) || descriptor.get || descriptor.set || !descriptor.enumerable) return null; }
+    const authority = descriptors.approvedMaskAuthority?.value;
+    if (!authority || typeof authority !== 'object') return null;
+    return Object.freeze({ request: Object.freeze({ alpha8: descriptors.alpha8!.value as Uint8Array, width: descriptors.width!.value as number, height: descriptors.height!.value as number, expectedDocumentId: descriptors.expectedDocumentId!.value as string, expectedDocumentRevision: descriptors.expectedDocumentRevision!.value as number, activeRasterLayerId: descriptors.activeRasterLayerId!.value as string, lease: descriptors.lease!.value as SpatialContentAwareFillLease }), approvedMaskAuthority: authority as SpatialRegionalGaussianBlurApprovedAuthorityV1 });
+  } catch { return null; }
+}
 export type SpatialRegionalGaussianBlurLease = SpatialContentAwareFillLease;
 export type SpatialRegionalGaussianBlurRequestSnapshot = SpatialContentAwareFillRequestSnapshot;
 

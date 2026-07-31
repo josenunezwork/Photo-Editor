@@ -15,6 +15,7 @@ import {
   regionalGaussianBlurSourceFitsBound,
   validateRegionalGaussianBlurMask,
   SpatialRegionalGaussianBlurIntegrityError,
+  parseSpatialRegionalGaussianBlurApprovedRequest,
 } from './spatialRegionalGaussianBlur';
 import type { SpatialRegionalGaussianBlurRequestSnapshot } from './spatialRegionalGaussianBlur';
 
@@ -25,8 +26,23 @@ function request(alpha8: Uint8Array, width: number, height: number): SpatialRegi
 function pixels(width: number, height: number, data = Uint8Array.from({ length: width * height * 4 }, (_v, i) => i + 3)) {
   return { width, height, data };
 }
+function approvedRequest(overrides: Record<string, unknown> = {}) {
+  return { alpha8: Uint8Array.of(0, 255, 0, 0), width: 2, height: 2, expectedDocumentId: 'document-1', expectedDocumentRevision: 7, activeRasterLayerId: 'layer-1', lease, approvedMaskAuthority: { capability: {}, context: {}, hashMask: async () => 'a'.repeat(64) }, ...overrides };
+}
 
 describe('reviewed Regional Blur canvas safety', () => {
+  it('strictly detaches the approved eight-key request without invoking hostile fields', () => {
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(approvedRequest())).not.toBeNull();
+    const accessor = approvedRequest(); Object.defineProperty(accessor, 'alpha8', { enumerable: true, get: () => { throw new Error('read'); } });
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(accessor)).toBeNull();
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest({ ...approvedRequest(), extra: true })).toBeNull();
+    const missing = approvedRequest(); delete (missing as { approvedMaskAuthority?: unknown }).approvedMaskAuthority;
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(missing)).toBeNull();
+    let reads = 0;
+    const proxy = new Proxy(approvedRequest(), { getOwnPropertyDescriptor() { reads += 1; throw new Error('stateful proxy'); }, get() { throw new Error('must not get'); } });
+    expect(parseSpatialRegionalGaussianBlurApprovedRequest(proxy)).toBeNull();
+    expect(reads).toBeGreaterThan(0);
+  });
   it('rejects oversized or malformed source metadata before a caller can read back pixels', () => {
     let readbacks = 0;
     const readLayerPixelsSrgb = () => { readbacks += 1; return pixels(1, 1); };
@@ -194,6 +210,10 @@ describe('reviewed Regional Blur canvas safety', () => {
     expect(action).toContain('regionalGaussianBlurOutsideMaskBytesMatch');
     expect(action).toContain('validateRegionalGaussianBlurMask(snapshot)');
     expect(action).toContain('regionalGaussianBlurMaskOverlapsSource');
+    expect(action).toContain('consumeApprovedMaskCapabilityV1(approved.capability');
+    expect(action.indexOf('consumeApprovedMaskCapabilityV1(approved.capability')).toBeLessThan(action.indexOf('await deferHeavyWork(\'Regional Blur\''));
+    expect(action).toContain("stdDev: 8");
+    expect(action).toContain("'The approved Regional Blur mask is no longer current.'");
     expect(action).toContain('original: sourcePixels');
     expect(action).toContain('commitResult.witness = commitCompletedResourceCommand(');
     expect(action).toContain('isolation?.lease === snapshot.lease ? { isolationToken: isolation.token } : undefined');

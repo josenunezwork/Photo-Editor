@@ -11,7 +11,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from './spatialOpaqueCover';
-import type { SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
+import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
 import type { AgentImageInspectionMetric, AgentImageInspectionRect, AgentImageInspectionScope, AgentImageInspectionV1 } from '@/lib/automation/agentImageInspection';
 import type { AgentRasterTransformV1 } from '@/lib/automation/agentRasterTransform';
 import type { AgentLayerBindingV1 } from '@/lib/automation/agentDocumentGraph';
@@ -283,6 +283,7 @@ export interface CanvasActions {
   opaqueCoverReviewedMask: (request: SpatialOpaqueCoverRequest) => Promise<CanvasActionOutcome>;
   /** Applies a fixed sigma-8 reviewed blur to the transient working copy only. */
   regionalGaussianBlurReviewedMask: (request: SpatialRegionalGaussianBlurRequest) => Promise<CanvasActionOutcome>;
+  regionalGaussianBlurApprovedMask: (request: SpatialRegionalGaussianBlurApprovedRequest) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   adaptiveEqualize: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   dehazeImage: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
