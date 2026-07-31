@@ -27,7 +27,7 @@ import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/agent
 import {
   AGENT_PROCEDURE_REVIEW_PLAN_V3,
   AGENT_PROCEDURE_REVIEW_WITNESS_V3,
-  consumeAgentProcedureReviewActivationV3,
+  consumeAgentProcedureMilestoneExecutionPermitV3,
   digestAgentProcedureReviewPlanV3,
   digestAgentProcedureV3Domain,
   mintAgentProcedureReviewActivationV3,
@@ -58,6 +58,17 @@ interface ReviewedProcedureWorkspaceV3Props {
   readonly acquireExecutionLease: () => ExecutionLease | null;
   readonly onClear: () => void;
 }
+type ReviewedProcedureV3DevFault = Readonly<{
+  postPublication?: "no-successor" | "bad-digest";
+  persist?: "fail";
+  undoFailAt?: number;
+}>;
+declare global {
+  interface Window {
+    /** DEV/local-automation only. One run consumes and clears this hook. */
+    __gimpshopReviewedProcedureV3Fault?: ReviewedProcedureV3DevFault;
+  }
+}
 
 type WorkspaceStatus =
   | "binding"
@@ -70,7 +81,7 @@ type WorkspaceStatus =
   | "attention-required";
 
 type PreviewFence = Readonly<{
-  kind: "activation" | "final";
+  kind: "activation" | "milestone" | "final" | "recovery";
   document: EditorDocument;
   revision: number;
   epoch: number;
@@ -100,10 +111,24 @@ type RevertWitness = Readonly<{
   beforeEpoch: number;
   afterDocument: EditorDocument;
   afterEpoch: number;
-  afterAuthority: AgentProcedureRoleAuthorityV3;
+  afterAuthority?: AgentProcedureRoleAuthorityV3;
   afterHistory: EditorHistory;
   command: PublishedCommand;
-  state: AgentProcedureInterpreterStateV3;
+  readonly undoStack: readonly PublishedCommand[];
+  readonly redoStack: readonly PublishedCommand[];
+  readonly maxDepth: number;
+  /** Omitted only for an exact native publication whose checkpoint proof failed. */
+  state?: AgentProcedureInterpreterStateV3;
+}>;
+type RevertSpanWitness = Readonly<{
+  readonly baselineDocument: EditorDocument;
+  readonly baselineEpoch: number;
+  readonly baselineHistory: EditorHistory;
+  readonly baselineUndoStack: readonly PublishedCommand[];
+  readonly baselineRedoStack: readonly PublishedCommand[];
+  readonly entries: readonly RevertWitness[];
+  /** Failed checkpoint settlement: rollback may proceed, continuation may not. */
+  readonly recoveryOnly?: true;
 }>;
 
 type ActiveRun = Readonly<{
@@ -125,6 +150,16 @@ function mapArray<T, U>(
 function last<T>(items: readonly T[]): T | undefined {
   return items.length > 0 ? items[items.length - 1] : undefined;
 }
+function copyCommands(items: readonly PublishedCommand[]): readonly PublishedCommand[] {
+  const output: PublishedCommand[] = [];
+  for (let index = 0; index < items.length; index += 1) output[index] = items[index]!;
+  return Object.freeze(output);
+}
+function sameCommands(left: readonly PublishedCommand[], right: readonly PublishedCommand[]): boolean {
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index += 1) if (left[index] !== right[index]) return false;
+  return true;
+}
 
 function arrayContains<T>(items: readonly T[], candidate: T): boolean {
   for (let index = 0; index < items.length; index += 1)
@@ -136,51 +171,97 @@ function milestoneNodeId(state: AgentProcedureInterpreterStateV3): string {
   return last(state.checkpoint.cursor.frames)?.nodeId ?? "root";
 }
 
+function collectCallInstructions(
+  instructions: AgentProcedureV3Ir["instructions"],
+  output: AgentProcedureV3Ir["instructions"][number][] = [],
+): AgentProcedureV3Ir["instructions"][number][] {
+  if (!Array.isArray(instructions)) return output;
+  for (let index = 0; index < instructions.length; index += 1) {
+    const instruction = instructions[index]!;
+    if (instruction.kind === "call") output.push(instruction);
+    if (instruction.kind === "if" || instruction.kind === "foreach")
+      collectCallInstructions(instruction.thenInstructions ?? [], output);
+    if (instruction.kind === "if")
+      collectCallInstructions(instruction.elseInstructions ?? [], output);
+  }
+  return output;
+}
+
 /** Derives the inactive, compiler-correlated review plan used by this tab. */
 export async function deriveAgentProcedureReviewPlanForWorkspaceV3(
   ir: AgentProcedureV3Ir,
   bindingDigest: string,
 ): Promise<AgentProcedureReviewPlanV3 | null> {
-  const milestones: {
-    nodeId: string;
-    label: string;
-    maxUncheckedMutations: number;
-  }[] = [];
   let hasPostcondition = false;
-  for (let index = 0; index < ir.primitiveLinks.length; index += 1) {
-    const link = ir.primitiveLinks[index]!;
-    if (link.kind === "postcondition") hasPostcondition = true;
-    if (link.kind !== "call") continue;
-    milestones.push({
-      nodeId: link.sourceNodeId,
-      label: link.foreachIterationRole
-        ? `Review ${link.sourceNodeId} · iteration ${
-            (link.foreachIterationOrdinal ?? 0) + 1
-          }`
-        : `Review ${link.sourceNodeId}`,
-      maxUncheckedMutations: 1,
-    });
+  const checkedLocalKinds = new Set<
+    "opacity" | "visibility"
+  >();
+  let allCallsAreCheckedLocal = true;
+  const calls = collectCallInstructions(ir.instructions);
+  // V3's closed parser admits only gimpshop.set_layer_properties call nodes;
+  // this is intentionally not a generic checked-local tool classifier.
+  for (let index = 0; index < calls.length; index += 1) {
+    const call = calls[index]!;
+    const args = call.args as
+      | Readonly<{ opacityBps?: unknown; visible?: unknown; blendMode?: unknown }>
+      | undefined;
+    const argKeys = args ? Object.keys(args) : [];
+    if (!args || argKeys.length !== 1 || args.blendMode !== undefined) {
+      allCallsAreCheckedLocal = false;
+    } else if (
+      argKeys[0] === "opacityBps" &&
+      typeof args.opacityBps === "number" &&
+      Number.isSafeInteger(args.opacityBps) &&
+      args.opacityBps >= 0 &&
+      args.opacityBps <= 10_000
+    ) {
+      checkedLocalKinds.add("opacity");
+    } else if (argKeys[0] === "visible" && typeof args.visible === "boolean") {
+      checkedLocalKinds.add("visibility");
+    } else {
+      allCallsAreCheckedLocal = false;
+    }
+    if (call.postcondition) hasPostcondition = true;
   }
-  if (milestones.length === 0)
-    milestones.push({
-      nodeId: "root",
-      label: "Review Read-Only Completion",
-      maxUncheckedMutations: 1,
-    });
-  if (milestones.length > 16) return null;
   const invariantKinds: (
     "revision-pair" | "native-commit" | "numeric-postcondition"
   )[] = ["revision-pair", "native-commit"];
   if (hasPostcondition) invariantKinds.push("numeric-postcondition");
+  const sourceRequestsMilestones =
+    ir.procedure.policy.review ===
+    "human-approved-checked-local-milestones";
+  // Source policy is only a non-authorizing request. The workspace derives a
+  // schedule solely from compiled calls it can prove are checked-local.
+  const canUseMilestones =
+    sourceRequestsMilestones &&
+    allCallsAreCheckedLocal &&
+    checkedLocalKinds.size > 0;
+  const reviewPolicy: AgentProcedureReviewPlanV3["reviewPolicy"] = canUseMilestones
+    ? "human-approved-checked-local-milestones"
+    : "after-every-mutation";
+  // This is intentionally a runtime span rule, not a misleading static list
+  // of call boundaries: branches and foreach expansion can change which call
+  // is fourth. The interpreter consumes this same digest-bound cap.
+  const milestones = Object.freeze([{
+    nodeId: "root",
+    label: canUseMilestones
+      ? "Review after each runtime span of up to four checked-local mutations"
+      : "Review after every native mutation",
+    maxUncheckedMutations: canUseMilestones ? 4 : 1,
+  }]);
   const base = {
     version: AGENT_PROCEDURE_REVIEW_PLAN_V3,
     sourceDigest: ir.sourceDigest,
     executionDigest: ir.executionDigest,
     bindingDigest,
     profileId: "procedure-m" as const,
-    maxUncheckedMutations: 1,
+    reviewPolicy,
+    maxUncheckedMutations: canUseMilestones ? 4 : 1,
+    checkedLocalInvariantKinds: Object.freeze(
+      canUseMilestones ? [...checkedLocalKinds] : [],
+    ),
     invariantKinds: Object.freeze(invariantKinds),
-    milestones: Object.freeze(milestones),
+    milestones,
     humanApproved: false as const,
   };
   const candidate = {
@@ -216,7 +297,7 @@ export function ReviewedProcedureWorkspaceV3({
   );
   const activationOwnerRef = useRef<object>({});
   const activationRef = useRef<ActivationRecord | null>(null);
-  const revertWitnessRef = useRef<RevertWitness | null>(null);
+  const revertWitnessRef = useRef<RevertSpanWitness | null>(null);
   const pendingRevertRef = useRef<Omit<RevertWitness, "state"> | null>(null);
   const activeRunRef = useRef<ActiveRun | null>(null);
   const ownedDocumentRef = useRef<EditorDocument | null>(null);
@@ -226,6 +307,8 @@ export function ReviewedProcedureWorkspaceV3({
   const revertSettlingRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const documentDriftRef = useRef(false);
+  const partialRevertRef = useRef<Readonly<{ document: EditorDocument; epoch: number; history: EditorHistory }> | null>(null);
+  const devFaultRef = useRef<ReviewedProcedureV3DevFault | null>(null);
 
   const [trackerReady, setTrackerReady] = useState(false);
   const [publicationVersion, setPublicationVersion] = useState(0);
@@ -238,6 +321,9 @@ export function ReviewedProcedureWorkspaceV3({
   const [interpreterState, setInterpreterState] =
     useState<AgentProcedureInterpreterStateV3 | null>(null);
   const [preview, setPreview] = useState<PreviewFence | null>(null);
+  const [approvedMilestonePlanDigest, setApprovedMilestonePlanDigest] =
+    useState<string | null>(null);
+  const [finalReviewRequired, setFinalReviewRequired] = useState(false);
   const [status, setStatus] = useState<WorkspaceStatus>("binding");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(
@@ -281,8 +367,11 @@ export function ReviewedProcedureWorkspaceV3({
       copy?: string,
     ) => {
       operationRef.current += 1;
+      setBusyState(false);
       revokeLocalAuthority();
       planRef.current = null;
+      setApprovedMilestonePlanDigest(null);
+      setFinalReviewRequired(false);
       interpreterStateRef.current = null;
       revertWitnessRef.current = null;
       pendingRevertRef.current = null;
@@ -313,7 +402,7 @@ export function ReviewedProcedureWorkspaceV3({
           : "Local role candidates are unavailable for this document.",
       );
     },
-    [audit.executionDigest, procedure, revokeLocalAuthority],
+    [audit.executionDigest, procedure, revokeLocalAuthority, setBusyState],
   );
 
   useEffect(() => {
@@ -385,7 +474,36 @@ export function ReviewedProcedureWorkspaceV3({
       authorityRef.current &&
       authorityRef.current.documentEpoch === snapshot.epoch &&
       authorityRef.current.revision === snapshot.document?.revision;
-    if (exactOwned && (exactSession || exactAuthority)) return;
+    const pendingRecovery = pendingRevertRef.current;
+    const pendingHistory = useEditorStore.getState().history;
+    const rollbackOnlyPublication =
+      (pendingRecovery?.afterDocument === snapshot.document &&
+        pendingRecovery.afterEpoch === snapshot.epoch &&
+        pendingRecovery.afterHistory === pendingHistory &&
+        sameCommands(pendingHistory.undoStack, pendingRecovery.undoStack) &&
+        sameCommands(pendingHistory.redoStack, pendingRecovery.redoStack) &&
+        pendingHistory.maxDepth === pendingRecovery.maxDepth) ||
+      (() => {
+        const recoverySpan = revertWitnessRef.current;
+        const recoveryEntry = recoverySpan ? last(recoverySpan.entries) : null;
+        return Boolean(
+          recoverySpan?.recoveryOnly && recoveryEntry &&
+          recoveryEntry.afterDocument === snapshot.document &&
+          recoveryEntry.afterEpoch === snapshot.epoch &&
+          recoveryEntry.afterHistory === pendingHistory &&
+          sameCommands(pendingHistory.undoStack, recoveryEntry.undoStack) &&
+          sameCommands(pendingHistory.redoStack, recoveryEntry.redoStack) &&
+          pendingHistory.maxDepth === recoveryEntry.maxDepth,
+        );
+      })();
+    const partialRevert = partialRevertRef.current;
+    if (
+      rollbackOnlyPublication ||
+      (partialRevert?.document === snapshot.document &&
+        partialRevert.epoch === snapshot.epoch &&
+        partialRevert.history === useEditorStore.getState().history) ||
+      (exactOwned && (exactSession || exactAuthority))
+    ) return;
     installSessionForSnapshot(
       snapshot,
       "The document or its publication epoch changed. Bind roles again.",
@@ -445,6 +563,7 @@ export function ReviewedProcedureWorkspaceV3({
       return;
     const operation = ++operationRef.current;
     setBusyState(true);
+    setFinalReviewRequired(false);
     const result = await confirmAgentProcedureRoleBindingV3(
       currentSession,
       selected,
@@ -509,6 +628,8 @@ export function ReviewedProcedureWorkspaceV3({
     sessionDocumentRef.current = null;
     authorityRef.current = result.authority;
     planRef.current = reviewPlan;
+    setApprovedMilestonePlanDigest(null);
+    setFinalReviewRequired(false);
     interpreterStateRef.current = initialState;
     ownedDocumentRef.current = after.document;
     setSession(null);
@@ -540,7 +661,7 @@ export function ReviewedProcedureWorkspaceV3({
         record.state === interpreterStateRef.current &&
         record.plan === planRef.current &&
         record.preview === preview &&
-        record.preview.kind === "activation" &&
+        (record.preview.kind === "activation" || record.preview.kind === "final") &&
         record.document === snapshot.document &&
         record.epoch === snapshot.epoch &&
         record.trusted.documentRevision === snapshot.document?.revision &&
@@ -552,7 +673,9 @@ export function ReviewedProcedureWorkspaceV3({
     [authorityIsCurrent, preview],
   );
 
-  const prepareExactPreview = useCallback(async () => {
+  const prepareExactPreview = useCallback(async (
+    activationKind: "activation" | "final" = "activation",
+  ) => {
     const tracker = trackerRef.current;
     const compiled = irRef.current;
     const bound = authorityRef.current;
@@ -571,6 +694,17 @@ export function ReviewedProcedureWorkspaceV3({
       !authorityIsCurrent(bound, snapshot)
     )
       return;
+    if (
+      reviewPlan.reviewPolicy ===
+        "human-approved-checked-local-milestones" &&
+      approvedMilestonePlanDigest !== reviewPlan.planDigest
+    ) {
+      setStatus("ready");
+      setMessage(
+        "Approve this exact Procedure M schedule before preparing its activation preview.",
+      );
+      return;
+    }
     const operation = ++operationRef.current;
     invalidateActivation();
     setBusyState(true);
@@ -682,9 +816,10 @@ export function ReviewedProcedureWorkspaceV3({
       reviewPlan,
       witness,
       trusted,
+      compiled,
     );
     const nextPreview: PreviewFence = Object.freeze({
-      kind: "activation",
+      kind: activationKind,
       document: snapshot.document,
       revision: snapshot.document.revision,
       epoch: snapshot.epoch,
@@ -720,21 +855,58 @@ export function ReviewedProcedureWorkspaceV3({
     activationRef.current = record;
     setPreview(nextPreview);
     setBusyState(false);
-    setStatus("preview-ready");
+    setStatus(activationKind === "final" ? "review-required" : "preview-ready");
     setMessage(
-      "Exact local preview reviewed. Run can commit at most one native mutation.",
+      activationKind === "final"
+        ? "Final human review required. Accept the exact final result to complete this procedure."
+        : reviewPlan.maxUncheckedMutations === 1
+        ? "Exact local preview reviewed. Run can commit at most one native mutation."
+        : `Exact local preview reviewed. The human-approved checked-local schedule allows up to ${reviewPlan.maxUncheckedMutations} native mutations before the next review.`,
     );
-  }, [actions, authorityIsCurrent, invalidateActivation, setBusyState]);
+  }, [
+    actions,
+    approvedMilestonePlanDigest,
+    authorityIsCurrent,
+    invalidateActivation,
+    setBusyState,
+  ]);
+
+  const approveMilestonePlan = useCallback(() => {
+    const reviewPlan = planRef.current;
+    if (
+      busyRef.current ||
+      !reviewPlan ||
+      reviewPlan.reviewPolicy !==
+        "human-approved-checked-local-milestones"
+    )
+      return;
+    setApprovedMilestonePlanDigest(reviewPlan.planDigest);
+    invalidateActivation();
+    setStatus("ready");
+    setMessage(
+      `Procedure M schedule approved for this tab: up to ${reviewPlan.maxUncheckedMutations} checked-local mutations, then an exact review.`,
+    );
+  }, [invalidateActivation]);
 
   const captureFinalPreview = useCallback(
     async (
       expected: EditorDocument,
       epoch: number,
-      expectedAuthority: AgentProcedureRoleAuthorityV3,
+      expectedAuthority: AgentProcedureRoleAuthorityV3 | null,
       operation: number,
+      kind: "milestone" | "final" | "recovery",
     ) => {
       const tracker = trackerRef.current;
       if (!tracker || !actions) return false;
+      // Native Undo publishes through the renderer asynchronously. Recovery
+      // previews have no execution authority, so wait two bounded frames for
+      // the exact fenced document to reach the compositor before capture.
+      if (expectedAuthority === null) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        const settled = tracker.snapshot();
+        if (operationRef.current !== operation || settled.document !== expected || settled.epoch !== epoch)
+          return false;
+      }
       const captured = await captureAdaptiveAgentPreview({
         capture: () =>
           actions.snapshotComposite({
@@ -775,17 +947,19 @@ export function ReviewedProcedureWorkspaceV3({
         operationRef.current !== operation ||
         current.document !== expected ||
         current.epoch !== epoch ||
-        authorityRef.current !== expectedAuthority ||
-        !authorityIsCurrent(expectedAuthority, current)
+        (expectedAuthority !== null && (
+          authorityRef.current !== expectedAuthority ||
+          !authorityIsCurrent(expectedAuthority, current)
+        ))
       )
         return false;
       setPreview(
         Object.freeze({
-          kind: "final" as const,
+          kind,
           document: expected,
           revision: expected.revision,
           epoch,
-          generation: expectedAuthority.generation,
+          generation: expectedAuthority?.generation ?? 0,
           dataUrl: captured.capture.dataUrl,
           digest,
         }),
@@ -815,6 +989,8 @@ export function ReviewedProcedureWorkspaceV3({
       );
       return;
     }
+    const acceptingFinalReview =
+      record.preview.kind === "final" && finalReviewRequired;
     const allowInitial =
       record.state.checkpoint.receipts.length === 0
         ? "trusted-initial"
@@ -836,19 +1012,21 @@ export function ReviewedProcedureWorkspaceV3({
       );
       return;
     }
+    const historyCapacity = useEditorStore.getState().history;
+    if (!acceptingFinalReview && (
+      historyCapacity.maxDepth - historyCapacity.undoStack.length <
+      record.plan.maxUncheckedMutations
+    )) {
+      setStatus("attention-required");
+      setMessage("Procedure M needs enough retained History depth for its complete reviewed span. Inspect History, then prepare again.");
+      return;
+    }
     const lease = acquireExecutionLease();
     if (!lease) {
       setMessage("Another reviewed automation run is active.");
       return;
     }
-    if (
-      !lease.isActive() ||
-      !consumeAgentProcedureReviewActivationV3(
-        record.capability,
-        activationOwnerRef.current,
-        record.trusted,
-      )
-    ) {
+    if (!lease.isActive()) {
       lease.release();
       invalidateActivation();
       setStatus("ready");
@@ -857,12 +1035,40 @@ export function ReviewedProcedureWorkspaceV3({
       );
       return;
     }
+    // Test-only local fault injection. It is intentionally unavailable from
+    // production builds and consumed once at the start of a local run.
+    devFaultRef.current = import.meta.env.DEV
+      ? (window.__gimpshopReviewedProcedureV3Fault ?? null)
+      : null;
+    if (import.meta.env.DEV) delete window.__gimpshopReviewedProcedureV3Fault;
+    const milestonePermit = await consumeAgentProcedureMilestoneExecutionPermitV3(
+      record.capability,
+      activationOwnerRef.current,
+      record.trusted,
+      record.plan,
+      compiled,
+    );
+    if (!milestonePermit) {
+      lease.release();
+      invalidateActivation();
+      setStatus("ready");
+      setMessage("The one-use preview approval could not be consumed. Prepare it again.");
+      return;
+    }
     activationRef.current = null;
     setPreview(null);
     // Continuing accepts the prior reviewed edit. Its exact Undo witness must
     // not suppress recovery for a later mutation that has only a pending
     // native witness when checkpoint settlement fails.
-    revertWitnessRef.current = null;
+    revertWitnessRef.current = Object.freeze({
+      baselineDocument: record.document,
+      baselineEpoch: record.epoch,
+      baselineHistory: useEditorStore.getState().history,
+      baselineUndoStack: copyCommands(useEditorStore.getState().history.undoStack),
+      baselineRedoStack: copyCommands(useEditorStore.getState().history.redoStack),
+      entries: Object.freeze([]),
+    });
+    partialRevertRef.current = null;
     pendingRevertRef.current = null;
     const operation = ++operationRef.current;
     const controller = new AbortController();
@@ -935,6 +1141,13 @@ export function ReviewedProcedureWorkspaceV3({
           if (!bound || !authorityIsCurrent(bound, before)) return null;
           const storeBefore = useEditorStore.getState();
           if (storeBefore.document !== before.document) return null;
+          const priorSpan = revertWitnessRef.current;
+          const priorEntry = priorSpan ? last(priorSpan.entries) : null;
+          if (priorEntry && (
+            storeBefore.history !== priorEntry.afterHistory ||
+            !sameCommands(storeBefore.history.undoStack, priorEntry.undoStack) ||
+            !sameCommands(storeBefore.history.redoStack, priorEntry.redoStack)
+          )) return null;
           commitSettlingRef.current = true;
           const outcome = await executeAgentProcedureRoleMutationV3(
             bound,
@@ -955,7 +1168,12 @@ export function ReviewedProcedureWorkspaceV3({
                   lease.isActive() &&
                   current.document === before.document &&
                   current.epoch === before.epoch &&
-                  authorityRef.current === bound
+                  authorityRef.current === bound &&
+                  (!priorEntry || (
+                    useEditorStore.getState().history === priorEntry.afterHistory &&
+                    sameCommands(useEditorStore.getState().history.undoStack, priorEntry.undoStack) &&
+                    sameCommands(useEditorStore.getState().history.redoStack, priorEntry.redoStack)
+                  ))
                 );
               },
             },
@@ -964,6 +1182,25 @@ export function ReviewedProcedureWorkspaceV3({
           const storeAfter = useEditorStore.getState();
           const command = commandPublishedForDocument(after.document);
           const topCommand = last(storeAfter.history.undoStack);
+          const postPublicationFault = devFaultRef.current?.postPublication;
+          // Record the native publication before trusting an adapter outcome,
+          // digest, successor authority, or checkpoint. This witness is
+          // rollback-only until persist authenticates it.
+          if (
+            after.document && after.document !== before.document && command &&
+            command === topCommand && after.document.revision === before.document.revision + 1 &&
+            after.epoch === before.epoch + 1
+          ) pendingRevertRef.current = Object.freeze({
+            beforeDocument: before.document, beforeEpoch: before.epoch,
+            afterDocument: after.document, afterEpoch: after.epoch,
+            ...(outcome?.successor && postPublicationFault !== "no-successor"
+              ? { afterAuthority: outcome.successor }
+              : {}),
+            afterHistory: storeAfter.history, command,
+            undoStack: copyCommands(storeAfter.history.undoStack),
+            redoStack: copyCommands(storeAfter.history.redoStack),
+            maxDepth: storeAfter.history.maxDepth,
+          });
           if (
             !outcome ||
             !outcome.successor ||
@@ -991,27 +1228,20 @@ export function ReviewedProcedureWorkspaceV3({
             }
             return null;
           }
+          if (postPublicationFault === "no-successor") return null;
           authorityRef.current = outcome.successor;
           ownedDocumentRef.current = after.document;
           setAuthority(outcome.successor);
-          pendingRevertRef.current = Object.freeze({
-            beforeDocument: before.document,
-            beforeEpoch: before.epoch,
-            afterDocument: after.document,
-            afterEpoch: after.epoch,
-            afterAuthority: outcome.successor,
-            afterHistory: storeAfter.history,
-            command,
-          });
           return Object.freeze({
             committed: true,
             revisionBefore: outcome.revisionBefore,
             revisionAfter: outcome.revisionAfter,
-            commandWitnessDigest: outcome.commandWitnessDigest,
+            commandWitnessDigest: postPublicationFault === "bad-digest" ? "invalid" : outcome.commandWitnessDigest,
             invariantObservedDigest: outcome.invariantObservedDigest,
           });
         },
         persist: (nextState) => {
+          if (devFaultRef.current?.persist === "fail") return false;
           const pending = pendingRevertRef.current;
           const current = tracker.snapshot();
           const store = useEditorStore.getState();
@@ -1021,6 +1251,9 @@ export function ReviewedProcedureWorkspaceV3({
             current.epoch !== pending.afterEpoch ||
             store.document !== pending.afterDocument ||
             store.history !== pending.afterHistory ||
+            !sameCommands(store.history.undoStack, pending.undoStack) ||
+            !sameCommands(store.history.redoStack, pending.redoStack) ||
+            store.history.maxDepth !== pending.maxDepth ||
             commandPublishedForDocument(store.document) !== pending.command ||
             last(store.history.undoStack) !== pending.command ||
             nextState.checkpoint.cursor.revision !==
@@ -1030,13 +1263,29 @@ export function ReviewedProcedureWorkspaceV3({
             documentDriftRef.current = true;
             return false;
           }
-          interpreterStateRef.current = nextState;
-          setInterpreterState(nextState);
           const witness: RevertWitness = Object.freeze({
             ...pending,
             state: nextState,
           });
-          revertWitnessRef.current = witness;
+          const span = revertWitnessRef.current;
+          const previous = span ? last(span.entries) : null;
+          if (
+            !span ||
+            (previous
+              ? previous.afterDocument !== pending.beforeDocument ||
+                previous.afterEpoch !== pending.beforeEpoch
+              : span.baselineDocument !== pending.beforeDocument ||
+                span.baselineEpoch !== pending.beforeEpoch)
+          ) {
+            documentDriftRef.current = true;
+            return false;
+          }
+          revertWitnessRef.current = Object.freeze({
+            ...span,
+            entries: Object.freeze([...span.entries, witness]),
+          });
+          interpreterStateRef.current = nextState;
+          setInterpreterState(nextState);
           pendingRevertRef.current = null;
           return true;
         },
@@ -1046,6 +1295,7 @@ export function ReviewedProcedureWorkspaceV3({
         bindingDigest: record.authority.bindingDigest,
         resume: record.state,
         ...(allowInitial ? { allowInitialCursor: allowInitial } : {}),
+        milestonePermit,
       },
     );
 
@@ -1059,6 +1309,70 @@ export function ReviewedProcedureWorkspaceV3({
     setBusyState(false);
     const current = tracker.snapshot();
     const currentAuthority = authorityRef.current;
+    // A command can publish before checkpoint validation/persist reports a
+    // failure. Promote its exact native witness into rollback-only recovery;
+    // it is never an authorization to continue, but it must not be discarded.
+    const pendingRecovery = pendingRevertRef.current as Omit<
+      RevertWitness,
+      "state"
+    > | null;
+    if (
+      pendingRecovery &&
+      current.document === pendingRecovery.afterDocument &&
+      current.epoch === pendingRecovery.afterEpoch &&
+      useEditorStore.getState().document === pendingRecovery.afterDocument &&
+      useEditorStore.getState().history === pendingRecovery.afterHistory &&
+      sameCommands(useEditorStore.getState().history.undoStack, pendingRecovery.undoStack) &&
+      sameCommands(useEditorStore.getState().history.redoStack, pendingRecovery.redoStack) &&
+      useEditorStore.getState().history.maxDepth === pendingRecovery.maxDepth &&
+      (!pendingRecovery.afterAuthority || currentAuthority === pendingRecovery.afterAuthority) &&
+      last(useEditorStore.getState().history.undoStack) === pendingRecovery.command
+    ) {
+      const span = revertWitnessRef.current;
+      if (span) {
+        const witness: RevertWitness = Object.freeze({
+          ...pendingRecovery,
+          ...(result.state ? { state: result.state } : {}),
+        });
+        revertWitnessRef.current = Object.freeze({
+          ...span, recoveryOnly: true, entries: Object.freeze([...span.entries, witness]),
+        });
+        pendingRevertRef.current = null;
+      }
+    }
+    const spanForRecovery = revertWitnessRef.current;
+    const terminalRecoveryWitness = spanForRecovery
+      ? last(spanForRecovery.entries)
+      : null;
+    const recoveryHistory = useEditorStore.getState().history;
+    const hasCommittedSpan = Boolean(
+      terminalRecoveryWitness &&
+      current.document === terminalRecoveryWitness.afterDocument &&
+      current.epoch === terminalRecoveryWitness.afterEpoch &&
+      recoveryHistory === terminalRecoveryWitness.afterHistory &&
+      sameCommands(recoveryHistory.undoStack, terminalRecoveryWitness.undoStack) &&
+      sameCommands(recoveryHistory.redoStack, terminalRecoveryWitness.redoStack) &&
+      recoveryHistory.maxDepth === terminalRecoveryWitness.maxDepth,
+    );
+    const captureRecoveryBoundary = async (copy: string) => {
+      if (
+        !hasCommittedSpan || !current.document
+      ) return false;
+      const captured = await captureFinalPreview(
+        current.document, current.epoch,
+        currentAuthority && authorityIsCurrent(currentAuthority, current)
+          ? currentAuthority
+          : null,
+        operation,
+        "recovery",
+      );
+      if (operationRef.current !== operation) return true;
+      setStatus(revertWitnessRef.current?.recoveryOnly ? "attention-required" : "review-required");
+      setMessage(captured
+        ? `${copy} Review the fresh exact result or Revert Unreviewed Span.`
+        : `${copy} The fresh preview was unavailable; inspect History or Revert Unreviewed Span.`);
+      return true;
+    };
 
     if (result.status === "review-required") {
       if (
@@ -1073,13 +1387,31 @@ export function ReviewedProcedureWorkspaceV3({
         );
         return;
       }
+      // A milestone is a review boundary, not merely a message. Capture a
+      // fresh, document/epoch-fenced result before allowing the next approval.
+      if (result.code === "final-review-required") {
+        setFinalReviewRequired(true);
+        await prepareExactPreview("final");
+        return;
+      }
+      const boundaryPreview = await captureFinalPreview(
+        current.document,
+        current.epoch,
+        currentAuthority,
+        operation,
+        "milestone",
+      );
+      if (operationRef.current !== operation) return;
       setStatus("review-required");
+      setFinalReviewRequired(false);
       setMessage(
         result.code === "postcondition-failed"
-          ? "The native edit committed, but its numeric postcondition failed. Review the result or Revert Native Edit."
+          ? "The native edit committed, but its numeric postcondition failed. Review the fresh exact result or Revert Native Edit."
           : stopRequested
             ? "Stop settled after a proven native edit. Review the fresh exact preview before any continuation."
-            : "Native edit committed. Prepare and review the fresh exact preview before Continue.",
+            : boundaryPreview
+              ? "Checked-local milestone reached. Review the fresh exact result before continuing."
+              : "Native edit committed, but the fresh review preview was unavailable. Prepare it again before continuing.",
       );
       return;
     }
@@ -1101,11 +1433,20 @@ export function ReviewedProcedureWorkspaceV3({
         );
         return;
       }
+      // A read-only tail after an ordinary milestone still needs its one
+      // terminal human acceptance. Mint a fresh, exact final activation; only
+      // the subsequent one-use read-only resume may mark completion.
+      if (!acceptingFinalReview) {
+        setFinalReviewRequired(true);
+        await prepareExactPreview("final");
+        return;
+      }
       const finalCaptured = await captureFinalPreview(
         current.document,
         current.epoch,
         currentAuthority,
         operation,
+        "final",
       );
       if (operationRef.current !== operation) return;
       const completedSnapshot = tracker.snapshot();
@@ -1121,6 +1462,7 @@ export function ReviewedProcedureWorkspaceV3({
         return;
       }
       setStatus("complete");
+      setFinalReviewRequired(false);
       setMessage(
         finalCaptured
           ? "Procedure complete. The final exact local preview is ready."
@@ -1130,11 +1472,25 @@ export function ReviewedProcedureWorkspaceV3({
     }
 
     if (result.status === "attention-required") {
+      if ((revertWitnessRef.current?.entries.length ?? 0) > 0 && !hasCommittedSpan) {
+        invalidateActivation();
+        installSessionForSnapshot(
+          current,
+          "Attention required. History changed after a native publication, so no exact recovery witness remains. Inspect History, then clear or bind roles again.",
+        );
+        setStatus("attention-required");
+        return;
+      }
+      if (await captureRecoveryBoundary(
+        result.code === "postcondition-unavailable"
+          ? "The native edit committed, but its postcondition proof was unavailable."
+          : "The native edit committed, but local execution needs recovery.",
+      )) return;
       if (
         (drifted ||
           result.code === "commit-state-uncertain" ||
           pendingRevertRef.current !== null) &&
-        !revertWitnessRef.current
+        !revertWitnessRef.current?.entries.length
       ) {
         installSessionForSnapshot(
           current,
@@ -1157,12 +1513,18 @@ export function ReviewedProcedureWorkspaceV3({
     }
 
     if (drifted) {
+      if (await captureRecoveryBoundary("A native edit committed before document drift was detected.")) return;
       installSessionForSnapshot(
         current,
         "The document changed while execution was active. Bind roles again.",
       );
       return;
     }
+    if (await captureRecoveryBoundary(
+      result.code === "cancelled"
+        ? "Stop settled after a committed native edit."
+        : `A native edit committed before local execution stopped: ${result.code ?? "unavailable"}.`,
+    )) return;
     installSessionForSnapshot(
       current,
       result.code === "cancelled"
@@ -1176,8 +1538,10 @@ export function ReviewedProcedureWorkspaceV3({
     authorityIsCurrent,
     captureFinalPreview,
     executionAvailable,
+    finalReviewRequired,
     installSessionForSnapshot,
     invalidateActivation,
+    prepareExactPreview,
     releaseRun,
     setBusyState,
   ]);
@@ -1193,15 +1557,16 @@ export function ReviewedProcedureWorkspaceV3({
     );
   }, []);
 
-  const revertNativeEdit = useCallback(() => {
+  const revertNativeEdit = useCallback(async () => {
     const tracker = trackerRef.current;
-    const witness = revertWitnessRef.current;
+    const span = revertWitnessRef.current;
+    const witness = span ? last(span.entries) : null;
     const current = tracker?.snapshot();
     const store = useEditorStore.getState();
     if (
       busyRef.current ||
       !tracker ||
-      !witness ||
+      !span || !witness ||
       !current ||
       current.document !== witness.afterDocument ||
       current.epoch !== witness.afterEpoch ||
@@ -1209,10 +1574,11 @@ export function ReviewedProcedureWorkspaceV3({
       store.history !== witness.afterHistory ||
       last(store.history.undoStack) !== witness.command ||
       commandPublishedForDocument(store.document) !== witness.command ||
-      interpreterStateRef.current !== witness.state ||
-      witness.state.checkpoint.cursor.revision !==
-        witness.afterDocument.revision ||
-      authorityRef.current !== witness.afterAuthority
+      (!span.recoveryOnly && (
+        interpreterStateRef.current !== witness.state ||
+        witness.state?.checkpoint.cursor.revision !== witness.afterDocument.revision
+      )) ||
+      (!span.recoveryOnly && authorityRef.current !== witness.afterAuthority)
     ) {
       setStatus("attention-required");
       setMessage(
@@ -1220,40 +1586,125 @@ export function ReviewedProcedureWorkspaceV3({
       );
       return;
     }
+    // Fence the full native command suffix before making Undo destructive.
+    // Individual History objects change after each undo, so the stable proof
+    // is the ordered command chain plus the exact current document.
+    for (let index = 0; index < span.entries.length; index += 1) {
+      if (
+        store.history.undoStack[
+          store.history.undoStack.length - span.entries.length + index
+        ] !== span.entries[index]!.command
+      ) {
+        setStatus("attention-required");
+        setMessage("Revert is unavailable because the unreviewed History span changed.");
+        return;
+      }
+    }
+    if (
+      store.history.maxDepth < span.entries.length ||
+      !sameCommands(store.history.undoStack, witness.undoStack) ||
+      !sameCommands(store.history.redoStack, witness.redoStack)
+    ) {
+      setStatus("attention-required");
+      setMessage("Revert is unavailable because the exact History vectors or retention depth changed.");
+      return;
+    }
     setBusyState(true);
+    setFinalReviewRequired(false);
+    // A partial Undo must never leave the preceding milestone pixels dressed
+    // up as recovery evidence.
+    setPreview(null);
     revertSettlingRef.current = true;
     const operation = ++operationRef.current;
+    let undoOrdinal = 0;
     let undoFailed = false;
-    try {
-      useEditorStore.getState().undo();
-    } catch {
-      undoFailed = true;
+    let undoneCount = 0;
+    let after = current;
+    let expectedUndo = witness.undoStack;
+    let expectedRedo = witness.redoStack;
+    for (let index = span.entries.length - 1; index >= 0; index -= 1) {
+      const entry = span.entries[index]!;
+      const beforeUndo = tracker.snapshot();
+      const beforeHistory = useEditorStore.getState().history;
+      if (
+        beforeUndo.document !== entry.afterDocument ||
+        last(beforeHistory.undoStack) !== entry.command ||
+        !sameCommands(beforeHistory.undoStack, expectedUndo) ||
+        !sameCommands(beforeHistory.redoStack, expectedRedo)
+      ) { undoFailed = true; break; }
+      try {
+        useEditorStore.getState().undo();
+        undoOrdinal += 1;
+        if (devFaultRef.current?.undoFailAt === undoOrdinal)
+          throw new Error("DEV reviewed-procedure Undo fault");
+      } catch { undoFailed = true; break; }
+      after = tracker.snapshot();
+      const historyAfter = useEditorStore.getState().history;
+      const nextUndo = expectedUndo.slice(0, expectedUndo.length - 1);
+      const nextRedo = [...expectedRedo, entry.command];
+      if (
+        after.document !== entry.beforeDocument ||
+        after.document.revision !== entry.beforeDocument.revision ||
+        after.epoch !== beforeUndo.epoch + 1 ||
+        historyAfter === beforeHistory ||
+        !sameCommands(historyAfter.undoStack, nextUndo) ||
+        !sameCommands(historyAfter.redoStack, nextRedo)
+      ) { undoFailed = true; break; }
+      expectedUndo = nextUndo;
+      expectedRedo = nextRedo;
+      undoneCount += 1;
     }
-    const after = tracker.snapshot();
-    const historyAfter = useEditorStore.getState().history;
-    const reverted =
-      !undoFailed &&
-      after.document === witness.beforeDocument &&
-      after.document.revision === witness.beforeDocument.revision &&
-      after.epoch > witness.afterEpoch &&
-      historyAfter !== witness.afterHistory &&
-      last(historyAfter.redoStack) === witness.command;
+    const finalHistory = useEditorStore.getState().history;
+    const baselineUndoMatches = sameCommands(finalHistory.undoStack, span.baselineUndoStack) &&
+      sameCommands(finalHistory.undoStack, expectedUndo) &&
+      sameCommands(finalHistory.redoStack, expectedRedo);
+    const reverted = !undoFailed && baselineUndoMatches &&
+      after.document === span.baselineDocument &&
+      after.document.revision === span.baselineDocument.revision;
     revertSettlingRef.current = false;
     setBusyState(false);
     if (!reverted) {
+      const partialSnapshot = tracker.snapshot();
+      const partialHistory = useEditorStore.getState().history;
+      const partialChanged =
+        partialSnapshot.document !== current.document ||
+        partialSnapshot.epoch !== current.epoch ||
+        partialHistory !== store.history;
+      if (partialSnapshot.document)
+        partialRevertRef.current = Object.freeze({
+          document: partialSnapshot.document,
+          epoch: partialSnapshot.epoch,
+          history: partialHistory,
+        });
+      if (partialSnapshot.document) {
+        await captureFinalPreview(
+          partialSnapshot.document,
+          partialSnapshot.epoch,
+          null,
+          operation,
+          "recovery",
+        );
+      }
+      if (operationRef.current !== operation) return;
       setStatus("attention-required");
       setMessage(
-        "Attention required. Native Undo did not prove the expected document and History transition.",
+        (undoneCount > 0 || partialChanged)
+          ? `Attention required. Revert stopped after ${undoneCount} of ${span.entries.length} fully verified inverse edits; rollback may be partial. Inspect History before any further automation.`
+          : "Attention required. Native Undo did not prove the expected document and History transition.",
       );
+      invalidateActivation();
+      revokeLocalAuthority();
       return;
     }
     if (operationRef.current !== operation) return;
     revertWitnessRef.current = null;
+    partialRevertRef.current = null;
     pendingRevertRef.current = null;
     interpreterStateRef.current = null;
     planRef.current = null;
+    setApprovedMilestonePlanDigest(null);
     invalidateActivation();
-    revokeAgentProcedureRoleAuthorityV3(witness.afterAuthority);
+    if (witness.afterAuthority) revokeAgentProcedureRoleAuthorityV3(witness.afterAuthority);
     authorityRef.current = null;
     setAuthority(null);
     setInterpreterState(null);
@@ -1262,7 +1713,7 @@ export function ReviewedProcedureWorkspaceV3({
       after,
       "Native edit reverted with History Undo. Bind roles again before running.",
     );
-  }, [installSessionForSnapshot, invalidateActivation, setBusyState]);
+  }, [captureFinalPreview, installSessionForSnapshot, invalidateActivation, revokeLocalAuthority, setBusyState]);
 
   const clear = useCallback(() => {
     if (busyRef.current) return;
@@ -1270,6 +1721,7 @@ export function ReviewedProcedureWorkspaceV3({
     revokeLocalAuthority();
     interpreterStateRef.current = null;
     planRef.current = null;
+    setApprovedMilestonePlanDigest(null);
     revertWitnessRef.current = null;
     pendingRevertRef.current = null;
     onClear();
@@ -1279,8 +1731,11 @@ export function ReviewedProcedureWorkspaceV3({
   const presentationActivation = activationRef.current;
   const canRun = Boolean(
     executionAvailable &&
+    (status === "preview-ready" || (status === "review-required" && finalReviewRequired)) &&
+    !revertWitnessRef.current?.recoveryOnly &&
     !busy &&
-    preview?.kind === "activation" &&
+    (preview?.kind === "activation" ||
+      (finalReviewRequired && preview?.kind === "final")) &&
     presentationActivation &&
     presentationActivation.preview === preview &&
     presentationActivation.authority === authority &&
@@ -1293,19 +1748,27 @@ export function ReviewedProcedureWorkspaceV3({
       presentationActivation.authority.generation,
   );
   const revertWitness = revertWitnessRef.current;
+  const revertLast = revertWitness ? last(revertWitness.entries) : null;
   const canRevert = Boolean(
     !busy &&
+    !partialRevertRef.current &&
     (status === "review-required" ||
       status === "attention-required" ||
       status === "preview-ready") &&
-    revertWitness &&
-    snapshot?.document === revertWitness.afterDocument &&
-    snapshot.epoch === revertWitness.afterEpoch &&
-    interpreterState === revertWitness.state &&
-    authority === revertWitness.afterAuthority,
+    revertWitness && revertLast &&
+    snapshot?.document === revertLast.afterDocument &&
+    snapshot.epoch === revertLast.afterEpoch &&
+    (revertWitness.recoveryOnly || interpreterState === revertLast.state) &&
+    (revertWitness.recoveryOnly || authority === revertLast.afterAuthority),
   );
   const receipts = interpreterState?.checkpoint.receipts ?? [];
   const continuing = (interpreterState?.checkpoint.cursor.milestone ?? 0) > 0;
+  const reviewPlan = planRef.current;
+  const needsMilestoneApproval =
+    reviewPlan?.reviewPolicy === "human-approved-checked-local-milestones";
+  const milestonePlanApproved =
+    needsMilestoneApproval &&
+    approvedMilestonePlanDigest === reviewPlan?.planDigest;
 
   return (
     <section
@@ -1318,6 +1781,7 @@ export function ReviewedProcedureWorkspaceV3({
       data-agent-procedure-v3-checkpoint={
         interpreterState ? "retained" : "none"
       }
+      data-agent-procedure-v3-final-review={finalReviewRequired ? "required" : "none"}
     >
       <div>
         <h3 className="text-sm font-semibold text-[var(--text-primary)]">
@@ -1329,7 +1793,9 @@ export function ReviewedProcedureWorkspaceV3({
         </p>
       </div>
       <p className="break-all text-xs text-[var(--text-secondary)]">
-        Policy: after every mutation · source <code>{audit.sourceDigest}</code>
+        {reviewPlan?.reviewPolicy === "human-approved-checked-local-milestones"
+          ? `${milestonePlanApproved ? "Approved" : "Approval required for"} checked-local milestones · up to ${reviewPlan.maxUncheckedMutations} mutations per review · checked: ${reviewPlan.checkedLocalInvariantKinds.join(", ")}`
+          : "Policy: after every mutation"} · source <code>{audit.sourceDigest}</code>
       </p>
       <fieldset
         disabled={!session || !!authority || busy}
@@ -1378,12 +1844,23 @@ export function ReviewedProcedureWorkspaceV3({
         >
           Bind Roles
         </button>
+        {needsMilestoneApproval && (
+          <button
+            type="button"
+            onClick={approveMilestonePlan}
+            disabled={!authority || !interpreterState || busy || milestonePlanApproved}
+            className="focus-ring min-h-11 rounded border border-[var(--accent)] px-3 text-[14px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
+            data-agent-procedure-v3-approve-milestone-plan
+          >
+            {milestonePlanApproved
+              ? "Procedure M Schedule Approved"
+              : "Approve Procedure M Schedule"}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => void prepareExactPreview()}
-          disabled={
-            !authority || !interpreterState || busy || status === "complete"
-          }
+          disabled={!authority || !interpreterState || busy || status === "complete" || revertWitnessRef.current?.recoveryOnly || (needsMilestoneApproval && !milestonePlanApproved)}
           className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)] disabled:opacity-50"
         >
           Prepare Exact Preview
@@ -1401,7 +1878,14 @@ export function ReviewedProcedureWorkspaceV3({
           data-agent-procedure-v3-primary-action
         >
           <Play className="mr-1 inline size-3" />
-          {continuing ? "Keep Result & Continue" : "Run Until Next Review"}
+          {finalReviewRequired
+            ? "Accept Final Result"
+            : continuing
+            ? "Keep Result & Continue"
+            : reviewPlan?.reviewPolicy ===
+                "human-approved-checked-local-milestones"
+              ? "Run Approved Milestone"
+              : "Run Until Next Review"}
         </button>
         <button
           type="button"
@@ -1424,29 +1908,40 @@ export function ReviewedProcedureWorkspaceV3({
       {canRevert && (
         <button
           type="button"
-          onClick={revertNativeEdit}
+          onClick={() => void revertNativeEdit()}
           className="focus-ring min-h-11 w-full rounded border border-[var(--border)] px-3 text-[14px] text-[var(--text-primary)]"
           data-agent-procedure-v3-revert
         >
           <Undo2 className="mr-1 inline size-3" />
-          Revert Native Edit
+          {revertWitness && revertWitness.entries.length > 1
+            ? "Revert Unreviewed Span"
+            : "Revert Native Edit"}
         </button>
       )}
       {preview && (
         <figure className="space-y-1">
           <img
-            alt={
-              preview.kind === "final"
-                ? "Final exact local procedure preview"
-                : "Exact local procedure preview"
+             alt={
+              preview.kind === "activation"
+                ? "Exact local procedure preview"
+                : preview.kind === "final"
+                  ? "Final exact local procedure preview"
+                  : preview.kind === "recovery"
+                    ? "Exact local procedure recovery preview"
+                    : "Exact local procedure result preview"
             }
             src={preview.dataUrl}
+            data-agent-procedure-v3-preview-revision={preview.revision}
             className="max-h-40 rounded border border-[var(--border)]"
           />
           <figcaption className="text-xs text-[var(--text-muted)]">
-            {preview.kind === "final"
-              ? "Final local result"
-              : `Reviewed revision ${preview.revision}`}
+            {preview.kind === "activation"
+              ? `Reviewed revision ${preview.revision}`
+              : preview.kind === "final"
+                ? "Final local result"
+                : preview.kind === "recovery"
+                  ? `Exact local recovery result at revision ${preview.revision}`
+                  : `Exact local result at revision ${preview.revision}`}
           </figcaption>
         </figure>
       )}
