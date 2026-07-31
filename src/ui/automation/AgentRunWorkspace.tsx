@@ -2580,7 +2580,7 @@ export function AgentRunWorkspace({
         <div className="grid grid-cols-1 gap-1">
           {([
             ["interactive-s", "Interactive S", "Runs here · 8 turns, 4 edits, 5 views · review after every edit"],
-            ["procedure-m", "Procedure M", "Audit only · Reviewed Procedure V3 execution is unavailable until its interpreter is merged"],
+            ["procedure-m", "Procedure M", "Runs locally · up to 16 edits · exact review after every edit"],
             ["project-l", "Project L", "Durable Batch Treatment · route to Jobs · no interactive mutation"],
           ] as const).map(([id, label, detail]) => (
             <button aria-describedby={executionOwner !== null || Boolean(controllerRef.current) ? "agent-authority-profile-unavailable" : undefined} aria-pressed={authorityProfile === id} className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active" disabled={executionOwner !== null || Boolean(controllerRef.current)} key={id} onClick={() => selectAuthorityProfile(id)} ref={id === "project-l" ? projectLProfileRef : undefined} type="button">
@@ -2655,7 +2655,7 @@ export function AgentRunWorkspace({
       <div aria-hidden={workspaceMode !== "procedure" || authorityProfile !== "procedure-m"} aria-labelledby="agent-run-procedure-tab" {...(workspaceMode === "procedure" && authorityProfile === "procedure-m" ? {} : { inert: "" })} hidden={workspaceMode !== "procedure" || authorityProfile !== "procedure-m"} id="agent-run-procedure-workspace" role="tabpanel">
         <ReviewedProcedureWorkspace
           acquireExecutionLease={acquireProcedureExecutionLease}
-          executionAvailable={false}
+          executionAvailable={executionAvailable && executionOwner !== "gemini"}
         />
       </div>
       {workspaceMode === "gemini" && authorityProfile === "interactive-s" ? <div aria-labelledby="agent-run-gemini-tab" id="agent-run-gemini-workspace" role="tabpanel">

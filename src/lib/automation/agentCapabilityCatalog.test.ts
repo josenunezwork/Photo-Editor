@@ -39,7 +39,7 @@ describe('Agent capability catalog', () => {
   it('advertises profile surfaces without expanding the provider catalog', () => {
     expect(AGENT_AUTHORITY_PROFILE_SURFACES_V1).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'interactive-s', surface: 'agent-run', ready: true }),
-      expect.objectContaining({ id: 'procedure-m', surface: 'reviewed-procedure-v3', ready: false }),
+      expect.objectContaining({ id: 'procedure-m', surface: 'reviewed-procedure-v3', ready: true }),
       expect.objectContaining({ id: 'project-l', surface: 'project-batch', ready: true }),
     ]));
   });
