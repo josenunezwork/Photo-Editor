@@ -3,6 +3,7 @@ import { assertValidTextureDimensions, Texture, type TextureOptions } from './te
 export class Framebuffer {
   private readonly gl: WebGL2RenderingContext;
   private readonly handle: WebGLFramebuffer;
+  private destroyed = false;
   private readonly ownsTexture: boolean;
   readonly texture: Texture;
 
@@ -70,6 +71,8 @@ export class Framebuffer {
   }
 
   destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.gl.deleteFramebuffer(this.handle);
 
     if (this.ownsTexture) {

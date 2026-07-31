@@ -1,9 +1,9 @@
 import type { BlendMode, Point } from '@/model/types';
 import type { TextContent } from '@/model/Layer';
 import type { SelectionCombineMode } from '@/model/Selection';
-import type { SelectCriterion } from '@/tools/select/fuzzy';
-import type { LiquifyMode } from '@/tools/paint/liquify';
-import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop } from '@/tools/paint/gradient';
+import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
+
+export type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 
 export type ToolId =
   | 'move'

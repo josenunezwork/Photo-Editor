@@ -18,6 +18,8 @@ interface MockGlState {
   boundTexture: WebGLTexture | null;
   deletedFramebuffers: WebGLFramebuffer[];
   readType: number | null;
+  packAlignment: number;
+  unpackAlignment: number;
   viewport: [number, number, number, number];
 }
 
@@ -29,16 +31,22 @@ function mockGl(readValues: readonly number[] = []): {
     ACTIVE_TEXTURE: 0x84e0,
     COLOR_ATTACHMENT0: 0x8ce0,
     FLOAT: 0x1406,
+    HALF_FLOAT: 0x140b,
     FRAMEBUFFER: 0x8d40,
     FRAMEBUFFER_BINDING: 0x8ca6,
     FRAMEBUFFER_COMPLETE: 0x8cd5,
     NO_ERROR: 0,
+    PACK_ALIGNMENT: 0x0d05,
     RGBA: 0x1908,
     RGBA16F: 0x881a,
     RGBA8: 0x8058,
+    RED: 0x1903,
+    R16F: 0x822d,
+    R8: 0x8229,
     TEXTURE0: 0x84c0,
     TEXTURE_2D: 0x0de1,
     TEXTURE_BINDING_2D: 0x8069,
+    UNPACK_ALIGNMENT: 0x0cf5,
     UNSIGNED_BYTE: 0x1401,
     VIEWPORT: 0x0ba2,
   };
@@ -50,6 +58,8 @@ function mockGl(readValues: readonly number[] = []): {
     boundTexture: previousTexture,
     deletedFramebuffers: [],
     readType: null,
+    packAlignment: 4,
+    unpackAlignment: 4,
     viewport: [4, 5, 640, 480],
   };
   const gl = {
@@ -75,6 +85,8 @@ function mockGl(readValues: readonly number[] = []): {
       if (parameter === constants.FRAMEBUFFER_BINDING) return state.boundFramebuffer;
       if (parameter === constants.TEXTURE_BINDING_2D) return state.boundTexture;
       if (parameter === constants.VIEWPORT) return new Int32Array(state.viewport);
+      if (parameter === constants.PACK_ALIGNMENT) return state.packAlignment;
+      if (parameter === constants.UNPACK_ALIGNMENT) return state.unpackAlignment;
       return null;
     }),
     isContextLost: vi.fn(() => false),
@@ -85,10 +97,14 @@ function mockGl(readValues: readonly number[] = []): {
       _height: number,
       _format: number,
       type: number,
-      destination: Float32Array | Uint8Array,
+      destination: Float32Array | Uint16Array | Uint8Array,
     ) => {
       state.readType = type;
       destination.set(readValues);
+    }),
+    pixelStorei: vi.fn((parameter: number, value: number) => {
+      if (parameter === constants.PACK_ALIGNMENT) state.packAlignment = value;
+      if (parameter === constants.UNPACK_ALIGNMENT) state.unpackAlignment = value;
     }),
     viewport: vi.fn((x: number, y: number, width: number, height: number) => {
       state.viewport = [x, y, width, height];
@@ -161,6 +177,45 @@ describe('raw GPU texture snapshots', () => {
     expect(snapshot.data).toBeInstanceOf(Uint8Array);
     expect(Array.from(snapshot.data)).toEqual(values);
     expect(state.readType).toBe(gl.UNSIGNED_BYTE);
+  });
+
+  it('captures a float selection as exact single-channel R16F half-float bits', () => {
+    const values = [0x0000, 0x3000, 0x3400, 0x3800, 0x3a00, 0x3c00];
+    const { gl, state } = mockGl(values);
+    const selection = {
+      ...texture(gl, gl.R16F, 3, 2),
+      format: gl.RED,
+      type: gl.HALF_FLOAT,
+    };
+    const snapshot = captureRawTextureSnapshot(gl, selection, 'selection-mask', 1024);
+    expect(snapshot.storage).toBe('r16f-half');
+    expect(snapshot.data).toBeInstanceOf(Uint16Array);
+    expect(Array.from(snapshot.data)).toEqual(values);
+    expect(state.readType).toBe(gl.HALF_FLOAT);
+    expect(state.packAlignment).toBe(4);
+    expect(gl.pixelStorei).toHaveBeenCalledWith(gl.PACK_ALIGNMENT, 1);
+
+    const uploadPixels = vi.fn();
+    restoreRawTextureSnapshot(gl, { width: 3, height: 2, internalFormat: gl.R16F, uploadPixels }, snapshot, 'selection-mask', 1024);
+    expect(uploadPixels).toHaveBeenCalledWith(snapshot.data, gl.RED, gl.HALF_FLOAT);
+    expect(state.unpackAlignment).toBe(4);
+    expect(gl.pixelStorei).toHaveBeenCalledWith(gl.UNPACK_ALIGNMENT, 1);
+  });
+
+  it('uses and restores byte alignment for odd-width R8 transfers', () => {
+    const { gl, state } = mockGl([0, 127, 255]);
+    const selection = { ...texture(gl, gl.R8, 3, 1), format: gl.RED };
+    const snapshot = captureRawTextureSnapshot(gl, selection, 'selection-mask', 1024);
+    expect(snapshot.storage).toBe('r8');
+    expect(state.packAlignment).toBe(4);
+    expect(gl.pixelStorei).toHaveBeenCalledWith(gl.PACK_ALIGNMENT, 1);
+    expect(gl.pixelStorei).toHaveBeenLastCalledWith(gl.PACK_ALIGNMENT, 4);
+
+    const uploadPixels = vi.fn();
+    restoreRawTextureSnapshot(gl, { width: 3, height: 1, internalFormat: gl.R8, uploadPixels }, snapshot, 'selection-mask', 1024);
+    expect(uploadPixels).toHaveBeenCalledWith(snapshot.data, gl.RED, gl.UNSIGNED_BYTE);
+    expect(state.unpackAlignment).toBe(4);
+    expect(gl.pixelStorei).toHaveBeenCalledWith(gl.UNPACK_ALIGNMENT, 1);
   });
 
   it('restores the same native carrier and preserves the captured row order', () => {

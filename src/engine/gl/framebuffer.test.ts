@@ -55,4 +55,13 @@ describe('Framebuffer construction', () => {
     expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(1);
     expect(gl.deleteFramebuffer).toHaveBeenCalledWith(handle);
   });
+
+  it('is idempotent when cleanup runs twice', () => {
+    const { gl, handle, texture } = framebufferHarness(0x8cd5);
+    const framebuffer = new Framebuffer(gl, texture);
+    framebuffer.destroy();
+    framebuffer.destroy();
+    expect(gl.deleteFramebuffer).toHaveBeenCalledTimes(1);
+    expect(gl.deleteFramebuffer).toHaveBeenCalledWith(handle);
+  });
 });
