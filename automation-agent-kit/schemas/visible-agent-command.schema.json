@@ -17,8 +17,7 @@
             "get-creative-brief-example",
             "get-manifest",
             "get-prompt",
-            "get-status",
-            "get-openai-edit-status"
+            "get-status"
           ]
         }
       }
@@ -67,6 +66,459 @@
               "minimum": 1,
               "maximum": 500,
               "default": 60
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "run-project-batch"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "projectId",
+            "recipe"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "idempotencyKey": {
+              "type": "string",
+              "minLength": 8,
+              "maxLength": 96,
+              "pattern": "^[A-Za-z0-9_-]{8,96}$"
+            },
+            "recipe": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "title": "GIMPshop Automation Recipe",
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "description",
+                    "loop",
+                    "tags",
+                    "steps"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "loop": {
+                      "type": "string",
+                      "enum": [
+                        "social-variants",
+                        "product-cleanup",
+                        "thumbnail-cover",
+                        "watermark-branding",
+                        "proofing-handoff"
+                      ]
+                    },
+                    "tags": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "parameters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "label"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "defaultValue": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-zA-Z][a-zA-Z0-9._-]*$"
+                          },
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "required": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    },
+                    "steps": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "presetId"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "apply-look-preset"
+                              },
+                              "presetId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "action"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "apply-photo-action"
+                              },
+                              "action": {
+                                "type": "string",
+                                "enum": [
+                                  "adaptive-equalize",
+                                  "anisotropic-smooth",
+                                  "canny-edges",
+                                  "content-aware-fill",
+                                  "crosshatch",
+                                  "dehaze",
+                                  "dither",
+                                  "denoise",
+                                  "equalize",
+                                  "extract-palette",
+                                  "halftone",
+                                  "ink-sketch",
+                                  "low-poly",
+                                  "match-color-to-below",
+                                  "median-denoise",
+                                  "normal-map",
+                                  "oil-paint",
+                                  "pixel-art",
+                                  "pixel-sort",
+                                  "quantize-colors",
+                                  "retinex",
+                                  "stipple",
+                                  "surface-blur",
+                                  "superpixel-mosaic",
+                                  "total-variation-denoise"
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "presetId"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "apply-layer-style-preset"
+                              },
+                              "presetId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "presetId"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "apply-text-style-preset"
+                              },
+                              "presetId": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "text"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "type": {
+                                "const": "add-text-layer"
+                              },
+                              "text": {
+                                "type": "object",
+                                "required": [
+                                  "content"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "align": {
+                                    "type": "string",
+                                    "enum": [
+                                      "left",
+                                      "center",
+                                      "right"
+                                    ]
+                                  },
+                                  "bold": {
+                                    "type": "boolean"
+                                  },
+                                  "color": {
+                                    "type": "string",
+                                    "anyOf": [
+                                      {
+                                        "pattern": "^#[0-9a-fA-F]{6}$"
+                                      },
+                                      {
+                                        "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                      }
+                                    ]
+                                  },
+                                  "content": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
+                                  },
+                                  "fontSize": {
+                                    "type": "number",
+                                    "minimum": 6,
+                                    "maximum": 400
+                                  },
+                                  "italic": {
+                                    "type": "boolean"
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
+                                  },
+                                  "position": {
+                                    "type": "object",
+                                    "required": [
+                                      "x",
+                                      "y"
+                                    ],
+                                    "properties": {
+                                      "x": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                      },
+                                      "y": {
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
+                                      }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "color"
+                            ],
+                            "properties": {
+                              "type": {
+                                "enum": [
+                                  "set-foreground-color",
+                                  "set-background-color"
+                                ]
+                              },
+                              "color": {
+                                "type": "string",
+                                "anyOf": [
+                                  {
+                                    "pattern": "^#[0-9a-fA-F]{6}$"
+                                  },
+                                  {
+                                    "pattern": "{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}"
+                                  }
+                                ]
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "width",
+                              "height"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "resize-canvas"
+                              },
+                              "width": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              "height": {
+                                "type": "number",
+                                "exclusiveMinimum": 0
+                              },
+                              "anchor": {
+                                "type": "string"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "fit-to-window"
+                              }
+                            },
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "export"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "type": {
+                                "const": "export"
+                              },
+                              "export": {
+                                "type": "object",
+                                "required": [
+                                  "fileSuffix",
+                                  "format"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "background": {
+                                    "type": "string",
+                                    "enum": [
+                                      "transparent",
+                                      "white",
+                                      "black"
+                                    ]
+                                  },
+                                  "fileSuffix": {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  "format": {
+                                    "type": "string",
+                                    "enum": [
+                                      "png",
+                                      "jpeg",
+                                      "webp"
+                                    ]
+                                  },
+                                  "quality": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 1
+                                  },
+                                  "scale": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "type": "object",
+                            "required": [
+                              "type",
+                              "note"
+                            ],
+                            "properties": {
+                              "type": {
+                                "const": "operator-note"
+                              },
+                              "note": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "variables": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "title": "GIMPshop Automation Variables",
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
             }
           }
         }
@@ -131,104 +583,6 @@
               "description": "Required for destructive or external side effects."
             }
           }
-        }
-      }
-    },
-    {
-      "type": "object",
-      "required": [
-        "command",
-        "payload"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "const": "run-openai-edit"
-        },
-        "payload": {
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "object",
-              "required": [
-                "instruction"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "document": {
-                  "type": "object",
-                  "required": [
-                    "width",
-                    "height"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "dpi": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
-                    },
-                    "height": {
-                      "type": "number",
-                      "exclusiveMinimum": 0,
-                      "maximum": 16384
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    "width": {
-                      "type": "number",
-                      "exclusiveMinimum": 0,
-                      "maximum": 16384
-                    }
-                  }
-                },
-                "includeImageContext": {
-                  "type": "boolean"
-                },
-                "instruction": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "maxRounds": {
-                  "type": "number",
-                  "minimum": 1,
-                  "maximum": 8
-                },
-                "model": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "sourceImage": {
-                  "type": "object",
-                  "required": [
-                    "dataUrl"
-                  ],
-                  "additionalProperties": false,
-                  "properties": {
-                    "dataUrl": {
-                      "type": "string",
-                      "pattern": "^data:image/(png|jpe?g|webp);base64,"
-                    },
-                    "mode": {
-                      "type": "string",
-                      "enum": [
-                        "open",
-                        "place"
-                      ]
-                    },
-                    "name": {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  }
-                }
-              }
-            }
-          ]
         }
       }
     },
@@ -941,17 +1295,21 @@
                                   },
                                   "content": {
                                     "type": "string",
-                                    "minLength": 1
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "fontSize": {
                                     "type": "number",
-                                    "exclusiveMinimum": 0
+                                    "minimum": 6,
+                                    "maximum": 400
                                   },
                                   "italic": {
                                     "type": "boolean"
                                   },
                                   "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "position": {
                                     "type": "object",
@@ -961,10 +1319,16 @@
                                     ],
                                     "properties": {
                                       "x": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       },
                                       "y": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       }
                                     },
                                     "additionalProperties": false
@@ -1461,17 +1825,21 @@
                                   },
                                   "content": {
                                     "type": "string",
-                                    "minLength": 1
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "fontSize": {
                                     "type": "number",
-                                    "exclusiveMinimum": 0
+                                    "minimum": 6,
+                                    "maximum": 400
                                   },
                                   "italic": {
                                     "type": "boolean"
                                   },
                                   "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "position": {
                                     "type": "object",
@@ -1481,10 +1849,16 @@
                                     ],
                                     "properties": {
                                       "x": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       },
                                       "y": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       }
                                     },
                                     "additionalProperties": false
@@ -1940,17 +2314,21 @@
                               },
                               "content": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "fontSize": {
                                 "type": "number",
-                                "exclusiveMinimum": 0
+                                "minimum": 6,
+                                "maximum": 400
                               },
                               "italic": {
                                 "type": "boolean"
                               },
                               "name": {
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "position": {
                                 "type": "object",
@@ -1960,10 +2338,16 @@
                                 ],
                                 "properties": {
                                   "x": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   },
                                   "y": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   }
                                 },
                                 "additionalProperties": false
@@ -2426,17 +2810,21 @@
                               },
                               "content": {
                                 "type": "string",
-                                "minLength": 1
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "fontSize": {
                                 "type": "number",
-                                "exclusiveMinimum": 0
+                                "minimum": 6,
+                                "maximum": 400
                               },
                               "italic": {
                                 "type": "boolean"
                               },
                               "name": {
-                                "type": "string"
+                                "type": "string",
+                                "minLength": 1,
+                                "pattern": ".*\\S.*"
                               },
                               "position": {
                                 "type": "object",
@@ -2446,10 +2834,16 @@
                                 ],
                                 "properties": {
                                   "x": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   },
                                   "y": {
-                                    "type": "number"
+                                    "type": "number",
+                                    "minimum": 0,
+                                    "maximum": 16383,
+                                    "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                   }
                                 },
                                 "additionalProperties": false
@@ -2823,17 +3217,21 @@
                                       },
                                       "content": {
                                         "type": "string",
-                                        "minLength": 1
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "fontSize": {
                                         "type": "number",
-                                        "exclusiveMinimum": 0
+                                        "minimum": 6,
+                                        "maximum": 400
                                       },
                                       "italic": {
                                         "type": "boolean"
                                       },
                                       "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "pattern": ".*\\S.*"
                                       },
                                       "position": {
                                         "type": "object",
@@ -2843,10 +3241,16 @@
                                         ],
                                         "properties": {
                                           "x": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           },
                                           "y": {
-                                            "type": "number"
+                                            "type": "number",
+                                            "minimum": 0,
+                                            "maximum": 16383,
+                                            "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                           }
                                         },
                                         "additionalProperties": false
@@ -3016,6 +3420,32 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "command",
+        "payload"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "run-ai-treatment-artifact"
+        },
+        "payload": {
+          "type": "object",
+          "required": [
+            "artifact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },
@@ -3316,17 +3746,21 @@
                                   },
                                   "content": {
                                     "type": "string",
-                                    "minLength": 1
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "fontSize": {
                                     "type": "number",
-                                    "exclusiveMinimum": 0
+                                    "minimum": 6,
+                                    "maximum": 400
                                   },
                                   "italic": {
                                     "type": "boolean"
                                   },
                                   "name": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "pattern": ".*\\S.*"
                                   },
                                   "position": {
                                     "type": "object",
@@ -3336,10 +3770,16 @@
                                     ],
                                     "properties": {
                                       "x": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       },
                                       "y": {
-                                        "type": "number"
+                                        "type": "number",
+                                        "minimum": 0,
+                                        "maximum": 16383,
+                                        "description": "Zero-based document pixel coordinate; documents are limited to 16,384 px per side."
                                       }
                                     },
                                     "additionalProperties": false

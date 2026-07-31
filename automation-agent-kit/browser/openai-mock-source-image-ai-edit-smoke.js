@@ -8,7 +8,6 @@ if (typeof api.runOpenAiMockSourceImageSmoke !== 'function') {
   throw new Error('window.gimpshopAutomation.runOpenAiMockSourceImageSmoke is not available. Refresh the app and try again.');
 }
 
-const readiness = typeof api.getOpenAiEditStatus === 'function' ? api.getOpenAiEditStatus() : null;
 const result = await api.runOpenAiMockSourceImageSmoke();
 await new Promise((resolve) => window.setTimeout(resolve, 50));
 const status = api.getStatus();
@@ -26,7 +25,6 @@ console.log(JSON.stringify({
   ok: result.toolCallCount === 1 && panelRunSourceImageName === 'openai-mock-source.png' && panelReportText.includes('Source image: openai-mock-source.png'),
   panelReportUpdated: panelReportText.includes('Source: mock') && panelReportText.includes('Mock verification: verified'),
   panelRunSourceImageName,
-  readinessStatus: readiness?.status ?? null,
   responseIds: result.responseIds,
   rounds: result.rounds,
   sourceImageName: 'openai-mock-source.png',
