@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { AGENT_AUTHORITY_PROFILES, hasExactDataKeys, isDenseDataArray, parseAgentAuthorityProfile } from "./agentAuthorityProfile";
+
+describe("agent authority profile boundary", () => {
+  const wire = { version: "agent-authority-profile-v1", id: "interactive-s" };
+  it.each([
+    ["accepts exact", wire, true], ["rejects unknown id", { ...wire, id: "unknown" }, false], ["rejects extra", { ...wire, extra: true }, false],
+    ["rejects inherited id", Object.assign(Object.create({ id: "interactive-s" }), { version: wire.version }), false], ["rejects null prototype", Object.assign(Object.create(null), wire), false],
+    ["rejects symbol", Object.assign({ ...wire }, { [Symbol("x")]: 1 }), false],
+    ["rejects accessor", Object.defineProperty({ version: wire.version }, "id", { enumerable: true, get: () => "interactive-s" }), false],
+    ["rejects hidden own property", Object.defineProperty({ ...wire }, "hidden", { value: 1 }), false],
+    ["rejects proxy", new Proxy(wire, { getOwnPropertyDescriptor: () => { throw new Error("no reads"); } }), false],
+  ])("%s", (_name, value, accepted) => expect(parseAgentAuthorityProfile(value)).toSatisfy(result => accepted ? result !== null : result === null));
+
+  it("does not consult Object.prototype names and exposes frozen exact limits", () => {
+    expect(parseAgentAuthorityProfile({ version: "agent-authority-profile-v1", id: "toString" })).toBeNull();
+    const profile = parseAgentAuthorityProfile(wire)!;
+    expect(profile).toBe(AGENT_AUTHORITY_PROFILES["interactive-s"]);
+    expect(profile.id).toBe("interactive-s"); if (profile.id === "interactive-s") expect(profile.maxTurns).toBe(8); expect(Object.isFrozen(profile)).toBe(true); expect(Object.isFrozen(AGENT_AUTHORITY_PROFILES)).toBe(true);
+  });
+  it("uses own descriptor values rather than a proxy get trap", () => {
+    const hostile = new Proxy(wire, { get: () => { throw new Error("parser must not read properties"); } });
+    expect(parseAgentAuthorityProfile(hostile)?.id).toBe("interactive-s");
+  });
+  it("accepts only dense ordinary data arrays", () => {
+    expect(isDenseDataArray([1, 2], 2)).toBe(true); expect(isDenseDataArray([, 2], 2)).toBe(false);
+    expect(isDenseDataArray(Object.assign([1], { x: 2 }), 2)).toBe(false); expect(hasExactDataKeys(wire, ["version", "id"])).toBe(true);
+  });
+});
