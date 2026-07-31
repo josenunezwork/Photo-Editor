@@ -1,0 +1,216 @@
+import type { ReadbackPixels } from '@/engine/Compositor';
+import { sourceToDocumentPoint } from '@/lib/layerTransform';
+import type { Layer } from '@/model/Layer';
+import type {
+  SpatialContentAwareFillLease,
+  SpatialContentAwareFillRequest,
+  SpatialContentAwareFillRequestSnapshot,
+} from './spatialContentAwareFill';
+
+/** Fixed contract limit, checked before the GPU path allocates a reviewed mask. */
+export const SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS = 8_388_608;
+
+/** Metadata-only fence: invoke this before any source readback or GPU allocation. */
+export function regionalGaussianBlurSourceFitsBound(width: unknown, height: unknown): boolean {
+  return typeof width === 'number' && typeof height === 'number'
+    && Number.isSafeInteger(width) && Number.isSafeInteger(height)
+    && width > 0 && height > 0
+    && width * height <= SPATIAL_REGIONAL_GAUSSIAN_BLUR_MAX_SOURCE_PIXELS;
+}
+
+export type SpatialRegionalGaussianBlurRequest = SpatialContentAwareFillRequest;
+export type SpatialRegionalGaussianBlurLease = SpatialContentAwareFillLease;
+export type SpatialRegionalGaussianBlurRequestSnapshot = SpatialContentAwareFillRequestSnapshot;
+
+export type SpatialRegionalGaussianBlurMaskSafety =
+  | { ok: true; selectedPixels: number; coverage: number }
+  | { ok: false; reason: string };
+
+/** A fixed blur is bounded like the other reviewed regional treatments. */
+export function validateRegionalGaussianBlurMask(request: SpatialRegionalGaussianBlurRequestSnapshot): SpatialRegionalGaussianBlurMaskSafety {
+  const pixelCount = request.width * request.height;
+  if (!Number.isSafeInteger(pixelCount) || pixelCount <= 0 || request.alpha8.length !== pixelCount) {
+    return { ok: false, reason: 'The reviewed mask is invalid for Regional Blur.' };
+  }
+  let selectedPixels = 0;
+  for (let index = 0; index < pixelCount; index += 1) {
+    if ((request.alpha8[index] ?? 0) !== 0) selectedPixels += 1;
+  }
+  if (selectedPixels === 0) return { ok: false, reason: 'The reviewed mask does not contain any blur pixels.' };
+  if (selectedPixels === pixelCount) return { ok: false, reason: 'The reviewed mask covers the entire document.' };
+  const coverage = selectedPixels / pixelCount;
+  if (coverage > 0.5) return { ok: false, reason: 'The reviewed mask covers too much of the document.' };
+  return { ok: true, selectedPixels, coverage };
+}
+
+export class SpatialRegionalGaussianBlurIntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SpatialRegionalGaussianBlurIntegrityError';
+  }
+}
+
+/** The same canonical source-centre to document-mask mapping used by the GPU mix pass. */
+export function regionalGaussianBlurCoverageAtSourcePixel(
+  layer: Layer,
+  request: SpatialRegionalGaussianBlurRequestSnapshot,
+  sourceX: number,
+  sourceY: number,
+): number {
+  const point = sourceToDocumentPoint(layer, { x: sourceX + 0.5, y: sourceY + 0.5 });
+  const documentX = Math.floor(point.x);
+  const documentY = Math.floor(point.y);
+  if (documentX < 0 || documentY < 0 || documentX >= request.width || documentY >= request.height) return 0;
+  return request.alpha8[documentY * request.width + documentX] ?? 0;
+}
+
+/**
+ * Makes the shader's WebGL texel coordinate explicit for deterministic parity
+ * tests. The direct alpha8 upload preserves its row index, so the shader uses
+ * the top-down authority coordinate as its texel coordinate too.
+ */
+export function regionalGaussianBlurMaskCoordinatesAtSourcePixel(
+  layer: Layer,
+  request: SpatialRegionalGaussianBlurRequestSnapshot,
+  sourceX: number,
+  sourceY: number,
+): { documentX: number; documentY: number; textureX: number; textureY: number } | null {
+  const point = sourceToDocumentPoint(layer, { x: sourceX + 0.5, y: sourceY + 0.5 });
+  const documentX = Math.floor(point.x);
+  const documentY = Math.floor(point.y);
+  if (documentX < 0 || documentY < 0 || documentX >= request.width || documentY >= request.height) return null;
+  return {
+    documentX,
+    documentY,
+    textureX: documentX,
+    textureY: documentY,
+  };
+}
+
+/** Proves a reviewed document mask touches at least one canonical source pixel before GPU work. */
+export function regionalGaussianBlurMaskOverlapsSource(
+  layer: Layer,
+  sourceWidth: number,
+  sourceHeight: number,
+  request: SpatialRegionalGaussianBlurRequestSnapshot,
+): boolean {
+  if (layer.type !== 'raster' || !regionalGaussianBlurSourceFitsBound(sourceWidth, sourceHeight)) return false;
+  const sourceGeometryWidth = Number.isFinite(layer.sourceSize.w) && layer.sourceSize.w > 0 ? layer.sourceSize.w : layer.size.w;
+  const sourceGeometryHeight = Number.isFinite(layer.sourceSize.h) && layer.sourceSize.h > 0 ? layer.sourceSize.h : layer.size.h;
+  const displayWidth = Number.isFinite(layer.size.w) ? Math.max(0, layer.size.w) : 0;
+  const displayHeight = Number.isFinite(layer.size.h) ? Math.max(0, layer.size.h) : 0;
+  const offsetX = Number.isFinite(layer.offset.x) ? layer.offset.x : 0;
+  const offsetY = Number.isFinite(layer.offset.y) ? layer.offset.y : 0;
+  const rotation = Number.isFinite(layer.rotation) ? layer.rotation : 0;
+  if (!(sourceGeometryWidth > 0) || !(sourceGeometryHeight > 0)) return false;
+  const scaleX = displayWidth / sourceGeometryWidth;
+  const scaleY = displayHeight / sourceGeometryHeight;
+  const centerX = offsetX + displayWidth * 0.5;
+  const centerY = offsetY + displayHeight * 0.5;
+  const cosine = Math.cos(rotation);
+  const sine = Math.sin(rotation);
+  const documentStepX = cosine * scaleX;
+  const documentStepY = sine * scaleX;
+  for (let y = 0; y < sourceHeight; y += 1) {
+    const relativeY = (y + 0.5) * scaleY - displayHeight * 0.5;
+    const initialRelativeX = 0.5 * scaleX - displayWidth * 0.5;
+    let documentX = centerX + cosine * initialRelativeX - sine * relativeY;
+    let documentY = centerY + sine * initialRelativeX + cosine * relativeY;
+    for (let x = 0; x < sourceWidth; x += 1) {
+      const maskX = Math.floor(documentX);
+      const maskY = Math.floor(documentY);
+      if (maskX >= 0 && maskY >= 0 && maskX < request.width && maskY < request.height
+        && (request.alpha8[maskY * request.width + maskX] ?? 0) !== 0) {
+        return true;
+      }
+      documentX += documentStepX;
+      documentY += documentStepY;
+    }
+  }
+  return false;
+}
+
+/**
+ * GPU output can differ inside any nonzero reviewed coverage. Every zero
+ * coverage source pixel must nevertheless survive the round trip byte-exact.
+ */
+export function regionalGaussianBlurOutsideMaskBytesMatch(
+  layer: Layer,
+  original: ReadbackPixels,
+  actual: ReadbackPixels | null,
+  request: SpatialRegionalGaussianBlurRequestSnapshot,
+): boolean {
+  if (!actual || layer.type !== 'raster' || original.width !== actual.width || original.height !== actual.height
+    || original.data.length !== actual.data.length || original.data.length !== original.width * original.height * 4
+    || request.alpha8.length !== request.width * request.height) return false;
+  for (let y = 0; y < original.height; y += 1) {
+    for (let x = 0; x < original.width; x += 1) {
+      if (regionalGaussianBlurCoverageAtSourcePixel(layer, request, x, y) !== 0) continue;
+      const index = (y * original.width + x) * 4;
+      for (let channel = 0; channel < 4; channel += 1) {
+        if (original.data[index + channel] !== actual.data[index + channel]) return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function regionalGaussianBlurReadbackMatches(expected: ReadbackPixels, actual: ReadbackPixels | null): boolean {
+  if (!actual || actual.width !== expected.width || actual.height !== expected.height || actual.data.length !== expected.data.length) return false;
+  for (let index = 0; index < expected.data.length; index += 1) {
+    if (expected.data[index] !== actual.data[index]) return false;
+  }
+  return true;
+}
+
+export interface SpatialRegionalGaussianBlurResourceTransaction {
+  backupId: string;
+  finalId: string;
+  layerId: string;
+  original: ReadbackPixels;
+  expected: ReadbackPixels;
+  copyLayer: (sourceId: string, targetId: string) => boolean;
+  upload: () => void;
+  readback: () => ReadbackPixels | null;
+  restoreLayer: (sourceId: string, targetId: string) => boolean;
+  disposeBackup: (backupId: string) => void;
+  commit: () => void;
+}
+
+export function commitSpatialRegionalGaussianBlurResourceTransaction(transaction: SpatialRegionalGaussianBlurResourceTransaction): void {
+  let backupAttempted = false;
+  let finalAttempted = false;
+  let uploadAttempted = false;
+  try {
+    backupAttempted = true;
+    if (!transaction.copyLayer(transaction.layerId, transaction.backupId)) throw new Error('Could not create a verified pre-blur backup.');
+    uploadAttempted = true;
+    transaction.upload();
+    if (!regionalGaussianBlurReadbackMatches(transaction.expected, transaction.readback())) {
+      throw new Error('Regional Blur readback did not match the expected pixels.');
+    }
+    finalAttempted = true;
+    if (!transaction.copyLayer(transaction.layerId, transaction.finalId)) throw new Error('Could not create a verified post-blur snapshot.');
+    transaction.commit();
+  } catch (error) {
+    let rollbackConfirmed = !uploadAttempted;
+    if (uploadAttempted) {
+      try {
+        rollbackConfirmed = transaction.restoreLayer(transaction.backupId, transaction.layerId)
+          && regionalGaussianBlurReadbackMatches(transaction.original, transaction.readback());
+      } catch {
+        rollbackConfirmed = false;
+      }
+    }
+    if (finalAttempted) {
+      try { transaction.disposeBackup(transaction.finalId); } catch { /* best-effort cleanup */ }
+    }
+    if (backupAttempted) {
+      try { transaction.disposeBackup(transaction.backupId); } catch { /* best-effort cleanup */ }
+    }
+    if (!rollbackConfirmed) {
+      throw new SpatialRegionalGaussianBlurIntegrityError('Regional Blur could not confirm rollback after a partial pixel mutation.');
+    }
+    throw error;
+  }
+}
