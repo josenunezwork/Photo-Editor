@@ -12,6 +12,17 @@ describe('executeCommand publication recovery', () => {
     useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Publication source'));
   });
 
+  it('refuses a completed command when its exact predecessor was replaced at the same revision', () => {
+    const before = useEditorStore.getState().document!;
+    const plannedAfter = { ...before, layers: before.layers.map((layer, index) => index === 0 ? { ...layer, opacity: 0.4 } : layer) };
+    const replacement = { ...before, layers: [...before.layers] };
+    useEditorStore.getState().setDocument(replacement);
+    const historyBefore = useEditorStore.getState().history;
+    expect(useEditorStore.getState().commitDocumentChange('Exact predecessor fence', before, plannedAfter)).toBeNull();
+    expect(useEditorStore.getState().document).toBe(replacement);
+    expect(useEditorStore.getState().history).toBe(historyBefore);
+  });
+
   it('publishes one command and its exact witness when a subscriber throws after document publication', () => {
     const retiredDispose = vi.fn();
     const retired = { label: 'Retired redo', do: () => undefined, undo: () => undefined, dispose: retiredDispose };

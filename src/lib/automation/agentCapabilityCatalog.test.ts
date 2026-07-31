@@ -3,6 +3,7 @@ import { OP_DEFINITIONS } from '@/engine/ops/registry';
 import { AGENT_EFFECT_OPS_V1 } from './agentEffect';
 import {
   AGENT_CAPABILITY_CATALOG_V1,
+  AGENT_AUTHORITY_PROFILE_SURFACES_V1,
   AGENT_LAYER_STYLE_PRESET_LABELS_V1,
   AGENT_LAYER_STACK_ACTION_LABELS_V1,
   AGENT_PHOTO_ACTION_LABELS_V1,
@@ -35,6 +36,13 @@ const activeRasterStatus: AutomationEditorStatus = {
 };
 
 describe('Agent capability catalog', () => {
+  it('advertises profile surfaces without expanding the provider catalog', () => {
+    expect(AGENT_AUTHORITY_PROFILE_SURFACES_V1).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'interactive-s', surface: 'agent-run', ready: true }),
+      expect.objectContaining({ id: 'procedure-m', surface: 'reviewed-procedure-v3', ready: false }),
+      expect.objectContaining({ id: 'project-l', surface: 'project-batch', ready: true }),
+    ]));
+  });
   it('derives public operation labels from the closed local registries', () => {
     expect(AGENT_SCALAR_EFFECT_LABELS_V1).toHaveLength(AGENT_EFFECT_OPS_V1.length);
     expect(AGENT_SCALAR_EFFECT_LABELS_V1).toEqual(AGENT_EFFECT_OPS_V1.map((operation) => OP_DEFINITIONS.find((definition) => definition.type === operation)?.label));
@@ -60,6 +68,8 @@ describe('Agent capability catalog', () => {
     expect(AGENT_CAPABILITY_CATALOG_V1.some((item) => item.id === 'healing-and-clone' && item.availability === 'reviewed-local' && item.authority === 'human-target-and-review')).toBe(true);
     expect(AGENT_CAPABILITY_CATALOG_V1.some((item) => item.id === 'open-save-export' && item.availability === 'manual-only' && item.authority === 'human-gesture-required')).toBe(true);
     expect(AGENT_CAPABILITY_CATALOG_V1.every((item) => item.availability !== 'agent-run' || item.authority === 'agent-with-review' || item.authority === 'checked-local')).toBe(true);
+    expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'layer-properties')).toMatchObject({ profiles: ['interactive-s', 'procedure-m'], checkedLocalProofKinds: ['set-layer-opacity', 'set-layer-visibility'] });
+    expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'canvas-size')?.checkedLocalProofKinds).toEqual([]);
   });
 
   it('keeps the provider disclosure bounded and free of private authority or spatial claims', () => {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { BriefcaseBusiness, Loader2 } from 'lucide-react';
 
@@ -88,6 +88,23 @@ const AutomationJobsDialog = lazy(async () => ({
   default: (await import('./AutomationJobsDialog')).AutomationJobsDialog,
 }));
 
+type JobsFocusReturn =
+  | { readonly kind: 'launcher' }
+  | { readonly kind: 'workspace'; readonly element: HTMLElement }
+  | { readonly kind: 'project-l'; readonly token: string };
+
+function isProjectLJobsOpener(event: Event): event is CustomEvent<{ readonly opener: 'project-l'; readonly token: string }> {
+  if (!(event instanceof CustomEvent)) return false;
+  const detail = event.detail;
+  return Boolean(
+    detail &&
+      typeof detail === 'object' &&
+      (detail as { opener?: unknown }).opener === 'project-l' &&
+      typeof (detail as { token?: unknown }).token === 'string' &&
+      (detail as { token: string }).token.length > 0,
+  );
+}
+
 function focusProjectAutomationTrigger(): void {
   window.requestAnimationFrame(() => {
     document.querySelector<HTMLButtonElement>('[data-project-automation-open]')?.focus();
@@ -128,6 +145,8 @@ export function AutomationWorkspaceHost() {
   const [jobsOpen, setJobsOpen] = useState(false);
   const [focusJobsAttention, setFocusJobsAttention] = useState(false);
   const [aiTreatmentVisible, setAiTreatmentVisible] = useState(false);
+  const jobsLauncherRef = useRef<HTMLButtonElement | null>(null);
+  const jobsFocusReturnRef = useRef<JobsFocusReturn | null>(null);
 
   const closeWorkspace = useCallback(() => {
     const returnProjectId = projectId;
@@ -139,16 +158,48 @@ export function AutomationWorkspaceHost() {
   }, [closeProjectAutomation, projectId]);
 
   const openLauncherJobs = useCallback(() => {
+    jobsFocusReturnRef.current = { kind: 'launcher' };
     setFocusJobsAttention(automationJobsFocusAttentionForSource('launcher', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
   }, [health.issues.length, launcherSummary.attentionCount]);
   const openWorkspaceJobs = useCallback(() => {
+    const activeElement = document.activeElement;
+    jobsFocusReturnRef.current = activeElement instanceof HTMLElement
+      ? { kind: 'workspace', element: activeElement }
+      : null;
     setFocusJobsAttention(automationJobsFocusAttentionForSource('workspace', health.issues.length > 0, launcherSummary.attentionCount));
     setJobsOpen(true);
   }, [health.issues.length, launcherSummary.attentionCount]);
   const onJobsOpenChange = useCallback((nextOpen: boolean) => {
     setJobsOpen(nextOpen);
-    if (!nextOpen) setFocusJobsAttention(false);
+    if (!nextOpen) {
+      setFocusJobsAttention(false);
+      const returnTarget = jobsFocusReturnRef.current;
+      jobsFocusReturnRef.current = null;
+      window.requestAnimationFrame(() => {
+        if (returnTarget?.kind === 'project-l') {
+          window.dispatchEvent(new CustomEvent('gimpshop:automation-jobs-closed', {
+            detail: { opener: 'project-l', token: returnTarget.token },
+          }));
+          return;
+        }
+        if (returnTarget?.kind === 'workspace' && returnTarget.element.isConnected) {
+          returnTarget.element.focus({ preventScroll: true });
+          return;
+        }
+        jobsLauncherRef.current?.focus({ preventScroll: true });
+      });
+    }
+  }, []);
+  useEffect(() => {
+    const openFromAuthorityProfile = (event: Event) => {
+      if (!isProjectLJobsOpener(event)) return;
+      jobsFocusReturnRef.current = { kind: 'project-l', token: event.detail.token };
+      setFocusJobsAttention(false);
+      setJobsOpen(true);
+    };
+    window.addEventListener('gimpshop:open-automation-jobs', openFromAuthorityProfile);
+    return () => window.removeEventListener('gimpshop:open-automation-jobs', openFromAuthorityProfile);
   }, []);
   const openJobProject = useCallback((projectId: string) => {
     openJobProjectDestination(
@@ -198,6 +249,7 @@ export function AutomationWorkspaceHost() {
           aria-label={launcherSummary.ariaLabel}
           className={`${AUTOMATION_JOBS_LAUNCHER_BASE_CLASS} ${automationJobsLauncherPositionClass(aiTreatmentVisible)}`}
           onClick={openLauncherJobs}
+          ref={jobsLauncherRef}
           type="button"
         >
           <BriefcaseBusiness aria-hidden="true" className="h-4 w-4 text-accent" />
