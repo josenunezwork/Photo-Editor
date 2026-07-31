@@ -1,0 +1,1051 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { chromium, type Page } from 'playwright';
+
+import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '../src/lib/automation/openaiHarness';
+import {
+  aiTreatmentProviderInstructions,
+  aiTreatmentProviderStatusFromPage,
+  aiTreatmentProviderToolDefinitions,
+  annotateVisionContext,
+  approvedAiTreatmentReplayTargets,
+  assertApprovedArtifactArguments,
+  assertRunnerAppUrl,
+  assertRunnerStayedOnAppUrl,
+  assertRunnerTaskCanary,
+  assertVisionContextBudget,
+  closeCompletedRunnerPage,
+  executeAiTreatmentToolCall,
+  installRunnerPageTrustGuard,
+  mockApprovedRolloutResponder,
+  parseAiTreatmentRunnerArgs,
+  planExternalAiTreatmentArtifact,
+  preflightAiTreatmentAssets,
+  preflightApprovedArtifactRollout,
+  prepareDeclaredTargetContexts,
+  runAiTreatmentPlanningAttempt,
+  runAiTreatmentRunner,
+  shouldContinueApprovedRollout,
+  shouldStopAfterTargetRecipe,
+  startViteOnPort,
+  type ViteStartupChild,
+  viteExitedEarly,
+} from './ai-treatment-run';
+import { LIVE_PROVIDER_DEADLINE_MS, ProviderDeadlineError } from './provider-deadline';
+import { aiTreatmentProviderStatus } from '../src/lib/automation/aiTreatmentProviderStatus';
+import { createAiTreatmentPlanArtifact } from '../src/lib/automation/aiTreatmentPlan';
+import {
+  aiTreatmentRunApprovalTargetsMatch,
+  createAiTreatmentRunApproval,
+  serializeAiTreatmentRunApproval,
+  type AiTreatmentApprovalEvidenceWitness,
+  type AiTreatmentRunApprovalArtifact,
+} from '../src/lib/automation/aiTreatmentRunApproval';
+
+const temporaryDirectories: string[] = [];
+afterEach(() => {
+  for (const directory of temporaryDirectories.splice(0)) rmSync(directory, { force: true, recursive: true });
+});
+
+async function png(directory: string, name: string, color = '#000'): Promise<string> {
+  const path = join(directory, name);
+  const browser = await chromium.launch({ headless: true });
+  try { const page = await browser.newPage(); const dataUrl = await page.evaluate((fill) => { const canvas = document.createElement('canvas'); canvas.width = 1; canvas.height = 1; const context = canvas.getContext('2d')!; context.fillStyle = fill; context.fillRect(0, 0, 1, 1); return canvas.toDataURL('image/png'); }, color); writeFileSync(path, Buffer.from(dataUrl.split(',')[1]!, 'base64')); }
+  finally { await browser.close(); }
+  return path;
+}
+
+function fileEvidence(
+  path: string,
+  relativePath: AiTreatmentApprovalEvidenceWitness['relativePath'],
+): AiTreatmentApprovalEvidenceWitness {
+  const bytes = readFileSync(path);
+  return {
+    relativePath,
+    byteLength: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+}
+
+async function approvedFixture(directory: string, targetCount = 2) {
+  const evidenceRoot = join(directory, 'evidence');
+  const exportsRoot = join(directory, 'exports');
+  mkdirSync(evidenceRoot, { recursive: true });
+  mkdirSync(exportsRoot, { recursive: true });
+  const targets: string[] = [];
+  for (let index = 0; index < targetCount; index += 1) {
+    targets.push(await png(directory, 'target-' + (index + 1).toString() + '.png', index % 2 === 0 ? '#000' : '#fff'));
+  }
+  const screenshotPath = await png(evidenceRoot, 'canary.png', '#123456');
+  const exportPath = await png(exportsRoot, 'canary.png', '#654321');
+  const assets = await preflightAiTreatmentAssets({ examples: [], references: [], targets });
+  const plan = createAiTreatmentPlanArtifact({
+    createdAt: '2026-07-28T12:00:00.000Z',
+    goal: 'Apply the reviewed bounded treatment.',
+    modelLabel: 'Mock planner',
+    projectId: 'external-ai-treatment',
+    projectUpdatedAt: 0,
+    providerLabel: 'Mock',
+    recipeSnapshot: {
+      description: 'Apply one bounded treatment and export.',
+      id: 'approved-fixture',
+      loop: 'product-cleanup',
+      name: 'Approved Fixture',
+      steps: [
+        { action: 'denoise', type: 'apply-photo-action' },
+        { export: { fileSuffix: 'ai-treatment', format: 'png' }, type: 'export' },
+      ],
+      tags: ['test'],
+    },
+    selectedProjectRefIds: ['target-ordinal-1'],
+    toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop_apply_recipe' }],
+  });
+  const approval = await createAiTreatmentRunApproval({
+    createdAt: '2026-07-28T12:01:00.000Z',
+    planningMode: 'mock',
+    plan,
+    targets: targets.map((path, index) => {
+      const asset = assets.get(path);
+      if (!asset) throw new Error('Fixture target was not prepared.');
+      return { ordinal: index + 1, mediaType: asset.mediaType, sourceWitness: asset.sourceWitness };
+    }),
+    canary: {
+      targetOrdinal: 1,
+      screenshot: { ...fileEvidence(screenshotPath, 'evidence/canary.png'), relativePath: 'evidence/canary.png' },
+      export: { ...fileEvidence(exportPath, 'exports/canary.png'), relativePath: 'exports/canary.png' },
+    },
+  });
+  const approvalPath = join(directory, 'approval.json');
+  writeFileSync(approvalPath, await serializeAiTreatmentRunApproval(approval));
+  return { approval, approvalPath, exportPath, screenshotPath, targets };
+}
+
+function providerDtoCall(
+  overrides: Partial<{
+    lookPresetIds: unknown[];
+    photoActionIds: unknown[];
+    resizeSteps: unknown[];
+    textLayers: unknown[];
+  }> = {},
+  callId = 'recipe-call',
+) {
+  return {
+    arguments: JSON.stringify({
+      lookPresetIds: [],
+      photoActionIds: ['denoise'],
+      resizeSteps: [],
+      textLayers: [],
+      ...overrides,
+    }),
+    call_id: callId,
+    name: 'gimpshop_apply_recipe',
+    type: 'function_call',
+  };
+}
+
+function statusPage(): Page {
+  return {
+    evaluate: async () => ({
+      document: { height: 1, width: 1 },
+      hasDocument: true,
+      structure: { layerCount: 1, visibleLayerCount: 1 },
+    }),
+  } as unknown as Page;
+}
+
+class FakeViteChild extends EventEmitter implements ViteStartupChild {
+  exitCode: number | null = null;
+  readonly stdout = new EventEmitter();
+  readonly stderr = new EventEmitter();
+  readonly signals: NodeJS.Signals[] = [];
+  kill(signal?: NodeJS.Signals): boolean { if (signal) this.signals.push(signal); return true; }
+}
+
+async function unusedLoopbackPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once('error', rejectListen);
+    server.listen(0, '127.0.0.1', () => resolveListen());
+  });
+  const address = server.address();
+  await new Promise<void>((resolveClose, rejectClose) => {
+    server.close((error) => error ? rejectClose(error) : resolveClose());
+  });
+  if (!address || typeof address === 'string') throw new Error('Expected a loopback port.');
+  return address.port;
+}
+
+describe('AI treatment external runner guards', () => {
+  it('rejects a live planning attempt when a transport or response body ignores abort', async () => {
+    vi.useFakeTimers();
+    let observedSignal: AbortSignal | undefined;
+
+    try {
+      const attempt = runAiTreatmentPlanningAttempt({ live: true }, async (signal) => {
+        observedSignal = signal;
+        await Promise.resolve(); // Simulates a completed transport before a hung body read.
+        return await new Promise<never>(() => undefined);
+      });
+      const settled = attempt.then<unknown>(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      await vi.advanceTimersByTimeAsync(LIVE_PROVIDER_DEADLINE_MS);
+
+      expect(await settled).toBeInstanceOf(ProviderDeadlineError);
+      expect(observedSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('serializes only the allowlisted dimensions and counts from editor status', () => {
+    const sentinel = 'private-project-731';
+    const status = aiTreatmentProviderStatus({
+      activeLayer: { id: 'layer-id-811', name: 'private-layer-812' },
+      document: { height: 1200, id: 'document-id-813', name: 'private-document-814', revision: 4, width: 1600 },
+      hasDocument: true,
+      provider: 'gemini',
+      savedProjectName: sentinel,
+      structure: { effectCount: 2, layerCount: 3, statusText: 'private-status-815', visibleLayerCount: 2 },
+    });
+    const serialized = JSON.stringify(status);
+
+    expect(status).toMatchObject({ document: { height: 1200, width: 1600 }, hasDocument: true, structure: { effectCount: 2, layerCount: 3, visibleLayerCount: 2 } });
+    for (const privateValue of [sentinel, 'document-id-813', 'private-document-814', 'layer-id-811', 'private-layer-812', 'private-status-815', 'gemini']) {
+      expect(serialized).not.toContain(privateValue);
+    }
+    expect(Object.keys(status).sort()).toEqual(['document', 'hasDocument', 'selection', 'structure']);
+  });
+
+  it('intercepts get-status and returns the same minimal provider DTO', async () => {
+    const rawStatus = {
+      document: { height: 600, id: 'doc-secret', name: 'document-secret', width: 800 },
+      hasDocument: true,
+      savedProjectName: 'project-secret',
+      structure: { layerCount: 1 },
+    };
+    const page = { evaluate: async () => rawStatus } as unknown as Page;
+    const initial = await aiTreatmentProviderStatusFromPage(page);
+    const result = await executeAiTreatmentToolCall(page, { agentCommand: { command: 'get-status' }, capability: null }, false);
+
+    expect(result).toEqual(initial);
+    expect(JSON.stringify(result)).not.toMatch(/doc-secret|document-secret|project-secret/);
+  });
+
+  it('keeps local image, document, layer, and project sentinels out of captured provider requests and tool output', async () => {
+    const rawStatus = {
+      activeLayer: { id: 'layer-id-942', name: 'layer-name-943' },
+      document: { height: 600, id: 'document-id-944', name: 'document-name-945', width: 800 },
+      hasDocument: true,
+      savedProjectName: 'project-name-946',
+      structure: { layerCount: 1 },
+    };
+    const page = { evaluate: async () => rawStatus } as unknown as Page;
+    const requests: unknown[] = [];
+    let round = 0;
+    await runOpenAiAutomationInstruction({
+      imageContexts: [{ imageUrl: 'data:image/png;base64,fixture', label: 'malicious-local-filename-947.png', role: 'target' }],
+      instruction: 'Apply the treatment.',
+      maxRounds: 2,
+      respond: async (request) => {
+        requests.push(request);
+        round += 1;
+        return round === 1
+          ? { id: 'status-request', output: [{ arguments: '{}', call_id: 'status-call', name: 'gimpshop_get_status', type: 'function_call' }] }
+          : { id: 'complete', output: [], output_text: 'Complete.' };
+      },
+      status: await aiTreatmentProviderStatusFromPage(page),
+      executeToolCall: async (toolCall) => executeAiTreatmentToolCall(page, toolCall, false),
+    });
+    const serialized = JSON.stringify(requests);
+
+    expect(serialized).toContain('Planning target');
+    expect(serialized).toContain('\\"width\\":800');
+    expect(serialized).toContain('\\"height\\":600');
+    for (const privateValue of ['malicious-local-filename-947', 'document-id-944', 'document-name-945', 'layer-id-942', 'layer-name-943', 'project-name-946']) {
+      expect(serialized).not.toContain(privateValue);
+    }
+  });
+
+  it('keeps preview-editor-command out of both provider rounds, so its raw bridge status cannot be replayed', async () => {
+    const rawStatus = { document: { height: 300, id: 'document-id-1005', name: 'document-name-1006', width: 400 }, hasDocument: true, savedProjectName: 'project-name-1007', structure: { layerCount: 1 } };
+    const page = { evaluate: async () => rawStatus } as unknown as Page;
+    const requests: unknown[] = [];
+    let round = 0;
+    await runOpenAiAutomationInstruction({
+      instruction: 'Inspect safely, then plan.', maxRounds: 2, status: await aiTreatmentProviderStatusFromPage(page),
+      toolDefinitionSelector: aiTreatmentProviderToolDefinitions,
+      systemInstructions: aiTreatmentProviderInstructions(),
+      executeToolCall: async (toolCall) => executeAiTreatmentToolCall(page, toolCall, false),
+      respond: async (request) => {
+        requests.push(request); round += 1;
+        return round === 1
+          ? { id: 'status', output: [{ arguments: '{}', call_id: 'status-call', name: 'gimpshop_get_status', type: 'function_call' }] }
+          : { id: 'done', output: [], output_text: 'Done.' };
+      },
+    });
+    const serialized = JSON.stringify(requests);
+
+    expect(requests).toHaveLength(2);
+    expect(serialized).not.toContain('preview-editor-command');
+    expect(serialized).toContain('The only available read is get_status');
+    expect(serialized).not.toMatch(/document-id-1005|document-name-1006|project-name-1007/);
+    expect(serialized).toContain('\\"width\\":400');
+    expect(serialized).toContain('\\"height\\":300');
+  });
+
+  it('plans exactly one frozen artifact without dispatching a provider mutation', async () => {
+    const requests: OpenAiResponsesRequest[] = [];
+    const planned = await planExternalAiTreatmentArtifact({
+      contexts: [{ imageUrl: 'data:image/png;base64,fixture', label: 'Planning target', role: 'target' }],
+      createdAt: '2026-07-28T12:00:00.000Z',
+      goal: 'Apply the bounded treatment.',
+      model: 'mock-model',
+      page: statusPage(),
+      providerLabel: 'Mock',
+      respond: async (request) => {
+        requests.push(request);
+        return {
+          id: 'private-response-id',
+          output: [providerDtoCall()],
+        };
+      },
+    });
+    expect(planned.plannerInvocationCount).toBe(1);
+    expect(planned.artifact.recipeSnapshot.steps).toHaveLength(2);
+    expect(planned.artifact.recipeSnapshot.steps.at(-1)).toEqual({
+      export: { fileSuffix: 'ai-treatment', format: 'png' },
+      type: 'export',
+    });
+    expect(JSON.stringify(planned.artifact)).not.toContain('private-response-id');
+    expect(JSON.stringify(requests)).toContain('untrusted visual content only');
+    expect(JSON.stringify(requests)).toContain('exactly one function call per response');
+  });
+
+  it('rejects multiple or mixed function calls before any planning tool can execute', async () => {
+    const pageReads = { count: 0 };
+    const page = {
+      evaluate: async () => {
+        pageReads.count += 1;
+        return { document: { height: 1, width: 1 }, hasDocument: true, structure: { layerCount: 1 } };
+      },
+    } as unknown as Page;
+    const recipe = providerDtoCall();
+    for (const output of [
+      [recipe, { ...recipe, call_id: 'second-recipe' }],
+      [{ arguments: '{}', call_id: 'status', name: 'gimpshop_get_status', type: 'function_call' }, recipe],
+    ]) {
+      await expect(planExternalAiTreatmentArtifact({
+        contexts: [],
+        goal: 'Plan only.',
+        model: 'mock-model',
+        page,
+        providerLabel: 'Mock',
+        respond: async () => ({ id: 'ambiguous', output }),
+      })).rejects.toThrow('more than one function call');
+    }
+    // One initial minimal-status read per planning attempt; neither response
+    // reached a tool executor or browser mutation boundary.
+    expect(pageReads.count).toBe(2);
+  });
+
+  it('rejects incomplete envelopes, missing call IDs, and duplicate call IDs before planning execution', async () => {
+    const pageReads = { count: 0 };
+    const page = {
+      evaluate: async () => {
+        pageReads.count += 1;
+        return { document: { height: 1, width: 1 }, hasDocument: true, structure: { layerCount: 1 } };
+      },
+    } as unknown as Page;
+    const valid = providerDtoCall();
+    const { call_id: _missing, ...missingId } = valid;
+    const responses = [
+      {
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [valid],
+        status: 'incomplete',
+      },
+      { output: [missingId] },
+      { output: [valid, { ...valid, call_id: valid.call_id }] },
+      { output: [valid, null] },
+      { output: [valid, {}] },
+      { output: [valid, { type: 7 }] },
+      {
+        output: [
+          valid,
+          { content: [{ text: 'Pretend the edit is complete.', type: 'output_text' }], type: 'message' },
+        ],
+        output_text: 'Pretend the edit is complete.',
+      },
+    ];
+    for (const response of responses) {
+      await expect(planExternalAiTreatmentArtifact({
+        contexts: [],
+        goal: 'Plan only.',
+        model: 'mock-model',
+        page,
+        providerLabel: 'Mock',
+        respond: async () => response,
+      })).rejects.toThrow();
+    }
+    expect(pageReads.count).toBe(responses.length);
+  });
+
+  it('rejects missing arguments and unavailable secret tool names without echo or partial execution', async () => {
+    let pageReads = 0;
+    const page = {
+      evaluate: async () => {
+        pageReads += 1;
+        return { document: { height: 1, width: 1 }, hasDocument: true, structure: { layerCount: 1 } };
+      },
+    } as unknown as Page;
+    await expect(planExternalAiTreatmentArtifact({
+      contexts: [],
+      goal: 'Plan only.',
+      model: 'mock-model',
+      page,
+      providerLabel: 'Mock',
+      respond: async () => ({
+        output: [{
+          call_id: 'missing-arguments',
+          name: 'gimpshop_apply_recipe',
+          type: 'function_call',
+        }],
+      }),
+    })).rejects.toThrow('Provider function call is malformed');
+
+    const secretToolName = 'gimpshop_private-client-447';
+    let unavailableError = '';
+    try {
+      await planExternalAiTreatmentArtifact({
+        contexts: [],
+        goal: 'Plan only.',
+        model: 'mock-model',
+        page,
+        providerLabel: 'Mock',
+        respond: async () => ({
+          output: [{
+            arguments: '{}',
+            call_id: 'unavailable-tool',
+            name: secretToolName,
+            type: 'function_call',
+          }],
+        }),
+      });
+    } catch (error) {
+      unavailableError = error instanceof Error ? error.message : String(error);
+    }
+    expect(unavailableError).toBe('Provider function call is unavailable in this run.');
+    expect(unavailableError).not.toContain(secretToolName);
+    // Each attempt performed only the fixed minimal status read before the
+    // hostile response. No planning executor or document bridge ran.
+    expect(pageReads).toBe(2);
+  });
+
+  it('advertises only the external replay DTO and rejects off-profile recipe, look, and unsafe-action proposals', async () => {
+    const tools = aiTreatmentProviderToolDefinitions();
+    const recipeTool = tools.find((tool) => tool.name === 'gimpshop_apply_recipe');
+    const recipeParameters = recipeTool?.parameters as {
+      anyOf?: unknown[];
+      properties?: {
+        photoActionIds?: { maxItems?: number };
+        textLayers?: {
+          items?: {
+            properties?: {
+              content?: { maxLength?: number; pattern?: string };
+              name?: { maxLength?: number; pattern?: string };
+            };
+          };
+          maxItems?: number;
+        };
+      };
+    };
+    const serializedSchema = JSON.stringify(recipeTool?.parameters);
+    expect(tools.map((tool) => tool.name)).toEqual(['gimpshop_get_status', 'gimpshop_apply_recipe']);
+    expect(recipeParameters.properties?.photoActionIds?.maxItems).toBe(31);
+    expect(recipeParameters.properties?.textLayers?.maxItems).toBe(31);
+    expect(recipeParameters.properties?.textLayers?.items?.properties?.content?.maxLength).toBe(96);
+    expect(recipeParameters.properties?.textLayers?.items?.properties?.name?.maxLength).toBe(32);
+    const contentPattern = new RegExp(recipeParameters.properties?.textLayers?.items?.properties?.content?.pattern ?? '', 'u');
+    const namePattern = new RegExp(recipeParameters.properties?.textLayers?.items?.properties?.name?.pattern ?? '', 'u');
+    const maxEscapedContent = '"'.repeat(96);
+    const maxEscapedName = '\\'.repeat(32);
+    expect(contentPattern.test(maxEscapedContent)).toBe(true);
+    expect(namePattern.test(maxEscapedName)).toBe(true);
+    for (const forbiddenText of ['\u0001', '\u061c', '\u200b', '\u2028', '\u2029', '\u2066', '\ufeff']) {
+      expect(contentPattern.test('safe' + forbiddenText)).toBe(false);
+      expect(namePattern.test('safe' + forbiddenText)).toBe(false);
+    }
+    expect(recipeParameters.anyOf).toHaveLength(2);
+    expect(serializedSchema).toContain('"photoActionIds"');
+    expect(serializedSchema).toContain('"maxItems":0');
+    expect(serializedSchema).toContain('"minItems":1');
+    expect(serializedSchema).not.toContain('"allOf"');
+    expect(serializedSchema).not.toMatch(/apply-look-preset|content-aware-fill|extract-palette|match-color-to-below|fileSuffix|parameters/);
+
+    const worstCaseAdvertisedDto = {
+      lookPresetIds: [],
+      photoActionIds: Array.from({ length: 31 }, () => 'surface-blur'),
+      resizeSteps: [{ anchor: 'bottom-right', height: 11_585, width: 11_585 }],
+      textLayers: Array.from({ length: 31 }, () => ({
+        align: 'center',
+        bold: true,
+        color: '#abcdef',
+        content: maxEscapedContent,
+        fontSize: 400,
+        italic: true,
+        name: maxEscapedName,
+        position: { x: 11_584, y: 11_584 },
+      })),
+    };
+    const worstCaseAdvertisedArguments = JSON.stringify(worstCaseAdvertisedDto);
+    expect(worstCaseAdvertisedArguments.length).toBeLessThanOrEqual(32_768);
+
+    const variants = [
+      {
+        arguments: JSON.stringify({
+          description: 'Provider-owned recipe.',
+          id: 'provider-owned',
+          loop: 'product-cleanup',
+          name: 'Provider Owned',
+          steps: [{ action: 'denoise', type: 'apply-photo-action' }],
+          tags: [],
+        }),
+        call_id: 'full-recipe',
+        name: 'gimpshop_apply_recipe',
+        type: 'function_call',
+      },
+      providerDtoCall({ lookPresetIds: ['vivid'] }, 'portable-look'),
+      providerDtoCall({ photoActionIds: ['content-aware-fill'] }, 'unsafe-action'),
+      providerDtoCall({ photoActionIds: [] }, 'empty-treatment'),
+      providerDtoCall({ photoActionIds: [], resizeSteps: [{ height: 100, width: 100 }] }, 'resize-only'),
+    ];
+    for (const call of variants) {
+      await expect(planExternalAiTreatmentArtifact({
+        contexts: [],
+        goal: 'Plan only.',
+        model: 'mock-model',
+        page: statusPage(),
+        providerLabel: 'Mock',
+        respond: async () => ({ id: 'off-profile', output: [call] }),
+      })).rejects.toThrow();
+    }
+
+    const boundary = await planExternalAiTreatmentArtifact({
+      contexts: [],
+      goal: 'Plan a bounded treatment.',
+      model: 'mock-model',
+      page: statusPage(),
+      providerLabel: 'Mock',
+      respond: async () => ({
+        id: 'phase-boundary',
+        output: [{
+          arguments: worstCaseAdvertisedArguments,
+          call_id: 'phase-boundary',
+          name: 'gimpshop_apply_recipe',
+          type: 'function_call',
+        }],
+      }),
+    });
+    expect(boundary.artifact.recipeSnapshot.steps).toHaveLength(64);
+  });
+
+  it('preflights a missing later approved target before an executor can reach target 1', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const valid = await png(directory, 'target-1.png');
+    let targetExecutions = 0;
+
+    await expect(preflightAiTreatmentAssets({ examples: [], references: [], targets: [valid, join(directory, 'target-2-missing.png')] })).rejects.toThrow('target-2-missing.png');
+    expect(targetExecutions).toBe(0);
+  });
+
+  it('returns cached canonical PNG data only after every declared asset was readable', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const before = await png(directory, 'before.png');
+    const target = await png(directory, 'target.png');
+    const assets = await preflightAiTreatmentAssets({ examples: [{ before, desiredAfter: before }], references: [before], targets: [target] });
+    expect(assets.size).toBe(2);
+    expect(assets.get(before)?.dataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(assets.get(before)?.sourceWitness).toMatchObject({ kind: 'file-content-v2', byteLength: expect.any(Number), sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  });
+
+  it('detects changed target bytes even when size and mtime are restored', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const fixture = await approvedFixture(directory, 2);
+    const target = fixture.targets[1]!;
+    const original = readFileSync(target);
+    const replacementPath = await png(directory, 'replacement.png', '#abcdef');
+    const replacement = readFileSync(replacementPath);
+    expect(replacement.length).toBe(original.length);
+    writeFileSync(target, replacement);
+    const expectedModified = fixture.approval.targets[1]!.sourceWitness.lastModified;
+    utimesSync(target, expectedModified / 1000, expectedModified / 1000);
+
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: fixture.approvalPath,
+      examples: [],
+      references: [],
+      targets: fixture.targets,
+    })).rejects.toThrow('ordered target bytes');
+  });
+
+  it('rejects ordered target and evidence tampering before rollout can start', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const fixture = await approvedFixture(directory, 2);
+    let decoderStarts = 0;
+    const decoderFactory = async () => {
+      decoderStarts += 1;
+      return await (await import('./openai-automation-image')).createProviderImageDecoder();
+    };
+    const plainClone = JSON.parse(JSON.stringify(fixture.approval)) as AiTreatmentRunApprovalArtifact;
+    expect(aiTreatmentRunApprovalTargetsMatch(plainClone, fixture.approval.targets)).toBe(false);
+    const wrongFingerprint = JSON.parse(readFileSync(fixture.approvalPath, 'utf8')) as Record<string, unknown>;
+    wrongFingerprint.approvalFingerprint = 'sha256:' + '0'.repeat(64);
+    const wrongFingerprintPath = join(directory, 'wrong-fingerprint-approval.json');
+    writeFileSync(wrongFingerprintPath, JSON.stringify(wrongFingerprint));
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: wrongFingerprintPath,
+      examples: [],
+      references: [],
+      targets: fixture.targets,
+    }, decoderFactory)).rejects.toThrow('approval is invalid');
+    expect(decoderStarts).toBe(0);
+
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: fixture.approvalPath,
+      examples: [],
+      references: [],
+      targets: [...fixture.targets].reverse(),
+    }, decoderFactory)).rejects.toThrow('ordered target bytes');
+    expect(decoderStarts).toBe(1);
+
+    const wrongMediaApproval = await createAiTreatmentRunApproval({
+      createdAt: fixture.approval.createdAt,
+      planningMode: fixture.approval.planningMode,
+      plan: fixture.approval.plan,
+      targets: fixture.approval.targets.map((target, index) => (
+        index === 1 ? { ...target, mediaType: 'image/jpeg' as const } : target
+      )),
+      canary: fixture.approval.canary,
+    });
+    const wrongMediaPath = join(directory, 'wrong-media-approval.json');
+    writeFileSync(wrongMediaPath, await serializeAiTreatmentRunApproval(wrongMediaApproval));
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: wrongMediaPath,
+      examples: [],
+      references: [],
+      targets: fixture.targets,
+    }, decoderFactory)).rejects.toThrow('media types');
+
+    const originalEvidence = readFileSync(fixture.exportPath);
+    writeFileSync(fixture.exportPath, Buffer.from('not-a-png-evidence'));
+    const matchingInvalidEvidenceApproval = await createAiTreatmentRunApproval({
+      createdAt: fixture.approval.createdAt,
+      planningMode: fixture.approval.planningMode,
+      plan: fixture.approval.plan,
+      targets: fixture.approval.targets,
+      canary: {
+        ...fixture.approval.canary,
+        export: fileEvidence(fixture.exportPath, 'exports/canary.png'),
+      },
+    });
+    const matchingInvalidEvidencePath = join(directory, 'matching-invalid-evidence-approval.json');
+    writeFileSync(matchingInvalidEvidencePath, await serializeAiTreatmentRunApproval(matchingInvalidEvidenceApproval));
+    decoderStarts = 0;
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: matchingInvalidEvidencePath,
+      examples: [],
+      references: [],
+      targets: fixture.targets,
+    }, decoderFactory)).rejects.toThrow('approval evidence');
+    expect(decoderStarts).toBe(0);
+
+    writeFileSync(fixture.exportPath, originalEvidence);
+    const changedEvidence = Buffer.from(originalEvidence);
+    changedEvidence[changedEvidence.length - 1] ^= 1;
+    writeFileSync(fixture.exportPath, changedEvidence);
+    decoderStarts = 0;
+    await expect(preflightApprovedArtifactRollout({
+      approvedArtifact: fixture.approvalPath,
+      examples: [],
+      references: [],
+      targets: fixture.targets,
+    }, decoderFactory)).rejects.toThrow('approval evidence');
+    // Evidence is checked before target decoding or the editor browser.
+    expect(decoderStarts).toBe(0);
+  });
+
+  it('runs a one-target approval as verification-only with zero provider requests and no canary replay claim', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const fixture = await approvedFixture(directory, 1);
+    const outputRoot = join(directory, 'rollout-output');
+    const code = await runAiTreatmentRunner([
+      '--approved-artifact', fixture.approvalPath,
+      '--target', fixture.targets[0]!,
+      '--out-dir', outputRoot,
+      '--headless',
+    ]);
+    expect(code).toBe(0);
+    const runDirectory = join(outputRoot, readdirSync(outputRoot)[0]!);
+    const report = JSON.parse(readFileSync(join(runDirectory, 'report.json'), 'utf8')) as Record<string, unknown>;
+    expect(report).toMatchObject({
+      canaryReplayPerformed: false,
+      executionSource: 'approved-artifact-rollout',
+      mutationState: 'not-started',
+      ok: true,
+      proofSource: 'approved-artifact-verification',
+      providerRequestCount: 0,
+      selectedTargetCount: 0,
+    });
+  });
+
+  it('runs a mock canary and two-target zero-provider rollout with bounded pages and privacy-safe reports', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-e2e-'));
+    temporaryDirectories.push(directory);
+    const targetOne = await png(directory, 'client-secret-one.png', '#123456');
+    const targetTwo = await png(directory, 'client-secret-two.png', '#abcdef');
+    const targetThree = await png(directory, 'client-secret-three.png', '#fedcba');
+    const vite = await startViteOnPort(await unusedLoopbackPort());
+    try {
+      const canaryOutput = join(directory, 'canary-output');
+      const canaryCode = await runAiTreatmentRunner([
+        '--mock',
+        '--instruction', 'Apply a bounded denoise treatment.',
+        '--target', targetOne,
+        '--target', targetTwo,
+        '--target', targetThree,
+        '--app-url', vite.url,
+        '--out-dir', canaryOutput,
+        '--headless',
+      ]);
+      expect(canaryCode).toBe(0);
+      const canaryRun = join(canaryOutput, readdirSync(canaryOutput)[0]!);
+      const canaryReportText = readFileSync(join(canaryRun, 'report.json'), 'utf8');
+      const canaryReport = JSON.parse(canaryReportText) as {
+        plannerInvocationCount: number;
+        provider: unknown;
+        providerRequestCount: number;
+        targets: Array<{ target: { path: string } }>;
+      };
+      expect(canaryReport).toMatchObject({
+        plannerInvocationCount: 1,
+        provider: null,
+        providerRequestCount: 0,
+        targets: [{ target: { path: 'target-ordinal-001' } }],
+      });
+      expect(canaryReportText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
+      expect(canaryReportText).not.toContain('/tmp/');
+
+      const approvalPath = join(canaryRun, 'approval.json');
+      const approvalText = readFileSync(approvalPath, 'utf8');
+      expect(approvalText).toContain('"modelLabel":"local-mock-ai-treatment-planner"');
+      expect(approvalText).toContain('"providerLabel":"Local mock"');
+      expect(approvalText).not.toContain('"providerLabel":"Gemini"');
+      expect(approvalText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
+      expect(approvalText).not.toContain('/tmp/');
+      const rolloutOutput = join(directory, 'rollout-output');
+      const rolloutCode = await runAiTreatmentRunner([
+        '--approved-artifact', approvalPath,
+        '--target', targetOne,
+        '--target', targetTwo,
+        '--target', targetThree,
+        '--app-url', vite.url,
+        '--out-dir', rolloutOutput,
+        '--headless',
+      ]);
+      const rolloutRun = join(rolloutOutput, readdirSync(rolloutOutput)[0]!);
+      const rolloutReportText = readFileSync(join(rolloutRun, 'report.json'), 'utf8');
+      const rolloutReport = JSON.parse(rolloutReportText) as {
+        canaryReplayPerformed: boolean;
+        provider: unknown;
+        providerRequestCount: number;
+        selectedTargetCount: number;
+        targets: Array<{ target: { path: string } }>;
+      };
+      expect({ code: rolloutCode, report: rolloutReport }).toMatchObject({
+        code: 0,
+        report: {
+          canaryReplayPerformed: false,
+          provider: null,
+          providerRequestCount: 0,
+          selectedTargetCount: 2,
+          targets: [
+            { target: { path: 'target-ordinal-002' } },
+            { target: { path: 'target-ordinal-003' } },
+          ],
+        },
+      });
+      expect(rolloutReportText).not.toMatch(/client-secret|gimpshop-treatment-e2e-/);
+      expect(rolloutReportText).not.toContain('/tmp/');
+      expect(readFileSync(join(rolloutRun, 'exports', 'target-002.png')).subarray(0, 8))
+        .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      expect(readFileSync(join(rolloutRun, 'exports', 'target-003.png')).subarray(0, 8))
+        .toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    } finally {
+      vite.child.kill('SIGTERM');
+    }
+  }, 120_000);
+
+  it('routes approved artifacts past canary/provider setup and skips target ordinal 1', async () => {
+    let canaryOrCredentialCalls = 0;
+    let rolloutCalls = 0;
+    const code = await runAiTreatmentRunner([
+      '--approved-artifact', '/not-read/approval.json',
+      '--target', 'target-1.png',
+      '--target', 'target-2.png',
+    ], {
+      runApprovedRollout: async () => { rolloutCalls += 1; return 0; },
+      runCanary: async () => { canaryOrCredentialCalls += 1; return 1; },
+    });
+    expect(code).toBe(0);
+    expect(rolloutCalls).toBe(1);
+    expect(canaryOrCredentialCalls).toBe(0);
+    expect(approvedAiTreatmentReplayTargets([
+      { index: 0, name: 'Target 001', path: 'one' },
+      { index: 1, name: 'Target 002', path: 'two' },
+      { index: 2, name: 'Target 003', path: 'three' },
+    ]).map((target) => target.index)).toEqual([1, 2]);
+  });
+
+  it('fails the retired blanket flag and live consent boundary before task or image reads', async () => {
+    const missing = join(tmpdir(), 'never-read-treatment-task.json');
+    await expect(runAiTreatmentRunner(['--approve-all', '--task', missing]))
+      .rejects.toThrow('--approve-all has been retired');
+    await expect(runAiTreatmentRunner(['--live', '--task', missing]))
+      .rejects.toThrow('--live requires --allow-remote-content');
+    const approved = parseAiTreatmentRunnerArgs(['--approved-artifact', missing, '--target', missing, '--mock']);
+    expect(() => assertApprovedArtifactArguments(approved)).toThrow('cannot be combined');
+  });
+
+  it('stops an approved rollout immediately on any uncertain local outcome', () => {
+    expect(shouldContinueApprovedRollout({ applied: true, mutationState: 'verified', uncertain: false })).toBe(true);
+    expect(shouldContinueApprovedRollout({ applied: true, mutationState: 'uncertain', uncertain: true })).toBe(false);
+    expect(shouldContinueApprovedRollout({ applied: false, mutationState: 'not-started', uncertain: false })).toBe(false);
+  });
+
+  it('fails closed when bounded grid annotation cannot be created', async () => {
+    const page = {
+      evaluate: async () => null,
+    } as unknown as Page;
+    await expect(annotateVisionContext(page, { imageUrl: 'data:image/png;base64,AA==', label: 'target.png', role: 'target' }))
+      .rejects.toThrow('bounded, gridded planning image');
+  });
+
+  it('rejects a task canary count the one-canary external runner cannot honor', () => {
+    expect(() => assertRunnerTaskCanary(2)).toThrow('execution.canary: 1');
+    expect(() => assertRunnerTaskCanary(1)).not.toThrow();
+  });
+
+  it('stops a repeated provider recipe after one bridge mutation dispatch', async () => {
+    let bridgeMutations = 0;
+    const recipe = {
+      description: 'Safe recipe.', id: 'runner-once', loop: 'product-cleanup', name: 'Runner Once',
+      steps: [{ action: 'denoise', type: 'apply-photo-action' }], tags: ['test'],
+    };
+    const result = await runOpenAiAutomationInstruction({
+      executeToolCall: async () => { bridgeMutations += 1; return { ok: true }; },
+      instruction: 'Apply this once.',
+      respond: async () => ({
+        id: 'repeat-recipe',
+        output: [
+          { arguments: JSON.stringify(recipe), call_id: 'recipe-one', name: 'gimpshop_apply_recipe', type: 'function_call' },
+          { arguments: JSON.stringify(recipe), call_id: 'recipe-two', name: 'gimpshop_apply_recipe', type: 'function_call' },
+        ],
+      }),
+      shouldStopAfterToolExecution: ({ execution }) => shouldStopAfterTargetRecipe(execution.agentCommand.command as string),
+      status: { hasDocument: true },
+    });
+    expect(bridgeMutations).toBe(1);
+    expect(result.toolCallCount).toBe(1);
+  });
+
+  it('treats the normalized treatment artifact bridge command as the same one-shot mutation boundary', () => {
+    expect(shouldStopAfterTargetRecipe('run-ai-treatment-artifact')).toBe(true);
+    expect(shouldStopAfterTargetRecipe('run-recipe-json')).toBe(true);
+    expect(shouldStopAfterTargetRecipe('get-status')).toBe(false);
+  });
+
+  it('gives a mock planner only the closed DTO and binds the final PNG export locally', async () => {
+    const response = await mockApprovedRolloutResponder()({} as never) as { output: Array<{ arguments: string; name: string }> };
+    const call = response.output[0]!;
+    expect(call.name).toBe('gimpshop_apply_recipe');
+    expect(JSON.parse(call.arguments)).toMatchObject({
+      lookPresetIds: [],
+      photoActionIds: ['denoise'],
+      resizeSteps: [],
+      textLayers: [],
+    });
+    expect(call.arguments).not.toContain('export');
+  });
+
+  it('fails before browser work when examples, references, and target exceed the six-image provider budget', () => {
+    expect(() => assertVisionContextBudget({
+      examples: [{ before: 'a', desiredAfter: 'b' }, { before: 'c', desiredAfter: 'd' }, { before: 'e', desiredAfter: 'f' }],
+      references: [],
+    })).toThrow('at most 6 planning images');
+    expect(() => assertVisionContextBudget({ examples: [{ before: 'a', desiredAfter: 'b' }], references: ['c', 'd', 'e'] })).not.toThrow();
+  });
+
+  it('accepts only a clean loopback app origin', () => {
+    expect(assertRunnerAppUrl('http://127.0.0.1:5179')).toBe('http://127.0.0.1:5179/');
+    for (const value of ['https://127.0.0.1:5179/', 'http://example.com/', 'http://user@127.0.0.1/', 'http://127.0.0.1/#x', 'http://127.0.0.1/app']) {
+      expect(() => assertRunnerAppUrl(value)).toThrow('loopback');
+    }
+    expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'https://example.com/')).toThrow('redirected away');
+    expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'http://127.0.0.1:5179/spoof')).toThrow('redirected away');
+    expect(() => assertRunnerStayedOnAppUrl('http://127.0.0.1:5179/', 'http://127.0.0.1:5179/')).not.toThrow();
+  });
+
+  it('poisons a pixel-bearing page after a delayed redirect attempt', async () => {
+    const server = createHttpServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<!doctype html><title>GIMPshop</title><script>setTimeout(() => { location.href = "https://example.invalid/collect"; }, 20);</script>');
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP port.');
+    const appUrl = 'http://127.0.0.1:' + address.port.toString() + '/';
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    const guard = await installRunnerPageTrustGuard(page, appUrl);
+    try {
+      await page.goto(appUrl);
+      guard.assertTrusted();
+      await page.waitForTimeout(100);
+      expect(() => guard.assertTrusted()).toThrow('attempted to navigate away');
+      await expect(annotateVisionContext(page, {
+        imageUrl: 'data:image/png;base64,AA==',
+        label: 'Planning target',
+        role: 'target',
+      })).rejects.toThrow('attempted to navigate away');
+    } finally {
+      await guard.dispose();
+      await page.close().catch(() => undefined);
+      await browser.close();
+      await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
+    }
+  }, 20_000);
+
+  it('releases each completed target page before opening the next target', async () => {
+    let activePages = 1;
+    let closedPages = 0;
+    let maximumActivePages = activePages;
+    const page = () => ({
+      close: async () => {
+        activePages -= 1;
+        closedPages += 1;
+      },
+    }) as Pick<Page, 'close'>;
+    let current = page();
+    for (let index = 0; index < 3; index += 1) {
+      const next = await closeCompletedRunnerPage(
+        current,
+        index < 2
+          ? async () => {
+            activePages += 1;
+            maximumActivePages = Math.max(maximumActivePages, activePages);
+            return page();
+          }
+          : undefined,
+      );
+      if (next) current = next;
+    }
+    expect(closedPages).toBe(3);
+    expect(activePages).toBe(0);
+    expect(maximumActivePages).toBe(1);
+  });
+
+  it('does not treat an explicit external loopback app as a missing Vite child', () => {
+    expect(viteExitedEarly(null)).toBe(false);
+    expect(viteExitedEarly({ child: { exitCode: null } })).toBe(false);
+    expect(viteExitedEarly({ child: { exitCode: 1 } })).toBe(true);
+  });
+
+  it('rejects a later corrupt declared target before any target bridge mutation can begin', async () => {
+    let annotations = 0;
+    let bridgeMutations = 0;
+    const directory = mkdtempSync(join(tmpdir(), 'gimpshop-treatment-'));
+    temporaryDirectories.push(directory);
+    const valid = await png(directory, 'target-1.png');
+    const corrupt = join(directory, 'target-2.png');
+    writeFileSync(corrupt, 'not an image');
+    const page = {
+      evaluate: async () => {
+        annotations += 1;
+        return annotations === 1 ? { dataUrl: 'data:image/jpeg;base64,AA==', height: 1, width: 1 } : null;
+      },
+    } as unknown as Page;
+    const assets = new Map([[valid, 'data:image/png;base64,AA=='], [corrupt, 'data:image/png;base64,AA==']]);
+    await expect(prepareDeclaredTargetContexts(page, assets, [valid, corrupt])).rejects.toThrow('bounded, gridded');
+    expect(annotations).toBe(2);
+    expect(bridgeMutations).toBe(0);
+  });
+
+  it('does not attach to an occupied Vite port when the spawned server loses its strict-port race', async () => {
+    const server = createServer();
+    await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', () => resolveListen()));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP port.');
+    try {
+      await expect(startViteOnPort(address.port)).rejects.toThrow('exited before it claimed');
+    } finally {
+      await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
+    }
+  }, 20_000);
+
+  it('rejects a spawn error without an unhandled child event or orphaned kill', async () => {
+    const child = new FakeViteChild();
+    const startup = startViteOnPort(5179, { spawn: () => child, startupTimeoutMs: 50 });
+    child.emit('error', new Error('spawn failed'));
+    await expect(startup).rejects.toThrow('Could not spawn');
+    expect(child.signals).toEqual([]);
+    expect(child.listenerCount('error')).toBe(0);
+    expect(child.listenerCount('exit')).toBe(0);
+    expect(child.listenerCount('close')).toBe(0);
+    expect(child.stdout.listenerCount('data')).toBe(0);
+    expect(child.stderr.listenerCount('data')).toBe(0);
+  });
+
+  it('escalates a hung startup child and rejects only after it terminates', async () => {
+    const child = new FakeViteChild();
+    let settled = false;
+    const startup = startViteOnPort(5179, {
+      forceKillWaitMs: 40,
+      spawn: () => child,
+      startupTimeoutMs: 5,
+      terminationGraceMs: 20,
+    }).finally(() => { settled = true; });
+    await new Promise((resolveWait) => setTimeout(resolveWait, 10));
+    expect(child.signals).toEqual(['SIGTERM']);
+    child.emit('error', new Error('SIGTERM was not delivered'));
+    expect(settled).toBe(false);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(settled).toBe(false);
+    child.exitCode = 1;
+    child.emit('exit', 1, 'SIGKILL');
+    child.emit('close', 1, 'SIGKILL');
+    await expect(startup).rejects.toThrow('Timed out waiting');
+    expect(child.exitCode).toBe(1);
+    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    expect(child.listenerCount('error')).toBe(0);
+    expect(child.listenerCount('exit')).toBe(0);
+    expect(child.listenerCount('close')).toBe(0);
+    expect(child.stdout.listenerCount('data')).toBe(0);
+    expect(child.stderr.listenerCount('data')).toBe(0);
+    expect(child.signals).toEqual(['SIGTERM', 'SIGKILL']);
+  });
+});

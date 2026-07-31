@@ -1,0 +1,95 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '../src/lib/security/cspPolicy';
+
+const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com)\b/i;
+// Credential-name strings pre-date this dev seam in legacy browser validation.
+// This guard is intentionally scoped to companion-only route/session markers;
+// the provider transport guard above covers actual provider network exposure.
+const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|gimpshop-local-ai-nonce/;
+const SUPABASE_BROWSER_MODULE = /(?:^|[/\\])node_modules[/\\]@supabase[/\\]/i;
+const HOSTED_ONLY_CHUNK = /^(?:HostedAccessGateImpl|hosted-vendor)-.+\.(?:js|map)$/i;
+
+function textArtifacts(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(directory, entry.name);
+    if (entry.isDirectory()) return textArtifacts(path);
+    return /\.(?:html|[cm]?js|map)$/i.test(entry.name) || entry.name === '_headers' ? [path] : [];
+  });
+}
+
+function cspHeader(headers: string): string | undefined {
+  const line = headers.split('\n').map((value) => value.trim())
+    .find((value) => value.toLowerCase().startsWith('content-security-policy:'));
+  return line?.slice(line.indexOf(':') + 1).trim();
+}
+
+export interface PrivacyInspection {
+  readonly dist: string;
+  readonly mode: CspBuildMode;
+}
+
+export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): readonly string[] {
+  const errors: string[] = [];
+  if (!existsSync(dist)) return [`Build artifact directory is missing: ${dist}`];
+
+  const artifacts = textArtifacts(dist);
+  for (const artifact of artifacts) {
+    const content = readFileSync(artifact, 'utf8');
+    if (PROVIDER_BROWSER_TRANSPORT.test(content)) {
+      errors.push(`Shipped artifact exposes an AI-provider browser transport: ${relative(dist, artifact)}`);
+    }
+    if (LOCAL_COMPANION_BROWSER_SEAM.test(content)) {
+      errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);
+    }
+    if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
+      || SUPABASE_BROWSER_MODULE.test(content))) {
+      errors.push(`Standalone artifact includes hosted-only browser code: ${relative(dist, artifact)}`);
+    }
+  }
+
+  const headersPath = resolve(dist, '_headers');
+  if (!existsSync(headersPath)) {
+    errors.push('Build artifact is missing _headers.');
+  } else {
+    const actualHeader = cspHeader(readFileSync(headersPath, 'utf8'));
+    const expectedHeader = buildCspHeaderValue(mode);
+    if (actualHeader !== expectedHeader) {
+      errors.push(`_headers CSP does not match the ${mode} network policy.`);
+    }
+  }
+
+  const indexPath = resolve(dist, 'index.html');
+  if (!existsSync(indexPath)) {
+    errors.push('Build artifact is missing index.html.');
+  } else {
+    const indexHtml = readFileSync(indexPath, 'utf8');
+    const expectedMeta = `<meta http-equiv="Content-Security-Policy" content="${buildCspMetaValue(mode)}" />`;
+    if (!indexHtml.includes(expectedMeta)) {
+      errors.push(`index.html CSP meta does not match the ${mode} network policy.`);
+    }
+  }
+
+  return errors;
+}
+
+function requestedMode(): CspBuildMode {
+  return process.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true' ? 'hosted' : 'standalone';
+}
+
+if (process.argv[1]?.endsWith('inspect-client-privacy-dist.ts')) {
+  const root = resolve(import.meta.dirname, '..');
+  const inspection: PrivacyInspection = {
+    dist: resolve(root, process.env.GIMPSHOP_PRIVACY_DIST ?? 'dist'),
+    mode: requestedMode(),
+  };
+  const errors = inspectClientPrivacyDist(inspection);
+  if (errors.length > 0) {
+    console.error('Client privacy dist inspection failed:');
+    for (const error of [...new Set(errors)]) console.error(`- ${error}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`Client privacy dist inspection passed (${inspection.mode} policy).`);
+  }
+}

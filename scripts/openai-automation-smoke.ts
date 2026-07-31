@@ -6,11 +6,17 @@ import {
   runOpenAiAutomationSmoke,
   type OpenAiAutomationSmokeMode,
 } from '../src/lib/automation/openaiSmoke';
+import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '../src/lib/automation/geminiNodeTransport';
+import { openAiNodeResponder } from '../src/lib/automation/openaiNodeTransport';
+import { GEMINI_AUTOMATION_DEFAULT_MODEL } from '../src/lib/automation/providerDefaults';
+import { assertProviderModelMatch } from '../src/lib/automation/providerModelSelection';
 import type { AutomationPhotoActionId } from '../src/lib/automation/recipes';
-import { imageContextFromPath } from './openai-automation-image';
+import { createProviderImageDecoder } from './openai-automation-image';
+import { createProviderDeadline } from './provider-deadline';
 
 interface ParsedArgs {
   expectedAction: AutomationPhotoActionId;
+  allowRemoteContent: boolean;
   help: boolean;
   imagePath?: string;
   instruction?: string;
@@ -18,6 +24,7 @@ interface ParsedArgs {
   mode: OpenAiAutomationSmokeMode;
   model?: string;
   outPath?: string;
+  provider?: 'gemini' | 'openai';
 }
 
 interface CommandSummary {
@@ -50,12 +57,12 @@ function usage(): string {
     'Usage:',
     '  npm run automation:openai-smoke -- --mock',
     '  npm run automation:openai-smoke -- --mock --image ./sample.png',
-    '  OPENAI_API_KEY=... npm run automation:openai-smoke -- --live',
-    '  OPENAI_API_KEY=... npm run automation:openai-smoke -- --live --image ./sample.png --action denoise --instruction "Denoise the active image"',
+    '  ~/.config/ai-keys/run.zsh npm run automation:ai-smoke -- --live --allow-remote-content',
+    '  OPENAI_API_KEY=... npm run automation:ai-smoke -- --live --provider openai --allow-remote-content --image ./sample.png --action denoise --instruction "Denoise the active image"',
     '',
-    'Runs the OpenAI AI Edit harness smoke path and prints a JSON report.',
+    'Runs the provider-neutral AI Edit smoke path and prints a JSON report.',
     '--mock uses a local fake Responses payload and never makes a network request.',
-    '--live calls OpenAI with OPENAI_API_KEY and fails unless the returned tools include the expected photo action.',
+    '--live --allow-remote-content defaults to Gemini (GEMINI_API_KEY, then GOOGLE_API_KEY) and ' + GEMINI_AUTOMATION_DEFAULT_MODEL + '. Missing Gemini credentials fail closed; use --provider openai to select OpenAI explicitly.',
     '--image attaches a local PNG, JPEG, or WebP file as Responses image context.',
   ].join('\n');
 }
@@ -156,6 +163,7 @@ function positiveInteger(value: string, label: string): number {
 
 function parseArgs(argv: string[]): ParsedArgs {
   const parsed: ParsedArgs = {
+    allowRemoteContent: false,
     expectedAction: 'denoise',
     help: false,
     mode: 'mock',
@@ -170,6 +178,8 @@ function parseArgs(argv: string[]): ParsedArgs {
       parsed.mode = 'mock';
     } else if (arg === '--live') {
       parsed.mode = 'live';
+    } else if (arg === '--allow-remote-content') {
+      parsed.allowRemoteContent = true;
     } else if (arg === '--action') {
       const action = nextValue(argv, index, '--action');
 
@@ -191,6 +201,11 @@ function parseArgs(argv: string[]): ParsedArgs {
     } else if (arg === '--model') {
       parsed.model = nextValue(argv, index, '--model');
       index += 1;
+    } else if (arg === '--provider') {
+      const provider = nextValue(argv, index, '--provider');
+      if (provider !== 'gemini' && provider !== 'openai') throw new Error('--provider must be gemini or openai.');
+      parsed.provider = provider;
+      index += 1;
     } else if (arg === '--out') {
       parsed.outPath = nextValue(argv, index, '--out');
       index += 1;
@@ -200,6 +215,17 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   return parsed;
+}
+
+function selectedProvider(args: ParsedArgs): 'gemini' | 'openai' {
+  return args.provider ?? 'gemini';
+}
+
+function selectedModel(args: ParsedArgs, provider: 'gemini' | 'openai'): string | undefined {
+  const requested = args.model?.trim();
+
+  assertProviderModelMatch(provider, requested);
+  return requested || (provider === 'gemini' ? GEMINI_AUTOMATION_DEFAULT_MODEL : undefined);
 }
 
 function writeReport(text: string, outPath: string | undefined): void {
@@ -223,21 +249,51 @@ async function run(): Promise<{ exitCode: number }> {
     return { exitCode: 0 };
   }
 
-  const report = await runOpenAiAutomationSmoke({
-    apiKey: process.env.OPENAI_API_KEY,
-    expectedAction: args.expectedAction,
-    imageContext: args.imagePath ? imageContextFromPath(args.imagePath) : null,
-    instruction: args.instruction,
-    maxRounds: args.maxRounds,
-    mode: args.mode,
-    model: args.model,
-    sourceImageName: args.imagePath ? basename(resolve(process.cwd(), args.imagePath)) : '',
-  });
-  const reportText = JSON.stringify(args.outPath ? report : consoleReport(report), null, 2);
+  if (args.mode === 'live' && !args.allowRemoteContent) {
+    throw new Error('--live requires --allow-remote-content because instructions and optional image context leave this device.');
+  }
 
-  writeReport(reportText, args.outPath);
+  const provider = selectedProvider(args);
 
-  return { exitCode: report.ok ? 0 : 1 };
+  if (args.mode === 'live' && provider === 'gemini' && !resolveGeminiApiKey(process.env)) {
+    throw new Error('GEMINI_API_KEY or GOOGLE_API_KEY is required for live Gemini automation. Use --provider openai to choose OpenAI explicitly.');
+  }
+
+  const decoder = args.imagePath ? await createProviderImageDecoder() : null;
+  let imageContext = null;
+  try { imageContext = args.imagePath && decoder ? await decoder.imageContextFromPath(args.imagePath) : null; }
+  finally { await decoder?.close(); }
+  const deadline = args.mode === 'live' ? createProviderDeadline() : null;
+  // Gemini continuation replay is responder-local, so one smoke run must use
+  // one responder across all provider rounds.
+  let providerResponder: ReturnType<typeof geminiNodeResponder> | ReturnType<typeof openAiNodeResponder> | null = null;
+  try {
+    providerResponder = args.mode === 'live'
+      ? provider === 'gemini'
+        ? geminiNodeResponder({ apiKey: resolveGeminiApiKey(process.env), signal: deadline!.signal })
+        : openAiNodeResponder({ apiKey: process.env.OPENAI_API_KEY, signal: deadline!.signal })
+      : null;
+    const report = await runOpenAiAutomationSmoke({
+      expectedAction: args.expectedAction,
+      imageContext,
+      instruction: args.instruction,
+      maxRounds: args.maxRounds,
+      mode: args.mode,
+      model: selectedModel(args, provider),
+      responder: args.mode === 'live'
+        ? (request) => deadline!.race(providerResponder!(request))
+        : undefined,
+      sourceImageName: args.imagePath ? basename(resolve(process.cwd(), args.imagePath)) : '',
+    });
+    const reportText = JSON.stringify(args.outPath ? report : consoleReport(report), null, 2);
+
+    writeReport(reportText, args.outPath);
+
+    return { exitCode: report.ok ? 0 : 1 };
+  } finally {
+    deadline?.clear();
+    if (provider === 'gemini' && providerResponder) disposeGeminiNodeResponder(providerResponder);
+  }
 }
 
 try {

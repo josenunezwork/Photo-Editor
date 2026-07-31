@@ -1,0 +1,91 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { relative, resolve } from 'node:path';
+
+import { automationAgentKit, automationManifestPayload } from '../src/lib/automation/agentKit';
+
+const root = resolve(import.meta.dirname, '..');
+const agentKitRoot = resolve(root, 'automation-agent-kit');
+const manifestPath = resolve(root, 'docs/generated/gimpshop-automation-tools.json');
+
+function expectedText(text: string): string {
+  return text + (text.endsWith('\n') ? '' : '\n');
+}
+
+function jsonObject(path: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(relative(root, path) + ' must contain a JSON object.');
+  }
+  return value as Record<string, unknown>;
+}
+
+function generatedAt(path: string): string {
+  const value = jsonObject(path).generatedAt;
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new Error(relative(root, path) + ' is missing generatedAt.');
+  }
+  return value;
+}
+
+function filesBelow(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(directory, entry.name);
+    return entry.isDirectory() ? filesBelow(path) : [path];
+  });
+}
+
+const errors: string[] = [];
+
+try {
+  const manifestGeneratedAt = generatedAt(manifestPath);
+  const actualManifest = readFileSync(manifestPath, 'utf8');
+  const expectedManifest = JSON.stringify(automationManifestPayload(manifestGeneratedAt), null, 2) + '\n';
+  if (actualManifest !== expectedManifest) {
+    errors.push('docs/generated/gimpshop-automation-tools.json is stale.');
+  }
+
+  const summaryPath = resolve(agentKitRoot, 'agent-kit-summary.json');
+  const kit = automationAgentKit(generatedAt(summaryPath));
+  const expectedPaths = new Set(kit.files.map((file) => file.path));
+  // This deterministic, metadata-only matrix is intentionally adjacent to the
+  // generated kit rather than a prompt/artifact snapshot. Invoke its CLI
+  // checker in a fresh vite-node process so this check uses the exact same
+  // module graph as its explicit regeneration command.
+  const planningContractRelativePath = 'validation/planning-contract-report.json';
+  expectedPaths.add(planningContractRelativePath);
+  const planningContractCheck = spawnSync('npm', ['run', 'automation:planning-contracts', '--', '--check'], { cwd: root, encoding: 'utf8' });
+  if (planningContractCheck.status !== 0) {
+    errors.push((planningContractCheck.stderr || planningContractCheck.stdout || 'Planning contract report parity check failed.').trim());
+  }
+
+  for (const file of kit.files) {
+    const path = resolve(agentKitRoot, file.path);
+    if (!existsSync(path)) {
+      errors.push('automation-agent-kit/' + file.path + ' is missing.');
+      continue;
+    }
+    if (readFileSync(path, 'utf8') !== expectedText(file.content)) {
+      errors.push('automation-agent-kit/' + file.path + ' is stale.');
+    }
+  }
+
+  for (const path of filesBelow(agentKitRoot)) {
+    const child = relative(agentKitRoot, path);
+    if (!expectedPaths.has(child)) {
+      errors.push('automation-agent-kit/' + child + ' is retired or unexpected.');
+    }
+  }
+} catch (error) {
+  errors.push(error instanceof Error ? error.message : 'Automation artifact parity check failed.');
+}
+
+if (errors.length > 0) {
+  console.error('Automation artifact parity check failed:');
+  for (const error of [...new Set(errors)]) console.error('- ' + error);
+  console.error('Regenerate with npm run automation:manifest and npm run automation:agent-kit.');
+  process.exitCode = 1;
+} else {
+  console.log('Automation generated artifacts match their source contracts.');
+}

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { buildCspMetaValue } from '../src/lib/security/cspPolicy';
+import { inspectClientPrivacyDist } from './inspect-client-privacy-dist';
 
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
@@ -51,12 +52,10 @@ if (!/^\/index\.html\s*\n\s+Cache-Control:\s*no-store, max-age=0, must-revalidat
 if (!/^\/sw\.js\s*\n\s+Cache-Control:\s*no-store, max-age=0, must-revalidate/im.test(headers)) {
   errors.push('Cloudflare headers must prevent service-worker script caching.');
 }
-if (!headers.includes('https://api.openai.com')) {
-  errors.push('Hosted Content-Security-Policy blocks the shipped OpenAI Responses client.');
-}
-if (!indexHtml.includes(`content="${buildCspMetaValue()}"`)) {
+if (!indexHtml.includes(`content="${buildCspMetaValue('hosted')}"`)) {
   errors.push('Hosted index.html is missing the build-injected Content-Security-Policy meta tag.');
 }
+errors.push(...inspectClientPrivacyDist({ dist, mode: 'hosted' }));
 
 const textArtifacts = filesBelow(dist).filter((path) => /\.(?:css|html|js|json|txt|webmanifest)$/.test(path));
 for (const artifact of textArtifacts) {
