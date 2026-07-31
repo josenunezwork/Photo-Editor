@@ -80,6 +80,9 @@ jobs:
       - name: Build fail-closed hosted artifact
         run: npm run build
 
+      - name: Inspect hosted client privacy boundary
+        run: npm run privacy:inspect:dist
+
       # Never publish sourcemaps to the public edge. This is a no-op today (the
       # standalone build emits none) but fails closed the moment build-time
       # version stamping or any future config turns `.map` emission on, before

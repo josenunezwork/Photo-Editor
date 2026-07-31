@@ -53,6 +53,9 @@ jobs:
       - name: Build the offline-first client
         run: npm run build
 
+      - name: Inspect standalone client privacy boundary
+        run: npm run privacy:inspect:dist
+
       - name: Guard the artifact is the offline build, not the hosted kill switch
         run: |
           index="dist/index.html"

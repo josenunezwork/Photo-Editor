@@ -57,6 +57,9 @@ jobs:
       - name: Validate automation contract
         run: npm run automation:check
 
+      - name: Check generated automation artifacts
+        run: npm run automation:artifacts:check
+
       # Cache the downloaded Playwright browser binaries across runs, keyed by
       # the lockfile (the resolved @playwright/test version lives there). The
       # OS-level shared libraries `--with-deps` installs are NOT part of this
@@ -80,11 +83,17 @@ jobs:
       - name: Browser canaries
         run: npm run test:e2e
 
+      - name: Agent Run browser canary
+        run: npm run test:e2e:agent-run
+
       - name: Feature stats
         run: npm run stats
 
       - name: Production build
         run: npm run build
+
+      - name: Inspect standalone client privacy boundary
+        run: npm run privacy:inspect:dist
 
       - name: Bundle-size budget
         run: npx vite-node scripts/check-bundle-budget.ts

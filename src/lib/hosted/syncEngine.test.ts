@@ -131,6 +131,29 @@ function createFakeStore(projects: LibraryProject[] = []) {
       state.applied.push(project);
       state.projects = [...state.projects.filter((p) => p.id !== project.id), project];
     },
+    materializeRemotePendingDocument: async (projectId, documentId, saved) => {
+      const project = state.projects.find((candidate) => candidate.id === projectId);
+      const ref = project?.documents.find((candidate) => candidate.id === documentId);
+      if (!project) return { status: 'missing' };
+      if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') {
+        return { status: 'no-op', project };
+      }
+      const next = {
+        ...project,
+        documents: project.documents.map((candidate) => candidate.id === documentId ? {
+          ...candidate,
+          source: {
+            kind: 'snapshot' as const,
+            tileDocumentId: saved.tileDocumentId,
+            ...(saved.fidelity !== undefined ? { fidelity: saved.fidelity } : {}),
+          },
+          storageBytes: saved.estimatedBytes,
+        } : candidate),
+      };
+      state.applied.push(next);
+      state.projects = [...state.projects.filter((candidate) => candidate.id !== projectId), next];
+      return { status: 'changed', project: next };
+    },
     updateProjectSyncMeta: async (id, sync) => {
       state.metaUpdates.push([id, sync]);
       state.projects = state.projects.map((p) => (
@@ -201,7 +224,7 @@ function createFakeApi(initialRows: RemoteProjectRow[] = []) {
   return { api, rows, objects, calls };
 }
 
-function createFakeSnapshots(opts: { missingTileIds?: Set<string> } = {}) {
+function createFakeSnapshots(opts: { missingTileIds?: Set<string>; savedFidelity?: 'editable' | 'flattened' } = {}) {
   const deleted: string[] = [];
   const saved: Array<{ documentId: string; estimatedBytes: number }> = [];
   let saveCounter = 0;
@@ -217,7 +240,11 @@ function createFakeSnapshots(opts: { missingTileIds?: Set<string> } = {}) {
     },
     saveProjectDocumentSnapshotDetailed: async (): Promise<SavedProjectDocumentSnapshot> => {
       saveCounter += 1;
-      const record = { tileDocumentId: `saved-tile-${saveCounter.toString()}`, estimatedBytes: 4_096 };
+      const record = {
+        tileDocumentId: `saved-tile-${saveCounter.toString()}`,
+        estimatedBytes: 4_096,
+        ...(opts.savedFidelity !== undefined ? { fidelity: opts.savedFidelity } : {}),
+      };
       saved.push({ documentId: record.tileDocumentId, estimatedBytes: record.estimatedBytes });
       return record;
     },
@@ -250,13 +277,17 @@ interface HarnessOverrides {
   rows?: RemoteProjectRow[];
   oversizedTileIds?: Set<string>;
   missingTileIds?: Set<string>;
+  savedFidelity?: 'editable' | 'flattened';
   debounceMs?: number;
 }
 
 function createHarness(overrides: HarnessOverrides = {}) {
   const { store, state } = createFakeStore(overrides.projects);
   const { api, calls, objects, rows } = createFakeApi(overrides.rows);
-  const snapshotsFake = createFakeSnapshots({ missingTileIds: overrides.missingTileIds });
+  const snapshotsFake = createFakeSnapshots({
+    missingTileIds: overrides.missingTileIds,
+    savedFidelity: overrides.savedFidelity,
+  });
   const codec = createFakeCodec({ oversizedTileIds: overrides.oversizedTileIds });
   const engine = createSyncEngine({
     api,
@@ -479,7 +510,7 @@ describe('createSyncEngine — document reconcile', () => {
     expect(state.applied[0].documents[0].source).toEqual({ kind: 'placeholder', reason: 'remote-handle' });
   });
 
-  it('drops a local snapshot ref absent remotely and cascades its snapshot deletion', async () => {
+  it('drops a local snapshot ref absent remotely without directly deleting tiles', async () => {
     const local = makeProject({ id: 'p1', updatedAt: 2_000, sync: enabledSync(), documents: [snapshotRef('keep'), snapshotRef('gone')] });
     const row = makeRow({ id: 'p1', updatedAtMs: 9_000, rev: 2, documents: [remoteDoc('keep')] });
     const { engine, state, snapshots } = createHarness({ projects: [local], rows: [row] });
@@ -487,7 +518,9 @@ describe('createSyncEngine — document reconcile', () => {
     await engine.refresh();
 
     expect(state.applied[0].documents.map((d) => d.id)).toEqual(['keep']);
-    expect(snapshots.deleted).toEqual(['tile-gone']);
+    // The real store's integrity-aware replacement journals the dropped head
+    // and versions atomically. The sync engine must never bypass that fence.
+    expect(snapshots.deleted).toEqual([]);
   });
 });
 
@@ -575,6 +608,72 @@ describe('createSyncEngine — download', () => {
     expect(project.updatedAt).toBe(4_242);
     expect(project.documents[1].source).toEqual({ kind: 'snapshot', tileDocumentId: 'saved-tile-1' });
     expect(project.documents[1].storageBytes).toBe(4_096);
+  });
+
+  it('preserves the authoritative fidelity returned while materializing cloud snapshots', async () => {
+    const row = makeRow({
+      id: 'remote-1',
+      documents: [remoteDoc('a', { archived: true })],
+    });
+    const { engine, state, objects } = createHarness({ rows: [row], savedFidelity: 'flattened' });
+    objects.set('remote-1/a', new TextEncoder().encode('archive:a'));
+
+    await engine.downloadRemoteProject('remote-1');
+
+    expect(last(state.applied)?.documents[0]?.source).toEqual({
+      kind: 'snapshot',
+      tileDocumentId: 'saved-tile-1',
+      fidelity: 'flattened',
+    });
+  });
+
+  it('preserves the authoritative fidelity returned while replacing one remote placeholder', async () => {
+    const local = makeProject({
+      id: 'p1',
+      sync: enabledSync(),
+      documents: [{ ...snapshotRef('b'), source: { kind: 'placeholder', reason: 'remote-pending' } }],
+    });
+    const { engine, state } = createHarness({ projects: [local], savedFidelity: 'editable' });
+
+    await engine.downloadRemoteDocument('p1', 'b');
+
+    expect(last(state.applied)?.documents[0]?.source).toEqual({
+      kind: 'snapshot',
+      tileDocumentId: 'saved-tile-1',
+      fidelity: 'editable',
+    });
+  });
+
+  it('does not resurrect a document removed while its archive download is pending', async () => {
+    const local = makeProject({
+      id: 'p1',
+      sync: enabledSync(),
+      documents: [snapshotRef('a'), { ...snapshotRef('b'), source: { kind: 'placeholder', reason: 'remote-pending' } }],
+    });
+    let releaseArchive: ((bytes: Uint8Array) => void) | undefined;
+    const archive = new Promise<Uint8Array>((resolve) => { releaseArchive = resolve; });
+    // Build a focused harness with a controlled archive promise instead of a
+    // timing-dependent mock delay.
+    const controlled = createFakeApi();
+    controlled.api.downloadDocumentArchive = async () => archive;
+    const fakeStore = createFakeStore([local]);
+    const fakeSnapshots = createFakeSnapshots();
+    const controlledEngine = createSyncEngine({
+      api: controlled.api,
+      store: fakeStore.store,
+      codec: createFakeCodec(),
+      snapshots: fakeSnapshots.snapshots,
+      now: () => NOW,
+    });
+
+    const pending = controlledEngine.downloadRemoteDocument('p1', 'b');
+    fakeStore.state.projects = [{ ...local, name: 'Renamed while downloading', documents: [snapshotRef('a')] }];
+    releaseArchive!(new TextEncoder().encode('archive:p1/b'));
+    await pending;
+
+    expect(fakeStore.state.projects).toEqual([{ ...local, name: 'Renamed while downloading', documents: [snapshotRef('a')], sync: expect.objectContaining({ lastError: expect.stringContaining('removed') }) }]);
+    expect(fakeStore.state.applied).toEqual([]);
+    expect(fakeSnapshots.deleted).toEqual(['saved-tile-1']);
   });
 
   it('downloadRemoteDocument ignores a device-file placeholder', async () => {
