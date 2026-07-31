@@ -1,7 +1,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Selection } from '@/model/Selection';
 import { selectionValue } from './pixelOps/coverage';
-import type { AgentImageInspectionRect } from '@/lib/automation/agentImageInspection';
+import type { AgentImageInspectionRect } from '@/lib/automation/agent/agentImageInspection';
 
 /**
  * The inspection primitive deliberately reads at most 256 KiB from the GPU.

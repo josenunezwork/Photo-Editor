@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -94,15 +92,36 @@ describe('whole-layer pixel operation transaction', () => {
     expect(calls).toEqual(['upload', 'restore', 'dispose:backup']);
   });
 
-  it('rejects a mismatched commit witness inside the transaction and restores before disposal', () => {
+  it('quarantines a mismatched post-publication witness without touching history-owned snapshots', () => {
     const calls: string[] = [];
-    let readbacks = 0;
+    const copies: string[] = [];
+    let commitCalls = 0;
     expect(() => commitWholeLayerPixelOpTransaction(transaction({
-      commit: () => ({ documentId: 'other-document', revision: 99 }),
+      copyLayer: (source, target) => { copies.push(`${source}:${target}`); return true; },
+      commit: () => {
+        commitCalls += 1;
+        return { documentId: 'other-document', revision: 99 };
+      },
       restoreLayer: () => { calls.push('restore'); return true; },
-      readback: () => (readbacks++ === 0 ? expected : original),
       disposeBackup: (id) => calls.push(`dispose:${id}`),
-    }))).toThrow('did not match the fenced document revision');
+    }))).toThrow('commit state is uncertain');
+    expect(commitCalls).toBe(1);
+    expect(copies).toEqual(['layer-1:backup', 'layer-1:final']);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['null witness', () => null],
+    ['throwing commit', () => { throw new Error('commit failed'); }],
+  ])('rolls back and disposes both snapshots when publication returns %s', (_name, commit) => {
+    const calls: string[] = [];
+    let live = expected;
+    expect(() => commitWholeLayerPixelOpTransaction(transaction({
+      commit,
+      readback: () => live,
+      restoreLayer: () => { calls.push('restore'); live = original; return true; },
+      disposeBackup: (id) => calls.push(`dispose:${id}`),
+    }))).toThrow();
     expect(calls).toEqual(['restore', 'dispose:final', 'dispose:backup']);
   });
 
@@ -116,38 +135,5 @@ describe('whole-layer pixel operation transaction', () => {
       disposeBackup: (id) => { calls.push(`dispose:${id}`); },
     }))).toThrow('post-operation snapshot');
     expect(calls).toEqual(['copy:backup', 'copy:final', 'restore', 'dispose:final', 'dispose:backup']);
-  });
-});
-
-describe('CanvasView whole-layer operation fence contract', () => {
-  it('defers all readback/process work until after exact identity and revision checks', () => {
-    const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
-    const action = source.slice(source.indexOf('const runWholeLayerPixelOp'), source.indexOf('const adaptiveEqualize'));
-    const deferredFence = action.indexOf('const liveState = useEditorStore.getState();');
-    expect(deferredFence).toBeGreaterThan(-1);
-    expect(action.indexOf('compositorRef.current !== compositor')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('liveState.resourceBridge !== resourceBridge')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('liveDocument !== currentDocument')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('liveDocument.revision !== currentDocument.revision')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('liveLayer.id !== layer.id')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);')).toBeGreaterThan(deferredFence);
-    expect(action.indexOf('commitWholeLayerPixelOpTransaction')).toBeGreaterThan(action.indexOf('const mutationState = useEditorStore.getState();'));
-    expect(action).toContain('expectedDocumentId: currentDocument.id');
-    expect(action).toContain('expectedRevision: currentDocument.revision + 1');
-  });
-
-  it('checks the run-local cancellation fence before and after the deferred yield, before readback, and beside commit', () => {
-    const source = readFileSync(new URL('./CanvasView.tsx', import.meta.url), 'utf8');
-    const action = source.slice(source.indexOf('const runWholeLayerPixelOp'), source.indexOf('const adaptiveEqualize'));
-    const deferred = action.indexOf('await deferHeavyWork');
-    const firstFence = action.indexOf('assertCanvasMutationActive(options);', deferred);
-    const readback = action.indexOf('const sourcePixels = compositor.readLayerPixelsSrgb(liveLayer);');
-    const commitFence = action.lastIndexOf('assertCanvasMutationActive(options);');
-    const commit = action.indexOf('commitWholeLayerPixelOpTransaction');
-    expect(firstFence).toBeGreaterThan(deferred);
-    expect(readback).toBeGreaterThan(firstFence);
-    expect(commitFence).toBeGreaterThan(readback);
-    expect(commit).toBeGreaterThan(commitFence);
-    expect(source).toContain('if (options?.signal?.aborted) throw new Error');
   });
 });

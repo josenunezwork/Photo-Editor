@@ -1,66 +1,58 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import type { ExportFormat } from '@/lib/export/encode';
 import type { EffectSoloTarget } from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import type { LookPresetPreviewRequest } from '@/lib/lookPresetPreview';
 import type { DocumentTabSummary } from '@/lib/documentTabs';
 import type { Document } from '@/model/Document';
-import type { CanvasAnchor, DocumentIsolationToken, NewDocumentFill } from '@/state/editorStore';
+import type { NewDocumentFill } from '@/model/EditorValueTypes';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { SpatialContentAwareFillRequest } from './spatialContentAwareFill';
 import type { SpatialOpaqueCoverRequest } from './spatialOpaqueCover';
 import type { SpatialRegionalGaussianBlurApprovedRequest, SpatialRegionalGaussianBlurRequest } from './spatialRegionalGaussianBlur';
-import type { AgentImageInspectionMetric, AgentImageInspectionRect, AgentImageInspectionScope, AgentImageInspectionV1 } from '@/lib/automation/agentImageInspection';
-import type { AgentRasterTransformV1 } from '@/lib/automation/agentRasterTransform';
-import type { AgentLayerBindingV1 } from '@/lib/automation/agentDocumentGraph';
-import type { ExactAgentResourceCommandResult } from '@/lib/automation/agentExactResourceCommand';
-import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agentObservationContractV2';
+import type { AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
+import type { AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import type { ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
+import type { AgentImageInspectionV1 } from '@/lib/automation/agent/agentImageInspection';
+import type { AgentCheckpointDiffResultV1 } from '@/lib/automation/agent/agentObservationContractV2';
+import type {
+  AgentCheckpointDiffRequest,
+  AgentImageInspectionRequest,
+  AutomationCanvasActions,
+  AutomationDocumentLease,
+  AutomationDocumentMutationAuthority,
+  AutomationTransientDocumentLease,
+  CanvasActionOutcome,
+  CanvasMutationOptions,
+  CompositeSnapshot,
+  CompositeSnapshotRequest,
+  ExportRequest,
+  ExportScope,
+  SizeRequest,
+} from '@/lib/automation/agent/canvasPort';
+
+export type {
+  AgentCheckpointDiffRequest,
+  AgentImageInspectionRequest,
+  AutomationCanvasActions,
+  AutomationDocumentLease,
+  AutomationDocumentMutationAuthority,
+  AutomationTransientDocumentLease,
+  CanvasActionOutcome,
+  CanvasMutationOptions,
+  CompositeSnapshot,
+  CompositeSnapshotRequest,
+  ExportRequest,
+  ExportScope,
+  SizeRequest,
+} from '@/lib/automation/agent/canvasPort';
 
 export interface NewDocumentRequest {
   width: number;
   height: number;
   dpi: number;
   fill: NewDocumentFill;
-}
-
-export interface ExportRequest {
-  fileName?: string;
-  format: ExportFormat;
-  quality: number;
-  scale?: number;
-  background?: 'transparent' | 'white' | 'black';
-  scope?: ExportScope;
-  /** @internal Automation fence checked after encoding and before browser I/O. */
-  beforeDownload?: () => Promise<void>;
-}
-
-export type ExportScope = 'active-layer' | 'document' | 'selection';
-
-export interface CompositeSnapshotRequest {
-  background?: 'transparent' | 'white' | 'black';
-  /** Reject the capture if another document becomes active before readback. */
-  documentId?: string;
-  /** Require the live document to remain this exact object through encoding. */
-  expectedDocument?: Document;
-  /**
-   * Reject the capture unless it still belongs to this exact committed
-   * document revision. This binds reviewed automation output to its own
-   * history command rather than whichever revision happens to be live later.
-   */
-  expectedRevision?: number;
-  /** Omit the Base64 copy when the caller consumes only the encoded Blob. */
-  includeDataUrl?: boolean;
-  maxEdge?: number;
-  /**
-   * Keep reducing a reviewed PNG until its encoded bytes fit this limit.
-   * The canvas is read back once; later candidates reuse those pixels.
-   */
-  maxBytes?: number;
-  /** Smallest longest edge considered while satisfying `maxBytes`. */
-  minEdge?: number;
-  scope?: ExportScope;
 }
 
 /**
@@ -71,51 +63,6 @@ export interface LibrarySnapshotCaptureRequest {
   documentId?: string;
   expectedDocument?: Document;
   expectedRevision?: number;
-}
-
-export interface CompositeSnapshot {
-  blob: Blob;
-  /** Empty only when the request explicitly sets `includeDataUrl: false`. */
-  dataUrl: string;
-  height: number;
-  sourceHeight: number;
-  sourceWidth: number;
-  width: number;
-}
-
-/** A local-only numerical readback. It intentionally cannot return raw pixels. */
-export interface AgentImageInspectionRequest {
-  documentId?: string;
-  expectedDocument?: Document;
-  expectedRevision?: number;
-  metrics: readonly AgentImageInspectionMetric[];
-  scope: AgentImageInspectionScope;
-  rect?: AgentImageInspectionRect;
-}
-export interface AgentCheckpointDiffRequest {
-  documentId: string;
-  expectedDocument: Document;
-  expectedRevision: number;
-  previewDigest: string;
-  samplerVersion: string;
-  /** Only document scope is implemented by the checkpoint sampler. */
-  scope: 'document';
-  mode: 'capture' | 'diff';
-}
-
-export interface SizeRequest {
-  width: number;
-  height: number;
-  anchor?: CanvasAnchor;
-}
-
-export interface CanvasActionOutcome {
-  documentRevisionAfter: number | null;
-  documentRevisionBefore: number | null;
-  historyLabel?: string;
-  reason?: string;
-  sideEffect: 'document' | 'workspace';
-  status: 'applied' | 'no-op';
 }
 
 /**
@@ -146,40 +93,6 @@ export interface OpenFileListOptions {
   executionGateAlreadyOwned?: boolean;
 }
 
-/** Identity proof for an automation-owned document lifetime. */
-export interface AutomationDocumentLease {
-  documentId: string;
-  leaseId: string;
-  sourceDocumentId: string | null;
-  sourceTabId: string;
-  tabId: string;
-  /** Throws when asynchronous work has lost the leased active document. */
-  assertActive: () => void;
-}
-
-/** Exact, short-lived authority for mutations inside a reviewed transient lease. */
-export interface AutomationDocumentMutationAuthority {
-  readonly isolationToken: DocumentIsolationToken;
-  readonly assertActive: () => void;
-}
-
-export interface AutomationTransientDocumentLease extends AutomationDocumentLease {
-  /** Present only for a transient document; never retained after lease cleanup. */
-  readonly mutationAuthority: AutomationDocumentMutationAuthority;
-}
-
-export interface CanvasMutationOptions {
-  /**
-   * Optional run-local liveness fence for a queued canvas mutation. This is
-   * separate from a transient-document authority: ordinary documents also
-   * need to fail closed when their owning Agent Run is stopped.
-   */
-  readonly assertActive?: () => void;
-  readonly mutationAuthority?: AutomationDocumentMutationAuthority;
-  /** Cooperates with browser cancellation while expensive work is deferred. */
-  readonly signal?: AbortSignal;
-}
-
 export type ToastTone = 'info' | 'success' | 'error';
 
 export interface ToastAction {
@@ -187,7 +100,7 @@ export interface ToastAction {
   run: () => void;
 }
 
-export interface CanvasActions {
+export interface CanvasActions extends AutomationCanvasActions {
   /** Actual render-target precision negotiated with this browser's WebGL2 context. */
   renderPrecision: 'float16' | 'uint8' | null;
   documentTabs: DocumentTabSummary[];

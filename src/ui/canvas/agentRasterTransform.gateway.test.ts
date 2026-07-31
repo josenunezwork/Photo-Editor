@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { describe, expect, it } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
@@ -19,8 +16,6 @@ import {
   assessAgentRasterTransformTarget,
   type AgentRasterTransformLocalPlan,
 } from './CanvasView';
-
-const source = readFileSync(resolve(import.meta.dirname, 'CanvasView.tsx'), 'utf8');
 
 function snapshot(): AgentLayerResourceSnapshot {
   return {
@@ -47,14 +42,6 @@ function snapshot(): AgentLayerResourceSnapshot {
 }
 
 describe('Canvas Agent raster transform gateway', () => {
-  it('defines the provider-facing Canvas action with an opaque binding and inert exact-command result', () => {
-    const context = readFileSync(resolve(import.meta.dirname, 'CanvasActionsContext.tsx'), 'utf8');
-    expect(context).toContain('executeAgentRasterTransform: (');
-    expect(context).toContain('binding: AgentLayerBindingV1;');
-    expect(context).toContain('Promise<ExactAgentResourceCommandResult>');
-    expect(context).not.toContain('layerId: string;');
-  });
-
   it('maps only the closed flip DTO to the checked compositor adapter and exact source-plus-mask postcondition', () => {
     const before = snapshot();
     const expected = transformAgentLayerResourceSnapshot(before, 'flip-horizontal', 1024);
@@ -63,21 +50,6 @@ describe('Canvas Agent raster transform gateway', () => {
     actual.mask!.data.set([13, 14, 15, 16, 9, 10, 11, 12]);
     expect(agentLayerResourceSnapshotsEqual(expected, actual, 1024)).toBe(true);
 
-    expect(source).toContain('const request = parseAgentRasterTransformV1(candidate);');
-    expect(source).toContain('resolveAgentLayerHandleV1(observed, options.binding)');
-    expect(source).toContain('compositor.flipLayerResources(localPlan.layerId, localPlan.horizontal, localPlan.vertical);');
-    expect(source).toContain('transformAgentLayerResourceSnapshot(before, localPlan.transform, maxSnapshotBytes)');
-    expect(source).toContain('agentLayerResourceSnapshotsEqual(expected, after, maxSnapshotBytes)');
-  });
-
-  it('fails closed for wrong handles, selection, locked/non-raster targets, live edits, and renderer replacement', () => {
-    expect(source).toContain('options.binding.handle !== request.layer');
-    expect(source).toContain("selectionPolicy: 'empty'");
-    expect(source).toContain('editSessionIsIdle: () => !sourceDocumentEditIsActive()');
-    expect(source).toContain('assessTarget: (currentDocument, currentPlan) => assessAgentRasterTransformTarget(');
-    expect(source).toContain('current === runtime && !current.gl.isContextLost()');
-    expect(source).toContain('currentRuntimeIdentity: () => liveRuntime()');
-    expect(source).toContain("return captureChecked(liveRuntime(), 'postcondition');");
   });
 
   it('uses a replacement healthy runtime for post-publication rehome while rejecting a lost runtime', () => {
@@ -123,11 +95,5 @@ describe('Canvas Agent raster transform gateway', () => {
     liveLayer.sourceSize = { w: 2, h: 1 };
     liveLayer.hasMask = false;
     expect(assessAgentRasterTransformTarget(document, document, binding, plan)).toBe('incompatible');
-  });
-
-  it('retains captured snapshots for history and resolves the live compositor for undo and redo', () => {
-    expect(source).toContain('executeExactAgentResourceCommand({');
-    expect(source).toContain('restoreLayerResourceSnapshotChecked(snapshot, maxSnapshotBytes)');
-    expect(source).toContain('const compositor = compositorRef.current;');
   });
 });

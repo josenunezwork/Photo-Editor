@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent, type SetStateAction, type WheelEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 
 import { Blend, Check, Columns2, Copy, Grid3X3, GripVertical, Maximize2, Ruler, Scan, Sparkles, X, ZoomIn, ZoomOut } from 'lucide-react';
 
@@ -9,22 +9,15 @@ import {
   agentLayerResourceSnapshotsEqual,
   transformAgentLayerResourceSnapshot,
 } from '@/engine/agentResourceSnapshot';
-import { createDocument, getLayerAndDescendantIds, replaceLayers, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { Guide, GuideOrientation } from '@/model/Guide';
+import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
+import type { Guide } from '@/model/Guide';
 import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import {
-  applyFeatherRadius,
   createSelectionFromMask,
-  rasterizeEllipse,
-  rasterizePolygon,
-  rasterizeRectangle,
-  type PointShape,
   type RectShape,
   type Selection,
-  type SelectionBounds,
 } from '@/model/Selection';
 import { errorMessage } from '@/lib/errors';
-import { createSampleDocument } from '@/lib/image/sample';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/appearance';
 import {
   clearRecoverySession,
@@ -46,7 +39,6 @@ import {
 } from '@/lib/canvasHud';
 import {
   effectComparisonControlMeta,
-  effectComparisonOwnsEscape,
   effectComparisonSliderValueText,
   effectComparisonSplitFromKey,
   effectComparisonSplitFromPointer,
@@ -55,16 +47,10 @@ import {
 } from '@/lib/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import { navigatorFitRectViewport } from '@/lib/navigator';
-import { viewportForPinch } from '@/lib/touchGesture';
 import {
-  canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
-  documentTabSessionCapacityError,
-  documentTabLimitMessage,
   documentTabTitle,
   estimateDocumentSessionBytes,
-  formatDocumentTabsMemory,
-  nextDocumentTabIdAfterClose,
   toDocumentTabSummary,
   type DocumentTabSession,
 } from '@/lib/documentTabs';
@@ -72,44 +58,28 @@ import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
   layerDocumentBounds,
-  layerHasVisibleAncestry,
-  sourceSelectionToDocument,
   sourceToDocumentPoint,
-  nearestLayerGroup,
 } from '@/lib/layerTransform';
 import { textToSelection } from '@/lib/textSelection';
-import { shouldPublishCanvasSizeDuringRecovery, transientRecoveryCheckpointDisposition, transientSourceRestorationHolds } from './transientDocumentLifecycle';
-import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, isSupportedImageFile } from '@/lib/image/open';
+import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
+import { isSupportedImageFile } from '@/lib/image/open';
 import {
-  ensureReadPermission,
   getHandleFromDataTransferItem,
-  listOpenableFilesInDirectory,
-  pickDirectory,
-  pickOpenFile,
-  supportsDirectoryPicker,
-  supportsFileSystemAccess,
 } from '@/lib/fsAccess';
 import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
 // `saveProjectDocumentSnapshotDetailed` is statically imported (it already lives in
 // the entry chunk via `libraryStore`, so this costs no bytes) to avoid the mixed
 // static/dynamic-import warning; the heavy archive/ingest codecs stay dynamic below.
 import {
-  assessProjectSnapshotCapacity,
-  loadProjectDocumentSnapshotHeader,
-  loadProjectDocumentSnapshotResource,
   saveProjectDocumentSnapshotDetailed,
-  type AuthoritativeSavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
-import type { SnapshotFidelity } from '@/lib/library/types';
-import type { RecentFileEntry, RecentFileKind } from '@/lib/recent';
-import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit, textureLimitError } from '@/lib/gpuTextureLimits';
+import type { RecentFileKind } from '@/lib/recent';
+import { assertDocumentFitsTextureLimit } from '@/lib/gpuTextureLimits';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import {
   emptyCanvasActionMeta,
   emptyCanvasDropOverlayMeta,
   emptyCanvasSampleTourItems,
-  type EmptyCanvasSampleTourItem,
 } from '@/lib/emptyCanvas';
 // The IMP8 Project Hub is the PM-first landing surface — a full-bleed sibling of
 // the always-mounted WebGL canvas. Shell + Start/Recents/Continue + the Projects
@@ -118,7 +88,9 @@ import {
 import { ProjectHub } from '@/ui/hub/ProjectHub';
 import { ProjectsSection } from '@/ui/hub/ProjectsSection';
 import { CloseDocumentDialog, type CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
-import { editorDocumentSessionsEqual, useEditorStore, type AspectRatioPreset, type CursorPosition, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type EditorDocumentSession, type LayerThumbnail, type PickedColorReadout } from '@/state/editorStore';
+import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type DocumentTransitionToken, type LayerThumbnail } from '@/state/editorStore';
+import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
+import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/projectHub';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
@@ -126,21 +98,15 @@ import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipIconButton } from '@
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { ProjectArchiveResultDialog } from '@/ui/projects/ProjectArchiveResultDialog';
 import type { ArchiveResultItem } from '@/ui/projects/projectArchiveResultModel';
-import { byteRgbaToHex, hexToRgba, lumaSrgb, rgbaToHex, rgbaToLinearTuple, type RgbaColor } from '@/lib/color';
-import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import { buildRulerTicks, type RulerTick } from '@/lib/rulers';
 import {
-  cropGuides,
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-  guidePositionInBounds,
   scaleGuides,
-  snapLayerOffsetToGuides,
 } from '@/lib/guides';
 import { selectionHudActionLabel, selectionHudActionTooltip, selectionHudSummary, selectionStatusCopyText } from '@/lib/selectionHud';
 import { stampVisibleSummary } from '@/lib/stampVisible';
-import { isAutomationWorkspaceTarget, isEditableTarget, SHORTCUTS } from '@/lib/keymap';
-import { automationExecutionGate } from '@/lib/automation/executionGate';
-import { estimateAgentCanvasCapability } from '@/lib/automation/agentCanvasCapability';
+import { isAutomationWorkspaceTarget, SHORTCUTS } from '@/lib/keymap';
+import { estimateAgentCanvasCapability } from '@/lib/automation/agent/agentCanvasCapability';
 import {
   appendNotificationHistory,
   notificationAutoDismissDelay,
@@ -150,37 +116,24 @@ import { recordDiagnostic } from '@/lib/errorLog';
 import { brushCursorMetrics } from '@/lib/brushCursor';
 import { formatZoomPercent, nextZoomPercent, parseZoomPercentInput, type ZoomStepDirection } from '@/lib/viewportZoom';
 import {
-  beginBrushStroke,
-  combinedStrokeDirtyRect,
   coverageToTextureBytes,
-  coverageToTextureBytesRegion,
-  extendBrushStroke,
-  forkBrushStroke,
-  strokeDirtyRect,
-  type BrushOptions,
-  type BrushSample,
-  type BrushStroke,
 } from '@/tools/paint/brush';
-import {
-  createSmoother,
-  flushSmoother,
-  smoothSample,
-  type StrokeSmoother,
-} from '@/tools/paint/strokeSmoothing';
-import { mirrorSourceSamples, type SymmetryMode } from '@/tools/paint/symmetry';
-import { clonePreviewSourcePoint, cloneSampleOffset } from '@/tools/paint/clone';
-import { buildHoleMaskFromCoverage, healRegion } from '@/tools/paint/heal';
-import { applyLiquifyDab, createLiquifyField, liquifyGridSize, type LiquifyField } from '@/tools/paint/liquify';
-import { createGradientPixels, type GradientLine } from '@/tools/paint/gradient';
-import { fuzzySelect, selectByColor, type PixelBuffer } from '@/tools/select/fuzzy';
-import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, imageDataToMask, decodeBlobToImageData, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
+import { clonePreviewSourcePoint } from '@/tools/paint/clone';
+import { copyImageBlobToClipboard, downloadBlob, encodePixelsToBlob, exportExtension, uint8ArrayToArrayBuffer, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { resampleBilinear, seamCarve, type CarveImage } from '@/lib/seamCarving';
 import { inpaint } from '@/lib/patchMatch';
 import { solveLaplaceFill } from '@/lib/poisson';
 import { matchColor } from '@/lib/matchColor';
 import { medianCut } from '@/lib/medianCut';
-import { WHOLE_LAYER_FILTERS } from './pixelOps/wholeLayerFilterRegistry';
+import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
+import { useAgentCanvasGateway } from './hooks/useAgentCanvasGateway';
+import { useCanvasInteraction, useCanvasInteractionState } from './hooks/useCanvasInteraction';
+import type {
+  GuideDragSession,
+  InlineTextEditState,
+} from './hooks/interactionTypes';
+import { useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import {
   createLayerBlendPreview,
   documentForLayerBlendPreview,
@@ -202,7 +155,6 @@ import {
 import {
   createEffectSoloPreview,
   documentForEffectSoloPreview,
-  effectSoloOwnsEscape,
   effectSoloPreviewMatches,
   effectSoloPreviewSummary,
   type EffectSoloPreview,
@@ -211,38 +163,26 @@ import {
 } from '@/lib/effectSoloPreview';
 import type { BlendMode } from '@/model/types';
 import {
-  createGimpshopArchive,
   isGimpshopProjectFile,
-  parseGimpshopProject,
-  projectAssetBlob,
-  projectDownloadName,
   sanitizeFileName,
 } from '@/lib/project/gimpshop';
 import {
-  OPEN_RASTER_MIME_TYPE,
-  createFlattenedOpenRasterArchive,
-  createOpenRasterArchive,
   isOpenRasterFile,
-  openRasterDownloadName,
-  openRasterWarningSummary,
-  parseOpenRasterFile,
 } from '@/lib/project/openRaster';
-import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agentImageInspection';
-import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agentObservationContractV2';
-import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agentCheckpointDiff';
-import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agentRasterTransform';
-import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agentDocumentGraph';
-import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agentExactResourceCommand';
+import { captureAgentImageInspectionV1, captureAgentRectInspectionV2 } from '@/lib/automation/agent/agentImageInspection';
+import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObservationContractV2';
+import { AgentCheckpointDiffBaselineStoreV1, type AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
+import { parseAgentRasterTransformV1, type AgentRasterTransformV1 } from '@/lib/automation/agent/agentRasterTransform';
+import { resolveAgentLayerHandleV1, type AgentLayerBindingV1 } from '@/lib/automation/agent/agentDocumentGraph';
+import { executeExactAgentResourceCommand, type ExactAgentResourceCommandResult } from '@/lib/automation/agent/agentExactResourceCommand';
 import { agentImageInspectionMaxEdge, agentImageInspectionReadbackIsBounded, maskAgentImageInspectionSelectionSample } from './agentImageInspectionSample';
-import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationDocumentLease, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type OpenFileListOptions, type OpenImageFileOptions, type OpenLibrarySnapshotResult, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
+import { createCanvasActionOutcome, useCanvasActionsRegistry, type AgentImageInspectionRequest, type AutomationTransientDocumentLease, type CanvasActionOutcome, type CanvasMutationOptions, type CompositeSnapshot, type CompositeSnapshotRequest, type ExportRequest, type ExportScope, type LibrarySnapshotCaptureRequest, type NewDocumentRequest, type SizeRequest, type ToastAction, type ToastTone } from './CanvasActionsContext';
 import { createExactCompositeSnapshot, encodeBoundedCompositeSnapshot } from './boundedCompositeSnapshot';
-import { ensureSnapshotMaskLayerResource } from './snapshotLayerHydration';
 import {
   commitSpatialContentAwareFillResourceTransaction,
   spatialContentAwareFillMutationIsAllowed,
   sourceRasterEditSessionBlocksTransientDocument,
   sourceDocumentDraftBlocksTransientDocument,
-  liveSessionIsTransientDocument,
   SpatialContentAwareFillIntegrityError,
   selectionFromSpatialContentAwareFillMask,
   snapshotSpatialContentAwareFillRequest,
@@ -263,7 +203,7 @@ import {
   validateRegionalGaussianBlurMask,
   type SpatialRegionalGaussianBlurRequest,
 } from './spatialRegionalGaussianBlur';
-import { consumeApprovedMaskCapabilityV1 } from '@/lib/automation/approvedMaskAuthority';
+import { consumeApprovedMaskCapabilityV1 } from '@/lib/automation/spatial/approvedMaskAuthority';
 import {
   commitWholeLayerPixelOpTransaction,
   WholeLayerPixelOpIntegrityError,
@@ -272,27 +212,16 @@ import { NotificationCenter } from './NotificationCenter';
 import { PerfHud } from './PerfHud';
 import {
   clampRectToDocument,
-  cropCursorClass,
   CropGeometryInput,
-  hitCropTarget,
-  isCropResizeHandle,
   layerRect,
-  normalizedRect,
-  rectCenter,
   rectHasArea,
   rotatedRectCorners,
   rotateHandlePoints,
-  shouldRotateTransform,
-  snappedRotation,
   type LocalPoint,
-  type RectDragKind,
 } from './geometry/rectTransform';
 import {
-  coverageFromSelection,
   fillSelectionRegion,
-  hasVisibleAlpha,
   intersectRects,
-  samplePixels,
   selectionValue,
   type DrawableTarget,
   type RegionFillConfig,
@@ -303,16 +232,6 @@ import {
 // `hubOpen && cullRequest`), NOT a child of ProjectDetail. It pulls in the
 // composite-decode preview pipeline the grid never needs, so it defers behind its
 // own `React.lazy` chunk — reached only when the user opens Cull from a project.
-class CleanupAggregateError extends Error {
-  readonly errors: readonly unknown[];
-
-  constructor(errors: readonly unknown[], message: string) {
-    super(message);
-    this.name = 'AggregateError';
-    this.errors = errors;
-  }
-}
-
 const CullModeLazy = lazy(() => import('@/ui/projects/CullMode').then((module) => ({ default: module.CullMode })));
 
 const NEW_DOCUMENT_COMMAND_ID = 'editor.file.new';
@@ -323,165 +242,13 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
   fill: 'transparent',
 };
 
-interface PanState {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  panX: number;
-  panY: number;
-}
-
-interface PinchGesture {
-  anchor: LocalPoint;
-  pointerIds: [number, number];
-  startDistance: number;
-  startZoom: number;
-}
-
-interface StrokeSession {
-  pointerId: number;
-  layerId: string;
-  targetKind: 'layer' | 'mask';
-  width: number;
-  height: number;
-  backupId: string;
-  stroke: BrushStroke;
-  /** Symmetry mode, captured at stroke start so mid-stroke option changes don't desync mirrors. */
-  symmetryMode: SymmetryMode;
-  /**
-   * Mirror-image strokes (one per symmetry reflection, `[]` when off). Each shares `stroke`'s
-   * coverage buffer — so the whole symmetric stroke is one undo snapshot — but tracks its own
-   * polyline continuity. Order matches `mirrorSourceSamples`' output for the same mode.
-   */
-  mirrorStrokes: BrushStroke[];
-  /** Stabilizer cursor (layer/source space) trailing the raw pointer polyline. */
-  smoother: StrokeSmoother;
-  /** Most recent raw pointer sample, used to flush the trailing segment on release. */
-  lastRaw: BrushSample;
-}
-
-interface CloneSession {
-  pointerId: number;
-  layerId: string;
-  /** 'clone' copies source pixels verbatim; 'heal' blends source texture into the destination tone. */
-  mode: 'clone' | 'heal';
-  width: number;
-  height: number;
-  backupId: string;
-  stroke: BrushStroke;
-  sourcePixels: ExportPixelBuffer;
-  /** Pre-stroke active-layer pixels, used as the heal boundary tone. Null for clone. */
-  destPixels: ExportPixelBuffer | null;
-  outputPixels: Uint8Array;
-  sampleOffset: LocalPoint;
-  sampleSpace: 'document' | 'layer';
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'>;
-  /** Stabilizer cursor (layer/source space) trailing the raw pointer polyline. */
-  smoother: StrokeSmoother;
-  /** Most recent raw pointer sample, used to flush the trailing segment on release. */
-  lastRaw: BrushSample;
-}
-
-interface LiquifySession {
-  pointerId: number;
-  layerId: string;
-  width: number;
-  height: number;
-  backupId: string;
-  field: LiquifyField;
-  /** Grid-pixels per layer-pixel (the grid is a downscaled proxy for the layer). */
-  gridScale: number;
-  lastLayerPoint: LocalPoint;
-}
-
-interface MoveSession {
-  pointerId: number;
-  before: EditorDocument;
-  layerId: string;
-  start: LocalPoint;
-  offset: LocalPoint;
-  offsets: Record<string, LocalPoint>;
-}
-
-interface LayerPickerState {
-  x: number;
-  y: number;
-  layerIds: string[];
-}
-
-interface InlineTextEditState {
-  bounds: SelectionBounds;
-  draft: string;
-  layerId: string;
-  original: string;
-}
-
-interface GuideDragSession {
-  guideId: string | null;
-  orientation: GuideOrientation;
-  pointerId: number;
-  point: LocalPoint;
-  position: number;
-}
-
-interface RectDragSession {
-  pointerId: number;
-  kind: RectDragKind;
-  start: LocalPoint;
-  baseRect: RectShape;
-}
-
-interface RectInteraction {
-  type: 'marquee' | 'crop';
-  start: LocalPoint;
-  current: LocalPoint;
-  rect: RectShape;
-  drag?: RectDragSession;
-}
-
-interface TransformInteraction {
-  type: 'transform';
-  mode: 'scale' | 'rotate';
-  layerId: string;
-  before: EditorDocument;
-  start: LocalPoint;
-  current: LocalPoint;
-  rect: RectShape;
-  startRotation: number;
-  rotation: number;
-}
-
-interface LassoInteraction {
-  type: 'lasso';
-  mode: 'freehand' | 'polygon';
-  points: PointShape[];
-  preview?: PointShape;
-}
-
-interface GradientInteraction {
-  type: 'gradient';
-  start: LocalPoint;
-  current: LocalPoint;
-}
-
-type CanvasInteraction = RectInteraction | TransformInteraction | LassoInteraction | GradientInteraction | null;
 type FilePickerMode = 'open' | 'place';
 
 const RULER_TOP_HEIGHT = 24;
-const RULER_LEFT_WIDTH = 28;
 const CANVAS_GUIDE_DRAFT_ID = '__canvas-guide-draft__';
 
 interface ConfirmDiscardState {
   resolve: (confirmed: boolean) => void;
-}
-
-interface OpenProjectRuntimeOptions {
-  dirty?: boolean;
-  savedProjectName?: string | null;
-  startContext?: 'blank-canvas' | null;
-  rememberRecent?: boolean;
-  announce?: boolean;
-  transitionToken?: DocumentTransitionToken;
 }
 
 interface LoadedProjectMask {
@@ -559,10 +326,6 @@ export function librarySnapshotIdentityMatches(
     request.documentId,
     request.expectedRevision,
   );
-}
-
-function firstImageFile(fileList: FileList | File[]): File | null {
-  return Array.from(fileList).find((file) => !isPhotoshopFileCandidate(file) && isSupportedImageFile(file)) ?? null;
 }
 
 /** True for any file this editor can open into a document tab (image or project). */
@@ -871,115 +634,6 @@ function activeRasterLayer(document: EditorDocument | null): Layer | null {
   return layer?.type === 'raster' && !layer.locked ? layer : null;
 }
 
-function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolean {
-  if (!layer.text || !layerContainsDocumentPoint(layer, point)) {
-    return false;
-  }
-
-  const localPoint = documentToSourcePoint(layer, point);
-  const sourceSize = layerSourceSize(layer);
-  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-  const exactCoverage = selectionValue(selection, localPoint.x, localPoint.y);
-
-  if (exactCoverage > 0.02) {
-    return true;
-  }
-
-  const bounds = selection.bounds;
-  const padding = Math.max(4, layer.text.fontSize * 0.15);
-  return Boolean(
-    bounds &&
-    localPoint.x >= bounds.x - padding &&
-    localPoint.y >= bounds.y - padding &&
-    localPoint.x <= bounds.x + bounds.w + padding &&
-    localPoint.y <= bounds.y + bounds.h + padding,
-  );
-}
-
-function layersAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer[] {
-  const matches: Layer[] = [];
-
-  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
-    const layer = document.layers[index];
-
-    if (
-      !layer ||
-      layer.type !== 'raster' ||
-      !layerHasVisibleAncestry(document, layer) ||
-      !layerContainsDocumentPoint(layer, point)
-    ) {
-      continue;
-    }
-
-    if (layer.text && !textLayerContainsDocumentPoint(layer, point)) {
-      continue;
-    }
-
-    matches.push(layer);
-  }
-
-  return matches;
-}
-
-function textLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
-  return layersAtDocumentPoint(document, point).find((layer) => layer.text && !layer.locked) ?? null;
-}
-
-function moveTargetLayer(document: EditorDocument, point: LocalPoint, mode: 'off' | 'layer' | 'group'): Layer | null {
-  if (mode === 'off') {
-    return document.layers.find((layer) => layer.id === document.activeLayerId) ?? null;
-  }
-
-  const hit = layersAtDocumentPoint(document, point).find((layer) => !layer.locked) ?? null;
-
-  if (!hit || mode === 'layer') {
-    return hit;
-  }
-
-  return nearestLayerGroup(document, hit) ?? hit;
-}
-
-function moveTargetOffsets(document: EditorDocument, target: Layer): Record<string, LocalPoint> {
-  const ids = target.type === 'group' ? getLayerAndDescendantIds(document, target.id) : new Set([target.id]);
-  const offsets: Record<string, LocalPoint> = {};
-
-  for (const layer of document.layers) {
-    if (ids.has(layer.id)) {
-      offsets[layer.id] = { ...layer.offset };
-    }
-  }
-
-  return offsets;
-}
-
-function updateMovedLayerOffsets(
-  document: EditorDocument,
-  offsets: Record<string, LocalPoint>,
-  dx: number,
-  dy: number,
-): EditorDocument {
-  if (Math.abs(dx) <= 1e-9 && Math.abs(dy) <= 1e-9) {
-    return document;
-  }
-
-  return replaceLayers(
-    document,
-    document.layers.map((layer) => {
-      const offset = offsets[layer.id];
-      return offset ? { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } } : layer;
-    }),
-    document.activeLayerId,
-  );
-}
-
-function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
-  if (aspectRatio === '1:1') return 1;
-  if (aspectRatio === '4:3') return 4 / 3;
-  if (aspectRatio === '3:2') return 3 / 2;
-  if (aspectRatio === '16:9') return 16 / 9;
-  return null;
-}
-
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
   return target === 'foreground' ? 'FG' : 'BG';
 }
@@ -1181,198 +835,6 @@ function eraseCoverageForTarget(target: DrawableTarget, documentSelection: Selec
   return coverageToTextureBytes(data);
 }
 
-/**
- * Map a stroke-buffer pixel to its integer source-buffer sample coordinate using
- * the clone/heal sample offset. Returns null when the sample lands outside the
- * source buffer.
- */
-function strokeToSourceSample(
-  x: number,
-  y: number,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-  sourceWidth: number,
-  sourceHeight: number,
-): { sx: number; sy: number } | null {
-  const sourcePoint = sampleSpace === 'document' && layerGeometry
-    ? (() => {
-        const destinationPoint = sourceToDocumentPoint(layerGeometry, { x: x + 0.5, y: y + 0.5 });
-        return {
-          x: destinationPoint.x + sampleOffset.x,
-          y: destinationPoint.y + sampleOffset.y,
-        };
-      })()
-    : { x: x + sampleOffset.x, y: y + sampleOffset.y };
-  const sx = Math.floor(sourcePoint.x);
-  const sy = Math.floor(sourcePoint.y);
-
-  if (sx < 0 || sy < 0 || sx >= sourceWidth || sy >= sourceHeight) {
-    return null;
-  }
-
-  return { sx, sy };
-}
-
-function clonePixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer' = 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null = null,
-): Uint8Array {
-  const data = new Uint8Array(stroke.width * stroke.height * 4);
-
-  for (let y = 0; y < stroke.height; y += 1) {
-    for (let x = 0; x < stroke.width; x += 1) {
-      const coverage = stroke.coverage[y * stroke.width + x] ?? 0;
-
-      if (coverage <= 0) {
-        continue;
-      }
-
-      const sample = strokeToSourceSample(x, y, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-
-      if (!sample) {
-        continue;
-      }
-
-      const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-      const targetOffset = (y * stroke.width + x) * 4;
-      data[targetOffset] = source.data[sourceOffset] ?? 0;
-      data[targetOffset + 1] = source.data[sourceOffset + 1] ?? 0;
-      data[targetOffset + 2] = source.data[sourceOffset + 2] ?? 0;
-      data[targetOffset + 3] = Math.round((source.data[sourceOffset + 3] ?? 0) * coverage);
-    }
-  }
-
-  return data;
-}
-
-/** Long-edge cap (px) for the per-continue heal membrane solve, bounding cost on long strokes. */
-const HEAL_SOLVE_CAP = 320;
-/** Extra ring (px) of destination boundary added around the stroke's covered rect for the solve. */
-const HEAL_BOUNDARY_MARGIN = 6;
-
-/**
- * Gradient-domain healing brush: like {@link clonePixelsFromStroke} but the RGB
- * of the covered pixels is reconstructed so that source *texture* is kept while
- * the *tone* blends into the destination (the pre-stroke layer content) at the
- * stroke boundary — a seamless repair. Alpha stays coverage-scaled source alpha,
- * so compositing matches the clone path exactly. The Poisson solve runs on the
- * covered bounding rect plus a small boundary margin, capped in resolution.
- */
-function healPixelsFromStroke(
-  stroke: BrushStroke,
-  source: ExportPixelBuffer,
-  destination: ExportPixelBuffer,
-  sampleOffset: LocalPoint,
-  sampleSpace: 'document' | 'layer',
-  layerGeometry: Pick<Layer, 'offset' | 'rotation' | 'size' | 'sourceSize'> | null,
-): Uint8Array {
-  // Baseline: covered pixels carry raw source RGB + coverage-scaled source alpha.
-  const output = clonePixelsFromStroke(stroke, source, sampleOffset, sampleSpace, layerGeometry);
-
-  const covered = strokeDirtyRect(stroke);
-  // Destination must line up with the stroke buffer (both are active-layer source space).
-  if (!covered || destination.width !== stroke.width || destination.height !== stroke.height) {
-    return output;
-  }
-
-  // Expand the covered rect by a boundary ring so the membrane has fixed
-  // destination-tone pixels to blend toward.
-  const px0 = Math.max(0, covered.x - HEAL_BOUNDARY_MARGIN);
-  const py0 = Math.max(0, covered.y - HEAL_BOUNDARY_MARGIN);
-  const px1 = Math.min(stroke.width, covered.x + covered.w + HEAL_BOUNDARY_MARGIN);
-  const py1 = Math.min(stroke.height, covered.y + covered.h + HEAL_BOUNDARY_MARGIN);
-  const patchW = px1 - px0;
-  const patchH = py1 - py0;
-  if (patchW < 3 || patchH < 3) {
-    return output;
-  }
-
-  const srcPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const dstPatch = new Uint8ClampedArray(patchW * patchH * 4);
-  const holeMask = new Uint8Array(patchW * patchH);
-
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const dstOffset = (ly * destination.width + lx) * 4;
-      const dr = destination.data[dstOffset] ?? 0;
-      const dg = destination.data[dstOffset + 1] ?? 0;
-      const db = destination.data[dstOffset + 2] ?? 0;
-      const da = destination.data[dstOffset + 3] ?? 0;
-      dstPatch[di] = dr;
-      dstPatch[di + 1] = dg;
-      dstPatch[di + 2] = db;
-      dstPatch[di + 3] = da;
-
-      // Source sampled at every patch pixel (ignoring coverage) so the boundary
-      // ring has real source values. Where the source is out of bounds, fall
-      // back to the destination so the correction there is neutral (diff 0).
-      const sample = strokeToSourceSample(lx, ly, sampleOffset, sampleSpace, layerGeometry, source.width, source.height);
-      if (sample) {
-        const sourceOffset = (sample.sy * source.width + sample.sx) * 4;
-        srcPatch[di] = source.data[sourceOffset] ?? 0;
-        srcPatch[di + 1] = source.data[sourceOffset + 1] ?? 0;
-        srcPatch[di + 2] = source.data[sourceOffset + 2] ?? 0;
-        srcPatch[di + 3] = source.data[sourceOffset + 3] ?? 0;
-      } else {
-        srcPatch[di] = dr;
-        srcPatch[di + 1] = dg;
-        srcPatch[di + 2] = db;
-        srcPatch[di + 3] = da;
-      }
-
-      if ((stroke.coverage[ly * stroke.width + lx] ?? 0) > 0) {
-        holeMask[y * patchW + x] = 1;
-      }
-    }
-  }
-
-  const healed = healRegion(srcPatch, dstPatch, holeMask, patchW, patchH, { cap: HEAL_SOLVE_CAP });
-
-  // Write the healed RGB back into the covered output pixels; keep the
-  // coverage-scaled alpha computed by the clone baseline.
-  for (let y = 0; y < patchH; y += 1) {
-    const ly = py0 + y;
-    for (let x = 0; x < patchW; x += 1) {
-      if (!holeMask[y * patchW + x]) {
-        continue;
-      }
-      const lx = px0 + x;
-      const di = (y * patchW + x) * 4;
-      const oi = (ly * stroke.width + lx) * 4;
-      // Only override where the clone baseline actually placed a source sample.
-      if ((output[oi + 3] ?? 0) === 0) {
-        continue;
-      }
-      output[oi] = healed[di] ?? output[oi];
-      output[oi + 1] = healed[di + 1] ?? output[oi + 1];
-      output[oi + 2] = healed[di + 2] ?? output[oi + 2];
-    }
-  }
-
-  return output;
-}
-
-function updateLayerOffset(document: EditorDocument, layerId: string, offset: LocalPoint): EditorDocument {
-  const layer = document.layers.find((candidate) => candidate.id === layerId);
-
-  if (!layer || (layer.offset.x === offset.x && layer.offset.y === offset.y)) {
-    return document;
-  }
-
-  return updateLayer(document, layerId, (current) => ({ ...current, offset }));
-}
-
-function guideCoordinate(point: LocalPoint, orientation: GuideOrientation): number {
-  return orientation === 'vertical' ? point.x : point.y;
-}
-
 function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
   const displayed = guides.map((guide) => (
     draft?.guideId === guide.id ? { ...guide, position: draft.position } : guide
@@ -1389,35 +851,11 @@ function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | nul
   return displayed;
 }
 
-function nearestGuideAtPoint(
-  guides: readonly Guide[],
-  point: LocalPoint,
-  zoom: number,
-): Guide | null {
-  let nearest: Guide | null = null;
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  for (const guide of guides) {
-    const distance = Math.abs(guide.position - guideCoordinate(point, guide.orientation)) * zoom;
-
-    if (distance <= DEFAULT_GUIDE_SNAP_THRESHOLD_PX && distance < nearestDistance) {
-      nearest = guide;
-      nearestDistance = distance;
-    }
-  }
-
-  return nearest;
-}
-
 function guideAccessibleLabel(guide: Guide): string {
   const orientation = guide.orientation === 'vertical' ? 'Vertical' : 'Horizontal';
   const arrows = guide.orientation === 'vertical' ? 'Left and Right' : 'Up and Down';
 
   return orientation + ' guide at ' + Math.round(guide.position).toString() + ' pixels. Use the Move tool to drag it, ' + arrows + ' arrows to nudge, Shift for 10 pixels, or Delete to remove.';
-}
-
-function layerSelectionToDocument(document: EditorDocument, layer: Layer, selection: Selection): Selection {
-  return sourceSelectionToDocument(selection, layer, { width: document.width, height: document.height });
 }
 
 function RulerOverlay({
@@ -1646,33 +1084,59 @@ export function CanvasView() {
       : initialTab;
   }
 
-  const documentTabsRef = useRef<DocumentTabSession[]>([initialDocumentTabRef.current]);
-  const activeDocumentTabIdRef = useRef(initialDocumentTabRef.current.id);
-  const tabTransitionRef = useRef(false);
-  const tabOperationBusyRef = useRef(false);
+  useDocumentTabsStore.getState().initialize(initialDocumentTabRef.current);
+  // Compatibility facades keep the large transition code synchronous while the
+  // Zustand store is the sole tab/transition authority.
+  const documentTabsRef = {
+    get current() { return useDocumentTabsStore.getState().tabs; },
+    set current(tabs: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(tabs); },
+  };
+  const activeDocumentTabIdRef = {
+    get current() { return useDocumentTabsStore.getState().activeTabId ?? initialDocumentTabRef.current!.id; },
+    set current(activeTabId: string) { const state = useDocumentTabsStore.getState(); state.publish(state.tabs, activeTabId); },
+  };
+  const tabTransitionRef = {
+    get current() { return useDocumentTabsStore.getState().transitioning; },
+    set current(transitioning: boolean) { useDocumentTabsStore.getState().setTransitioning(transitioning); },
+  };
+  const tabOperationBusyRef = {
+    get current() { return useDocumentTabsStore.getState().busy; },
+    set current(busy: boolean) { useDocumentTabsStore.getState().setBusy(busy); },
+  };
   /** Exact frozen transient authority accepted by reviewed spatial fill. */
-  const activeSpatialContentAwareFillLeaseRef = useRef<AutomationTransientDocumentLease | null>(null);
+  const activeSpatialContentAwareFillLeaseRef = {
+    get current() { return (useDocumentTabsStore.getState().automationLease as AutomationTransientDocumentLease | null); },
+    set current(lease: AutomationTransientDocumentLease | null) { useDocumentTabsStore.getState().setAutomationLease(lease); },
+  };
   /** Isolation capability is retained only for the exact leased transient tab. */
-  const activeSpatialDocumentIsolationRef = useRef<{
-    lease: AutomationTransientDocumentLease;
-    token: DocumentIsolationToken;
-  } | null>(null);
-  const interactionRef = useRef<CanvasInteraction>(null);
-  const panRef = useRef<PanState | null>(null);
-  const pinchRef = useRef<PinchGesture | null>(null);
-  const touchPointersRef = useRef(new Map<number, LocalPoint>());
-  const touchGesturePointerIdsRef = useRef(new Set<number>());
-  const strokeRef = useRef<StrokeSession | null>(null);
-  const cloneRef = useRef<CloneSession | null>(null);
-  const liquifyRef = useRef<LiquifySession | null>(null);
-  const cloneSourceRef = useRef<LocalPoint | null>(null);
-  const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
-  const moveRef = useRef<MoveSession | null>(null);
-  const guideDragRef = useRef<GuideDragSession | null>(null);
-  const commitCropRef = useRef<((rect: RectShape) => void) | null>(null);
-  const brushCursorRef = useRef<LocalPoint | null>(null);
-  const lastCursorRef = useRef<CursorPosition | null>(null);
-  const spacePressedRef = useRef(false);
+  const activeSpatialDocumentIsolationRef = {
+    get current() { return (useDocumentTabsStore.getState().automationIsolation as { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null); },
+    set current(value: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null) { useDocumentTabsStore.getState().setAutomationIsolation(value); },
+  };
+  const canvasInteractionState = useCanvasInteractionState();
+  const {
+    brushCursorRef,
+    cloneAlignedOffsetRef,
+    cloneRef,
+    cloneSourceRef,
+    commitCropRef,
+    guideDraft,
+    guideDragRef,
+    interaction,
+    interactionRef,
+    layerPicker,
+    liquifyRef,
+    moveRef,
+    pinchRef,
+    selectedGuideId,
+    setGuideDraft,
+    setInteraction,
+    setLayerPicker,
+    setSelectedGuideId,
+    strokeRef,
+    touchGesturePointerIdsRef,
+    touchPointersRef,
+  } = canvasInteractionState;
   const skipZoomCommitRef = useRef(false);
   const zoomReadoutTimeoutRef = useRef<number | null>(null);
   const toastIdRef = useRef(0);
@@ -1700,6 +1164,10 @@ export function CanvasView() {
   const commandRegistry = useEditorCommandRegistry();
   const document = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
+  const activeAtSavepoint = useDocumentTabsStore((state) => activeTabSavepointMatches({
+    activeTabId: state.activeTabId ?? initialDocumentTabRef.current!.id,
+    savedDocumentByTabId: state.savedDocumentByTabId,
+  }, document));
   const history = useEditorStore((state) => state.history);
   const historyMemoryWarning = useEditorStore((state) => state.historyMemoryWarning);
   const dismissHistoryMemoryWarning = useEditorStore((state) => state.dismissHistoryMemoryWarning);
@@ -1725,8 +1193,6 @@ export function CanvasView() {
   const setCompareEffectsSplit = useEditorStore((state) => state.setCompareEffectsSplit);
   const setEffectSoloTarget = useEditorStore((state) => state.setEffectSoloTarget);
   const toggleCompareEffects = useEditorStore((state) => state.toggleCompareEffects);
-  const setDocument = useEditorStore((state) => state.setDocument);
-  const markDocumentSaved = useEditorStore((state) => state.markDocumentSaved);
   const rememberRecentFile = useEditorStore((state) => state.rememberRecentFile);
   const recentFiles = useEditorStore((state) => state.recentFiles);
   const recentAssets = useLibraryStore((state) => state.recentAssets);
@@ -1739,7 +1205,6 @@ export function CanvasView() {
   // (the store enforces the invariant); document-opening paths leave it and the
   // last-tab close returns to it.
   const hubOpen = useEditorStore((state) => state.hubOpen);
-  const setHubOpen = useEditorStore((state) => state.setHubOpen);
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomTo = useEditorStore((state) => state.zoomTo);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
@@ -1768,15 +1233,7 @@ export function CanvasView() {
   const commitDocumentChange = useEditorStore((state) => state.commitDocumentChange);
   const commitCompletedResourceCommand = useEditorStore((state) => state.commitCompletedResourceCommand);
   const commitCompletedDocumentResourceCommand = useEditorStore((state) => state.commitCompletedDocumentResourceCommand);
-  const markDocumentDirty = useEditorStore((state) => state.markDocumentDirty);
-  const [interaction, setInteraction] = useState<CanvasInteraction>(null);
-  interactionRef.current = interaction;
-  const [guideDraft, setGuideDraft] = useState<GuideDragSession | null>(null);
-  const [selectedGuideId, setSelectedGuideId] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
-  const [isPanning, setIsPanning] = useState(false);
-  const [spacePanning, setSpacePanning] = useState(false);
-  const [cropHoverTarget, setCropHoverTarget] = useState<RectDragKind | null>(null);
   const [zoomDraft, setZoomDraft] = useState<string | null>(null);
   const [zoomReadout, setZoomReadout] = useState<number | null>(null);
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -1790,9 +1247,9 @@ export function CanvasView() {
   const [effectSoloAnnouncement, setEffectSoloAnnouncement] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState<ConfirmDiscardState | null>(null);
   const [closeDocumentRequest, setCloseDocumentRequest] = useState<CloseDocumentRequest | null>(null);
-  const [documentTabs, setDocumentTabs] = useState<DocumentTabSession[]>(documentTabsRef.current);
-  const [activeDocumentTabId, setActiveDocumentTabId] = useState(activeDocumentTabIdRef.current);
-  const [documentTabsBusy, setDocumentTabsBusy] = useState(false);
+  const documentTabs = useDocumentTabsStore((state) => state.tabs);
+  const activeDocumentTabId = useDocumentTabsStore((state) => state.activeTabId ?? initialDocumentTabRef.current!.id);
+  const documentTabsBusy = useDocumentTabsStore((state) => state.busy);
 
   // Opening/restoring a tab can await image decoding before document isolation
   // exists. Fence the entire editor chrome during that window so an already
@@ -1849,7 +1306,6 @@ export function CanvasView() {
     skipped: ArchiveResultItem[];
   } | null>(null);
   const [confirmDeleteEmptyImport, setConfirmDeleteEmptyImport] = useState(false);
-  const [layerPicker, setLayerPicker] = useState<LayerPickerState | null>(null);
   const [inlineTextEdit, setInlineTextEditState] = useState<InlineTextEditState | null>(null);
   const inlineTextEditRef = useRef<InlineTextEditState | null>(null);
   const setInlineTextEdit = useCallback((next: SetStateAction<InlineTextEditState | null>) => {
@@ -1880,10 +1336,7 @@ export function CanvasView() {
   const zoomInputValue = zoomDraft ?? currentZoomPercent;
 
   const commitDocumentTabState = useCallback((tabs: DocumentTabSession[], activeTabId = activeDocumentTabIdRef.current) => {
-    documentTabsRef.current = tabs;
-    activeDocumentTabIdRef.current = activeTabId;
-    setDocumentTabs(tabs);
-    setActiveDocumentTabId(activeTabId);
+    useDocumentTabsStore.getState().publish(tabs, activeTabId);
   }, []);
 
   useEffect(() => {
@@ -1897,6 +1350,16 @@ export function CanvasView() {
     };
     dirtyRef.current = true;
   }, [canvasSize, compareEffectsEnabled, compareEffectsPeek, compareEffectsSplit, document, viewport]);
+
+  // History can return to the exact object captured by a completed save. That
+  // object identity—not its id/revision—is the savepoint, because divergent
+  // branches may reuse both values. Keep editor-owned dirty affordances (title
+  // and beforeunload) aligned with the tab authority in the same render turn.
+  useEffect(() => {
+    if (dirty && activeAtSavepoint) {
+      useEditorStore.getState().markDocumentSaved();
+    }
+  }, [activeAtSavepoint, dirty]);
 
   // Hydrate the Home & Library cache once on mount so the recents cards can show
   // thumbnails and reopen from captured handles. Best-effort — a failure just
@@ -2397,6 +1860,9 @@ export function CanvasView() {
         duplicateLayer: (sourceId, layer) => compositor.duplicateLayerTexture(sourceId, layer),
         disposeLayer: (layerId) => compositor.disposeLayerResource(layerId),
         disposeBackup: (backupId) => compositor.disposeBackupResource(backupId),
+        captureDrawableTiles: (layerId, kind, sourceId, rects) => compositor.captureDrawableTiles(layerId, kind, sourceId, rects),
+        restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
+        restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
@@ -3461,1584 +2927,67 @@ export function CanvasView() {
     });
   }, []);
 
-  const setLoadedDocument = useCallback(
-    (
-      nextDocument: NonNullable<typeof document>,
-      options?: {
-        dirty?: boolean;
-        savedProjectName?: string | null;
-        startContext?: 'blank-canvas' | null;
-        transitionToken?: DocumentTransitionToken;
-      },
-    ) => {
-      setDocument(nextDocument, options);
-      dirtyRef.current = true;
-    },
-    [setDocument],
-  );
-
-  const openImage = useCallback(
-    async (
-      file: File,
-      mode: FilePickerMode = 'open',
-      options: OpenImageFileOptions = {},
-      transitionToken?: DocumentTransitionToken,
-    ) => {
-      const compositor = compositorRef.current;
-
-      if (!compositor || isPhotoshopFileCandidate(file) || !isSupportedImageFile(file)) {
-        return;
-      }
-
-      if (mode === 'open') {
-        const confirmed = options.confirmDiscard === false ? true : await confirmDiscardIfNeeded();
-
-        if (!confirmed) {
-          return;
-        }
-
-        const { document: nextDocument, warning } = await decodeToDocument(
-          file,
-          compositor.resources,
-          (layerId, source) => {
-            compositor.uploadImageToLayer(layerId, source);
-          },
-          {
-            maxTextureSize: compositor.caps.maxTextureSize,
-            preserveExistingResources: tabTransitionRef.current,
-          },
-        );
-        try {
-          setLoadedDocument(nextDocument, {
-            dirty: false,
-            savedProjectName: null,
-            transitionToken,
-          });
-        } catch (error) {
-          for (const layer of nextDocument.layers) {
-            compositor.disposeLayerResource(layer.id);
-          }
-          throw error;
-        }
-        if (options.recordRecent !== false) {
-          rememberRecentFile(file.name, 'image');
-          captureRecentAssetRef.current(file.name, 'image');
-        }
-
-        if (warning) {
-          showToast(warning, 'info');
-        }
-
-        return;
-      }
-
-      const currentDocument = useEditorStore.getState().document;
-
-      if (!currentDocument) {
-        await openImage(file, 'open', options, transitionToken);
-        return;
-      }
-      if (sourceDocumentEditIsActive()) {
-        throw new Error('Finish or cancel the active edit before placing an image.');
-      }
-      const documentWitness = {
-        document: currentDocument,
-        id: currentDocument.id,
-        revision: currentDocument.revision,
-      };
-
-      const { layer, warning } = await decodeToLayer(
-        file,
-        compositor.resources,
-        (layerId, source) => {
-          compositor.uploadImageToLayer(layerId, source);
-        },
-        {
-          x: Math.round((currentDocument.width - Math.min(currentDocument.width, compositor.caps.maxTextureSize)) * 0.5),
-          y: Math.round((currentDocument.height - Math.min(currentDocument.height, compositor.caps.maxTextureSize)) * 0.5),
-        },
-        { maxTextureSize: compositor.caps.maxTextureSize },
-      );
-      if (sourceDocumentEditIsActive()) {
-        compositor.disposeLayerResource(layer.id);
-        throw new Error('Finish or cancel the active edit before placing an image.');
-      }
-      const liveDocument = useEditorStore.getState().document;
-      if (
-        liveDocument !== documentWitness.document ||
-        liveDocument.id !== documentWitness.id ||
-        liveDocument.revision !== documentWitness.revision
-      ) {
-        compositor.disposeLayerResource(layer.id);
-        throw new Error('The document changed while the image was being placed. Try again.');
-      }
-      const activeIndex = currentDocument.layers.findIndex((candidate) => candidate.id === currentDocument.activeLayerId);
-      const insertIndex = activeIndex >= 0 ? activeIndex + 1 : currentDocument.layers.length;
-      const layers = [...currentDocument.layers];
-      layers.splice(insertIndex, 0, {
-        ...layer,
-        offset: {
-          x: Math.round((currentDocument.width - layer.size.w) * 0.5),
-          y: Math.round((currentDocument.height - layer.size.h) * 0.5),
-        },
-      });
-      try {
-        commitDocumentChange(
-          'Place image',
-          currentDocument,
-          replaceLayers(currentDocument, layers, layer.id),
-          { consumesFreshCanvas: true },
-        );
-      } catch (error) {
-        compositor.disposeLayerResource(layer.id);
-        throw error;
-      }
-      if (options.recordRecent !== false) {
-        rememberRecentFile(file.name, 'image');
-        captureRecentAssetRef.current(file.name, 'image');
-      }
-
-      if (warning) {
-        showToast(warning, 'info');
-      }
-    },
-    [commitDocumentChange, confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast, sourceDocumentEditIsActive],
-  );
-
-  const openProject = useCallback(
-    async (file: File, runtimeOptions: OpenProjectRuntimeOptions = {}) => {
-      const compositor = compositorRef.current;
-
-      if (!compositor) {
-        return;
-      }
-
-      const confirmed = await confirmDiscardIfNeeded();
-
-      if (!confirmed) {
-        return;
-      }
-
-      const project = await parseGimpshopProject(file);
-      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
-      const runtimeProject = remapImportedProjectIds(project.document);
-      const layerAssets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
-      const loadedLayers: LoadedProjectLayer[] = [];
-      let selection: Selection | null = null;
-
-      try {
-        for (const layer of runtimeProject.document.layers) {
-          if (layer.type !== 'raster' && !layer.hasMask) {
-            continue;
-          }
-
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const manifestLayer = sourceLayerId ? layerAssets.get(sourceLayerId) : undefined;
-          const asset = manifestLayer?.rasterAsset;
-          let bitmap = layer.type === 'raster' && asset
-            ? await createImageBitmap(projectAssetBlob(project, asset), {
-                colorSpaceConversion: 'none',
-                imageOrientation: 'from-image',
-                premultiplyAlpha: 'none',
-              })
-            : null;
-
-          try {
-            const sourceSize = layerSourceSize(layer);
-
-            if (bitmap) {
-              assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
-
-              if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
-                throw new Error(`Project layer "${layer.name}" source dimensions do not match its pixel asset.`);
-              }
-            }
-
-            const maskAsset = manifestLayer?.maskAsset;
-            const maskImage = layer.hasMask && maskAsset
-              ? await decodeBlobToImageData(projectAssetBlob(project, maskAsset))
-              : null;
-
-            if (maskImage) {
-              assertLayerAssetFitsTextureLimit(layer, maskImage, compositor.caps.maxTextureSize, 'mask');
-
-              if (maskImage.width !== sourceSize.w || maskImage.height !== sourceSize.h) {
-                throw new Error(`Project mask "${layer.name}" source dimensions do not match its layer.`);
-              }
-            }
-
-            loadedLayers.push({
-              layer,
-              bitmap,
-              mask: maskImage
-                ? {
-                    width: maskImage.width,
-                    height: maskImage.height,
-                    data: imageDataToMask(maskImage),
-                  }
-                : null,
-            });
-            bitmap = null;
-          } finally {
-            bitmap?.close();
-          }
-        }
-
-        const selectionManifest = project.manifest.document.selection;
-
-        if (selectionManifest) {
-          const selectionLimitError = textureLimitError(
-            selectionManifest,
-            compositor.caps.maxTextureSize,
-            'Project selection mask',
-          );
-
-          if (selectionLimitError) {
-            throw new Error(selectionLimitError);
-          }
-        }
-
-        selection = selectionManifest
-          ? createSelectionFromMask(
-              selectionManifest.width,
-              selectionManifest.height,
-              imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, selectionManifest.asset))),
-              selectionManifest.feather,
-            )
-          : null;
-      } catch (error) {
-        closeLoadedProjectLayers(loadedLayers);
-        throw error;
-      }
-
-      const createdResourceIds = new Set<string>();
-
-      try {
-        if (!tabTransitionRef.current) {
-          compositor.resources.disposeAll();
-        }
-
-        for (const loadedLayer of loadedLayers) {
-          createdResourceIds.add(loadedLayer.layer.id);
-          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
-
-          if (loadedLayer.bitmap) {
-            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
-          } else {
-            compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
-          }
-
-          if (loadedLayer.mask) {
-            compositor.resources.uploadMaskData(
-              loadedLayer.layer.id,
-              loadedLayer.mask.width,
-              loadedLayer.mask.height,
-              loadedLayer.mask.data,
-            );
-          }
-        }
-
-        setLoadedDocument(
-          { ...runtimeProject.document, selection },
-          {
-            dirty: runtimeOptions.dirty ?? false,
-            savedProjectName: runtimeOptions.savedProjectName === undefined
-              ? file.name
-              : runtimeOptions.savedProjectName,
-            startContext: runtimeOptions.startContext ?? null,
-            transitionToken: runtimeOptions.transitionToken,
-          },
-        );
-        setViewport(project.viewport);
-
-        if (runtimeOptions.rememberRecent !== false) {
-          rememberRecentFile(file.name, 'project');
-          captureRecentAssetRef.current(file.name, 'project');
-        }
-
-        if (runtimeOptions.announce !== false) {
-          showToast('Opened ' + file.name, 'success');
-        }
-      } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
-        throw error;
-      } finally {
-        closeLoadedProjectLayers(loadedLayers);
-      }
-    },
-    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, setViewport, showToast],
-  );
-
-  const openOpenRaster = useCallback(
-    async (file: File, transitionToken?: DocumentTransitionToken) => {
-      const compositor = compositorRef.current;
-
-      if (!compositor) {
-        return;
-      }
-
-      const confirmed = await confirmDiscardIfNeeded();
-
-      if (!confirmed) {
-        return;
-      }
-
-      const project = await parseOpenRasterFile(file);
-      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
-      const runtimeProject = remapImportedProjectIds(project.document);
-      const loadedLayers: LoadedProjectLayer[] = [];
-
-      try {
-        for (const layer of runtimeProject.document.layers) {
-          if (layer.type !== 'raster') {
-            continue;
-          }
-
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
-
-          if (!asset) {
-            throw new Error(`OpenRaster layer "${layer.name}" is missing its source asset.`);
-          }
-
-          const bytes = project.files[asset];
-
-          if (!bytes) {
-            throw new Error(`OpenRaster asset "${asset}" is missing.`);
-          }
-
-          const bitmap = await decodeBlobToSrgbBitmap(
-            new Blob([uint8ArrayToArrayBuffer(bytes)], { type: 'image/png' }),
-          );
-          const sourceSize = layerSourceSize(layer);
-          assertLayerAssetFitsTextureLimit(layer, bitmap, compositor.caps.maxTextureSize);
-
-          if (bitmap.width !== sourceSize.w || bitmap.height !== sourceSize.h) {
-            bitmap.close();
-            throw new Error(`OpenRaster layer "${layer.name}" source dimensions do not match its pixel asset.`);
-          }
-
-          loadedLayers.push({ layer, bitmap, mask: null });
-        }
-      } catch (error) {
-        closeLoadedProjectLayers(loadedLayers);
-        throw error;
-      }
-
-      const createdResourceIds = new Set<string>();
-
-      try {
-        if (!tabTransitionRef.current) {
-          compositor.resources.disposeAll();
-        }
-
-        for (const loadedLayer of loadedLayers) {
-          createdResourceIds.add(loadedLayer.layer.id);
-          compositor.resources.createLayerSourceTexture(loadedLayer.layer);
-
-          if (loadedLayer.bitmap) {
-            compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
-          }
-        }
-
-        setLoadedDocument(runtimeProject.document, { dirty: false, savedProjectName: null, transitionToken });
-        rememberRecentFile(file.name, 'project');
-        captureRecentAssetRef.current(file.name, 'project');
-        const warningSummary = openRasterWarningSummary(project.warnings);
-        showToast(
-          warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-          warningSummary ? 'info' : 'success',
-        );
-      } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
-        throw error;
-      } finally {
-        closeLoadedProjectLayers(loadedLayers);
-      }
-    },
-    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
-  );
-
-  const openPhotoshop = useCallback(
-    async (file: File, transitionToken?: DocumentTransitionToken) => {
-      const compositor = compositorRef.current;
-
-      if (!compositor || !isPhotoshopFileCandidate(file)) {
-        return;
-      }
-
-      const confirmed = await confirmDiscardIfNeeded();
-
-      if (!confirmed) {
-        return;
-      }
-
-      const photoshop = await import('@/lib/project/photoshop');
-
-      if (file.size > photoshop.MAX_PHOTOSHOP_FILE_BYTES) {
-        throw new Error('PSD file exceeds the 512MB browser import limit.');
-      }
-
-      const content = await file.arrayBuffer();
-      const sourceProvenancePromise = createRasterSourceProvenance(file, 'open', content);
-      const project = photoshop.parsePhotoshopBuffer(new Uint8Array(content), { sourceName: file.name });
-      assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
-      const sourceProvenance = await sourceProvenancePromise;
-
-      const sourceDocument: EditorDocument = {
-        ...project.document,
-        layers: project.document.layers.map((layer) => (
-          layer.type === 'raster' ? { ...layer, sourceProvenance } : layer
-        )),
-      };
-      const runtimeProject = remapImportedProjectIds(sourceDocument);
-      const nextDocument = runtimeProject.document;
-
-      for (const layer of nextDocument.layers) {
-        if (layer.type !== 'raster') {
-          continue;
-        }
-
-        const sourceSize = layerSourceSize(layer);
-        const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-        const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
-
-        if (!asset) {
-          throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
-        }
-
-        assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
-
-        if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
-          throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
-        }
-
-        const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
-
-        if (mask && (mask.width !== sourceSize.w || mask.height !== sourceSize.h)) {
-          throw new Error(`PSD mask "${layer.name}" source dimensions do not match its layer.`);
-        }
-
-        if (mask) {
-          assertLayerAssetFitsTextureLimit(layer, mask, compositor.caps.maxTextureSize, 'mask');
-        }
-      }
-
-      if (!tabTransitionRef.current) {
-        compositor.resources.disposeAll();
-      }
-
-      const createdResourceIds = new Set<string>();
-
-      try {
-        for (const layer of nextDocument.layers) {
-          if (layer.type !== 'raster') {
-            continue;
-          }
-
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
-
-          if (!asset) {
-            continue;
-          }
-
-          createdResourceIds.add(layer.id);
-          compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
-          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
-
-          if (mask) {
-            compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, mask.data);
-          }
-        }
-
-        setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
-      } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
-        throw error;
-      }
-      rememberRecentFile(file.name, 'project');
-      captureRecentAssetRef.current(file.name, 'project');
-      const warningSummary = photoshop.photoshopWarningSummary(project.warnings);
-      showToast(
-        warningSummary ? `Opened ${file.name} · ${warningSummary}` : `Opened ${file.name}`,
-        warningSummary ? 'info' : 'success',
-      );
-    },
-    [confirmDiscardIfNeeded, rememberRecentFile, setLoadedDocument, showToast],
-  );
-
-  const createNewDocument = useCallback(
-    async ({ width, height, dpi, fill }: NewDocumentRequest, transitionToken?: DocumentTransitionToken) => {
-      const compositor = compositorRef.current;
-
-      if (!compositor) {
-        return;
-      }
-
-      const confirmed = await confirmDiscardIfNeeded();
-
-      if (!confirmed) {
-        return;
-      }
-
-      const safeWidth = Math.max(1, Math.round(width));
-      const safeHeight = Math.max(1, Math.round(height));
-
-      if (
-        !Number.isFinite(safeWidth) ||
-        !Number.isFinite(safeHeight) ||
-        safeWidth > compositor.caps.maxTextureSize ||
-        safeHeight > compositor.caps.maxTextureSize
-      ) {
-        showToast(`Canvas size must be between 1 and ${compositor.caps.maxTextureSize}px per side.`, 'error');
-        return;
-      }
-
-      const layer = createRasterLayer({ name: 'Background', width: safeWidth, height: safeHeight });
-      const nextDocument = createDocument({
-        name: 'Untitled',
-        width: safeWidth,
-        height: safeHeight,
-        dpi: Math.max(1, Math.round(dpi)),
-        layers: [layer],
-        activeLayerId: layer.id,
-      });
-      const fillColor = fill === 'white'
-        ? [1, 1, 1, 1] as const
-        : fill === 'foreground'
-          ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().foregroundColor))
-          : fill === 'background'
-            ? rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor))
-            : [0, 0, 0, 0] as const;
-
-      if (!tabTransitionRef.current) {
-        compositor.resources.disposeAll();
-      }
-      compositor.resources.createLayerTexture(layer.id, safeWidth, safeHeight);
-      compositor.clearLayer(layer.id, fillColor);
-      setLoadedDocument(nextDocument, {
-        dirty: true,
-        savedProjectName: null,
-        startContext: 'blank-canvas',
-        transitionToken,
-      });
-      showToast('Created new document', 'success');
-    },
-    [confirmDiscardIfNeeded, setLoadedDocument, showToast],
-  );
-
-  const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
-    const compositor = compositorRef.current;
-
-    if (!compositor) {
-      return false;
-    }
-
-    const confirmed = await confirmDiscardIfNeeded();
-
-    if (!confirmed) {
-      return false;
-    }
-
-    if (!tabTransitionRef.current) {
-      compositor.resources.disposeAll();
-    }
-    const nextDocument = await createSampleDocument(compositor.resources, (layerId, source) => {
-      compositor.uploadImageToLayer(layerId, source);
-    });
-    setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
-    showToast('Opened layered sample project', 'success');
-    return true;
-  }, [confirmDiscardIfNeeded, setLoadedDocument, showToast]);
-
-  const syncLiveDocumentTab = useCallback((tabId: string) => {
-    const session = useEditorStore.getState().captureDocumentSession();
-    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
-
-    if (!currentTab) return;
-
-    const nextTab = session.document
-      ? {
-          ...currentTab,
-          title: documentTabTitle(session.document.name, session.savedProjectName),
-          kind: 'document' as const,
-          dirty: session.dirty,
-          memoryBytes: estimateDocumentSessionBytes(session),
-          session,
-        }
-      : createEmptyDocumentTab(tabId);
-    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? nextTab : tab), tabId);
-  }, [commitDocumentTabState]);
-
-  const captureLiveDocumentTab = useCallback((tabId: string): DocumentTabSession => {
-    const currentTab = documentTabsRef.current.find((tab) => tab.id === tabId);
-
-    if (!currentTab) throw new Error('The current document tab is no longer available.');
-
-    const session = useEditorStore.getState().captureDocumentSession();
-
-    if (!session.document) {
-      const empty = createEmptyDocumentTab(tabId);
-      commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? empty : tab), tabId);
-      return empty;
-    }
-
-    const memoryBytes = estimateDocumentSessionBytes(session);
-    const capacityError = documentTabSessionCapacityError(documentTabsRef.current, memoryBytes, tabId);
-
-    if (capacityError) throw new Error(capacityError);
-
-    const captured: DocumentTabSession = {
-      ...currentTab,
-      title: documentTabTitle(session.document.name, session.savedProjectName),
-      kind: 'document',
-      dirty: session.dirty,
-      memoryBytes,
-      session,
-    };
-    commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === tabId ? captured : tab), tabId);
-    return captured;
-  }, [commitDocumentTabState]);
-
-  const restoreLiveDocumentTab = useCallback((
-    tab: DocumentTabSession,
-    transitionToken?: DocumentTransitionToken,
-  ) => {
-    if (!tab.session) {
-      setDocument(null, { transitionToken });
-      return;
-    }
-
-    useEditorStore.getState().restoreDocumentSession(tab.session, undefined, transitionToken);
-    compositorRef.current?.invalidate();
-    dirtyRef.current = true;
-  }, [setDocument]);
-
-  const runAsNewDocumentTab = useCallback(async (
-    suggestedTitle: string,
-    operation: (transitionToken: DocumentTransitionToken) => Promise<unknown>,
-    options: {
-      retainBusyOnSuccess?: boolean;
-      executionGateAlreadyOwned?: boolean;
-      /** A transient automation lease keeps this token through isolation setup. */
-      transitionToken?: DocumentTransitionToken;
-    } = {},
-  ): Promise<boolean> => {
-    if (tabOperationBusyRef.current) {
-      showToast('Another document tab is still loading.', 'info');
-      return false;
-    }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return false;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
-      return false;
-    }
-
-    const transition = async (): Promise<boolean> => {
-      // The Web Lock may have queued behind automation. Re-check the local
-      // fences only after it is acquired, before taking a source snapshot.
-      if (tabOperationBusyRef.current) {
-        showToast('Another document tab is still loading.', 'info');
-        return false;
-      }
-      if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
-        showToast('Finish the active raster edit before changing document tabs.', 'info');
-        return false;
-      }
-      if (sourceDocumentDraftIsActive()) {
-        showToast('Finish or cancel the active edit before changing document tabs.', 'info');
-        return false;
-      }
-      // The token must exist before reading/capturing the source document. A
-      // concurrent tab can otherwise mutate the session while a loader awaits.
-      const transitionToken = options.transitionToken ?? useEditorStore.getState().acquireDocumentTransition();
-      let tokenActive = options.transitionToken === undefined;
-      const previousTabId = activeDocumentTabIdRef.current;
-      const previousTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
-      const documentBefore = useEditorStore.getState().document;
-      const reuseEmptyTab = !documentBefore && previousTab?.kind === 'empty';
-
-      if (!previousTab) {
-        if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
-        return false;
-      }
-
-      if (!reuseEmptyTab && !hasDocumentTabCapacity(documentTabsRef.current)) {
-        if (tokenActive) useEditorStore.getState().releaseDocumentTransition(transitionToken);
-        showToast(documentTabLimitMessage(), 'error');
-        return false;
-      }
-
-      tabOperationBusyRef.current = true;
-      publishDocumentTabsBusyToEditorChrome(true);
-      tabTransitionRef.current = true;
-      setDocumentTabsBusy(true);
-      let nextTabId = previousTabId;
-      let addedTab = false;
-      let operationSucceeded = false;
-
-      try {
-      if (documentBefore) {
-        captureLiveDocumentTab(previousTabId);
-      }
-
-      if (reuseEmptyTab) {
-        const pendingTab = { ...createEmptyDocumentTab(previousTabId), title: suggestedTitle || 'Untitled' };
-        commitDocumentTabState(
-          documentTabsRef.current.map((tab) => tab.id === previousTabId ? pendingTab : tab),
-          previousTabId,
-        );
-      } else {
-        nextTabId = createId('document-tab');
-        addedTab = true;
-        commitDocumentTabState(
-          [...documentTabsRef.current, { ...createEmptyDocumentTab(nextTabId), title: suggestedTitle || 'Untitled' }],
-          nextTabId,
-        );
-      }
-
-      await operation(transitionToken);
-      const documentAfter = useEditorStore.getState().document;
-
-      if (!documentAfter || documentAfter === documentBefore) {
-        throw new Error('The new document was not created or opened.');
-      }
-
-      captureLiveDocumentTab(nextTabId);
-      // Every document-opening path funnels through here (file/project open,
-      // drag-drop, sample + tours, quick canvas, New Document, recents, bridge
-      // openProjectDocument, session recovery), so leaving the hub once on success
-      // covers them all. The guard in setHubOpen is satisfied now that a live
-      // document exists.
-      setHubOpen(false);
-      operationSucceeded = true;
-      return true;
-    } catch (error) {
-      if (addedTab) {
-        const failedSession = useEditorStore.getState().captureDocumentSession();
-        const previousLiveTab = documentTabsRef.current.find((tab) => tab.id === previousTabId);
-        if (failedSession.document && failedSession.document !== documentBefore) {
-          useEditorStore.getState().disposeDocumentSession(failedSession);
-        }
-        commitDocumentTabState(
-          documentTabsRef.current.filter((tab) => tab.id !== nextTabId),
-          previousTabId,
-        );
-
-        if (previousLiveTab) {
-          restoreLiveDocumentTab(previousLiveTab, transitionToken);
-        }
-      } else if (!documentBefore) {
-        compositorRef.current?.resources.disposeAll();
-        setDocument(null, { transitionToken });
-        commitDocumentTabState([createEmptyDocumentTab(previousTabId)], previousTabId);
-      }
-
-      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
-      return false;
-      } finally {
-        if (tokenActive) {
-          useEditorStore.getState().releaseDocumentTransition(transitionToken);
-          tokenActive = false;
-        }
-        if (!operationSucceeded || !options.retainBusyOnSuccess) {
-          tabTransitionRef.current = false;
-          tabOperationBusyRef.current = false;
-          publishDocumentTabsBusyToEditorChrome(false);
-          setDocumentTabsBusy(false);
-        }
-      }
-    };
-
-    if (options.executionGateAlreadyOwned) {
-      return transition();
-    }
-
-    const capability = automationExecutionGate.getCapability();
-    if (!capability.available && capability.reason !== 'web-locks-rejected') {
-      return transition();
-    }
-
-    try {
-      return await automationExecutionGate.runExclusive(transition);
-    } catch (error) {
-      // A lock advertised at capability-check time but rejected at acquisition
-      // is a fail-closed condition: never retry the transition unlocked.
-      showToast(errorMessage(error, 'The document tab could not be opened.'), 'error');
-      return false;
-    }
-  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive]);
-
-  const openImageInDocumentTab = useCallback(async (
-    file: File,
-    mode: FilePickerMode = 'open',
-    options: OpenImageFileOptions = {},
-    retainBusyOnSuccess = false,
-    transitionToken?: DocumentTransitionToken,
-  ) => {
-    if (mode === 'place' && useEditorStore.getState().document) {
-      const placeImage = async () => {
-        if (!useEditorStore.getState().document) {
-          throw new Error('Open or create a document before placing an image.');
-        }
-        await openImage(file, 'place', options);
-      };
-      if (options.executionGateAlreadyOwned) {
-        await placeImage();
-        return;
-      }
-      const capability = automationExecutionGate.getCapability();
-      if (!capability.available && capability.reason !== 'web-locks-rejected') {
-        await placeImage();
-        return;
-      }
-      await automationExecutionGate.runExclusive(placeImage);
-      return;
-    }
-
-    const opened = await runAsNewDocumentTab(
-      file.name.replace(/\.[^.]+$/, '') || 'Image',
-      async (transitionToken) => {
-        await openImage(
-          file,
-          'open',
-          { ...options, confirmDiscard: false },
-          transitionToken,
-        );
-      },
-      {
-        retainBusyOnSuccess,
-        executionGateAlreadyOwned: options.executionGateAlreadyOwned,
-        transitionToken,
-      },
-    );
-
-    if (!opened) {
-      throw new Error('The image could not be opened into a document tab.');
-    }
-  }, [openImage, runAsNewDocumentTab]);
-
-  const withTransientImageDocument = useCallback(async <T,>(
-    file: File,
-    callback: (lease: AutomationTransientDocumentLease) => Promise<T>,
-    options: { isolateDocument?: boolean } = {},
-  ): Promise<T> => {
-    if (tabOperationBusyRef.current) {
-      throw new Error('Another document tab is still loading.');
-    }
-    if (deferHeavyWorkRef.current.size > 0) {
-      throw new Error('Wait for the current canvas operation before opening a transient automation document.');
-    }
-    // Inline text owns an uncommitted user draft outside editor-store history.
-    // A transient tab change must neither commit it nor discard it implicitly.
-    if (inlineTextEditRef.current) {
-      throw new Error('Finish or cancel the active text edit before opening a transient automation document.');
-    }
-    const sourceState = useEditorStore.getState();
-    // Fail before opening a tab. Every transient run owns an exact-object
-    // store capability, so opening first would create a disposable document we
-    // could not safely acquire/restore under an existing lease.
-    if (sourceState.automationDocumentIsolationActive) {
-      throw new Error('Another automation variant is still restoring the active document.');
-    }
-    if (
-      sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)
-      || sourceDocumentDraftBlocksTransientDocument({
-        move: moveRef.current !== null,
-        transform: interactionRef.current?.type === 'transform',
-        opacityDraft: sourceState.opacityDraft !== null,
-        effectDraft: sourceState.effectDraft !== null,
-      })
-    ) {
-      throw new Error('Finish the active raster edit before opening a transient automation document.');
-    }
-
-    const transitionToken = sourceState.acquireDocumentTransition();
-    let transitionActive = true;
-    const sourceTabId = activeDocumentTabIdRef.current;
-    const sourceTab = documentTabsRef.current.find((tab) => tab.id === sourceTabId);
-
-    if (!sourceTab) {
-      sourceState.releaseDocumentTransition(transitionToken);
-      throw new Error('The current document tab is unavailable.');
-    }
-
-    const sourceDocumentId = useEditorStore.getState().document?.id ?? null;
-    const sourceHubOpen = useEditorStore.getState().hubOpen;
-    const sourceSession = useEditorStore.getState().captureDocumentSession();
-
-    try {
-      await openImageInDocumentTab(
-        file,
-        'open',
-        { recordRecent: false, executionGateAlreadyOwned: true },
-        true,
-        transitionToken,
-      );
-    } catch (error) {
-      sourceState.releaseDocumentTransition(transitionToken);
-      transitionActive = false;
-      throw error;
-    }
-    const tabId = activeDocumentTabIdRef.current;
-    const openedDocument = useEditorStore.getState().document;
-    const reusedSourceTab = tabId === sourceTabId;
-
-    if (!openedDocument || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
-      sourceState.releaseDocumentTransition(transitionToken);
-      transitionActive = false;
-      throw new Error('The image could not be opened into a document tab.');
-    }
-
-    // From this point every exit is owned by this unwind boundary.  It starts
-    // before refs, capability acquisition, and the callback so a synchronous
-    // subscriber failure cannot strand the transient tab or busy affordance.
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
-    const leaseId = createId('automation-lease');
-    let leaseActive = true;
-    let isolationToken: DocumentIsolationToken | null = null;
-    const cleanupErrors: unknown[] = [];
-    let restorationPublished = false;
-    const assertActive = () => {
-      const active = useEditorStore.getState().document;
-
-      if (
-        !leaseActive
-        || activeDocumentTabIdRef.current !== tabId
-        || !isolationToken
-        || !active
-        || !useEditorStore.getState().automationDocumentIsolationActive
-        || !useEditorStore.getState().isolationOwnsDocument(isolationToken, active)
-      ) {
-        throw new Error('Automation lost its leased document tab.');
-      }
-    };
-    const mutationAuthority = Object.freeze({
-      get isolationToken(): DocumentIsolationToken {
-        if (!isolationToken) throw new Error('Automation mutation authority is unavailable.');
-        return isolationToken;
-      },
-      assertActive,
-    });
-    const lease = Object.freeze({
-      documentId: openedDocument.id,
-      leaseId,
-      sourceDocumentId,
-      sourceTabId,
-      tabId,
-      assertActive,
-      mutationAuthority,
-    });
-    let result: T | undefined;
-    let workError: unknown;
-
-    try {
-      activeSpatialContentAwareFillLeaseRef.current = lease;
-      isolationToken = useEditorStore.getState().acquireDocumentIsolation(openedDocument.id, {
-        mode: options.isolateDocument ? 'strict' : 'permissive',
-      });
-      activeSpatialDocumentIsolationRef.current = { lease, token: isolationToken };
-      sourceState.releaseDocumentTransition(transitionToken);
-      transitionActive = false;
-      if (deferHeavyWorkRef.current.size > 0) {
-        throw new Error('Canvas work started while the transient document was opening.');
-      }
-      lease.assertActive();
-      result = await callback(lease);
-      lease.assertActive();
-    } catch (error) {
-      workError = error;
-    } finally {
-      // Each phase runs independently.  A bad resource disposer must not keep
-      // the source session, tab bookkeeping, capability, or UI busy reset from
-      // running; a caller receives every failure after the best-effort unwind.
-      try {
-        if (activeSpatialContentAwareFillLeaseRef.current === lease) {
-          activeSpatialContentAwareFillLeaseRef.current = null;
-        }
-        if (activeSpatialDocumentIsolationRef.current?.lease === lease) {
-          activeSpatialDocumentIsolationRef.current = null;
-        }
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-      leaseActive = false;
-      let live: EditorDocumentSession | null = null;
-      let leasedTab: DocumentTabSession | undefined;
-      let originalTab: DocumentTabSession | undefined;
-      try {
-        live = useEditorStore.getState().captureDocumentSession();
-        leasedTab = documentTabsRef.current.find((tab) => tab.id === tabId);
-        originalTab = documentTabsRef.current.find((tab) => tab.id === sourceTabId);
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-
-      const leasedIsActive = activeDocumentTabIdRef.current === tabId;
-      const liveIsExactLease = leasedIsActive
-        && liveSessionIsTransientDocument(live?.document?.id, openedDocument.id)
-        && live?.document !== null
-        && live !== null
-        && isolationToken !== null
-        && useEditorStore.getState().isolationOwnsDocument(isolationToken, live.document);
-      const liveIsForeignOnLeaseTab = leasedIsActive && live?.document !== null && !liveIsExactLease;
-
-      let mayClearRecovery = false;
-      if (liveIsForeignOnLeaseTab) {
-        // Never overwrite a same-tab document that appeared while the lease was
-        // active.  It is an integrity failure, but the newer user/foreign state
-        // remains visible and intact for recovery.
-        cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the leased document.'));
-        try {
-          // Preserve the foreign live document and make its tab metadata match
-          // it, rather than leaving stale transient title/session references.
-          syncLiveDocumentTab(tabId);
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-        // Do not dispose the last owned session here: a same-ID foreign clone
-        // may share layer/resource ids. Retain those resources until reload.
-      } else if (liveIsExactLease && live) {
-        let sourcePublished = false;
-        try {
-          // Restore the source before disposing the owned transient session so
-          // the old source resources/history are never torn down by accident.
-          if (!isolationToken) throw new Error('Automation isolation capability is unavailable during restore.');
-          useEditorStore.getState().restoreDocumentSession(
-            sourceSession,
-            isolationToken,
-            transitionActive ? transitionToken : undefined,
-          );
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-        try {
-          const restored = useEditorStore.getState().captureDocumentSession();
-          sourcePublished = editorDocumentSessionsEqual(restored, sourceSession);
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-
-        if (!sourcePublished) {
-          cleanupErrors.push(new Error('Automation isolation integrity check failed while publishing the source session.'));
-        } else {
-          try {
-            compositorRef.current?.invalidate();
-            dirtyRef.current = true;
-            if (reusedSourceTab) {
-              syncLiveDocumentTab(tabId);
-            } else if (originalTab) {
-              commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), sourceTabId);
-            } else {
-              cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the source tab.'));
-            }
-          } catch (error) {
-            cleanupErrors.push(error);
-          }
-          try {
-            setHubOpen(sourceDocumentId ? sourceHubOpen : true);
-          } catch (error) {
-            cleanupErrors.push(error);
-          }
-          try {
-            const sourceTabPublished = activeDocumentTabIdRef.current === sourceTabId
-              && documentTabsRef.current.some((tab) => tab.id === sourceTabId)
-              && useEditorStore.getState().hubOpen === (sourceDocumentId ? sourceHubOpen : true);
-            if (!sourceTabPublished) {
-              cleanupErrors.push(new Error('Automation isolation integrity check failed while publishing the source tab.'));
-            } else restorationPublished = true;
-          } catch (error) {
-            cleanupErrors.push(error);
-          }
-          mayClearRecovery = restorationPublished;
-        }
-      } else if (leasedTab && !leasedIsActive && !reusedSourceTab) {
-        // We cannot prove the source tab/workspace was restored while another
-        // tab is active. Keep the transient resources and quarantine rather
-        // than disposing anything before the release proof.
-        cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the inactive leased document.'));
-      } else if (!liveIsForeignOnLeaseTab) {
-        cleanupErrors.push(new Error('Automation isolation integrity check failed while restoring the leased document.'));
-      }
-
-      let releaseSucceeded = false;
-      if (isolationToken && restorationPublished) {
-        try {
-          useEditorStore.getState().releaseDocumentIsolation(isolationToken, () => transientSourceRestorationHolds({
-            currentSession: useEditorStore.getState().captureDocumentSession(), sourceSession,
-            activeTabId: activeDocumentTabIdRef.current, sourceTabId,
-            sourceTabPresent: documentTabsRef.current.some((tab) => tab.id === sourceTabId),
-            hubOpen: useEditorStore.getState().hubOpen, expectedHubOpen: sourceDocumentId ? sourceHubOpen : true,
-            automationDocumentIsolationActive: useEditorStore.getState().automationDocumentIsolationActive,
-          }), () => useEditorStore.getState().disposeDocumentSession(live!));
-          releaseSucceeded = true;
-          if (activeSpatialContentAwareFillLeaseRef.current === lease) {
-            activeSpatialContentAwareFillLeaseRef.current = null;
-          }
-          if (activeSpatialDocumentIsolationRef.current?.lease === lease) {
-            activeSpatialDocumentIsolationRef.current = null;
-          }
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      } else if (isolationToken) {
-        try {
-          useEditorStore.getState().quarantineDocumentIsolation(isolationToken, 'restore-integrity-failed');
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      }
-      const checkpointDisposition = transientRecoveryCheckpointDisposition(
-        releaseSucceeded ? 'succeeded' : 'failed',
-      );
-      if (mayClearRecovery && checkpointDisposition === 'clear-once') {
-        try {
-          void clearRecoverySession(tabId);
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      }
-      if (transitionActive) {
-        try {
-          sourceState.releaseDocumentTransition(transitionToken);
-          transitionActive = false;
-        } catch (error) {
-          cleanupErrors.push(error);
-        }
-      }
-      try {
-        tabTransitionRef.current = false;
-        tabOperationBusyRef.current = false;
-        publishDocumentTabsBusyToEditorChrome(false);
-        setDocumentTabsBusy(false);
-      } catch (error) {
-        cleanupErrors.push(error);
-      }
-    }
-
-    if (workError && cleanupErrors.length > 0) {
-      throw new CleanupAggregateError([workError, ...cleanupErrors], 'Transient automation failed and cleanup was incomplete.');
-    }
-    if (workError) throw workError;
-    if (cleanupErrors.length > 0) {
-      throw new CleanupAggregateError(cleanupErrors, 'Transient automation cleanup was incomplete.');
-    }
-    return result as T;
-  }, [commitDocumentTabState, openImageInDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, syncLiveDocumentTab]);
-
-  const withRevertedDocumentState = useCallback(async <T,>(
-    callback: (lease: AutomationDocumentLease) => Promise<T>,
-  ): Promise<T> => {
-    if (tabOperationBusyRef.current) {
-      throw new Error('Another document tab is still loading.');
-    }
-
-    const tabId = activeDocumentTabIdRef.current;
-    const active = useEditorStore.getState().document;
-
-    if (!active || !documentTabsRef.current.some((tab) => tab.id === tabId)) {
-      throw new Error('Open or create a document before running an automation variant.');
-    }
-
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
-    const documentId = active.id;
-    let leaseActive = true;
-    const assertActive = () => {
-      if (activeDocumentTabIdRef.current !== tabId || useEditorStore.getState().document?.id !== documentId) {
-        throw new Error('Automation lost its source document tab.');
-      }
-      if (!leaseActive) throw new Error('Automation source branch has ended.');
-    };
-
-    try {
-      return await useEditorStore.getState().withRevertedDocumentState(async () => {
-        assertActive();
-        const result = await callback({
-          documentId,
-          leaseId: createId('automation-variant'),
-          sourceDocumentId: documentId,
-          sourceTabId: tabId,
-          tabId,
-          assertActive,
-        });
-        assertActive();
-        return result;
-      });
-    } finally {
-      leaseActive = false;
-      const sourceStillActive = activeDocumentTabIdRef.current === tabId
-        && useEditorStore.getState().document?.id === documentId;
-
-      if (sourceStillActive) {
-        syncLiveDocumentTab(tabId);
-      }
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
-
-      if (!sourceStillActive) {
-        throw new Error('Automation lost its source document tab.');
-      }
-    }
-  }, [syncLiveDocumentTab]);
-
-  const openProjectInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.gimpshop)+$/i, '') || 'Project', async (transitionToken) => {
-      await openProject(file, { transitionToken });
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
-  }, [openProject, runAsNewDocumentTab]);
-
-  const openOpenRasterInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.ora)+$/i, '') || 'OpenRaster', async (transitionToken) => {
-      await openOpenRaster(file, transitionToken);
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
-  }, [openOpenRaster, runAsNewDocumentTab]);
-
-  const openPhotoshopInDocumentTab = useCallback(async (file: File, options: OpenImageFileOptions = {}) => {
-    await runAsNewDocumentTab(file.name.replace(/(?:\.ps[db])+$/i, '') || 'Photoshop', async (transitionToken) => {
-      await openPhotoshop(file, transitionToken);
-    }, { executionGateAlreadyOwned: options.executionGateAlreadyOwned });
-  }, [openPhotoshop, runAsNewDocumentTab]);
-
-  const createNewDocumentInTab = useCallback(async (request: NewDocumentRequest) => {
-    await runAsNewDocumentTab('Untitled', async (transitionToken) => {
-      await createNewDocument(request, transitionToken);
-    });
-  }, [createNewDocument, runAsNewDocumentTab]);
-
-  const createSampleInTab = useCallback(async (): Promise<boolean> => (
-    runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken);
-    })
-  ), [createSample, runAsNewDocumentTab]);
-
-  const switchDocumentTab = useCallback(async (targetTabId: string) => {
-    const currentTabId = activeDocumentTabIdRef.current;
-
-    if (targetTabId === currentTabId || tabOperationBusyRef.current) {
-      return;
-    }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
-      return;
-    }
-
-    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetTabId);
-
-    if (!targetTab) {
-      showToast('That document tab is no longer open.', 'error');
-      return;
-    }
-
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
-
-    try {
-      captureLiveDocumentTab(currentTabId);
-      commitDocumentTabState(documentTabsRef.current, targetTabId);
-      restoreLiveDocumentTab(targetTab);
-      syncLiveDocumentTab(targetTabId);
-      showToast(`Switched to ${targetTab.title}`, 'info');
-    } catch (error) {
-      const currentTab = documentTabsRef.current.find((tab) => tab.id === currentTabId);
-      commitDocumentTabState(documentTabsRef.current, currentTabId);
-
-      if (currentTab) restoreLiveDocumentTab(currentTab);
-
-      showToast(errorMessage(error, 'The document tab could not be switched.'), 'error');
-    } finally {
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
-    }
-  }, [captureLiveDocumentTab, commitDocumentTabState, restoreLiveDocumentTab, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
-
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession): Promise<boolean> => {
-    if (!tab.dirty) {
-      return true;
-    }
-
-    return new Promise<boolean>((resolve) => {
-      setCloseDocumentRequest({
-        resolve: (confirmed) => {
-          setCloseDocumentRequest(null);
-          resolve(confirmed);
-        },
-        title: tab.title,
-      });
-    });
-  }, []);
-
-  const closeDocumentTab = useCallback(async (tabId: string) => {
-    if (tabOperationBusyRef.current) {
-      return;
-    }
-    if (sourceRasterEditSessionBlocksTransientDocument(strokeRef.current, cloneRef.current, liquifyRef.current)) {
-      showToast('Finish the active raster edit before changing document tabs.', 'info');
-      return;
-    }
-    if (sourceDocumentDraftIsActive()) {
-      showToast('Finish or cancel the active edit before changing document tabs.', 'info');
-      return;
-    }
-
-    const closingTab = documentTabsRef.current.find((tab) => tab.id === tabId);
-
-    if (!closingTab || !(await confirmCloseDocumentTab(closingTab))) {
-      return;
-    }
-
-    if (tabId !== activeDocumentTabIdRef.current) {
-      if (closingTab.session) useEditorStore.getState().disposeDocumentSession(closingTab.session);
-      void clearRecoverySession(tabId);
-      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId));
-      return;
-    }
-
-    const targetId = nextDocumentTabIdAfterClose(documentTabsRef.current, tabId);
-
-    if (!targetId) {
-      const live = useEditorStore.getState().captureDocumentSession();
-      useEditorStore.getState().disposeDocumentSession(live);
-      setDocument(null);
-      // Closing the last tab drops back to the Project Hub (document === null now
-      // makes this unconditional, but set it explicitly to keep the intent local).
-      setHubOpen(true);
-      const emptyTab = createEmptyDocumentTab(createId('document-tab'));
-      void clearRecoverySession(tabId);
-      commitDocumentTabState([emptyTab], emptyTab.id);
-      return;
-    }
-
-    const targetTab = documentTabsRef.current.find((tab) => tab.id === targetId);
-
-    if (!targetTab) {
-      return;
-    }
-
-    tabOperationBusyRef.current = true;
-    publishDocumentTabsBusyToEditorChrome(true);
-    tabTransitionRef.current = true;
-    setDocumentTabsBusy(true);
-
-    try {
-      const live = useEditorStore.getState().captureDocumentSession();
-      commitDocumentTabState(documentTabsRef.current, targetId);
-      restoreLiveDocumentTab(targetTab);
-      useEditorStore.getState().disposeDocumentSession(live);
-      void clearRecoverySession(tabId);
-      syncLiveDocumentTab(targetId);
-      commitDocumentTabState(documentTabsRef.current.filter((tab) => tab.id !== tabId), targetId);
-    } catch (error) {
-      commitDocumentTabState(documentTabsRef.current, tabId);
-      showToast(errorMessage(error, 'The document tab could not be closed.'), 'error');
-    } finally {
-      tabTransitionRef.current = false;
-      tabOperationBusyRef.current = false;
-      publishDocumentTabsBusyToEditorChrome(false);
-      setDocumentTabsBusy(false);
-    }
-  }, [commitDocumentTabState, confirmCloseDocumentTab, restoreLiveDocumentTab, setDocument, setHubOpen, showToast, sourceDocumentDraftIsActive, syncLiveDocumentTab]);
-
-  const openSampleTour = useCallback(async (item: EmptyCanvasSampleTourItem) => {
-    const opened = await createSampleInTab();
-
-    if (!opened) {
-      return;
-    }
-
-    const state = useEditorStore.getState();
-    if (!state.showPanels) {
-      state.togglePanels();
-    }
-    state.focusPanel(item.targetPanel);
-  }, [createSampleInTab]);
-
-  const placeFilePicker = useCallback(() => {
-    filePickerModeRef.current = 'place';
-    fileInputRef.current?.click();
-  }, []);
-
-  const saveProject = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const savingTabId = activeDocumentTabIdRef.current;
-    const savingSession = useEditorStore.getState().captureDocumentSession();
-    const currentDocument = savingSession.document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const archive = await createGimpshopArchive({
-        document: currentDocument,
-        viewport: savingSession.viewport,
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-      });
-      const fileName = requestedFileName
-        ? normalizeProjectFileName(requestedFileName)
-        : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
-      downloadBlob(new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' }), fileName);
-      rememberRecentFile(fileName, 'project');
-      captureRecentAssetRef.current(fileName, 'project');
-      const activeNow = activeDocumentTabIdRef.current === savingTabId;
-      const latestSession = activeNow
-        ? useEditorStore.getState().captureDocumentSession()
-        : documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session ?? null;
-      const savedCurrentRevision = latestSession?.document?.id === currentDocument.id
-        && latestSession.document.revision === currentDocument.revision;
-
-      if (latestSession?.document && savedCurrentRevision) {
-        if (activeNow) {
-          markDocumentSaved(fileName);
-          syncLiveDocumentTab(savingTabId);
-        } else {
-          const savedSession = { ...latestSession, dirty: false, savedProjectName: fileName };
-          const savedTab = documentTabsRef.current.find((tab) => tab.id === savingTabId);
-
-          if (savedTab) {
-            commitDocumentTabState(documentTabsRef.current.map((tab) => tab.id === savingTabId ? {
-              ...savedTab,
-              dirty: false,
-              title: documentTabTitle(savedSession.document?.name, fileName),
-              session: savedSession,
-            } : tab));
-          }
-        }
-
-        void clearRecoverySession(savingTabId);
-        showToast(`Saved ${fileName}`, 'success');
-      } else {
-        showToast(`Downloaded ${fileName}, but the tab changed during save and remains unsaved.`, 'info');
-      }
-    } catch (error) {
-      showToast(errorMessage(error, 'Save failed.'), 'error');
-    }
-  }, [commitDocumentTabState, markDocumentSaved, rememberRecentFile, showToast, syncLiveDocumentTab]);
-
-  const exportOpenRaster = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const result = await createOpenRasterArchive({
-        document: currentDocument,
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
-      });
-      const fileName = requestedFileName
-        ? requestedFileName.trim().replace(/(?:\.ora)+$/i, '') + '.ora'
-        : openRasterDownloadName(currentDocument);
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      const warningSummary = openRasterWarningSummary(result.warnings);
-      showToast(
-        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
-        warningSummary ? 'info' : 'success',
-      );
-    } catch (error) {
-      showToast(errorMessage(error, 'OpenRaster export failed.'), 'error');
-    }
-  }, [rememberRecentFile, showToast]);
-
-  const exportFlattenedOpenRaster = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const result = await createFlattenedOpenRasterArchive({
-        document: currentDocument,
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
-      });
-      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
-      const defaultBaseName = `${currentDocument.name || 'Untitled'}-flattened`;
-      const fileName = `${sanitizeFileName(requestedBaseName || defaultBaseName)}.ora`;
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.archive)], { type: OPEN_RASTER_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      showToast(`Exported ${fileName} · appearance preserved in one raster layer; source editability was intentionally flattened`, 'info');
-    } catch (error) {
-      showToast(errorMessage(error, 'Flattened OpenRaster export failed.'), 'error');
-    }
-  }, [rememberRecentFile, showToast]);
-
-  const exportPhotoshop = useCallback(async (requestedFileName?: string) => {
-    const compositor = compositorRef.current;
-    const currentDocument = useEditorStore.getState().document;
-
-    if (!compositor || !currentDocument) {
-      return;
-    }
-
-    try {
-      const photoshop = await import('@/lib/project/photoshop');
-      const result = photoshop.createPhotoshopDocument({
-        document: currentDocument,
-        readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
-        readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
-        readMergedPixels: () => compositor.readCompositePixelsSrgb(currentDocument),
-      });
-      const requestedBaseName = requestedFileName?.trim().replace(/(?:\.psd)+$/i, '');
-      const fileName = photoshop.photoshopDownloadName({
-        name: requestedBaseName || currentDocument.name,
-      });
-      downloadBlob(
-        new Blob([uint8ArrayToArrayBuffer(result.data)], { type: photoshop.PHOTOSHOP_MIME_TYPE }),
-        fileName,
-      );
-      rememberRecentFile(fileName, 'export');
-      const warningSummary = photoshop.photoshopWarningSummary(result.warnings);
-      showToast(
-        warningSummary ? `Exported ${fileName} · ${warningSummary}` : `Exported ${fileName}`,
-        warningSummary ? 'info' : 'success',
-      );
-    } catch (error) {
-      showToast(errorMessage(error, 'Photoshop export failed.'), 'error');
-    }
-  }, [rememberRecentFile, showToast]);
-
+  const deferHeavyWorkRef = useRef(new Set<{
+    firstFrame: number | null;
+    label: string;
+    reject: (reason?: unknown) => void;
+    resolve: () => void;
+    secondFrame: number | null;
+    settled: boolean;
+    timer: number | null;
+  }>());
+  const documentLifecycle = useDocumentLifecycle({
+    activeDocumentTabIdRef,
+    activeSpatialContentAwareFillLeaseRef,
+    activeSpatialDocumentIsolationRef,
+    captureRecentAssetRef,
+    cloneRef,
+    closeLoadedProjectLayers,
+    compositorRef,
+    confirmDiscardIfNeeded,
+    deferHeavyWorkRef,
+    dirtyRef,
+    document,
+    documentTabsRef,
+    fileInputRef,
+    filePickerModeRef,
+    inlineTextEditRef,
+    interactionRef,
+    isPhotoshop: isPhotoshopFileCandidate,
+    liquifyRef,
+    moveRef,
+    normalizeProjectFileName,
+    remapImportedProjectIds,
+    setCloseDocumentRequest,
+    showToast,
+    sourceDocumentDraftIsActive,
+    sourceDocumentEditIsActive,
+    strokeRef,
+    tabOperationBusyRef,
+    tabTransitionRef,
+  });
+  const {
+    closeDocumentTab,
+    createNewDocumentInTab,
+    createSampleInTab,
+    exportFlattenedOpenRaster,
+    exportOpenRaster,
+    exportPhotoshop,
+    openImageInDocumentTab,
+    openOpenRasterInDocumentTab,
+    openPhotoshopInDocumentTab,
+    openProject,
+    openProjectInDocumentTab,
+    openSampleTour,
+    placeFilePicker,
+    runAsNewDocumentTab,
+    saveProject,
+    setLoadedDocument,
+    switchDocumentTab,
+    syncLiveDocumentTab,
+    withRevertedDocumentState,
+    withTransientImageDocument,
+  } = documentLifecycle;
   // Crash recovery is intentionally separate from ordinary live tab switching.
   // Every dirty tab gets one structured metadata record plus fingerprinted
   // RGBA8 tiles; clean tabs remove only their own record/tile document. This is
@@ -5828,15 +3777,6 @@ export function CanvasView() {
   // busy label, yields two frames so the overlay actually renders, then runs the op.
   // A timeout fallback guarantees the op still runs if rAF is paused (backgrounded
   // tab), where the invisible spinner does not matter.
-  const deferHeavyWorkRef = useRef(new Set<{
-    firstFrame: number | null;
-    label: string;
-    reject: (reason?: unknown) => void;
-    resolve: () => void;
-    secondFrame: number | null;
-    settled: boolean;
-    timer: number | null;
-  }>());
   const deferHeavyWork = useCallback((label: string, work: () => void): Promise<void> => new Promise((resolve, reject) => {
     setBusyLabel(label);
 
@@ -6578,115 +4518,10 @@ export function CanvasView() {
     [commitCompletedResourceCommand, deferHeavyWork, showToast],
   );
 
-  const adaptiveEqualize = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.adaptiveEqualize;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const dehazeImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.dehazeImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const surfaceBlur = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.surfaceBlur;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const pixelSortImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.pixelSortImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const quantizeColors = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.quantizeColors;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const ditherImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.ditherImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const superpixelMosaic = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.superpixelMosaic;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const lowPolyImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.lowPolyImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const inkSketch = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.inkSketch;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const denoiseImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.denoiseImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const retinexImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.retinexImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const anisotropicSmooth = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.anisotropicSmooth;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const stippleImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.stippleImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const oilPaintImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.oilPaintImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const halftoneImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.halftoneImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const cannyEdges = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.cannyEdges;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const generateNormalMap = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.generateNormalMap;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const tvDenoise = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.tvDenoise;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const crosshatchImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.crosshatchImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const medianDenoise = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.medianDenoise;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const pixelArtImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.pixelArtImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
-
-  const equalizeImage = useCallback((options?: CanvasMutationOptions) => {
-    const { process, label, successMsg, noLayerMsg } = WHOLE_LAYER_FILTERS.equalizeImage;
-    return runWholeLayerPixelOp(process, label, successMsg, noLayerMsg, options);
-  }, [runWholeLayerPixelOp]);
+  const wholeLayerFilterActions = useMemo(
+    () => createWholeLayerFilterActions(runWholeLayerPixelOp),
+    [runWholeLayerPixelOp],
+  );
 
   const matchColorToBelow = useCallback(async (options?: CanvasMutationOptions): Promise<CanvasActionOutcome> => {
     const compositor = compositorRef.current;
@@ -7238,437 +5073,50 @@ export function CanvasView() {
     }
   }, [archiveImportResult, showToast]);
 
-  const openFileByMode = useCallback(
-    async (file: File, mode: FilePickerMode, options: OpenImageFileOptions = {}) => {
-      try {
-        // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
-        // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
-        // it to a Library import instead of a tab. `mode` is irrelevant here: a
-        // project archive is never placeable or openable-as-tab.
-        if (isProjectArchiveFileCandidate(file)) {
-          await importProjectArchiveFile(file);
-          return;
-        }
-
-        if (isGimpshopProjectFile(file)) {
-          if (mode === 'place') {
-            showToast('Project files cannot be placed as layers.', 'error');
-            return;
-          }
-
-          await openProjectInDocumentTab(file, options);
-          return;
-        }
-
-        if (isOpenRasterFile(file)) {
-          if (mode === 'place') {
-            showToast('OpenRaster documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return;
-          }
-
-          await openOpenRasterInDocumentTab(file, options);
-          return;
-        }
-
-        if (isPhotoshopFileCandidate(file)) {
-          if (mode === 'place') {
-            showToast('Photoshop documents cannot be placed as a single layer. Open the document instead.', 'error');
-            return;
-          }
-
-          await openPhotoshopInDocumentTab(file, options);
-          return;
-        }
-
-        if (isSupportedImageFile(file)) {
-          await openImageInDocumentTab(file, mode, options);
-        }
-      } catch (error) {
-        showToast(errorMessage(error, `Could not open ${file.name}.`), 'error');
-      }
-    },
-    [importProjectArchiveFile, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, showToast],
-  );
-
-  // Open a batch of picked/imported files, each into its own document tab. Stops
-  // opening once the residency cap is reached and reports the skipped count as a
-  // single toast rather than one error per file. Shared by the folder picker and
-  // (in wave 2) the Home dashboard and Project panel.
-  const openFileList = useCallback(async (files: File[], options: OpenFileListOptions = {}): Promise<void> => {
-    const openable = files.filter(isOpenableFile);
-
-    if (openable.length === 0) {
-      return;
-    }
-
-    let skipped = 0;
-
-    for (const file of openable) {
-      const tabs = documentTabsRef.current;
-      const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
-      const canReuseEmptyTab = !useEditorStore.getState().document && activeTab?.kind === 'empty';
-
-      if (!canReuseEmptyTab && !hasDocumentTabCapacity(tabs)) {
-        skipped += 1;
-        continue;
-      }
-
-      await openFileByMode(file, 'open', options);
-    }
-
-    if (skipped > 0) {
-      showToast(`${skipped.toString()} file${skipped === 1 ? '' : 's'} skipped — document tab limit`, 'info');
-    }
-  }, [openFileByMode, showToast]);
-
-  // Import every supported image in a chosen folder. Uses the File System Access
-  // directory picker where available; otherwise falls back to the multi-file
-  // picker so Safari/Firefox still get a bulk-open flow.
-  const openFolderPicker = useCallback(async (): Promise<void> => {
-    if (!supportsDirectoryPicker()) {
-      filePickerModeRef.current = 'open';
-      fileInputRef.current?.click();
-      return;
-    }
-
-    try {
-      const directory = await pickDirectory();
-
-      if (!directory) {
-        return;
-      }
-
-      const entries = await listOpenableFilesInDirectory(directory, isOpenableFileName);
-
-      if (entries.length === 0) {
-        showToast('No supported images found in that folder.', 'info');
-        return;
-      }
-
-      await openFileList(entries.map((entry) => entry.file));
-    } catch (error) {
-      showToast(errorMessage(error, 'Could not open the selected folder.'), 'error');
-    }
-  }, [openFileList, showToast]);
-
-  // Open a single file. On Chromium the File System Access picker captures a
-  // re-grantable handle (recorded against the file name so captureRecentAsset can
-  // pair it with the recents card); elsewhere it falls back to the hidden
-  // multi-file <input>, whose change handler routes through openPickedFiles.
-  const openFilePicker = useCallback(async () => {
-    if (supportsFileSystemAccess()) {
-      try {
-        const picked = await pickOpenFile();
-
-        if (picked) {
-          pendingHandlesRef.current.set(picked.file.name, picked.handle);
-          await openFileByMode(picked.file, 'open');
-        }
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not open the file.'), 'error');
-      }
-
-      return;
-    }
-
-    filePickerModeRef.current = 'open';
-    fileInputRef.current?.click();
-  }, [openFileByMode, showToast]);
-
-  // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
-  // re-request read permission and open it losslessly; otherwise fall back to the
-  // generic picker so Safari/Firefox keep the existing "pick again" behavior.
-  const openRecentEntry = useCallback(async (entry: RecentFileEntry): Promise<void> => {
-    const asset = useLibraryStore.getState().getRecentAsset(entry.id);
-    const handle = asset?.handle;
-
-    if (handle) {
-      try {
-        if (await ensureReadPermission(handle)) {
-          const file = await handle.getFile();
-          pendingHandlesRef.current.set(file.name, handle);
-          await openFileByMode(file, 'open');
-          return;
-        }
-      } catch {
-        // Handle went stale (moved/deleted/denied) — fall through to the picker.
-      }
-    }
-
-    await openFilePicker();
-  }, [openFilePicker, openFileByMode]);
-
-  // Handle a canvas drop. `handlePromises` are started synchronously in the drop
-  // event (DataTransferItems are neutered once it returns) and captured against
-  // their file names for lossless reopen. A single dropped file preserves the
-  // exact place-vs-open behavior; multiple files each open into their own tab.
-  const handleCanvasDrop = useCallback(async (
-    files: File[],
-    handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-  ): Promise<void> => {
-    if (handlePromises.length > 0) {
-      const handles = await Promise.all(handlePromises);
-
-      for (const handle of handles) {
-        if (handle && handle.kind === 'file') {
-          pendingHandlesRef.current.set(handle.name, handle);
-        }
-      }
-    }
-
-    const openable = files.filter(isOpenableFile);
-
-    if (openable.length === 0) {
-      if (files.length > 0) {
-        showToast(
-          'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
-          'error',
-        );
-      }
-
-      return;
-    }
-
-    if (openable.length === 1) {
-      const file = openable[0];
-      await openFileByMode(
-        file,
-        useEditorStore.getState().document
-          && !isProjectArchiveFileCandidate(file)
-          && !isGimpshopProjectFile(file)
-          && !isOpenRasterFile(file)
-          && !isPhotoshopFileCandidate(file)
-          ? 'place'
-          : 'open',
-      );
-      return;
-    }
-
-    await openFileList(openable);
-  }, [openFileByMode, openFileList, showToast]);
-
-  const captureLibrarySnapshot = useCallback(async (
-    fidelity: SnapshotFidelity,
-    requestOrDocumentId?: string | LibrarySnapshotCaptureRequest,
-  ): Promise<AuthoritativeSavedProjectDocumentSnapshot> => {
-    const compositor = compositorRef.current;
-    // Capture one immutable document revision before any GPU readback. Editor
-    // commands replace the Document value rather than mutating it in place.
-    const currentDocument = useEditorStore.getState().document;
-    const request: LibrarySnapshotCaptureRequest = typeof requestOrDocumentId === 'string'
-      ? { documentId: requestOrDocumentId }
-      : requestOrDocumentId ?? {};
-    const capturedDocument = request.expectedDocument ?? currentDocument;
-
-    if (!compositor || !capturedDocument) {
-      throw new Error('Open or create a document before saving it to a Library project.');
-    }
-    if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
-      throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
-    }
-
-    // The capacity gate deliberately comes before *any* readback. In particular,
-    // an editable request must never silently become a flattened one just because
-    // the exact capture would exceed this device's snapshot limits.
-    const capacity = await assessProjectSnapshotCapacity(capturedDocument, fidelity);
-    if (capacity.decision !== 'save-requested') {
-      if (capacity.decision === 'offer-flattened') {
-        throw new Error('This editable snapshot is too large for this device. Choose Save Flattened Snapshot to continue.');
-      }
-      if (capacity.decision === 'storage-unavailable') {
-        throw new Error('Library snapshot storage is unavailable in this browser.');
-      }
-      throw new Error('This snapshot exceeds this device’s available Library storage budget.');
-    }
-
-    if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-      throw new Error('The document changed while Library snapshot storage was being prepared. Save it again to capture the latest revision.');
-    }
-
-    // Fence every GPU readback and the durable write entry point. The storage
-    // helper reads synchronously through these callbacks before its first await.
-    const assertCaptureStillMatches = (): void => {
-      if (!librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request)) {
-        throw new Error('The document changed while the Library snapshot was being captured. Save it again to capture the latest revision.');
-      }
-    };
-
-    assertCaptureStillMatches();
-    const composite = compositor.readCompositePixelsSrgb(capturedDocument);
-    assertCaptureStillMatches();
-    const saved = await saveProjectDocumentSnapshotDetailed({
-      document: capturedDocument,
-      fidelity,
-      composite,
-      readLayerPixels: (layer) => {
-        assertCaptureStillMatches();
-        return compositor.readLayerPixelsSrgb(layer);
-      },
-      readMaskPixels: (layer) => {
-        assertCaptureStillMatches();
-        return compositor.readMaskPixelsSrgb(layer);
-      },
-    });
-
-    assertCaptureStillMatches();
-
-    // The storage boundary computes and persists the classification. Keep this
-    // assertion at the Canvas boundary so a future storage regression cannot
-    // turn an explicit editable capture into a misleading flattened reference.
-    if (saved.fidelity !== fidelity) {
-      throw new Error('Library snapshot storage did not preserve the requested fidelity.');
-    }
-
-    return saved as AuthoritativeSavedProjectDocumentSnapshot;
-  }, []);
-
-  const openLibrarySnapshotInTab = useCallback(async (
-    tileDocumentId: string,
-    title: string,
-  ): Promise<OpenLibrarySnapshotResult> => {
-    const compositor = compositorRef.current;
-    if (!compositor) {
-      return { opened: false, reason: 'The WebGL editor is not ready.' };
-    }
-
-    let header;
-    try {
-      // Header-first means corrupt editable inventory fails before we allocate a
-      // single full-size raster buffer. Flattened legacy heads normalize here.
-      header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
-    } catch (error) {
-      return { opened: false, reason: errorMessage(error, 'The Library snapshot is corrupt.') };
-    }
-
-    if (!header) {
-      return { opened: false, reason: 'This Library snapshot is unavailable on this device.' };
-    }
-
-    try {
-      assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-    } catch (error) {
-      return { opened: false, reason: errorMessage(error, 'This Library snapshot exceeds the GPU texture limit.') };
-    }
-
-    const runtimeProject = remapImportedProjectIds(header.document);
-    const runtimeDocument = {
-      ...runtimeProject.document,
-      selection: runtimeProject.document.selection
-        ? {
-            ...runtimeProject.document.selection,
-            data: new Float32Array(runtimeProject.document.selection.data),
-          }
-        : null,
-    };
-    const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
-      const createdResourceIds = new Set<string>();
-
-      try {
-        // Resource loading is intentionally serial. A large layered document
-        // keeps only one tile-assembled RGBA buffer live while it is uploaded.
-        for (const layer of runtimeDocument.layers) {
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const sourceSize = layerSourceSize(layer);
-          if (layer.type === 'raster') {
-            const sourceResourceId = sourceLayerId ? header.layerSourceResourceIds.get(sourceLayerId) : undefined;
-            if (!sourceResourceId) {
-              throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
-            }
-            const source = await loadProjectDocumentSnapshotResource(tileDocumentId, sourceResourceId);
-            if (!source) {
-              throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
-            }
-            assertSnapshotResourcePixels(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
-            compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
-            createdResourceIds.add(layer.id);
-          } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
-            // Masks belong to every layer kind, but groups and adjustments have
-            // no raster source upload to allocate their ResourceManager entry.
-            // Allocate the backing source texture before upload, exactly as
-            // tiled crash recovery does for a mask-only layer.
-            createdResourceIds.add(layer.id);
-          }
-
-          if (!layer.hasMask) continue;
-          const maskResourceId = sourceLayerId ? header.layerMaskResourceIds.get(sourceLayerId) : undefined;
-          if (!maskResourceId) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          const mask = await loadProjectDocumentSnapshotResource(tileDocumentId, maskResourceId);
-          if (!mask) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskData(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
-        }
-
-        if (runtimeDocument.selection) {
-          if (
-            runtimeDocument.selection.width !== runtimeDocument.width
-            || runtimeDocument.selection.height !== runtimeDocument.height
-          ) {
-            throw new Error('Library snapshot is corrupt: selection dimensions do not match its document.');
-          }
-          compositor.resources.updateSelectionTexture(
-            runtimeDocument.selection.width,
-            runtimeDocument.selection.height,
-            runtimeDocument.selection.data,
-          );
-        } else {
-          compositor.resources.updateSelectionTexture(runtimeDocument.width, runtimeDocument.height, null);
-        }
-        setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
-        compositor.invalidate();
-      } catch (error) {
-        for (const resourceId of createdResourceIds) {
-          compositor.disposeLayerResource(resourceId);
-        }
-        throw error;
-      }
-    });
-
-    return opened
-      ? { opened: true, fidelity: header.fidelity }
-      : { opened: false, reason: 'The Library snapshot could not be opened into a document tab.' };
-  }, [runAsNewDocumentTab, setLoadedDocument]);
-
-  // Hydrate an already-constructed document (resources uploaded by the caller)
-  // into a fresh tab. Wave-2 ProjectPanel uses this to reopen project documents.
-  const openDocumentInTab = useCallback(async (document: EditorDocument, title: string): Promise<void> => {
-    await runAsNewDocumentTab(title || document.name || 'Document', async (transitionToken) => {
-      useEditorStore.getState().setDocument(document, { dirty: false, transitionToken });
-    });
-  }, [runAsNewDocumentTab]);
-
-  // Handle the hidden multi-file input: the first openable file honors the
-  // picker mode (open vs place-as-layer); any remaining images open as new tabs.
-  const openPickedFiles = useCallback(async (files: File[], mode: FilePickerMode): Promise<void> => {
-    const openable = files.filter(isOpenableFile);
-
-    if (openable.length === 0) {
-      return;
-    }
-
-    const [first, ...rest] = openable;
-    await openFileByMode(first, mode);
-
-    if (rest.length > 0) {
-      await openFileList(rest);
-    }
-  }, [openFileByMode, openFileList]);
-
+  const {
+    captureLibrarySnapshot,
+    handleCanvasDrop,
+    openDocumentInTab,
+    openFileByMode,
+    openFileList,
+    openFilePicker,
+    openFolderPicker,
+    openLibrarySnapshotInTab,
+    openPickedFiles,
+    openRecentEntry,
+  } = useDocumentIO({
+    activeDocumentTabIdRef,
+    assertSnapshotResourcePixels,
+    compositorRef,
+    documentTabsRef,
+    fileInputRef,
+    filePickerModeRef,
+    importProjectArchiveFile,
+    isOpenable: isOpenableFile,
+    isOpenableName: isOpenableFileName,
+    isPhotoshop: isPhotoshopFileCandidate,
+    isProjectArchive: isProjectArchiveFileCandidate,
+    librarySnapshotIdentityMatches,
+    openImage: openImageInDocumentTab,
+    openOpenRaster: openOpenRasterInDocumentTab,
+    openPhotoshop: openPhotoshopInDocumentTab,
+    openProject: openProjectInDocumentTab,
+    pendingHandlesRef,
+    remapImportedProjectIds,
+    runAsNewDocumentTab,
+    setLoadedDocument,
+    showToast,
+    snapshotRgbaToMask,
+  });
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
-  const activeDocumentTab = documentTabs.find((tab) => tab.id === activeDocumentTabId) ?? null;
-  const canCreateDocumentTab = activeDocumentTab?.kind === 'empty' || hasDocumentTabCapacity(documentTabs);
 
-  useEffect(() => {
-    setCanvasActions({
-      renderPrecision,
-      documentTabs: documentTabSummaries,
-      activeDocumentTabId,
-      documentTabsBusy,
-      canAddDocumentTab: canCreateDocumentTab,
-      documentTabsMemoryLabel: formatDocumentTabsMemory(documentTabs),
+  useAgentCanvasGateway({
+    activeDocumentTabId,
+    documentTabs,
+    documentTabsBusy,
+    renderPrecision,
+    register: setCanvasActions,
+    commands: {
       switchDocumentTab,
       closeDocumentTab,
       openFilePicker,
@@ -7710,28 +5158,7 @@ export function CanvasView() {
       regionalGaussianBlurReviewedMask,
       regionalGaussianBlurApprovedMask,
       smoothFill,
-      adaptiveEqualize,
-      dehazeImage,
-      surfaceBlur,
-      pixelSortImage,
-      quantizeColors,
-      ditherImage,
-      superpixelMosaic,
-      lowPolyImage,
-      inkSketch,
-      denoiseImage,
-      retinexImage,
-      anisotropicSmooth,
-      stippleImage,
-      oilPaintImage,
-      halftoneImage,
-      cannyEdges,
-      generateNormalMap,
-      tvDenoise,
-      crosshatchImage,
-      medianDenoise,
-      pixelArtImage,
-      equalizeImage,
+      ...wholeLayerFilterActions,
       matchColorToBelow,
       extractImagePalette,
       previewLayerBlendMode,
@@ -7744,2328 +5171,59 @@ export function CanvasView() {
       showToast,
       fitToWindow,
       actualSize,
-    });
+    },
+  });
 
-    return () => setCanvasActions(null);
-  }, [
-    activeDocumentTabId,
-    actualSize,
-    canCreateDocumentTab,
-    captureLibrarySnapshot,
-    closeDocumentTab,
-    copyCompositeToClipboard,
-    contentAwareScale,
-    contentAwareFill,
-    contentAwareFillReviewedMask,
-    opaqueCoverReviewedMask,
-    regionalGaussianBlurReviewedMask,
-    regionalGaussianBlurApprovedMask,
-    smoothFill,
-    adaptiveEqualize,
-    dehazeImage,
-    surfaceBlur,
-    pixelSortImage,
-    quantizeColors,
-    ditherImage,
-    superpixelMosaic,
-    lowPolyImage,
-    inkSketch,
-    denoiseImage,
-    retinexImage,
-    anisotropicSmooth,
-    stippleImage,
-    oilPaintImage,
-    halftoneImage,
-    cannyEdges,
-    generateNormalMap,
-    tvDenoise,
-    crosshatchImage,
-    medianDenoise,
-    pixelArtImage,
-    equalizeImage,
-    matchColorToBelow,
-    extractImagePalette,
-    cutPixelsToClipboard,
-    createNewDocumentInTab,
-    createSampleInTab,
-    cropToSelection,
-    documentTabs,
-    documentTabsBusy,
-    exportComposite,
-    exportFlattenedOpenRaster,
-    exportOpenRaster,
-    exportPhotoshop,
-    fitToWindow,
-    flattenImage,
-    stampVisible,
-    mergeDown,
-    openDocumentInTab,
-    openFileByMode,
-    openFileList,
-    openFilePicker,
-    openFolderPicker,
+  const canvasInteractionHandlers = useCanvasInteraction({
+    activeEditTarget,
+    activeRasterLayer,
+    activeTool,
+    addGuide,
+    applySelection,
+    backgroundColor,
+    beginInlineTextEdit,
+    commitCompletedResourceCommand,
+    commitDocumentChange,
+    commitInlineTextEdit,
+    compositorRef,
+    containerRef,
+    deleteGuide,
+    dirtyRef,
+    document,
+    foregroundColor,
+    inlineTextEdit,
+    moveGuide,
     openImageInDocumentTab,
-    openLibrarySnapshotInTab,
-    openOpenRasterInDocumentTab,
-    openPhotoshopInDocumentTab,
-    openProjectInDocumentTab,
-    pasteImageFromClipboard,
-    placeFilePicker,
-    previewLayerBlendMode,
-    previewLookPreset,
-    previewEffectSolo,
-    quickExportPng,
-    renderPrecision,
-    resizeCanvasAction,
-    saveProject,
-    scaleImage,
-    setCanvasActions,
+    previewDocument,
+    recordPickedColor,
+    setBackgroundColor,
+    setCursor,
+    setForegroundColor,
+    setInlineTextEdit,
+    setViewport,
+    showGuides,
+    showRulers,
     showToast,
-    inspectImage,
-    checkpointDiff,
-    executeAgentRasterTransform,
-    assessAgentCanvasCapability,
-    snapshotComposite,
-    switchDocumentTab,
-    withRevertedDocumentState,
-    withTransientImageDocument,
-  ]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isAutomationWorkspaceTarget(event.target)) {
-        return;
-      }
-
-      const state = useEditorStore.getState();
-
-      // The global view-mode handler owns the first Escape while Solo or
-      // comparison is active. Guard here as well so listener registration order cannot
-      // also cancel an in-progress crop, transform, lasso, or guide focus.
-      if (
-        effectSoloOwnsEscape(event.key, state.effectSoloTarget)
-        || effectComparisonOwnsEscape(event.key, state.compareEffectsEnabled, state.compareEffectsPeek)
-      ) {
-        return;
-      }
-
-      if (isEditableTarget(event.target)) {
-        return;
-      }
-
-      if (event.code === 'Space') {
-        spacePressedRef.current = true;
-        setSpacePanning(true);
-        event.preventDefault();
-      }
-    };
-
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        spacePressedRef.current = false;
-        setSpacePanning(false);
-      }
-    };
-
-    const onPaste = (event: ClipboardEvent) => {
-      const clipboard = event.clipboardData;
-
-      if (!clipboard) {
-        return;
-      }
-
-      const fileFromFiles = firstImageFile(clipboard.files);
-      const fileFromItems =
-        fileFromFiles ??
-        Array.from(clipboard.items)
-          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-          .map((item) => item.getAsFile())
-          .find((file): file is File => file !== null) ??
-        null;
-
-      if (fileFromItems) {
-        event.preventDefault();
-        openImageInDocumentTab(fileFromItems, useEditorStore.getState().document ? 'place' : 'open').catch(
-          (error) => {
-            showToast(errorMessage(error, 'Paste from clipboard failed.'), 'error');
-          },
-        );
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('paste', onPaste);
-
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('paste', onPaste);
-    };
-  }, [openImageInDocumentTab, showToast]);
-
-  const getLocalPoint = useCallback((clientX: number, clientY: number): LocalPoint => {
-    const rect = containerRef.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return { x: 0, y: 0 };
-    }
-
-    return {
-      x: clientX - rect.left,
-      y: clientY - rect.top,
-    };
-  }, []);
-
-	  const updateCursor = useCallback(
-	    (point: LocalPoint) => {
-	      brushCursorRef.current = point;
-
-	      if (!document) {
-	        if (lastCursorRef.current !== null) {
-	          lastCursorRef.current = null;
-	          setCursor(null);
-	        }
-	        return;
-	      }
-
-      const x = (point.x - viewport.panX) / viewport.zoom;
-      const y = (point.y - viewport.panY) / viewport.zoom;
-
-	      if (x < 0 || y < 0 || x >= document.width || y >= document.height) {
-	        if (lastCursorRef.current !== null) {
-	          lastCursorRef.current = null;
-	          setCursor(null);
-	        }
-	        return;
-	      }
-
-	      const next = { x: Math.floor(x), y: Math.floor(y) };
-
-	      if (!lastCursorRef.current || lastCursorRef.current.x !== next.x || lastCursorRef.current.y !== next.y) {
-	        lastCursorRef.current = next;
-	        setCursor(next);
-	      }
-	    },
-	    [document, setCursor, viewport.panX, viewport.panY, viewport.zoom],
-	  );
-
-  const screenToDocument = useCallback(
-    (point: LocalPoint): LocalPoint => ({
-      x: (point.x - viewport.panX) / viewport.zoom,
-      y: (point.y - viewport.panY) / viewport.zoom,
-    }),
-    [viewport.panX, viewport.panY, viewport.zoom],
-  );
-
-  const getDrawableTarget = useCallback((): DrawableTarget | null => {
-    const layer = activeRasterLayer(document);
-
-    if (!document || !layer) {
-      return null;
-    }
-
-    const kind = activeEditTarget?.layerId === layer.id && activeEditTarget.kind === 'mask' && layer.hasMask ? 'mask' : 'layer';
-          const sourceSize = layerSourceSize(layer);
-    return {
-      layer,
-      kind,
-      width: sourceSize.w,
-      height: sourceSize.h,
-      offset: layer.offset,
-    };
-  }, [activeEditTarget, document]);
-
-  const copyTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (target.kind === 'mask') {
-        bridge?.copyMask(target.layer.id, backupId);
-      } else {
-        bridge?.copyLayer(target.layer.id, backupId);
-      }
-    },
-    [],
-  );
-
-  const restoreTarget = useCallback(
-    (target: DrawableTarget, backupId: string) => {
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (target.kind === 'mask') {
-        bridge?.restoreMask(backupId, target.layer.id);
-      } else {
-        bridge?.restoreLayer(backupId, target.layer.id);
-      }
-    },
-    [],
-  );
-
-  const applyCoverage = useCallback(
-    (target: DrawableTarget, coverage: Uint8Array, erase: boolean, blendMode: BlendMode = 'normal', opacity = toolOptions.brushOpacity / 100) => {
-      const fg = hexToRgba(foregroundColor);
-      const maskValue = lumaSrgb(fg);
-      const color = target.kind === 'mask'
-        ? [maskValue, maskValue, maskValue, 1] as const
-        : rgbaToLinearTuple(fg);
-      useEditorStore.getState().resourceBridge?.applyCoverage(
-        target.layer.id,
-        target.kind,
-        target.width,
-        target.height,
-        coverage,
-        color,
-        opacity,
-        erase,
-        blendMode,
-      );
-      dirtyRef.current = true;
-    },
-    [foregroundColor, toolOptions.brushOpacity],
-  );
-
-  const applyCoverageRegion = useCallback(
-    (
-      target: DrawableTarget,
-      backupId: string,
-      rect: { x: number; y: number; w: number; h: number },
-      coverage: Uint8Array,
-      erase: boolean,
-      blendMode: BlendMode = 'normal',
-      opacity = toolOptions.brushOpacity / 100,
-    ) => {
-      const fg = hexToRgba(foregroundColor);
-      const maskValue = lumaSrgb(fg);
-      const color = target.kind === 'mask'
-        ? [maskValue, maskValue, maskValue, 1] as const
-        : rgbaToLinearTuple(fg);
-      useEditorStore.getState().resourceBridge?.applyCoverageRegion(
-        target.layer.id,
-        target.kind,
-        backupId,
-        target.width,
-        target.height,
-        rect,
-        coverage,
-        color,
-        opacity,
-        erase,
-        blendMode,
-      );
-      dirtyRef.current = true;
-    },
-    [foregroundColor, toolOptions.brushOpacity],
-  );
-
-  // Push the current accumulated stroke coverage to the drawable. Prefers the dirty-rect path
-  // (bounded encode + scissored composite straight from the backup); falls back to the
-  // full-canvas restore+apply when the stroke has no valid bounds. `restoreForFallback`
-  // controls whether the full path first restores the drawable (needed mid-stroke only).
-  const applyStrokeCoverage = useCallback(
-    (
-      target: DrawableTarget,
-      backupId: string,
-      strokes: readonly BrushStroke[],
-      erase: boolean,
-      blendMode: BlendMode,
-      restoreForFallback: boolean,
-    ) => {
-      // Every stroke (primary + symmetry mirrors) shares one coverage buffer; upload the
-      // union of their dirty rects so mirrored dabs are always inside the refreshed region.
-      const primary = strokes[0];
-
-      if (!primary) {
-        return;
-      }
-
-      const rect = combinedStrokeDirtyRect(strokes);
-
-      if (rect) {
-        applyCoverageRegion(
-          target,
-          backupId,
-          rect,
-          coverageToTextureBytesRegion(primary.coverage, primary.width, rect),
-          erase,
-          blendMode,
-        );
-        return;
-      }
-
-      if (restoreForFallback) {
-        restoreTarget(target, backupId);
-      }
-
-      applyCoverage(target, coverageToTextureBytes(primary.coverage), erase, blendMode);
-    },
-    [applyCoverage, applyCoverageRegion, restoreTarget],
-  );
-
-  const applyImage = useCallback(
-    (target: DrawableTarget, pixels: Uint8Array, opacity: number) => {
-      useEditorStore.getState().resourceBridge?.applyImage(target.layer.id, target.kind, target.width, target.height, pixels, opacity);
-      dirtyRef.current = true;
-    },
-    [],
-  );
-
-  const beginPaint = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const target = getDrawableTarget();
-
-      if (!target) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      const backupId = createId('paint-backup');
-      copyTarget(target, backupId);
-      const paintOptions: BrushOptions = {
-        size: toolOptions.brushSize,
-        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-        opacity: toolOptions.brushOpacity,
-        flow: toolOptions.brushFlow,
-        spacing: toolOptions.brushSpacing,
-        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-      };
-      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      const stroke = beginBrushStroke(
-        target.width,
-        target.height,
-        target.offset,
-        initialSample,
-        paintOptions,
-        document?.selection ?? null,
-        target.layer,
-      );
-      const symmetryMode = toolOptions.symmetryMode;
-      const mirrorStrokes = mirrorSourceSamples(
-        target.layer,
-        document?.width ?? target.width,
-        document?.height ?? target.height,
-        initialSample,
-        symmetryMode,
-      ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
-      strokeRef.current = {
-        pointerId: event.pointerId,
-        layerId: target.layer.id,
-        targetKind: target.kind,
-        width: target.width,
-        height: target.height,
-        backupId,
-        stroke,
-        symmetryMode,
-        mirrorStrokes,
-        smoother: createSmoother(initialSample),
-        lastRaw: initialSample,
-      };
-      applyStrokeCoverage(
-        target,
-        backupId,
-        [stroke, ...mirrorStrokes],
-        activeTool === 'eraser',
-        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
-        false,
-      );
-      return true;
-    },
-    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, toolOptions],
-  );
-
-  const continuePaint = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const session = strokeRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || session.pointerId !== event.pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      session.lastRaw = rawSample;
-      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-      const paintOptions: BrushOptions = {
-        size: toolOptions.brushSize,
-        hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-        opacity: toolOptions.brushOpacity,
-        flow: toolOptions.brushFlow,
-        spacing: toolOptions.brushSpacing,
-        kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-      };
-      const selection = document?.selection ?? null;
-      extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
-
-      // Mirror the smoothed sample about the document centre and drive each mirror image
-      // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
-      const mirrorSamples = mirrorSourceSamples(
-        target.layer,
-        document?.width ?? session.width,
-        document?.height ?? session.height,
-        smoothed,
-        session.symmetryMode,
-      );
-      for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
-        const mirrorStroke = session.mirrorStrokes[index];
-        const mirrorSample = mirrorSamples[index];
-
-        if (mirrorStroke && mirrorSample) {
-          extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
-        }
-      }
-
-      applyStrokeCoverage(
-        target,
-        session.backupId,
-        [session.stroke, ...session.mirrorStrokes],
-        activeTool === 'eraser',
-        activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
-        true,
-      );
-      return true;
-    },
-    [activeTool, applyStrokeCoverage, document, getDrawableTarget, toolOptions],
-  );
-
-  const finishPaint = useCallback(
-    (pointerId: number) => {
-      const session = strokeRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || session.pointerId !== pointerId || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
-        return;
-      }
-
-      // Flush the trailing gap: the stabilizer cursor lags behind the release
-      // point, so stamp one last segment out to the final raw sample before the
-      // stroke commits (otherwise smoothed strokes end short).
-      const flushSample = flushSmoother(session.smoother, session.lastRaw);
-
-      if (flushSample) {
-        const paintOptions: BrushOptions = {
-          size: toolOptions.brushSize,
-          hardness: activeTool === 'pencil' ? 100 : toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
-        };
-        const selection = document?.selection ?? null;
-        extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
-
-        const mirrorSamples = mirrorSourceSamples(
-          target.layer,
-          document?.width ?? session.width,
-          document?.height ?? session.height,
-          flushSample,
-          session.symmetryMode,
-        );
-        for (let index = 0; index < session.mirrorStrokes.length; index += 1) {
-          const mirrorStroke = session.mirrorStrokes[index];
-          const mirrorSample = mirrorSamples[index];
-
-          if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
-          }
-        }
-
-        applyStrokeCoverage(
-          target,
-          session.backupId,
-          [session.stroke, ...session.mirrorStrokes],
-          activeTool === 'eraser',
-          activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode,
-          true,
-        );
-      }
-
-      if (toolOptions.brushOpacity <= 0 || !session.stroke.coverage.some((value) => value > 0)) {
-        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-        strokeRef.current = null;
-        return;
-      }
-
-      const finalId = createId('paint-final');
-      copyTarget(target, finalId);
-      const backupId = session.backupId;
-      const label = activeTool === 'eraser' ? 'Erase stroke' : activeTool === 'pencil' ? 'Pencil stroke' : 'Brush stroke';
-      const eraserLeavesVisibleContent = activeTool !== 'eraser'
-        || (useEditorStore.getState().resourceBridge?.captureHistogram(target.layer)?.sampleCount ?? 0) > 0;
-      commitCompletedResourceCommand(
-        label,
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        target.width * target.height * 8 * 2,
-        { consumesFreshCanvas: target.kind === 'layer' && eraserLeavesVisibleContent },
-      );
-      strokeRef.current = null;
-    },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
-  );
-
-  const beginClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, mode: 'clone' | 'heal' = 'clone') => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
-      const sourcePoint = cloneSourceRef.current;
-
-      if (!compositor || !currentDocument || !target || target.kind !== 'layer') {
-        return false;
-      }
-
-      if (!sourcePoint) {
-        showToast(
-          mode === 'heal'
-            ? 'Alt-click the Healing Brush to set a source point.'
-            : 'Alt-click the Clone tool to set a source point.',
-          'info',
-        );
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      const sourcePixels = toolOptions.cloneSampleMerged
-        ? compositor.readCompositePixelsSrgb(currentDocument)
-        : compositor.readLayerPixelsSrgb(target.layer);
-
-      if (!sourcePixels) {
-        return false;
-      }
-
-      // Heal blends toward the active layer's own pre-stroke tone, so it always
-      // needs the layer readback as the boundary destination (which equals the
-      // source when sampling the layer rather than the merged composite).
-      const destPixels = mode === 'heal'
-        ? (toolOptions.cloneSampleMerged ? compositor.readLayerPixelsSrgb(target.layer) : sourcePixels)
-        : null;
-
-      if (mode === 'heal' && !destPixels) {
-        return false;
-      }
-
-      const sourceBufferPoint = toolOptions.cloneSampleMerged
-        ? sourcePoint
-        : documentToSourcePoint(target.layer, sourcePoint);
-
-      if (sourceBufferPoint.x < 0 || sourceBufferPoint.y < 0 || sourceBufferPoint.x >= sourcePixels.width || sourceBufferPoint.y >= sourcePixels.height) {
-        showToast(toolOptions.cloneSampleMerged ? 'Clone source is outside the document.' : 'Clone source is outside the active layer.', 'info');
-        return false;
-      }
-
-      const backupId = createId('clone-backup');
-      copyTarget(target, backupId);
-      const stroke = beginBrushStroke(
-        target.width,
-        target.height,
-        target.offset,
-        { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 },
-        {
-          size: toolOptions.brushSize,
-          hardness: toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: 'brush',
-        },
-        currentDocument.selection,
-        target.layer,
-      );
-      const destinationBufferPoint = toolOptions.cloneSampleMerged ? docPoint : layerPoint;
-      const { offset: sampleOffset, nextAlignedOffset } = cloneSampleOffset(
-        sourceBufferPoint,
-        destinationBufferPoint,
-        cloneAlignedOffsetRef.current,
-        toolOptions.cloneAligned,
-      );
-      cloneAlignedOffsetRef.current = nextAlignedOffset;
-      const sampleSpace = toolOptions.cloneSampleMerged ? 'document' as const : 'layer' as const;
-      const layerGeometry = {
-        offset: { ...target.layer.offset },
-        rotation: target.layer.rotation,
-        size: { ...target.layer.size },
-        sourceSize: { ...target.layer.sourceSize },
-      };
-      const outputPixels = mode === 'heal' && destPixels
-        ? healPixelsFromStroke(stroke, sourcePixels, destPixels, sampleOffset, sampleSpace, layerGeometry)
-        : clonePixelsFromStroke(stroke, sourcePixels, sampleOffset, sampleSpace, layerGeometry);
-      const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      cloneRef.current = {
-        pointerId: event.pointerId,
-        layerId: target.layer.id,
-        mode,
-        width: target.width,
-        height: target.height,
-        backupId,
-        stroke,
-        sourcePixels,
-        destPixels,
-        outputPixels,
-        sampleOffset,
-        sampleSpace,
-        layerGeometry,
-        smoother: createSmoother(initialSample),
-        lastRaw: initialSample,
-      };
-      applyImage(target, outputPixels, toolOptions.brushOpacity / 100);
-      return true;
-    },
-    [applyImage, copyTarget, getDrawableTarget, showToast, toolOptions],
-  );
-
-  const continueClone = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const session = cloneRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== event.pointerId || session.layerId !== target.layer.id) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const rawSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: event.pressure || 1 };
-      session.lastRaw = rawSample;
-      const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-      extendBrushStroke(
-        session.stroke,
-        smoothed,
-        {
-          size: toolOptions.brushSize,
-          hardness: toolOptions.brushHardness,
-          opacity: toolOptions.brushOpacity,
-          flow: toolOptions.brushFlow,
-          spacing: toolOptions.brushSpacing,
-          kind: 'brush',
-        },
-        document?.selection ?? null,
-      );
-      restoreTarget(target, session.backupId);
-      session.outputPixels = session.mode === 'heal' && session.destPixels
-        ? healPixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.destPixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          )
-        : clonePixelsFromStroke(
-            session.stroke,
-            session.sourcePixels,
-            session.sampleOffset,
-            session.sampleSpace,
-            session.layerGeometry,
-          );
-      applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
-      return true;
-    },
-    [applyImage, document, getDrawableTarget, restoreTarget, toolOptions],
-  );
-
-  const finishClone = useCallback(
-    (pointerId: number) => {
-      const session = cloneRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
-        return;
-      }
-
-      // Flush the trailing gap so a smoothed clone/heal reaches the release point.
-      const flushSample = flushSmoother(session.smoother, session.lastRaw);
-
-      if (flushSample) {
-        extendBrushStroke(
-          session.stroke,
-          flushSample,
-          {
-            size: toolOptions.brushSize,
-            hardness: toolOptions.brushHardness,
-            opacity: toolOptions.brushOpacity,
-            flow: toolOptions.brushFlow,
-            spacing: toolOptions.brushSpacing,
-            kind: 'brush',
-          },
-          document?.selection ?? null,
-        );
-        restoreTarget(target, session.backupId);
-        session.outputPixels = session.mode === 'heal' && session.destPixels
-          ? healPixelsFromStroke(
-              session.stroke,
-              session.sourcePixels,
-              session.destPixels,
-              session.sampleOffset,
-              session.sampleSpace,
-              session.layerGeometry,
-            )
-          : clonePixelsFromStroke(
-              session.stroke,
-              session.sourcePixels,
-              session.sampleOffset,
-              session.sampleSpace,
-              session.layerGeometry,
-            );
-        applyImage(target, session.outputPixels, toolOptions.brushOpacity / 100);
-      }
-
-      if (toolOptions.brushOpacity <= 0 || !hasVisibleAlpha(session.outputPixels)) {
-        useEditorStore.getState().resourceBridge?.disposeBackup(session.backupId);
-        cloneRef.current = null;
-        return;
-      }
-
-      const finalId = createId('clone-final');
-      copyTarget(target, finalId);
-      const backupId = session.backupId;
-      commitCompletedResourceCommand(
-        session.mode === 'heal' ? 'Healing brush' : 'Clone stamp',
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        target.width * target.height * 8 * 2,
-        { consumesFreshCanvas: true },
-      );
-      cloneRef.current = null;
-    },
-    [applyImage, commitCompletedResourceCommand, copyTarget, document, getDrawableTarget, restoreTarget, toolOptions],
-  );
-
-  const applyLiquifyPath = useCallback(
-    (field: LiquifyField, from: LocalPoint, to: LocalPoint, gridScale: number) => {
-      const { liquifyMode, liquifySize, liquifyStrength } = useEditorStore.getState().toolOptions;
-      const radiusLayer = Math.max(1, liquifySize / 2);
-      const strength = liquifyStrength / 100;
-      const deltaX = to.x - from.x;
-      const deltaY = to.y - from.y;
-      const distance = Math.hypot(deltaX, deltaY);
-      const steps = Math.max(1, Math.ceil(distance / Math.max(1, radiusLayer * 0.25)));
-
-      for (let step = 1; step <= steps; step += 1) {
-        const t = step / steps;
-        applyLiquifyDab(field, {
-          x: (from.x + deltaX * t) * gridScale,
-          y: (from.y + deltaY * t) * gridScale,
-          dx: (deltaX / steps) * gridScale,
-          dy: (deltaY / steps) * gridScale,
-          radius: radiusLayer * gridScale,
-          strength,
-          mode: liquifyMode,
-        });
-      }
-    },
-    [],
-  );
-
-  const beginLiquify = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const target = getDrawableTarget();
-      const bridge = useEditorStore.getState().resourceBridge;
-
-      if (!bridge || !target || target.kind !== 'layer') {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-
-      if (layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      // Free any backup left behind by a prior stroke that never committed (e.g. a
-      // finishLiquify early-return) before this stroke overwrites the ref.
-      if (liquifyRef.current?.backupId) {
-        bridge.disposeBackup(liquifyRef.current.backupId);
-        liquifyRef.current = null;
-      }
-
-      const grid = liquifyGridSize(target.width, target.height);
-      const field = createLiquifyField(grid.width, grid.height);
-      const gridScale = grid.width / target.width;
-      const backupId = createId('liquify-backup');
-      bridge.copyLayer(target.layer.id, backupId);
-      applyLiquifyPath(field, layerPoint, layerPoint, gridScale);
-      bridge.applyDisplacementWarp(target.layer.id, backupId, grid.width, grid.height, field.data);
-      liquifyRef.current = {
-        pointerId: event.pointerId,
-        layerId: target.layer.id,
-        width: target.width,
-        height: target.height,
-        backupId,
-        field,
-        gridScale,
-        lastLayerPoint: layerPoint,
-      };
-      dirtyRef.current = true;
-      return true;
-    },
-    [applyLiquifyPath, getDrawableTarget],
-  );
-
-  const continueLiquify = useCallback(
-    (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
-      const session = liquifyRef.current;
-      const target = getDrawableTarget();
-
-      if (
-        !session ||
-        !target ||
-        target.kind !== 'layer' ||
-        session.pointerId !== event.pointerId ||
-        session.layerId !== target.layer.id ||
-        target.width !== session.width ||
-        target.height !== session.height
-      ) {
-        return false;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      applyLiquifyPath(session.field, session.lastLayerPoint, layerPoint, session.gridScale);
-      session.lastLayerPoint = layerPoint;
-      useEditorStore
-        .getState()
-        .resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data);
-      dirtyRef.current = true;
-      return true;
-    },
-    [applyLiquifyPath, getDrawableTarget],
-  );
-
-  const finishLiquify = useCallback(
-    (pointerId: number) => {
-      const session = liquifyRef.current;
-      const target = getDrawableTarget();
-
-      if (!session || !target || target.kind !== 'layer' || session.pointerId !== pointerId || session.layerId !== target.layer.id) {
-        return;
-      }
-
-      const finalId = createId('liquify-final');
-      copyTarget(target, finalId);
-      const backupId = session.backupId;
-      commitCompletedResourceCommand(
-        'Liquify',
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        target.width * target.height * 8 * 2,
-      );
-      liquifyRef.current = null;
-    },
-    [commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget],
-  );
-
-  const runBucketFill = useCallback(
-    (docPoint: LocalPoint) => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
-
-      if (!compositor || !currentDocument || !target) {
-        return;
-      }
-
-      const sourceIsDocument = toolOptions.bucketSampleMerged;
-      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
-
-      if (!sourcePixels) {
-        return;
-      }
-
-      const layerPoint = documentToSourcePoint(target.layer, docPoint);
-      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
-      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
-
-      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
-        return;
-      }
-
-      const pixelBuffer: PixelBuffer = sourcePixels;
-      const region = toolOptions.bucketContiguous
-        ? fuzzySelect(pixelBuffer, sx, sy, {
-            threshold: toolOptions.bucketThreshold,
-            criterion: toolOptions.bucketCriterion,
-            antialias: toolOptions.bucketAntialias,
-            diagonal: toolOptions.bucketDiagonal,
-          })
-        : selectByColor(pixelBuffer, sy * sourcePixels.width + sx, {
-            threshold: toolOptions.bucketThreshold,
-            criterion: toolOptions.bucketCriterion,
-            antialias: toolOptions.bucketAntialias,
-          });
-      const coverage = coverageFromSelection(target, region, currentDocument.selection, sourceIsDocument);
-
-      if (toolOptions.fillOpacity <= 0 || !coverage.some((value) => value > 0)) {
-        return;
-      }
-
-      const backupId = createId('bucket-backup');
-      const finalId = createId('bucket-final');
-      copyTarget(target, backupId);
-      applyCoverage(target, coverage, false, 'normal', toolOptions.fillOpacity / 100);
-      copyTarget(target, finalId);
-      commitCompletedResourceCommand(
-        'Bucket fill',
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        target.width * target.height * 8 * 2,
-        { consumesFreshCanvas: target.kind === 'layer' },
-      );
-    },
-    [applyCoverage, commitCompletedResourceCommand, copyTarget, getDrawableTarget, restoreTarget, toolOptions],
-  );
-
-  const runWandSelect = useCallback(
-    (docPoint: LocalPoint) => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-      const layer = activeRasterLayer(currentDocument);
-
-      if (!compositor || !currentDocument || !layer) {
-        return;
-      }
-
-      const sourceIsDocument = toolOptions.wandSampleMerged;
-      const sourcePixels = sourceIsDocument ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(layer);
-
-      if (!sourcePixels) {
-        return;
-      }
-
-      const layerPoint = documentToSourcePoint(layer, docPoint);
-      const sx = sourceIsDocument ? Math.floor(docPoint.x) : Math.floor(layerPoint.x);
-      const sy = sourceIsDocument ? Math.floor(docPoint.y) : Math.floor(layerPoint.y);
-
-      if (sx < 0 || sy < 0 || sx >= sourcePixels.width || sy >= sourcePixels.height) {
-        return;
-      }
-
-      const rawSelection = toolOptions.wandContiguous
-        ? fuzzySelect(sourcePixels, sx, sy, {
-            threshold: toolOptions.wandThreshold,
-            criterion: toolOptions.wandCriterion,
-            antialias: toolOptions.wandAntialias,
-            diagonal: toolOptions.wandDiagonal,
-          })
-        : selectByColor(sourcePixels, sy * sourcePixels.width + sx, {
-            threshold: toolOptions.wandThreshold,
-            criterion: toolOptions.wandCriterion,
-            antialias: toolOptions.wandAntialias,
-          });
-      const selection = sourceIsDocument ? rawSelection : layerSelectionToDocument(currentDocument, layer, rawSelection);
-      applySelection(applyFeatherRadius(selection, toolOptions.wandFeather, true), toolOptions.selectionMode, 'Fuzzy select');
-    },
-    [applySelection, toolOptions],
-  );
-
-  const runPicker = useCallback(
-    (docPoint: LocalPoint, background: boolean) => {
-      const compositor = compositorRef.current;
-      const currentDocument = useEditorStore.getState().document;
-
-      if (!compositor || !currentDocument) {
-        return;
-      }
-
-      let color: RgbaColor | null = null;
-
-      try {
-        if (toolOptions.pickerSampleMerged) {
-          color = samplePixels(compositor.readCompositePixelsSrgb(currentDocument), docPoint.x, docPoint.y, toolOptions.pickerSampleSize);
-        } else {
-          const layer = activeRasterLayer(currentDocument);
-
-          if (!layer) {
-            showToast('No active raster layer to sample.', 'error');
-            return;
-          }
-
-          const pixels = compositor.readLayerPixelsSrgb(layer);
-
-          if (!pixels) {
-            showToast('Could not sample the active layer.', 'error');
-            return;
-          }
-
-          const layerPoint = documentToSourcePoint(layer, docPoint);
-          color = samplePixels(pixels, layerPoint.x, layerPoint.y, toolOptions.pickerSampleSize);
-        }
-      } catch (error) {
-        showToast(errorMessage(error, 'Could not sample that pixel.'), 'error');
-        return;
-      }
-
-      if (!color) {
-        return;
-      }
-
-      const hex = rgbaToHex(color);
-
-      if (background) {
-        setBackgroundColor(hex);
-      } else {
-        setForegroundColor(hex);
-      }
-
-      recordPickedColor({
-        hex,
-        target: background ? 'background' : 'foreground',
-        source: toolOptions.pickerSampleMerged ? 'merged' : 'layer',
-        sampleSize: toolOptions.pickerSampleSize,
-        x: Math.floor(docPoint.x),
-        y: Math.floor(docPoint.y),
-      });
-    },
-    [recordPickedColor, setBackgroundColor, setForegroundColor, showToast, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize],
-  );
-
-  const commitGradient = useCallback(
-    (line: GradientLine) => {
-      const currentDocument = useEditorStore.getState().document;
-      const target = getDrawableTarget();
-
-      if (!currentDocument || !target) {
-        return;
-      }
-
-      if (toolOptions.fillOpacity <= 0) {
-        return;
-      }
-
-      const layerLine = {
-        start: documentToSourcePoint(target.layer, line.start),
-        end: documentToSourcePoint(target.layer, line.end),
-      };
-      const pixels = createGradientPixels(
-        target.width,
-        target.height,
-        target.offset,
-        layerLine,
-        foregroundColor,
-        backgroundColor,
-        {
-          shape: toolOptions.gradientShape,
-          colorMode: toolOptions.gradientColorMode,
-          blendSpace: toolOptions.gradientBlendSpace,
-          reverse: toolOptions.gradientReverse,
-          dither: toolOptions.gradientDither,
-          stops: toolOptions.gradientStops,
-        },
-        currentDocument.selection,
-        target.layer,
-      );
-
-      if (!hasVisibleAlpha(pixels)) {
-        return;
-      }
-
-      const backupId = createId('gradient-backup');
-      const finalId = createId('gradient-final');
-      copyTarget(target, backupId);
-      applyImage(target, pixels, toolOptions.fillOpacity / 100);
-      copyTarget(target, finalId);
-      commitCompletedResourceCommand(
-        'Gradient fill',
-        () => restoreTarget(target, finalId),
-        () => restoreTarget(target, backupId),
-        [finalId, backupId],
-        target.width * target.height * 8 * 2,
-        { consumesFreshCanvas: target.kind === 'layer' },
-      );
-    },
-    [
-      applyImage,
-      backgroundColor,
-      commitCompletedResourceCommand,
-      copyTarget,
-      foregroundColor,
-      getDrawableTarget,
-      restoreTarget,
-      toolOptions,
-    ],
-  );
-
-  const commitCrop = useCallback(
-    (rect: RectShape) => {
-      const currentDocument = useEditorStore.getState().document;
-
-      if (!currentDocument) {
-        return;
-      }
-
-      const crop = clampRectToDocument(rect, currentDocument);
-
-      if (!rectHasArea(crop)) {
-        return;
-      }
-
-      const cropWidth = Math.max(1, Math.round(crop.w));
-      const cropHeight = Math.max(1, Math.round(crop.h));
-      const cropIsUnchanged = Math.abs(crop.x) < 1e-6
-        && Math.abs(crop.y) < 1e-6
-        && Math.abs(crop.w - currentDocument.width) < 1e-6
-        && Math.abs(crop.h - currentDocument.height) < 1e-6
-        && currentDocument.selection === null;
-
-      if (cropIsUnchanged) {
-        setInteraction(null);
-        return;
-      }
-
-      const afterLayers = currentDocument.layers.map((layer) => ({
-        ...layer,
-        offset: { x: layer.offset.x - crop.x, y: layer.offset.y - crop.y },
-      }));
-      const after = {
-        ...replaceLayers(currentDocument, afterLayers, currentDocument.activeLayerId),
-        width: cropWidth,
-        height: cropHeight,
-        guides: cropGuides(currentDocument.guides, {
-          x: crop.x,
-          y: crop.y,
-          w: cropWidth,
-          h: cropHeight,
-        }),
-        selection: null,
-      };
-      commitDocumentChange('Crop', currentDocument, after);
-      setInteraction(null);
-    },
-    [commitDocumentChange],
-  );
-  commitCropRef.current = commitCrop;
-
-  const commitTransform = useCallback(
-    (rect: RectShape) => {
-      const currentDocument = useEditorStore.getState().document;
-      const layer = activeRasterLayer(currentDocument);
-
-      if (!currentDocument || !layer || !rectHasArea(rect)) {
-        return;
-      }
-
-      const nextX = Math.round(rect.x);
-      const nextY = Math.round(rect.y);
-      const nextWidth = Math.max(1, Math.round(rect.w));
-      const nextHeight = Math.max(1, Math.round(rect.h));
-
-      if (
-        nextX === layer.offset.x
-        && nextY === layer.offset.y
-        && nextWidth === layer.size.w
-        && nextHeight === layer.size.h
-      ) {
-        setInteraction(null);
-        return;
-      }
-
-      const after = updateLayer(currentDocument, layer.id, (current) => ({
-        ...current,
-        offset: { x: nextX, y: nextY },
-        size: { w: nextWidth, h: nextHeight },
-      }));
-      commitDocumentChange('Free transform', currentDocument, after);
-      setInteraction(null);
-    },
-    [commitDocumentChange],
-  );
-
-  const commitRotation = useCallback(
-    (draft: TransformInteraction) => {
-      if (Math.abs(draft.rotation - draft.startRotation) < 1e-6) {
-        previewDocument(draft.before);
-        setInteraction(null);
-        return;
-      }
-
-      const after = updateLayer(draft.before, draft.layerId, (layer) => ({
-        ...layer,
-        rotation: draft.rotation,
-      }));
-
-      commitDocumentChange('Free transform', draft.before, after);
-      setInteraction(null);
-    },
-    [commitDocumentChange, previewDocument],
-  );
-
-  const startGuideDrag = (
-    pointerId: number,
-    orientation: GuideOrientation,
-    point: LocalPoint,
-    guideId: string | null,
-  ) => {
-    const draft: GuideDragSession = {
-      guideId,
-      orientation,
-      pointerId,
-      point,
-      position: guideCoordinate(point, orientation),
-    };
-    guideDragRef.current = draft;
-    setGuideDraft(draft);
-    setSelectedGuideId(guideId);
-  };
-
-  const cancelActiveMutationForTouchGesture = () => {
-    const bridge = useEditorStore.getState().resourceBridge;
-    const stroke = strokeRef.current;
-    const clone = cloneRef.current;
-    const liquify = liquifyRef.current;
-    const move = moveRef.current;
-
-    if (stroke) {
-      if (stroke.targetKind === 'mask') {
-        bridge?.restoreMask(stroke.backupId, stroke.layerId);
-      } else {
-        bridge?.restoreLayer(stroke.backupId, stroke.layerId);
-      }
-      bridge?.disposeBackup(stroke.backupId);
-      strokeRef.current = null;
-    }
-
-    if (clone) {
-      bridge?.restoreLayer(clone.backupId, clone.layerId);
-      bridge?.disposeBackup(clone.backupId);
-      cloneRef.current = null;
-    }
-
-    if (liquify) {
-      bridge?.restoreLayer(liquify.backupId, liquify.layerId);
-      bridge?.disposeBackup(liquify.backupId);
-      liquifyRef.current = null;
-    }
-
-    if (move) {
-      previewDocument(move.before);
-      moveRef.current = null;
-    }
-
-    if (interaction?.type === 'transform') {
-      previewDocument(interaction.before);
-    }
-
-    guideDragRef.current = null;
-    setGuideDraft(null);
-    setInteraction(null);
-    panRef.current = null;
-    setIsPanning(false);
-    dirtyRef.current = true;
-  };
-
-  const onCanvasContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
-    if (!document) {
-      return;
-    }
-
-    const point = getLocalPoint(event.clientX, event.clientY);
-    const docPoint = screenToDocument(point);
-
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
-      return;
-    }
-
-    const layerIds = layersAtDocumentPoint(document, docPoint).map((layer) => layer.id);
-
-    if (layerIds.length === 0) {
-      return;
-    }
-
-    event.preventDefault();
-    setInlineTextEdit(null);
-    setLayerPicker({ x: point.x, y: point.y, layerIds });
-  };
-
-  const onCanvasDoubleClick = (event: ReactMouseEvent<HTMLElement>) => {
-    if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
-      return;
-    }
-
-    const point = getLocalPoint(event.clientX, event.clientY);
-    const docPoint = screenToDocument(point);
-    const layer = textLayerAtDocumentPoint(document, docPoint);
-
-    if (layer && beginInlineTextEdit(layer)) {
-      moveRef.current = null;
-      previewDocument(document);
-      event.preventDefault();
-    }
-  };
-
-  const onPointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (tabOperationBusyRef.current) {
-      event.preventDefault();
-      return;
-    }
-    if (!document) {
-      return;
-    }
-
-    if (event.button === 2) {
-      return;
-    }
-
-    setLayerPicker(null);
-
-    if (inlineTextEdit) {
-      commitInlineTextEdit();
-    }
-
-    const shouldPan = event.button === 1 || activeTool === 'hand' || spacePressedRef.current;
-    const point = getLocalPoint(event.clientX, event.clientY);
-    const docPoint = screenToDocument(point);
-
-    if (event.pointerType === 'touch') {
-      touchPointersRef.current.set(event.pointerId, point);
-
-      if (pinchRef.current) {
-        touchGesturePointerIdsRef.current.add(event.pointerId);
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-        return;
-      }
-
-      if (touchPointersRef.current.size >= 2) {
-        const entries = Array.from(touchPointersRef.current.entries()).slice(0, 2);
-        const first = entries[0];
-        const second = entries[1];
-
-        if (first && second) {
-          cancelActiveMutationForTouchGesture();
-          const center = {
-            x: (first[1].x + second[1].x) * 0.5,
-            y: (first[1].y + second[1].y) * 0.5,
-          };
-          const startDistance = Math.max(1, Math.hypot(second[1].x - first[1].x, second[1].y - first[1].y));
-          pinchRef.current = {
-            anchor: {
-              x: (center.x - viewport.panX) / viewport.zoom,
-              y: (center.y - viewport.panY) / viewport.zoom,
-            },
-            pointerIds: [first[0], second[0]],
-            startDistance,
-            startZoom: viewport.zoom,
-          };
-          touchGesturePointerIdsRef.current.add(first[0]);
-          touchGesturePointerIdsRef.current.add(second[0]);
-          event.currentTarget.setPointerCapture(event.pointerId);
-          event.preventDefault();
-          return;
-        }
-      }
-    }
-
-    if (event.button === 0 && !spacePressedRef.current) {
-      const rulerOrientation = showRulers && showGuides
-        ? point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH
-          ? 'horizontal'
-          : point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT
-            ? 'vertical'
-            : null
-        : null;
-
-      if (rulerOrientation) {
-        startGuideDrag(event.pointerId, rulerOrientation, docPoint, null);
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-        return;
-      }
-
-      const pointerTarget = event.target instanceof Element
-        ? event.target.closest<HTMLElement>('[data-canvas-guide-id]')
-        : null;
-      const targetedGuide = pointerTarget?.dataset.canvasGuideId
-        ? document.guides.find((guide) => guide.id === pointerTarget.dataset.canvasGuideId) ?? null
-        : docPoint.x >= 0 && docPoint.y >= 0 && docPoint.x <= document.width && docPoint.y <= document.height
-          ? nearestGuideAtPoint(document.guides, docPoint, viewport.zoom)
-          : null;
-
-      if (showGuides && targetedGuide && activeTool === 'move' && !shouldPan) {
-        pointerTarget?.focus();
-        startGuideDrag(
-          event.pointerId,
-          targetedGuide.orientation,
-          docPoint,
-          targetedGuide.id,
-        );
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-        return;
-      }
-
-      setSelectedGuideId(null);
-    }
-
-    if (shouldPan) {
-      panRef.current = {
-        pointerId: event.pointerId,
-        startX: point.x,
-        startY: point.y,
-        panX: viewport.panX,
-        panY: viewport.panY,
-      };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setIsPanning(true);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'crop' && interaction?.type === 'crop') {
-      const cropRect = clampRectToDocument(interaction.rect, document);
-      const target = rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
-
-      if (target && target !== 'draw') {
-        setInteraction({
-          ...interaction,
-          current: docPoint,
-          rect: cropRect,
-          start: docPoint,
-          drag: {
-            pointerId: event.pointerId,
-            kind: target,
-            start: docPoint,
-            baseRect: cropRect,
-          },
-        });
-        setCropHoverTarget(target);
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-        return;
-      }
-    }
-
-    if (docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height) {
-      return;
-    }
-
-    if (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser') {
-      if (beginPaint(event, docPoint)) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      }
-      return;
-    }
-
-    if (activeTool === 'clone' || activeTool === 'heal') {
-      if (event.altKey) {
-        cloneSourceRef.current = docPoint;
-        cloneAlignedOffsetRef.current = null;
-        showToast(activeTool === 'heal' ? 'Heal source set' : 'Clone source set', 'success');
-        event.preventDefault();
-        return;
-      }
-
-      if (beginClone(event, docPoint, activeTool === 'heal' ? 'heal' : 'clone')) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      }
-      return;
-    }
-
-    if (activeTool === 'liquify') {
-      if (beginLiquify(event, docPoint)) {
-        event.currentTarget.setPointerCapture(event.pointerId);
-        event.preventDefault();
-      }
-      return;
-    }
-
-    if (activeTool === 'bucket') {
-      runBucketFill(docPoint);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'wand') {
-      runWandSelect(docPoint);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'picker') {
-      const pickBackground = toolOptions.pickerTarget === 'background' ? !event.altKey : event.altKey;
-      runPicker(docPoint, pickBackground);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'text') {
-      const existingTextLayer = textLayerAtDocumentPoint(document, docPoint);
-
-      if (existingTextLayer && beginInlineTextEdit(existingTextLayer)) {
-        event.preventDefault();
-        return;
-      }
-
-      useEditorStore.getState().addTextLayer({
-        align: toolOptions.textAlign,
-        bold: toolOptions.textBold,
-        color: foregroundColor,
-        content: toolOptions.textContent,
-        fontFamily: toolOptions.textFontFamily,
-        fontSize: toolOptions.textFontSize,
-        italic: toolOptions.textItalic,
-        letterSpacing: toolOptions.textLetterSpacing,
-        lineHeight: toolOptions.textLineHeight,
-        position: docPoint,
-      });
-      const createdLayerId = useEditorStore.getState().document?.activeLayerId ?? null;
-      const createdLayer = useEditorStore.getState().document?.layers.find((layer) => layer.id === createdLayerId) ?? null;
-      if (createdLayer?.text) {
-        beginInlineTextEdit(createdLayer);
-      }
-      showToast('Text layer added · type on canvas, then commit', 'success');
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'zoom') {
-      const nextZoom = viewport.zoom * (event.altKey ? 1 / 1.25 : 1.25);
-      zoomAtPoint(point.x, point.y, nextZoom);
-      showZoomReadout(nextZoom);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'move') {
-      const layer = moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect);
-
-      if (!layer || layer.locked) {
-        return;
-      }
-
-      if (document.activeLayerId !== layer.id) {
-        useEditorStore.getState().setActiveLayer(layer.id);
-      }
-
-      moveRef.current = {
-        pointerId: event.pointerId,
-        before: document,
-        layerId: layer.id,
-        start: docPoint,
-        offset: layer.offset,
-        offsets: moveTargetOffsets(document, layer),
-      };
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'marquee' && toolOptions.marqueeStyle === 'fixed-size') {
-      // Fixed Size: skip drag-resize math and drop an exact-size rect anchored at
-      // the click point, clamped into the document. A 'move' drag lets the user
-      // reposition the same-size rect before releasing; pointer-up rasterizes it
-      // through the shared feather/selection-mode path below.
-      const rect = fixedSizeRect(docPoint, toolOptions.marqueeFixedWidth, toolOptions.marqueeFixedHeight, {
-        width: document.width,
-        height: document.height,
-      });
-      setInteraction({
-        type: 'marquee',
-        start: docPoint,
-        current: docPoint,
-        rect,
-        drag: {
-          pointerId: event.pointerId,
-          kind: 'move',
-          start: docPoint,
-          baseRect: rect,
-        },
-      });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'marquee' || activeTool === 'crop') {
-      const aspectRatio = activeTool === 'crop'
-        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
-        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
-      const rect = normalizedRect(docPoint, docPoint, event.shiftKey, event.altKey, aspectRatio);
-      setInteraction({
-        type: activeTool,
-        start: docPoint,
-        current: docPoint,
-        rect,
-        drag: {
-          pointerId: event.pointerId,
-          kind: 'draw',
-          start: docPoint,
-          baseRect: rect,
-        },
-      });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'lasso') {
-      if (toolOptions.lassoMode === 'polygon') {
-        const existing = interaction?.type === 'lasso' && interaction.mode === 'polygon' ? interaction : null;
-        const points = existing ? [...existing.points, docPoint] : [docPoint];
-
-        if (event.detail >= 2 && points.length >= 3) {
-          const selection = rasterizePolygon(points, { width: document.width, height: document.height, antialias: true });
-          applySelection(
-            applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            toolOptions.selectionMode,
-            'Polygon lasso select',
-          );
-          setInteraction(null);
-        } else {
-          setInteraction({ type: 'lasso', mode: 'polygon', points, preview: docPoint });
-        }
-      } else {
-        setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
-      }
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'gradient') {
-      setInteraction({ type: 'gradient', start: docPoint, current: docPoint });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    if (activeTool === 'transform') {
-      const layer = activeRasterLayer(document);
-
-      if (!layer) {
-        return;
-      }
-
-      const rotate = shouldRotateTransform(layer, docPoint, viewport.zoom);
-      const rect = layerRect(layer);
-      const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
-
-      setInteraction({
-        type: 'transform',
-        mode: rotate ? 'rotate' : 'scale',
-        layerId: layer.id,
-        before: document,
-        start,
-        current: docPoint,
-        rect: rotate
-          ? rect
-          : {
-              x: layer.offset.x,
-              y: layer.offset.y,
-              w: Math.max(1, docPoint.x - layer.offset.x),
-              h: Math.max(1, docPoint.y - layer.offset.y),
-            },
-        startRotation: layer.rotation,
-        rotation: layer.rotation,
-      });
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      return;
-    }
-
-    event.preventDefault();
-  };
-
-  const abandonPointerSessionsForBusyTab = (event: PointerEvent<HTMLElement>) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    touchPointersRef.current.delete(event.pointerId);
-    touchGesturePointerIdsRef.current.delete(event.pointerId);
-    panRef.current = null;
-    pinchRef.current = null;
-    guideDragRef.current = null;
-    setGuideDraft(null);
-    setIsPanning(false);
-    // Raster rollback ownership stays with its session; transitions reject
-    // active sessions before switching, so a busy pointer event must never
-    // discard a backup or replay a source preview into the transient document.
-  };
-
-  const onPointerMove = (event: PointerEvent<HTMLElement>) => {
-    if (tabOperationBusyRef.current) {
-      abandonPointerSessionsForBusyTab(event);
-      event.preventDefault();
-      return;
-    }
-    const point = getLocalPoint(event.clientX, event.clientY);
-
-    if (event.pointerType === 'touch' && touchPointersRef.current.has(event.pointerId)) {
-      touchPointersRef.current.set(event.pointerId, point);
-      const pinch = pinchRef.current;
-
-      if (pinch && touchGesturePointerIdsRef.current.has(event.pointerId)) {
-        const first = touchPointersRef.current.get(pinch.pointerIds[0]);
-        const second = touchPointersRef.current.get(pinch.pointerIds[1]);
-
-        if (first && second) {
-          setViewport(viewportForPinch(pinch, first, second));
-        }
-
-        event.preventDefault();
-        return;
-      }
-
-      if (touchGesturePointerIdsRef.current.has(event.pointerId)) {
-        event.preventDefault();
-        return;
-      }
-    }
-
-    const guideDrag = guideDragRef.current;
-
-    if (guideDrag && guideDrag.pointerId === event.pointerId) {
-      const docPoint = screenToDocument(point);
-      const nextDraft = {
-        ...guideDrag,
-        point: docPoint,
-        position: guideCoordinate(docPoint, guideDrag.orientation),
-      };
-      guideDragRef.current = nextDraft;
-      setGuideDraft(nextDraft);
-      event.preventDefault();
-      return;
-    }
-
-    const pan = panRef.current;
-
-    if (pan && pan.pointerId === event.pointerId) {
-      setViewport({
-        panX: pan.panX + point.x - pan.startX,
-        panY: pan.panY + point.y - pan.startY,
-      });
-      event.preventDefault();
-      return;
-    }
-
-    updateCursor(point);
-    const docPoint = screenToDocument(point);
-    const cropTarget = activeTool === 'crop' && interaction?.type === 'crop' && document
-      ? (() => {
-          const cropRect = clampRectToDocument(interaction.rect, document);
-          return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
-        })()
-      : null;
-
-    setCropHoverTarget((current) => (current === cropTarget ? current : cropTarget));
-
-    if (continuePaint(event, docPoint)) {
-      event.preventDefault();
-      return;
-    }
-
-    if (continueClone(event, docPoint)) {
-      event.preventDefault();
-      return;
-    }
-
-    if (continueLiquify(event, docPoint)) {
-      event.preventDefault();
-      return;
-    }
-
-    const move = moveRef.current;
-
-    if (move && move.pointerId === event.pointerId && document) {
-      let dx = docPoint.x - move.start.x;
-      let dy = docPoint.y - move.start.y;
-      let lockHorizontalPosition = false;
-      let lockVerticalPosition = false;
-      // Shift locks the drag to the dominant axis (Photoshop/GIMP muscle memory).
-      if (event.shiftKey) {
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          dy = 0;
-          lockVerticalPosition = true;
-        } else {
-          dx = 0;
-          lockHorizontalPosition = true;
-        }
-      }
-
-      const rawOffset = { x: move.offset.x + dx, y: move.offset.y + dy };
-      const movingLayer = move.before.layers.find((layer) => layer.id === move.layerId) ?? null;
-      let nextOffset = rawOffset;
-
-      if (movingLayer?.type === 'raster' && showGuides && snapToGuides && !event.altKey) {
-        const snapped = snapLayerOffsetToGuides(
-          rawOffset,
-          movingLayer.size,
-          move.before.guides,
-          viewport.zoom,
-          DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
-          movingLayer.rotation,
-        ).offset;
-        nextOffset = {
-          x: lockHorizontalPosition ? rawOffset.x : snapped.x,
-          y: lockVerticalPosition ? rawOffset.y : snapped.y,
-        };
-      }
-
-      previewDocument(updateMovedLayerOffsets(
-        move.before,
-        move.offsets,
-        nextOffset.x - move.offset.x,
-        nextOffset.y - move.offset.y,
-      ));
-      event.preventDefault();
-      return;
-    }
-
-    if ((interaction?.type === 'marquee' || interaction?.type === 'crop') && interaction.drag?.pointerId === event.pointerId) {
-      const aspectRatio = interaction.type === 'crop'
-        ? aspectRatioPresetValue(toolOptions.cropAspectRatio)
-        : aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
-      const dx = docPoint.x - interaction.drag.start.x;
-      const dy = docPoint.y - interaction.drag.start.y;
-      const rect = interaction.drag.kind === 'draw'
-        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
-        : interaction.drag.kind === 'move' && document
-          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
-          : interaction.type === 'crop' && document && isCropResizeHandle(interaction.drag.kind)
-            ? resizeRectFromHandle(
-                interaction.drag.baseRect,
-                dx,
-                dy,
-                interaction.drag.kind,
-                {
-                  aspectRatio: event.shiftKey ? 1 : aspectRatio,
-                  bounds: { width: document.width, height: document.height },
-                },
-              )
-            : interaction.rect;
-      setInteraction({
-        ...interaction,
-        current: docPoint,
-        rect,
-      });
-      event.preventDefault();
-      return;
-    }
-
-    if (interaction?.type === 'transform') {
-      if (interaction.mode === 'rotate') {
-        const center = rectCenter(interaction.rect);
-        const startAngle = Math.atan2(interaction.start.y - center.y, interaction.start.x - center.x);
-        const currentAngle = Math.atan2(docPoint.y - center.y, docPoint.x - center.x);
-        const rotation = snappedRotation(interaction.startRotation + currentAngle - startAngle, event.shiftKey);
-
-        setInteraction({
-          ...interaction,
-          current: docPoint,
-          rotation,
-        });
-        previewDocument(updateLayer(interaction.before, interaction.layerId, (layer) => ({
-          ...layer,
-          rotation,
-        })));
-        event.preventDefault();
-        return;
-      }
-
-      setInteraction({
-        ...interaction,
-        current: docPoint,
-        rect: normalizedRect(interaction.start, docPoint, event.shiftKey, false),
-      });
-      event.preventDefault();
-      return;
-    }
-
-    if (interaction?.type === 'lasso') {
-      if (interaction.mode === 'polygon') {
-        setInteraction({ ...interaction, preview: docPoint });
-        event.preventDefault();
-        return;
-      }
-
-      const last = interaction.points[interaction.points.length - 1];
-
-      if (!last || Math.hypot(docPoint.x - last.x, docPoint.y - last.y) >= 2) {
-        setInteraction({ type: 'lasso', mode: 'freehand', points: [...interaction.points, docPoint] });
-      }
-
-      event.preventDefault();
-      return;
-    }
-
-    if (interaction?.type === 'gradient') {
-      setInteraction({ ...interaction, current: docPoint });
-      event.preventDefault();
-    }
-  };
-
-  const endPointer = (event: PointerEvent<HTMLElement>) => {
-    if (tabOperationBusyRef.current) {
-      abandonPointerSessionsForBusyTab(event);
-      event.preventDefault();
-      return;
-    }
-    if (event.pointerType === 'touch') {
-      const wasGesturePointer = touchGesturePointerIdsRef.current.has(event.pointerId);
-      touchPointersRef.current.delete(event.pointerId);
-      touchGesturePointerIdsRef.current.delete(event.pointerId);
-
-      if (wasGesturePointer) {
-        const pinch = pinchRef.current;
-        if (pinch?.pointerIds.includes(event.pointerId)) {
-          pinchRef.current = null;
-        }
-
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-          event.currentTarget.releasePointerCapture(event.pointerId);
-        }
-
-        event.preventDefault();
-        return;
-      }
-    }
-
-    const guideDrag = guideDragRef.current;
-
-    if (guideDrag && guideDrag.pointerId === event.pointerId) {
-      guideDragRef.current = null;
-      setGuideDraft(null);
-
-      const currentDocument = useEditorStore.getState().document;
-      const cancelled = event.type === 'pointercancel';
-      const insideDocument = Boolean(
-        currentDocument &&
-        guideDrag.point.x >= 0 &&
-        guideDrag.point.y >= 0 &&
-        guideDrag.point.x <= currentDocument.width &&
-        guideDrag.point.y <= currentDocument.height &&
-        guidePositionInBounds(guideDrag.orientation, guideDrag.position, currentDocument),
-      );
-
-      if (!cancelled && currentDocument) {
-        if (guideDrag.guideId === null) {
-          setSelectedGuideId(insideDocument ? addGuide(guideDrag.orientation, guideDrag.position) : null);
-        } else if (!insideDocument) {
-          deleteGuide(guideDrag.guideId);
-          setSelectedGuideId(null);
-        } else {
-          moveGuide(guideDrag.guideId, guideDrag.position);
-          setSelectedGuideId(guideDrag.guideId);
-        }
-      }
-
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-
-      event.preventDefault();
-      return;
-    }
-
-    const pan = panRef.current;
-
-    if (pan && pan.pointerId === event.pointerId) {
-      panRef.current = null;
-      setIsPanning(false);
-
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-
-      return;
-    }
-
-    const cancelled = event.type === 'pointercancel';
-
-    if (cancelled) {
-      const bridge = useEditorStore.getState().resourceBridge;
-      const stroke = strokeRef.current;
-      const clone = cloneRef.current;
-      const liquify = liquifyRef.current;
-
-      if (stroke?.pointerId === event.pointerId) {
-        if (stroke.targetKind === 'mask') {
-          bridge?.restoreMask(stroke.backupId, stroke.layerId);
-        } else {
-          bridge?.restoreLayer(stroke.backupId, stroke.layerId);
-        }
-        bridge?.disposeBackup(stroke.backupId);
-        strokeRef.current = null;
-      }
-
-      if (clone?.pointerId === event.pointerId) {
-        bridge?.restoreLayer(clone.backupId, clone.layerId);
-        bridge?.disposeBackup(clone.backupId);
-        cloneRef.current = null;
-      }
-
-      if (liquify?.pointerId === event.pointerId) {
-        bridge?.restoreLayer(liquify.backupId, liquify.layerId);
-        bridge?.disposeBackup(liquify.backupId);
-        liquifyRef.current = null;
-      }
-
-      dirtyRef.current = true;
-    } else {
-      finishPaint(event.pointerId);
-      finishClone(event.pointerId);
-      finishLiquify(event.pointerId);
-    }
-
-    const move = moveRef.current;
-
-    if (move && move.pointerId === event.pointerId) {
-      const after = useEditorStore.getState().document;
-      moveRef.current = null;
-
-      if (cancelled) {
-        previewDocument(move.before);
-      } else if (after && after !== move.before) {
-        const movedLayer = move.before.layers.find((layer) => layer.id === move.layerId);
-        commitDocumentChange(movedLayer?.type === 'group' ? 'Move group' : 'Move layer', move.before, after);
-      }
-    }
-
-    if (cancelled && interaction) {
-      if (interaction.type === 'transform') {
-        previewDocument(interaction.before);
-      }
-      setInteraction(null);
-    } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {
-      commitRotation(interaction);
-    } else if (interaction?.type === 'transform' && interaction.mode === 'scale') {
-      if (rectHasArea(interaction.rect)) {
-        commitTransform(interaction.rect);
-      } else {
-        setInteraction(null);
-      }
-    } else if (document && interaction?.type === 'marquee') {
-      const rect = clampRectToDocument(interaction.rect, document);
-
-      if (rectHasArea(rect)) {
-        const selection = toolOptions.marqueeShape === 'ellipse'
-          ? rasterizeEllipse(rect, { width: document.width, height: document.height, antialias: true })
-          : rasterizeRectangle(rect, { width: document.width, height: document.height, antialias: true });
-        applySelection(
-          applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          toolOptions.selectionMode,
-          'Marquee select',
-        );
-      }
-
-      setInteraction(null);
-    } else if (document && interaction?.type === 'lasso' && interaction.mode === 'freehand') {
-      if (interaction.points.length >= 3) {
-        const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
-        applySelection(
-          applyFeatherRadius(selection, toolOptions.featherRadius, true),
-          toolOptions.selectionMode,
-          'Lasso select',
-        );
-      }
-
-      setInteraction(null);
-    } else if (interaction?.type === 'gradient') {
-      commitGradient({ start: interaction.start, end: interaction.current });
-      setInteraction(null);
-    } else if (interaction?.type === 'crop') {
-      const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
-
-      if (!rectHasArea(rect)) {
-        setInteraction(null);
-      } else if (interaction.drag?.pointerId === event.pointerId) {
-        setInteraction({
-          ...interaction,
-          current: rectCenter(rect),
-          rect,
-          drag: undefined,
-        });
-      }
-    }
-
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isAutomationWorkspaceTarget(event.target) || isEditableTarget(event.target)) {
-        return;
-      }
-
-      if (event.key === 'Escape' && layerPicker) {
-        setLayerPicker(null);
-        event.preventDefault();
-        return;
-      }
-
-      if (selectedGuideId) {
-        const currentDocument = useEditorStore.getState().document;
-        const guide = currentDocument?.guides.find((candidate) => candidate.id === selectedGuideId) ?? null;
-
-        if (!currentDocument || !guide) {
-          setSelectedGuideId(null);
-        } else if (event.key === 'Delete' || event.key === 'Backspace') {
-          deleteGuide(guide.id);
-          setSelectedGuideId(null);
-          event.preventDefault();
-          return;
-        } else if (event.key === 'Escape') {
-          setSelectedGuideId(null);
-          event.preventDefault();
-          return;
-        } else {
-          const direction = guide.orientation === 'vertical'
-            ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
-            : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
-
-          if (direction !== 0) {
-            const nextPosition = guide.position + direction * (event.shiftKey ? 10 : 1);
-
-            if (guidePositionInBounds(guide.orientation, nextPosition, currentDocument)) {
-              moveGuide(guide.id, nextPosition);
-            }
-
-            event.preventDefault();
-            return;
-          }
-        }
-      }
-
-      if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
-        if (interaction.type === 'transform' && interaction.mode === 'rotate') {
-          previewDocument(interaction.before);
-        }
-
-        setInteraction(null);
-        event.preventDefault();
-        return;
-      }
-
-      if (event.key === 'Enter' && interaction?.type === 'crop') {
-        commitCrop(interaction.rect);
-        event.preventDefault();
-        return;
-      }
-
-      if (interaction?.type === 'crop' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        const currentDocument = useEditorStore.getState().document;
-
-        if (!currentDocument) {
-          return;
-        }
-
-        const rect = clampRectToDocument(interaction.rect, currentDocument);
-
-        if (!rectHasArea(rect)) {
-          return;
-        }
-
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const nextRect = moveRectWithinBounds(rect, dx, dy, { width: currentDocument.width, height: currentDocument.height });
-        setInteraction({
-          ...interaction,
-          current: rectCenter(nextRect),
-          rect: nextRect,
-          drag: undefined,
-        });
-        setCropHoverTarget('move');
-        event.preventDefault();
-        return;
-      }
-
-      if (event.key === 'Enter' && interaction?.type === 'transform') {
-        if (interaction.mode === 'rotate') {
-          commitRotation(interaction);
-        } else {
-          commitTransform(interaction.rect);
-        }
-
-        event.preventDefault();
-        return;
-      }
-
-      if (event.key === 'Enter' && interaction?.type === 'lasso' && interaction.mode === 'polygon') {
-        const currentDocument = useEditorStore.getState().document;
-
-        if (currentDocument && interaction.points.length >= 3) {
-          const selection = rasterizePolygon(interaction.points, { width: currentDocument.width, height: currentDocument.height, antialias: true });
-          applySelection(
-            applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            toolOptions.selectionMode,
-            'Polygon lasso select',
-          );
-        }
-
-        setInteraction(null);
-        event.preventDefault();
-        return;
-      }
-
-      if (activeTool === 'move' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
-        const currentDocument = useEditorStore.getState().document;
-        const layer = currentDocument?.layers.find((candidate) => candidate.id === currentDocument.activeLayerId) ?? null;
-
-        if (!currentDocument || !layer || layer.locked || layer.type === 'adjustment') {
-          return;
-        }
-
-        const amount = event.shiftKey ? 10 : 1;
-        const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0;
-        const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0;
-        const after = updateMovedLayerOffsets(currentDocument, moveTargetOffsets(currentDocument, layer), dx, dy);
-        commitDocumentChange(layer.type === 'group' ? 'Nudge group' : 'Nudge layer', currentDocument, after);
-        event.preventDefault();
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, applySelection, commitCrop, commitDocumentChange, commitRotation, commitTransform, deleteGuide, interaction, layerPicker, moveGuide, previewDocument, selectedGuideId, toolOptions.featherRadius, toolOptions.selectionMode]);
-
-  const onWheel = (event: WheelEvent<HTMLElement>) => {
-    if (!document) {
-      return;
-    }
-
-    event.preventDefault();
-    const point = getLocalPoint(event.clientX, event.clientY);
-    const factor = Math.exp(-event.deltaY * 0.0015);
-    const nextZoom = viewport.zoom * factor;
-    zoomAtPoint(point.x, point.y, nextZoom);
-    showZoomReadout(nextZoom);
-  };
-
-  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
-  const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
-  const cursorClass = guideDraft
-    ? guideDraft.orientation === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
-    : isPanning
-      ? 'cursor-grabbing'
-      : activeTool === 'hand' || spacePanning
-        ? 'cursor-grab'
-        : activeCropCursorClass
-          ? activeCropCursorClass
-          : activeTool === 'move' || activeTool === 'transform'
-            ? 'cursor-move'
-            : activeTool === 'zoom'
-              ? 'cursor-zoom-tool'
-              : activeTool === 'picker'
-                ? 'cursor-picker-tool'
-                : activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'liquify' || activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'wand' || activeTool === 'crop' || activeTool === 'gradient' || activeTool === 'bucket'
-                  ? 'cursor-crosshair'
-                  : 'cursor-default';
+    showZoomReadout,
+    snapToGuides,
+    state: canvasInteractionState,
+    tabOperationBusyRef,
+    toolOptions,
+    viewport,
+    zoomAtPoint,
+  });
+  const {
+    clearPointerCursor,
+    commitCrop,
+    cursorClass,
+    endPointer,
+    onCanvasContextMenu,
+    onCanvasDoubleClick,
+    onPointerDown,
+    onPointerMove,
+    onWheel,
+    updateCropPreviewRect,
+  } = canvasInteractionHandlers;
   const horizontalRulerTicks = document && showRulers
     ? buildRulerTicks({
         documentLength: document.width,
@@ -10173,31 +5331,6 @@ export function CanvasView() {
         };
       })()
     : null;
-  const updateCropPreviewRect = (rect: RectShape) => {
-    if (!document) {
-      return;
-    }
-
-    const nextRect = clampSizedRectWithinBounds(
-      {
-        x: Math.round(rect.x),
-        y: Math.round(rect.y),
-        w: Math.round(rect.w),
-        h: Math.round(rect.h),
-      },
-      { width: document.width, height: document.height },
-    );
-
-    setInteraction((current) => current?.type === 'crop'
-      ? {
-          ...current,
-          current: rectCenter(nextRect),
-          rect: nextRect,
-          drag: undefined,
-        }
-      : current);
-  };
-
   return (
     <section
       aria-describedby="canvas-guide-instructions"
@@ -10241,12 +5374,7 @@ export function CanvasView() {
       }}
       onPointerCancel={endPointer}
       onPointerDown={onPointerDown}
-      onPointerLeave={() => {
-        brushCursorRef.current = null;
-        lastCursorRef.current = null;
-        setCropHoverTarget(null);
-        setCursor(null);
-      }}
+      onPointerLeave={clearPointerCursor}
       onPointerMove={onPointerMove}
       onPointerUp={endPointer}
       onWheel={onWheel}
