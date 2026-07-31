@@ -57,10 +57,18 @@ import {
   createSpatialTreatmentApprovalV3,
   createSpatialTreatmentExecutionReceiptV3,
   verifySpatialTreatmentExecutionReceiptV3,
+  fingerprintSpatialTreatmentV3,
   type SpatialTreatmentApprovalV3,
   type SpatialTreatmentExecutionReceiptV3,
   type SpatialTreatmentOperationV3,
 } from '@/lib/automation/spatialTreatmentV3';
+import {
+  digestMaskAuthorityV1,
+  mintApprovedMaskCapabilityV1,
+  mintApprovedMaskReviewTokenV1,
+  parseApprovedMaskAuthorityV1,
+} from '@/lib/automation/approvedMaskAuthority';
+import { sha256SpatialMask } from '@/lib/automation/spatialMaskStore';
 import {
   createSpatialTreatmentReceiptExportV3,
   type SpatialTreatmentReceiptExportV3,
@@ -115,6 +123,8 @@ export interface LocalRegionCleanupWorkspaceProps {
   reviewedLocalGoal?: string | null;
   /** A reviewed, in-memory query that may seed the optional suggestion panel. */
   initialRegionSuggestionQuery?: string | null;
+  /** Display-only Agent Run rectangle; only an explicit click can add a local draft. */
+  initialSuggestedRegion?: Readonly<{ rect: Readonly<{ x: number; y: number; width: number; height: number }>; selectionMutation: false }> | null;
   onClose: () => void;
   onStateChange?: (state: LocalRegionCleanupWorkspaceState) => void;
 }
@@ -287,6 +297,7 @@ export function LocalRegionCleanupWorkspace({
   advisoryTreatment = null,
   reviewedLocalGoal = null,
   initialRegionSuggestionQuery = null,
+  initialSuggestedRegion = null,
   onClose,
   onStateChange,
 }: LocalRegionCleanupWorkspaceProps) {
@@ -298,6 +309,7 @@ export function LocalRegionCleanupWorkspace({
   const [materialization, setMaterialization] =
     useState<LocalSpatialReviewMaterialization | null>(null);
   const [regions, setRegions] = useState<readonly LocalRegionCleanupRect[]>([]);
+  const [suggestedRegionAdded, setSuggestedRegionAdded] = useState(false);
   const [treatment, setTreatment] = useState<LocalRegionTreatment | null>(null);
   const [result, setResult] = useState<ReviewedResult | null>(null);
   const [approved, setApproved] = useState(false);
@@ -402,6 +414,28 @@ export function LocalRegionCleanupWorkspace({
     regionCount: regions.length,
     treatment,
   });
+  const addSuggestedRegionFromAgentReview = () => {
+    if (busy || suggestedRegionAdded || !initialSuggestedRegion || !materialization) return;
+    const sourceWidth = maskImageRef.current?.naturalWidth ?? 0;
+    const sourceHeight = maskImageRef.current?.naturalHeight ?? 0;
+    const { x, y, width, height } = initialSuggestedRegion.rect;
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y) || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)
+      || x < 0 || y < 0 || width < 1 || height < 1 || x + width > sourceWidth || y + height > sourceHeight) {
+      setMessage('The suggested region does not fit this exact local Source. Mark a region locally instead.');
+      return;
+    }
+    try {
+      updateRegions(addLocalRegionCleanupRegion(regions, {
+        leftBp: Math.ceil((x / sourceWidth) * LOCAL_REGION_CLEANUP_BASIS_POINTS),
+        topBp: Math.ceil((y / sourceHeight) * LOCAL_REGION_CLEANUP_BASIS_POINTS),
+        rightBp: Math.floor(((x + width) / sourceWidth) * LOCAL_REGION_CLEANUP_BASIS_POINTS),
+        bottomBp: Math.floor(((y + height) / sourceHeight) * LOCAL_REGION_CLEANUP_BASIS_POINTS),
+      }));
+      setSuggestedRegionAdded(true);
+    } catch (error) {
+      setMessage(FIXED_ERROR);
+    }
+  };
   const dirty =
     treatment !== null ||
     regions.length > 0 ||
@@ -1111,6 +1145,67 @@ export function LocalRegionCleanupWorkspace({
         assertCurrent();
         setResult({ ...result, approval, receipt, receiptExport });
       } else {
+        if (!target) throw new Error('missing local review target');
+        const storedMask = await storeRef.current.get(result.maskHash);
+        assertCurrent();
+        if (!storedMask || storedMask.sha256 !== result.maskHash) throw new Error('missing reviewed mask');
+        const runApprovedReplay = () => actions?.withTransientImageDocument(materialization.file, async (lease) => {
+          const document = useEditorStore.getState().document;
+          if (!document || document.id !== lease.documentId || !document.activeLayerId
+            || document.width !== storedMask.width || document.height !== storedMask.height) throw new Error('stale reviewed source');
+          const [targetDigest, sourceDigest, projectDigest, documentDigest, intentFingerprint, proposalFingerprint, observationFingerprint, treatmentPolicyFingerprint] = await Promise.all([
+            fingerprintSpatialTreatmentV3(result.operation.target),
+            fingerprintSpatialTreatmentV3(result.operation.source),
+            fingerprintSpatialTreatmentV3({ id: project.id, updatedAt: project.updatedAt }),
+            fingerprintSpatialTreatmentV3({ id: target.id, source: materialization.source }),
+            fingerprintSpatialTreatmentV3({ kind: 'local-region-treatment-intent-v1', target: result.operation.target }),
+            fingerprintSpatialTreatmentV3({ kind: 'human-authored-regions-v1', mask: result.operation.mask }),
+            fingerprintSpatialTreatmentV3({ kind: 'full-resolution-local-preview-v1', digest: result.digest }),
+            fingerprintSpatialTreatmentV3(result.operation.treatment),
+          ]);
+          const unsigned = {
+            version: 'approved-mask-authority-v1' as const,
+            authorityDigest: '0'.repeat(64), maskDigest: storedMask.sha256,
+            targetDigest, sourceDigest, projectDigest, documentDigest,
+            intentFingerprint, proposalFingerprint, observationFingerprint,
+            treatmentPolicyFingerprint, previewDigest: result.digest,
+            revision: document.revision, generation,
+            operation: { family: 'regional-gaussian-blur' as const, stdDevMin: 8, stdDevMax: 8 }, remainingUses: 1 as const,
+          };
+          const parsedUnsigned = parseApprovedMaskAuthorityV1(unsigned);
+          if (!parsedUnsigned) throw new Error('invalid reviewed authority');
+          const descriptor = { ...unsigned, authorityDigest: await digestMaskAuthorityV1(parsedUnsigned) };
+          const hashMask = (bytes: Uint8Array, width: number, height: number) => sha256SpatialMask(width, height, bytes);
+          const reviewToken = await mintApprovedMaskReviewTokenV1({ project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height, previewDigest: result.digest, hashMask });
+          if (!reviewToken) throw new Error('could not mint reviewed mask token');
+          const capability = await mintApprovedMaskCapabilityV1({ trustedHumanReviewToken: reviewToken, project: project as unknown as object, document: target as unknown as object, descriptor, alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height, hashMask });
+          if (!capability) throw new Error('could not mint reviewed mask capability');
+          const outcome = await actions.regionalGaussianBlurApprovedMask({
+            alpha8: storedMask.bytes, width: storedMask.width, height: storedMask.height,
+            expectedDocumentId: document.id, expectedDocumentRevision: document.revision,
+            activeRasterLayerId: document.activeLayerId, lease,
+            approvedMaskAuthority: { capability, hashMask, context: {
+              project: project as unknown as object, document: target as unknown as object,
+              generation, revision: document.revision, targetDigest, sourceDigest, projectDigest,
+              documentDigest, intentFingerprint, proposalFingerprint, observationFingerprint,
+              treatmentPolicyFingerprint, previewDigest: result.digest,
+            } },
+          });
+          if (outcome.status !== 'applied' || outcome.documentRevisionBefore !== document.revision || outcome.documentRevisionAfter !== document.revision + 1) throw new Error(outcome.reason ?? 'approved blur was not applied');
+          const snapshot = await actions.snapshotComposite({ documentId: lease.documentId, expectedRevision: outcome.documentRevisionAfter, includeDataUrl: false, maxEdge: Math.max(document.width, document.height) });
+          if (!snapshot || snapshot.blob.type !== 'image/png' || await hashReviewedSpatialCleanupPng(snapshot.blob) !== result.digest) throw new Error('approved blur preview drifted');
+          return outcome;
+        }, { isolateDocument: true });
+        const approvedReplayMode = localRegionExecutionGateMode(automationExecutionGate.getCapability());
+        if (approvedReplayMode === 'blocked') {
+          automationExecutionGate.assertAvailable();
+          throw new Error(FIXED_ERROR);
+        }
+        const replayed = approvedReplayMode === 'exclusive'
+          ? await automationExecutionGate.runExclusive(runApprovedReplay)
+          : await runApprovedReplay();
+        assertCurrent();
+        if (!replayed) throw new Error('approved blur replay failed');
         const approval = await createSpatialTreatmentApprovalV3({
           operation: result.operation,
           reviewedResultDigest: result.digest,
@@ -1146,7 +1241,7 @@ export function LocalRegionCleanupWorkspace({
       }
       setApproved(true);
       window.requestAnimationFrame(() => approvalStatusRef.current?.focus());
-    } catch {
+    } catch (error) {
       if (mountedRef.current && operation === operationRef.current) {
         discardReviewed();
         setMessage(FIXED_ERROR);
@@ -1722,6 +1817,21 @@ export function LocalRegionCleanupWorkspace({
               {LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT}% of the Source before
               preview.
             </p>
+            {initialSuggestedRegion && !suggestedRegionAdded ? (
+              <section aria-label="Agent Suggested Region" className="mt-3 rounded border border-accent/60 bg-accent/10 p-3">
+                <p className="text-[11px] leading-4 text-secondary">
+                  Agent suggestion: x {initialSuggestedRegion.rect.x}, y {initialSuggestedRegion.rect.y}, width {initialSuggestedRegion.rect.width}, height {initialSuggestedRegion.rect.height}. It is display-only advice, not a selection, mask, treatment, approval, or execution authority.
+                </p>
+                <button
+                  className="focus-ring mt-2 min-h-11 rounded border border-accent px-3 hover:bg-accent/20 disabled:opacity-45"
+                  disabled={busy || regions.length >= LOCAL_REGION_CLEANUP_MAX_REGIONS}
+                  onClick={addSuggestedRegionFromAgentReview}
+                  type="button"
+                >
+                  Add Suggested Region
+                </button>
+              </section>
+            ) : null}
             {coverage > LOCAL_REGION_CLEANUP_MAX_COVERAGE_PERCENT ? (
               <div
                 className="mt-2 flex flex-wrap items-center gap-2 rounded border border-danger/60 bg-danger/10 p-2"

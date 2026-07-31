@@ -1059,6 +1059,47 @@ test("routes a provider rectangle selection to Local Region Review without mutat
   const localReview = page.getByRole("dialog", { name: "Local Region Review" });
   await expect(localReview).toBeVisible();
   await expect(localReview).toContainText("Target 1 of 1");
+  const local = localReview.getByRole("region", { name: "Local Region Treatment" });
+  await local.getByRole("button", { name: "Load Source Locally" }).click();
+  await expect(local.getByLabel("Agent Suggested Region")).toContainText(
+    "display-only advice, not a selection, mask, treatment, approval, or execution authority.",
+  );
+  const beforeAdd = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+  });
+  await expect(local.getByRole("heading", { name: "Regions (0/8)" })).toBeVisible();
+  await local.getByRole("button", { name: "Add Suggested Region" }).click();
+  await expect(local.getByRole("heading", { name: "Regions (1/8)" })).toBeVisible();
+  const afterAdd = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+  });
+  expect(afterAdd).toEqual(beforeAdd);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(local.getByRole("button", { name: "Add Suggested Region" })).toHaveCount(0);
+  await expect(local.getByRole("radio", { name: /Regional Blur/ })).toBeVisible();
+  expect(await page.locator("html").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await local.getByRole("radio", { name: /Regional Blur/ }).check();
+  await local.getByRole("button", { name: "Preview Local Result" }).click();
+  await expect(local.getByAltText("Reviewed local treatment result")).toBeVisible();
+  await local.getByRole("button", { name: "Approve Result" }).click();
+  await expect(local).toContainText("Result approved. Download the reviewed copy when ready.");
+  const approvedState = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+  });
+  const undoneState = await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    editor.useEditorStore.getState().undo();
+    const state = editor.useEditorStore.getState();
+    return { history: state.history.undoStack.length, revision: state.document?.revision ?? null, selection: state.document?.selection ?? null };
+  });
+  expect(undoneState).toEqual(approvedState);
+  await expect(local).not.toContainText("Automation Jobs");
   expect(requestCount()).toBe(1);
   browserErrors.assertClean();
 });
