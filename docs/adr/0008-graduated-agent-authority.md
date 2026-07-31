@@ -3,7 +3,8 @@
 ## Status
 
 Accepted. Interactive S remains available, Procedure M has a dedicated local
-reviewed-procedure lane, and Project L remains reader-first/non-mutating.
+reviewed-procedure lane, and Project L has one deliberately narrow local
+writer alongside its reader-first foundation.
 
 ## Context
 
@@ -13,7 +14,14 @@ Agent Run is safe today because its review policy is literally **after every mut
 
 ### Profile Budgets
 
-Three policy descriptions are closed and non-authorizing: interactive S (8 turns, 4 mutations, 5 observations, each mutation reviewed); procedure M (16 mutations, spans of at most 4 checked-local mutations); and project L (1,000 targets, 16 mutations per target, milestones of 25 targets). The existing **after every mutation** behavior remains literal and unchanged. Every mutation, including a checked-local mutation, has an internal checkpoint.
+Three policy descriptions are closed and non-authorizing as general grants:
+interactive S (8 turns, 4 mutations, 5 observations, each mutation reviewed);
+procedure M (16 mutations, spans of at most 4 checked-local mutations); and
+project L (1,000 targets, 16 mutations per target, milestones of 25 targets).
+The existing **after every mutation** behavior remains literal and unchanged.
+Every mutation, including a checked-local mutation, has an internal checkpoint.
+Project L's general budget is not a shipped project-scale writer; the one
+admitted writer is materially narrower than that description.
 
 ### Procedure Review and Compatibility
 
@@ -26,8 +34,8 @@ activation witness required at runtime; running consumes it. That path admits at
 most 16 mutations and spans of at most four checked-local mutations when their
 declared invariant is machine-checked; this does not weaken mandatory final human
 review. Imported plans are proposals and inactive. V1 and V2 execution remain
-unchanged. A reader-first adaptive-job rollout (read, measure, and present only)
-is required before any project-scale mutation rollout.
+unchanged. The reader-first adaptive-job foundation preceded the narrow local
+writer below; no broad project-scale mutation rollout is admitted.
 
 ### Observation Algorithm
 
@@ -35,7 +43,28 @@ The fixed visual diff algorithm is `srgb8-rgba-absolute-v1`: a pixel changed whe
 
 ### Adaptive Jobs
 
-Project L is reader-first: it may enumerate eligible targets, take the bounded observations, resolve values within an approved envelope, and show measurements and proposed work before it is allowed to mutate any target. Its canary and milestone controls are future admission work, not an implied right to execute.
+Project L retains reader-first observation and proposal behavior, but the local
+`Adaptive Batch Treatment` workspace now admits one closed writer family. A
+person chooses up to 1,000 local targets, chooses one local test photo, inspects
+it, runs a disposable local canary, reviews its exact result, and explicitly
+queues the batch. The admitted envelope has exactly one active-layer opacity
+measurement and exactly one `set-layer-opacity` mutation per target, constrained
+to 1–9,999 basis points. It resolves that value locally; it does not accept a
+provider decision.
+
+Each target runs in an isolated transient editor document. The durable Jobs
+ledger records the resolved decision before the mutation and its verified
+postcondition before the only allowed recipe step: a transparent 1× PNG export
+with the `-adaptive` suffix. Originals are preserved. Jobs retains metadata,
+progress, and receipts, not source pixels, output bytes, raw goals, provider
+output, or credentials. A browser download request remains a request, not proof
+that the operating system persisted the output.
+
+This is not general Project L, Procedure M, or provider authority. It admits no
+provider call, file or shell access, arbitrary recipe step, layer/effect/visibility
+change, spatial selection or treatment, mask, project-file/Library write, or
+broad project-scale workflow. A stale, unsupported, or disabled adaptive plan
+stays blocked rather than being silently downgraded to a different writer.
 
 ### Mask Authority
 
@@ -51,13 +80,17 @@ V2 execution is not reused by V3. Existing V2 procedures and
 after-every-mutation flows keep their semantics. Procedure M introduces only its
 dedicated local reviewed execution: no provider call, upload, durable capability,
 Jobs record, file/shell/Python access, general browser automation, project-scale
-execution, or spatial authority.
+execution, or spatial authority. The separate Adaptive Batch Treatment writer
+does create a local Jobs record, but only for its fixed one-opacity-mutation plus
+one-export target contract; it does not expand Procedure M or V2 authority.
 
 ## Rollback
 
-Disable the Procedure M and future Project L admission points and discard
-in-memory capability state. Interactive S remains available with its present
-per-mutation review. No durable migration or editor-pixel upload is introduced.
+Disable the Procedure M and Adaptive Batch Treatment admission points and discard
+in-memory capability state. An adaptive job no longer admitted by the local
+writer remains blocked for review rather than being replayed or downgraded.
+Interactive S remains available with its present per-mutation review. No durable
+migration or editor-pixel upload is introduced.
 
 ## Evidence
 
@@ -67,6 +100,10 @@ caps, and terminal recovery. Mounted local browser coverage exercises qualifying
 approval, the after-every-mutation fallback, preview/review boundaries,
 revert/recovery, and the absence of companion or Jobs activity. Typecheck and
 relevant project verification remain required for changes to the runtime lane.
+The separate mounted R4 evidence exercises Adaptive Batch Treatment's local
+two-target resolution, reviewed canary/approval path, durable decision and
+verification receipts, export count, and zero remote/forwarded companion
+requests. It is local browser evidence for that exact closed writer only.
 
 ### Evidence Limitations
 
