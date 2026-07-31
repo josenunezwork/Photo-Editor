@@ -46,6 +46,7 @@
     "automation:gemini-work-judge": "vite-node scripts/gemini-work-judge-cli.ts",
     "automation:agent-gemini-eval": "vite-node scripts/agent-run-gemini-eval.ts",
     "automation:agent-eval-ladder": "vite-node scripts/agent-run-evidence-ladder.ts",
+    "automation:agent-invariant-gemini-canary": "vite-node scripts/agent-invariant-gemini-canary.ts",
     "automation:agent-gemini-replay-canary": "vite-node scripts/agent-run-gemini-replay-canary.ts",
     "automation:agent-gemini-browser-eval": "vite-node scripts/agent-run-live-browser-eval.ts",
     "automation:gemini-edit": "vite-node scripts/openai-automation-edit.ts --provider gemini",
