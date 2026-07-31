@@ -39,6 +39,14 @@ import {
   automationToolCallToAgentCommand,
   type AutomationToolCall,
 } from './toolCalls';
+import { AGENT_AUTHORITY_PROFILES, type AgentAuthorityProfileId } from './agentAuthorityProfile';
+
+/** V1 remains permanently bound to Interactive S and its existing review gate. */
+export const AGENT_RUN_EXECUTION_PROFILE_V1 = AGENT_AUTHORITY_PROFILES['interactive-s'];
+
+export function agentProfileRequiresReviewAfterEveryMutationV1(profile: AgentAuthorityProfileId): boolean {
+  return profile === 'interactive-s' && AGENT_AUTHORITY_PROFILES[profile].proofRule === 'each-mutation';
+}
 
 export type AgentExecutionDisposition =
   | 'read-only-auto-executable'
