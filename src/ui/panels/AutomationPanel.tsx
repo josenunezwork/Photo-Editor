@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
-import { Bot, CheckCircle2, CircleStop, Clipboard, Download, FileJson, Files, FileText, KeyRound, Play, Radio, Save, SendHorizontal, Trash2, Upload, WandSparkles } from 'lucide-react';
+import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
 
 import {
   AUTOMATION_LLM_TOOL_MANIFEST,
@@ -32,17 +32,13 @@ import {
 } from '@/lib/automation/briefs';
 import { automationCommandExample, parseAutomationCommandJson, type AutomationCreateBlankDocumentPayload } from '@/lib/automation/commands';
 import {
-  OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY,
   OPENAI_AUTOMATION_DEFAULT_MODEL,
-  OPENAI_AUTOMATION_MODEL_STORAGE_KEY,
   openAiAutomationRunVerificationState,
   openAiAutomationRunSummaryText,
 } from '@/lib/automation/openaiHarness';
-import { openAiAutomationReadiness } from '@/lib/automation/openaiReadiness';
 import {
   OPENAI_AUTOMATION_BROWSER_RUN_EVENT,
   isOpenAiAutomationBrowserRunEventDetail,
-  runOpenAiAutomationBrowserEdit,
   runOpenAiAutomationBrowserMockEdit,
   runOpenAiAutomationBrowserMockSmoke,
   type OpenAiAutomationBrowserRunEventDetail,
@@ -56,13 +52,12 @@ import {
   type AutomationCreativeBriefAgentPlan,
 } from '@/lib/automation/creativeBriefPlan';
 import { automationSourceImageFileFromDataUrl } from '@/lib/automation/sourceImage';
-import { automationEditorStatus } from '@/lib/automation/status';
+import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE, automationEditorStatus } from '@/lib/automation/status';
+import { automationExecutionGate } from '@/lib/automation/executionGate';
 import { errorMessage } from '@/lib/errors';
 import {
   findAutomationEditorCommand,
-  executePreparedEditorCommand,
   listAutomationEditorCommands,
-  prepareEditorCommandExecution,
 } from '@/lib/automation/editorCommands';
 import {
   AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
@@ -72,7 +67,8 @@ import {
   automationBridgeHealth,
 } from '@/lib/automation/bridge';
 import {
-  isAutomationReportEventDetail,
+  aiTreatmentPlanReplayReportMarkdown,
+  automationReportEventDetailFromUnknown,
   openAiAutomationErrorLines,
   openAiAutomationPanelReportMarkdown,
   openAiAutomationVerificationText,
@@ -86,10 +82,6 @@ import {
   automationRunReportMarkdown,
   automationVariantReportMarkdown,
   runAutomationBatch,
-  runAutomationProjectBatch,
-  runAutomationRecipe,
-  runAutomationVariantQueue,
-  type AutomationRuntime,
 } from '@/lib/automation/runtime';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboardText';
 import { saveTextFile } from '@/lib/export/encode';
@@ -98,7 +90,15 @@ import { initializeBlankDocumentResources, useEditorStore } from '@/state/editor
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorCommandRegistry } from '@/ui/automation/EditorCommandRegistry';
+import { useAutomationRuntime } from '@/ui/automation/useAutomationRuntime';
+import { useAutomationJobCoordinator } from '@/ui/automation/AutomationJobCoordinatorProvider';
+import { projectAutomationSubmission, validateProjectAutomationPlan } from '@/ui/automation/projectAutomationModel';
+import { AutomationMutationExecutor } from '@/ui/automation/automationMutationExecutor';
 import { TooltipIconButton } from '@/ui/primitives';
+
+const AgentRunWorkspace = __LOCAL_AGENT_RUNS__
+  ? lazy(async () => ({ default: (await import('@/ui/automation/AgentRunWorkspace')).AgentRunWorkspace }))
+  : null;
 
 interface AutomationReportView {
   exportCount: number;
@@ -107,6 +107,33 @@ interface AutomationReportView {
   sourceCount: number;
   text: string;
   title: string;
+}
+
+function AutomationLatestReport({
+  onCopy,
+  onDownload,
+  report,
+}: {
+  onCopy: () => void;
+  onDownload: () => void;
+  report: AutomationReportView;
+}) {
+  return (
+    <div className="rounded border border-border bg-input p-2" data-automation-run-report="ready" data-automation-run-report-exports={report.exportCount} data-automation-run-report-sources={report.sourceCount}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[12px] font-medium text-primary">{report.title}</div>
+          <div className="numeric mt-0.5 text-[11px] text-muted">{report.sourceCount} source / {report.exportCount} export / {report.noteCount} notes</div>
+        </div>
+        <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
+      </div>
+      <div className="mb-1.5 grid grid-cols-2 gap-1.5">
+        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onCopy} type="button"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Copy Report</span></button>
+        <button className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary" onClick={onDownload} type="button"><Download aria-hidden="true" className="h-3.5 w-3.5" /><span className="truncate">Download</span></button>
+      </div>
+      <textarea aria-label={report.title + ' report'} className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none" readOnly value={report.text} />
+    </div>
+  );
 }
 
 function reportFileName(recipeId: string, suffix: string): string {
@@ -136,6 +163,17 @@ function variantQueueEditorText(recipe: AutomationRecipe): string {
 
 function reportViewFromDetail(detail: AutomationReportEventDetail): AutomationReportView {
   if (detail.kind === 'run') {
+    if (detail.provenance?.kind === 'ai-treatment-plan-replay') {
+      return {
+        exportCount: detail.result.exportFiles.length,
+        fileName: reportFileName(detail.result.recipeId, 'ai-treatment-plan-replay'),
+        noteCount: detail.result.notes.length,
+        sourceCount: 1,
+        text: aiTreatmentPlanReplayReportMarkdown(detail.result, detail.provenance),
+        title: detail.result.recipeName + ' AI Treatment Plan Replay',
+      };
+    }
+
     return {
       exportCount: detail.result.exportFiles.length,
       fileName: reportFileName(detail.result.recipeId, 'agent-run'),
@@ -179,38 +217,6 @@ function defaultAiEditInstruction(): string {
   return 'Make the active image feel more polished for a social post, add an editable headline layer, and export a proof.';
 }
 
-function browserStorageValue(storageName: 'localStorage' | 'sessionStorage', key: string, fallback = ''): string {
-  if (typeof window === 'undefined') {
-    return fallback;
-  }
-
-  try {
-    const storage = storageName === 'localStorage' ? window.localStorage : window.sessionStorage;
-
-    return storage.getItem(key) ?? fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function writeBrowserStorageValue(storageName: 'localStorage' | 'sessionStorage', key: string, value: string): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  try {
-    const storage = storageName === 'localStorage' ? window.localStorage : window.sessionStorage;
-
-    if (value.length === 0) {
-      storage.removeItem(key);
-      return;
-    }
-
-    storage.setItem(key, value);
-  } catch {
-    // Storage can be disabled in private windows; the in-memory React state still works.
-  }
-}
 
 function safeAutomationFileStem(value: string): string {
   return value.trim().replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'automation';
@@ -259,18 +265,11 @@ function createAutomationDocument(payload: AutomationCreateBlankDocumentPayload)
 export function AutomationPanel() {
   const editorCommandRegistry = useEditorCommandRegistry();
   const actions = useCanvasActions();
+  const { submitProjectBatch } = useAutomationJobCoordinator();
   const document = useEditorStore((state) => state.document);
-  const applyPreset = useEditorStore((state) => state.applyPreset);
-  const applyLayerStylePreset = useEditorStore((state) => state.applyLayerStylePreset);
-  const applyTextStylePreset = useEditorStore((state) => state.applyTextStylePreset);
-  const addTextLayer = useEditorStore((state) => state.addTextLayer);
-  const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
-  const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const [selectedRecipeId, setSelectedRecipeId] = useState(BUILT_IN_AUTOMATION_RECIPES[0]?.id ?? '');
   const [running, setRunning] = useState(false);
-  const [runningAiEdit, setRunningAiEdit] = useState(false);
   const [runningAiMockEdit, setRunningAiMockEdit] = useState(false);
-  const [runningAiLiveSmoke, setRunningAiLiveSmoke] = useState(false);
   const [runningAiSmoke, setRunningAiSmoke] = useState(false);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const libraryProjects = useLibraryStore((state) => state.projects);
@@ -295,8 +294,6 @@ export function AutomationPanel() {
   const [agentCommandErrors, setAgentCommandErrors] = useState<string[]>([]);
   const [agentCommandResult, setAgentCommandResult] = useState('');
   const [aiInstructionText, setAiInstructionText] = useState(() => defaultAiEditInstruction());
-  const [openAiApiKey, setOpenAiApiKey] = useState(() => browserStorageValue('sessionStorage', OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY));
-  const [openAiModel, setOpenAiModel] = useState(() => browserStorageValue('localStorage', OPENAI_AUTOMATION_MODEL_STORAGE_KEY, OPENAI_AUTOMATION_DEFAULT_MODEL));
   const [aiHarnessErrors, setAiHarnessErrors] = useState<string[]>([]);
   const [aiHarnessMetadata, setAiHarnessMetadata] = useState<OpenAiAutomationPanelReportMetadata | null>(null);
   const [aiHarnessResult, setAiHarnessResult] = useState('');
@@ -305,13 +302,9 @@ export function AutomationPanel() {
   const [aiSourceImageFile, setAiSourceImageFile] = useState<File | null>(null);
   const [aiRunSourceImageLabel, setAiRunSourceImageLabel] = useState('');
   const [aiSnapshotLabel, setAiSnapshotLabel] = useState('');
-  const [aiLiveVerification, setAiLiveVerification] = useState<AiVerificationBadgeState>(() => (
-    openAiApiKey.trim().length > 0 ? 'unverified' : 'key-needed'
-  ));
   const [aiMockVerification, setAiMockVerification] = useState<AiVerificationBadgeState>('ready');
   const [bridgeSelfTestResult, setBridgeSelfTestResult] = useState('');
   const [latestReport, setLatestReport] = useState<AutomationReportView | null>(null);
-  const aiAbortControllerRef = useRef<AbortController | null>(null);
   const aiSourceInputRef = useRef<HTMLInputElement | null>(null);
   const batchInputRef = useRef<HTMLInputElement | null>(null);
   const recipes = useMemo(() => [...BUILT_IN_AUTOMATION_RECIPES, ...customRecipes], [customRecipes]);
@@ -320,27 +313,7 @@ export function AutomationPanel() {
     () => recipes.find((recipe) => recipe.id === selectedRecipeId) ?? recipes[0],
     [recipes, selectedRecipeId],
   );
-  const runtime = useMemo<AutomationRuntime>(() => ({
-    actions,
-    editor: {
-      addTextLayer,
-      applyLayerStylePreset,
-      applyLookPreset: applyPreset,
-      applyTextStylePreset,
-      getDocumentName: () => useEditorStore.getState().document?.name ?? null,
-      hasDocument: () => useEditorStore.getState().document !== null,
-      setBackgroundColor,
-      setForegroundColor,
-    },
-  }), [
-    actions,
-    addTextLayer,
-    applyLayerStylePreset,
-    applyPreset,
-    applyTextStylePreset,
-    setBackgroundColor,
-    setForegroundColor,
-  ]);
+  const runtime = useAutomationRuntime();
   const stats = selectedRecipe ? automationRecipeStats(selectedRecipe) : null;
   const parameterIds = selectedRecipe ? automationRecipeParameterIds(selectedRecipe) : [];
   const hasDocument = Boolean(document);
@@ -375,13 +348,7 @@ export function AutomationPanel() {
       setBatchProjectId(libraryProjects[0].id);
     }
   }, [libraryProjects, batchProjectId]);
-  const hasOpenAiApiKey = openAiApiKey.trim().length > 0;
-  const liveRunFailed = aiHarnessErrors.length > 0 && (aiHarnessRunSource === 'live' || aiHarnessRunSource === 'live-smoke');
-  const liveVerificationState: AiVerificationBadgeState = liveRunFailed
-    ? aiLiveVerification === 'key-needed' && !hasOpenAiApiKey ? 'key-needed' : 'failed'
-    : !hasOpenAiApiKey && aiLiveVerification !== 'running'
-      ? 'key-needed'
-      : aiLiveVerification;
+  const liveVerificationState: AiVerificationBadgeState = 'key-needed';
   const aiHarnessReportStatus = aiHarnessErrors.length > 0 ? 'failed' : aiHarnessResult.trim().length > 0 ? 'succeeded' : 'empty';
   const aiHarnessReportText = useMemo(() => (aiHarnessResult.trim().length === 0 && aiHarnessErrors.length === 0
     ? ''
@@ -391,7 +358,7 @@ export function AutomationPanel() {
       liveVerification: liveVerificationState,
       metadata: aiHarnessMetadata,
       mockVerification: aiMockVerification,
-      model: openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL,
+      model: OPENAI_AUTOMATION_DEFAULT_MODEL,
       resultText: aiHarnessResult,
       snapshotLabel: aiSnapshotLabel,
       source: aiHarnessRunSource,
@@ -403,12 +370,10 @@ export function AutomationPanel() {
     aiHarnessRunInstruction,
     aiHarnessRunSource,
     aiInstructionText,
-    aiLiveVerification,
     aiMockVerification,
     aiRunSourceImageLabel,
     aiSnapshotLabel,
     liveVerificationState,
-    openAiModel,
   ]);
   const bridgeHealth = useMemo(() => automationBridgeHealth({
     apiMethodCount: AUTOMATION_BROWSER_API_METHODS.length,
@@ -418,6 +383,7 @@ export function AutomationPanel() {
     hasCanvasActions: Boolean(actions),
     hasDocument,
   }), [actions, customRecipes.length, hasDocument]);
+  const automationExecution = automationExecutionGate.getCapability();
 
   const currentAutomationStatus = () => {
     const state = useEditorStore.getState();
@@ -442,6 +408,47 @@ export function AutomationPanel() {
     });
   };
 
+  // Keep all Panel editor mutations on the same gate as the browser bridge.
+  // UI reporting remains local below; the executor owns serialization only.
+  const mutationExecutor = useMemo(() => {
+    let executor: AutomationMutationExecutor;
+    executor = new AutomationMutationExecutor({
+      assertDocumentTransitionIdle: () => {
+        useEditorStore.getState().assertDocumentTransitionIdle();
+      },
+      createBlankDocument: (payload) => {
+        createAutomationDocument(payload);
+        return currentAutomationStatus();
+      },
+      getEditorCommands: () => editorCommandRegistry.getCommands(),
+      getRecipeById: (id) => recipes.find((recipe) => recipe.id === id),
+      getStatus: currentAutomationStatus,
+      openImageDataUrl: async (payload) => {
+        if (!actions) throw new Error('Canvas actions are not ready for image import.');
+        const file = await automationSourceImageFileFromDataUrl(payload);
+        await actions.openImageFile(file, payload.mode ?? 'open', {
+          confirmDiscard: false,
+          executionGateAlreadyOwned: true,
+        });
+        return currentAutomationStatus();
+      },
+      openProjectDocument: async () => {
+        throw new Error('Project documents open from the Library workspace.');
+      },
+      publishReport: () => {},
+      runtime,
+      runTaskPack: async (id, session) => {
+        const pack = AUTOMATION_DESIGNER_LOOP_TASK_PACKS.find((candidate) => candidate.id === id);
+        if (!pack) throw new Error('Automation task pack "' + id + '" was not found.');
+        await executor.createBlankDocumentInSession(session, pack.command.payload.document);
+        return pack.command.command === 'create-and-run-recipe-json'
+          ? executor.runRecipeInSession(session, pack.command.payload.json, pack.command.payload.variables ?? {})
+          : executor.runRecipeVariantsInSession(session, pack.command.payload.json, pack.command.payload.jobs);
+      },
+    });
+    return executor;
+  }, [actions, currentAutomationStatus, editorCommandRegistry, recipes, runtime]);
+
   const applyAiHarnessRunDetail = useCallback((detail: OpenAiAutomationBrowserRunEventDetail) => {
     const result = detail.result;
     const lastExecution = result.executions[result.executions.length - 1];
@@ -465,53 +472,13 @@ export function AutomationPanel() {
 
     const verification = openAiAutomationRunVerificationState(result);
 
-    if (detail.source === 'mock') {
-      setAiMockVerification(verification);
-    } else {
-      setAiLiveVerification(verification);
-    }
+    setAiMockVerification(verification);
 
     if (lastExecution) {
       setAgentCommandText(lastExecution.agentCommandJson);
     }
   }, []);
 
-  const currentOpenAiApiKey = () => (
-    openAiApiKey.trim() || browserStorageValue('sessionStorage', OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY).trim()
-  );
-
-  const currentOpenAiEditStatus = () => openAiAutomationReadiness({
-    apiKeyPresent: currentOpenAiApiKey().length > 0,
-    hasCanvasActions: Boolean(actions),
-    model: openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL,
-    snapshotCompositeAvailable: Boolean(actions?.snapshotComposite),
-    status: currentAutomationStatus(),
-  });
-
-  const openAiEditStatus = currentOpenAiEditStatus();
-
-  const updateOpenAiApiKey = (value: string) => {
-    const hasKey = value.trim().length > 0;
-
-    setOpenAiApiKey(value);
-    setAiLiveVerification((state) => {
-      if (state === 'running') {
-        return 'running';
-      }
-
-      return hasKey ? 'unverified' : 'key-needed';
-    });
-    writeBrowserStorageValue('sessionStorage', OPENAI_AUTOMATION_API_KEY_SESSION_STORAGE_KEY, value.trim());
-  };
-
-  const updateOpenAiModel = (value: string) => {
-    setOpenAiModel(value);
-    setAiLiveVerification((state) => (
-      state === 'running' ? 'running' : currentOpenAiApiKey().length > 0 ? 'unverified' : 'key-needed'
-    ));
-    setAiMockVerification('ready');
-    writeBrowserStorageValue('localStorage', OPENAI_AUTOMATION_MODEL_STORAGE_KEY, value.trim());
-  };
 
   useEffect(() => {
     const refreshCustomRecipes = () => setCustomRecipes(loadCustomAutomationRecipes());
@@ -529,11 +496,15 @@ export function AutomationPanel() {
 
   useEffect(() => {
     const handleAutomationReport = (event: Event) => {
-      if (!(event instanceof CustomEvent) || !isAutomationReportEventDetail(event.detail)) {
+      if (!(event instanceof CustomEvent)) {
         return;
       }
 
-      setLatestReport(reportViewFromDetail(event.detail));
+      const detail = automationReportEventDetailFromUnknown(event.detail);
+
+      if (detail) {
+        setLatestReport(reportViewFromDetail(detail));
+      }
     };
 
     if (typeof window !== 'undefined') {
@@ -637,7 +608,7 @@ export function AutomationPanel() {
         return;
       }
 
-      const result = await runAutomationRecipe(selectedRecipe, runtime, variables);
+      const result = await mutationExecutor.runRecipe(selectedRecipe, variables);
 
       setLatestReport({
         exportCount: result.exportFiles.length,
@@ -723,33 +694,15 @@ export function AutomationPanel() {
         return;
       }
 
-      const { result, materialization } = await runAutomationProjectBatch(
-        selectedRecipe,
-        selectedBatchProject.documents,
-        runtime,
-        variables,
+      const validation = validateProjectAutomationPlan(selectedBatchProject, selectedRecipe, variables);
+      if (!validation.plan) throw new Error(validation.errors.join('\n'));
+      const receipt = await submitProjectBatch(projectAutomationSubmission(validation.plan));
+      actions.showToast(
+        (receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' “' + selectedRecipe.name + '” for ' + selectedBatchProject.name + '. Open Jobs to track it.',
+        'success',
       );
-
-      setLatestReport({
-        exportCount: result.exportFiles.length,
-        fileName: reportFileName(selectedRecipe.id, 'project-batch'),
-        noteCount: result.notes.length,
-        sourceCount: result.processedFileCount,
-        text: automationBatchReportMarkdown(result),
-        title: selectedRecipe.name + ' Project Batch',
-      });
-
-      const skipped = materialization.errors.length;
-      const ranMessage = 'Ran ' + selectedRecipe.name + ' on ' + result.processedFileCount.toString()
-        + ' of ' + selectedBatchProject.documents.length.toString() + ' documents in ' + selectedBatchProject.name;
-
-      if (skipped > 0) {
-        actions.showToast(ranMessage + ' (' + skipped.toString() + ' skipped)', 'info');
-      } else {
-        actions.showToast(ranMessage, 'success');
-      }
     } catch (error) {
-      actions.showToast(errorMessage(error, 'Project batch automation failed.'), 'error');
+      actions.showToast(errorMessage(error, 'Project batch automation could not be queued.'), 'error');
     } finally {
       setRunning(false);
     }
@@ -774,7 +727,7 @@ export function AutomationPanel() {
         return;
       }
 
-      const result = await runAutomationVariantQueue(selectedRecipe, jobs, runtime);
+      const result = await mutationExecutor.runRecipeVariants(selectedRecipe, jobs);
 
       setLatestReport({
         exportCount: result.exportFiles.length,
@@ -792,136 +745,12 @@ export function AutomationPanel() {
     }
   };
 
-  const cancelAiEdit = () => {
-    aiAbortControllerRef.current?.abort();
-  };
-
   const selectAiSourceImageFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0] ?? null;
 
     event.currentTarget.value = '';
     setAiSourceImageFile(file);
     setAiHarnessErrors([]);
-  };
-
-  const runAiHarnessInstruction = async (request: {
-    includeImageContext?: boolean;
-    instruction: string;
-    maxRounds?: number;
-    model?: string;
-    signal?: AbortSignal;
-  }) => {
-    const instruction = request.instruction.trim();
-    const apiKey = currentOpenAiApiKey();
-    const model = (request.model ?? openAiModel).trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-    const errors: string[] = [];
-
-    if (instruction.length === 0) {
-      errors.push('Enter an edit instruction.');
-    }
-
-    if (apiKey.length === 0) {
-      errors.push('Paste an OpenAI API key for this browser session.');
-    }
-
-    if (errors.length > 0) {
-      throw new Error(errors.join('\n'));
-    }
-
-    const run = await runOpenAiAutomationBrowserEdit({
-      apiKey,
-      getStatus: currentAutomationStatus,
-      hasDocument: () => useEditorStore.getState().document !== null,
-      includeImageContext: request.includeImageContext,
-      instruction,
-      maxRounds: request.maxRounds,
-      model,
-      signal: request.signal,
-      snapshotComposite: actions?.snapshotComposite,
-    });
-
-    return run;
-  };
-
-  const runAiEdit = async () => {
-    if (running) {
-      return;
-    }
-
-    const abortController = new AbortController();
-    const instruction = aiInstructionText;
-
-    aiAbortControllerRef.current = abortController;
-    setRunning(true);
-    setRunningAiEdit(true);
-    setAiLiveVerification('running');
-    setAiHarnessErrors([]);
-    setAiHarnessMetadata(null);
-    setAiHarnessResult('');
-    setAiHarnessRunSource('live');
-    setAiHarnessRunInstruction(instruction.trim());
-    setAiRunSourceImageLabel(aiSourceImageFile?.name ?? '');
-    setAiSnapshotLabel('');
-
-    try {
-      const preflightErrors: string[] = [];
-
-      if (instruction.trim().length === 0) {
-        preflightErrors.push('Enter an edit instruction.');
-      }
-
-      if (currentOpenAiApiKey().length === 0) {
-        preflightErrors.push('Paste an OpenAI API key for this browser session.');
-      }
-
-      if (aiSourceImageFile && !actions) {
-        preflightErrors.push('Canvas actions are not ready for image import.');
-      }
-
-      if (preflightErrors.length > 0) {
-        throw new Error(preflightErrors.join('\n'));
-      }
-
-      if (aiSourceImageFile && actions) {
-        await actions.openImageFile(aiSourceImageFile, 'open', { confirmDiscard: false });
-      }
-
-      const run = await runAiHarnessInstruction({
-        instruction,
-        model: openAiModel,
-        signal: abortController.signal,
-      });
-      const result = run.result;
-
-      applyAiHarnessRunDetail({
-        ...run,
-        instruction,
-        model: result.model,
-        source: 'live',
-        sourceImageName: aiSourceImageFile?.name ?? null,
-      });
-      actions?.showToast('AI Edit ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
-    } catch (error) {
-      if (abortController.signal.aborted) {
-        setAiHarnessErrors([]);
-        setAiLiveVerification(currentOpenAiApiKey().length > 0 ? 'unverified' : 'key-needed');
-        actions?.showToast('AI Edit cancelled.', 'info');
-        return;
-      }
-
-      const errors = openAiAutomationErrorLines(error, 'AI Edit failed.');
-
-      setAiHarnessErrors(errors);
-      setAiLiveVerification(currentOpenAiApiKey().length > 0 ? 'failed' : 'key-needed');
-      actions?.showToast(errors[0] ?? 'AI Edit failed.', 'error');
-    } finally {
-      if (aiAbortControllerRef.current === abortController) {
-        aiAbortControllerRef.current = null;
-      }
-
-      setRunningAiEdit(false);
-      setRunning(false);
-    }
   };
 
   const runAiMockEdit = async () => {
@@ -951,23 +780,28 @@ export function AutomationPanel() {
         throw new Error('Canvas actions are not ready for image import.');
       }
 
-      if (aiSourceImageFile && actions) {
-        await actions.openImageFile(aiSourceImageFile, 'open', { confirmDiscard: false });
-      }
-
-      const model = openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-      const run = await runOpenAiAutomationBrowserMockEdit({
-        createDocument: () => createAutomationDocument({
+      const run = await mutationExecutor.withSession(async (session) => {
+        if (aiSourceImageFile && actions) {
+          await actions.openImageFile(aiSourceImageFile, 'open', {
+            confirmDiscard: false,
+            executionGateAlreadyOwned: true,
+          });
+        }
+        const model = OPENAI_AUTOMATION_DEFAULT_MODEL;
+        return runOpenAiAutomationBrowserMockEdit({
+        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 1080,
           name: 'OpenAI mock instructed edit',
           width: 1080,
         }),
+        executeToolCall: (toolCall) => mutationExecutor.executeToolCallInSession(session, toolCall),
         getStatus: currentAutomationStatus,
         hasDocument: () => useEditorStore.getState().document !== null,
         instruction,
         model,
         snapshotComposite: actions?.snapshotComposite,
+        });
       });
       const result = run.result;
 
@@ -1009,21 +843,21 @@ export function AutomationPanel() {
     setAiSnapshotLabel('');
 
     try {
-      const model = openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-      const run = await runOpenAiAutomationBrowserMockSmoke({
+      const run = await mutationExecutor.withSession(async (session) => runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
-        createDocument: () => createAutomationDocument({
+        createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, {
           dpi: 72,
           height: 128,
           name: 'OpenAI mock smoke',
           width: 128,
         }),
+        executeToolCall: (toolCall) => mutationExecutor.executeToolCallInSession(session, toolCall),
         getStatus: currentAutomationStatus,
         hasDocument: () => useEditorStore.getState().document !== null,
         instruction,
-        model,
+        model: OPENAI_AUTOMATION_DEFAULT_MODEL,
         snapshotComposite: actions?.snapshotComposite,
-      });
+      }));
       const result = run.result;
 
       applyAiHarnessRunDetail({
@@ -1071,19 +905,22 @@ export function AutomationPanel() {
       }
 
       const file = await automationSourceImageFileFromDataUrl(sourceImage);
-
+      const run = await mutationExecutor.withSession(async (session) => {
       setAiSourceImageFile(file);
       setAiRunSourceImageLabel(file.name);
-      await actions.openImageFile(file, 'open', { confirmDiscard: false });
-
-      const model = openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-      const run = await runOpenAiAutomationBrowserMockSmoke({
+      await actions.openImageFile(file, 'open', {
+        confirmDiscard: false,
+        executionGateAlreadyOwned: true,
+      });
+      return runOpenAiAutomationBrowserMockSmoke({
         action: 'denoise',
         getStatus: currentAutomationStatus,
         hasDocument: () => useEditorStore.getState().document !== null,
         instruction,
-        model,
+        model: OPENAI_AUTOMATION_DEFAULT_MODEL,
         snapshotComposite: actions.snapshotComposite,
+        executeToolCall: (toolCall) => mutationExecutor.executeToolCallInSession(session, toolCall),
+      });
       });
       const result = run.result;
 
@@ -1103,86 +940,6 @@ export function AutomationPanel() {
       actions?.showToast(errors[0] ?? 'Mock image AI smoke failed.', 'error');
     } finally {
       setRunningAiSmoke(false);
-      setRunning(false);
-    }
-  };
-
-  const runAiLiveSmoke = async () => {
-    if (running) {
-      return;
-    }
-
-    const abortController = new AbortController();
-    const instruction = openAiAutomationSmokeInstruction('denoise');
-
-    aiAbortControllerRef.current = abortController;
-    setRunning(true);
-    setRunningAiLiveSmoke(true);
-    setAiLiveVerification('running');
-    setAiHarnessErrors([]);
-    setAiHarnessMetadata(null);
-    setAiHarnessResult('');
-    setAiHarnessRunSource('live-smoke');
-    setAiHarnessRunInstruction(instruction);
-    setAiRunSourceImageLabel('');
-    setAiSnapshotLabel('');
-
-    try {
-      const apiKey = currentOpenAiApiKey();
-
-      if (apiKey.length === 0) {
-        throw new Error('Paste an OpenAI API key for this browser session.');
-      }
-
-      if (useEditorStore.getState().document === null) {
-        createAutomationDocument({
-          dpi: 72,
-          height: 128,
-          name: 'OpenAI live smoke',
-          width: 128,
-        });
-      }
-
-      const model = openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-      const run = await runOpenAiAutomationBrowserEdit({
-        apiKey,
-        getStatus: currentAutomationStatus,
-        hasDocument: () => useEditorStore.getState().document !== null,
-        instruction,
-        maxRounds: 4,
-        model,
-        signal: abortController.signal,
-        snapshotComposite: actions?.snapshotComposite,
-      });
-      const result = run.result;
-
-      applyAiHarnessRunDetail({
-        ...run,
-        instruction,
-        model: result.model,
-        source: 'live-smoke',
-        sourceImageName: null,
-      });
-      actions?.showToast('Live OpenAI smoke ran ' + result.toolCallCount.toString() + ' tool call' + (result.toolCallCount === 1 ? '' : 's'), 'success');
-    } catch (error) {
-      if (abortController.signal.aborted) {
-        setAiHarnessErrors([]);
-        setAiLiveVerification(openAiApiKey.trim().length > 0 ? 'unverified' : 'key-needed');
-        actions?.showToast('Live OpenAI smoke cancelled.', 'info');
-        return;
-      }
-
-      const errors = openAiAutomationErrorLines(error, 'Live OpenAI smoke failed.');
-
-      setAiHarnessErrors(errors);
-      setAiLiveVerification(openAiApiKey.trim().length > 0 ? 'failed' : 'key-needed');
-      actions?.showToast(errors[0] ?? 'Live OpenAI smoke failed.', 'error');
-    } finally {
-      if (aiAbortControllerRef.current === abortController) {
-        aiAbortControllerRef.current = null;
-      }
-
-      setRunningAiLiveSmoke(false);
       setRunning(false);
     }
   };
@@ -1230,6 +987,14 @@ export function AutomationPanel() {
       return;
     }
     const command = parsed.command;
+
+    if (command.command === 'get-openai-edit-status' || command.command === 'run-openai-edit') {
+      const message = 'Browser provider commands were removed. Use deterministic mock automation or the external Node CLI handoff.';
+
+      setAgentCommandErrors([message]);
+      actions?.showToast(message, 'error');
+      return;
+    }
 
     setAgentCommandErrors([]);
 
@@ -1284,39 +1049,18 @@ export function AutomationPanel() {
     }
 
     if (command.command === 'run-editor-command') {
-      const prepared = prepareEditorCommandExecution(editorCommandRegistry.getCommands(), command.request);
-
-      if (!prepared.command || !prepared.descriptor) {
-        setAgentCommandErrors(prepared.errors);
-        actions?.showToast(prepared.errors[0] ?? 'Editor command cannot run.', 'error');
-        return;
-      }
-
       try {
-        const statusBefore = currentAutomationStatus();
-        const execution = await executePreparedEditorCommand(prepared);
-        const outcome = prepared.descriptor.requiresInput ? 'opened-ui' : execution.awaited ? 'completed' : 'invoked';
-        setAgentCommandResult(agentCommandResultText({
-          command: prepared.descriptor,
-          outcome,
-          receipt: execution.result,
-          status: currentAutomationStatus(),
-          statusBefore,
-        }));
+        const result = await mutationExecutor.runEditorCommand(command.request);
+        setAgentCommandResult(agentCommandResultText(result));
+        const outcome = result.outcome;
         const outcomeLabel = outcome === 'completed' ? 'Completed' : outcome === 'opened-ui' ? 'Opened UI for' : 'Invoked';
-        actions?.showToast(outcomeLabel + ' editor command: ' + prepared.descriptor.title, 'success');
+        actions?.showToast(outcomeLabel + ' editor command: ' + result.command.title, 'success');
       } catch (error) {
         const message = errorMessage(error, 'Editor command failed.');
 
         setAgentCommandErrors([message]);
         actions?.showToast(message, 'error');
       }
-      return;
-    }
-
-    if (command.command === 'get-openai-edit-status') {
-      setAgentCommandResult(agentCommandResultText(currentOpenAiEditStatus()));
-      actions?.showToast('Loaded OpenAI AI Edit status for Agent Command', 'success');
       return;
     }
 
@@ -1363,8 +1107,8 @@ export function AutomationPanel() {
     }
 
     if (command.command === 'create-blank-document') {
-      createAutomationDocument(command.document);
-      setAgentCommandResult(agentCommandResultText(currentAutomationStatus()));
+      const status = await mutationExecutor.createBlankDocument(command.document);
+      setAgentCommandResult(agentCommandResultText(status));
       actions?.showToast('Created a blank document from Agent Command', 'success');
       return;
     }
@@ -1424,8 +1168,7 @@ export function AutomationPanel() {
       || command.command === 'create-and-run-recipe-json-variants'
       || command.command === 'open-image-data-url'
       || command.command === 'run-task-pack-by-id'
-      || command.command === 'run-openai-mock-edit'
-      || command.command === 'run-openai-edit';
+      || command.command === 'run-openai-mock-edit';
 
     if (!hasDocument && !commandCreatesDocument) {
       actions?.showToast('Open or create a document before running an agent command.', 'error');
@@ -1442,31 +1185,6 @@ export function AutomationPanel() {
 
         let commandSourceImageName = '';
 
-        if (command.sourceImage) {
-          if (!actions) {
-            throw new Error('Canvas actions are not ready for image import.');
-          }
-
-          if (command.document && command.sourceImage.mode === 'place') {
-            createAutomationDocument(command.document);
-          }
-
-          const file = await automationSourceImageFileFromDataUrl(command.sourceImage);
-
-          commandSourceImageName = file.name;
-          setAiSourceImageFile(file);
-          await actions.openImageFile(file, command.sourceImage.mode ?? 'open', { confirmDiscard: false });
-        } else if (command.document) {
-          setAiSourceImageFile(null);
-          createAutomationDocument(command.document);
-        } else {
-          setAiSourceImageFile(null);
-        }
-
-        if (command.model) {
-          updateOpenAiModel(command.model);
-        }
-
         setAiHarnessErrors([]);
         setAiHarnessMetadata(null);
         setAiHarnessResult('');
@@ -1476,21 +1194,41 @@ export function AutomationPanel() {
         setAiSnapshotLabel('');
 
         try {
-          const model = (command.model ?? openAiModel).trim() || OPENAI_AUTOMATION_DEFAULT_MODEL;
-          const run = await runOpenAiAutomationBrowserMockEdit({
-            createDocument: () => createAutomationDocument(command.document ?? {
+          const run = await mutationExecutor.withSession(async (session) => {
+            if (command.sourceImage) {
+              if (!actions) throw new Error('Canvas actions are not ready for image import.');
+              if (command.document && command.sourceImage.mode === 'place') {
+                await mutationExecutor.createBlankDocumentInSession(session, command.document);
+              }
+              const file = await automationSourceImageFileFromDataUrl(command.sourceImage);
+              commandSourceImageName = file.name;
+              setAiSourceImageFile(file);
+              await actions.openImageFile(file, command.sourceImage.mode ?? 'open', {
+                confirmDiscard: false,
+                executionGateAlreadyOwned: true,
+              });
+            } else if (command.document) {
+              setAiSourceImageFile(null);
+              await mutationExecutor.createBlankDocumentInSession(session, command.document);
+            } else {
+              setAiSourceImageFile(null);
+            }
+            return runOpenAiAutomationBrowserMockEdit({
+            createDocument: () => void mutationExecutor.createBlankDocumentInSession(session, command.document ?? {
               dpi: 72,
               height: 1080,
               name: 'OpenAI mock instructed edit',
               width: 1080,
             }),
+            executeToolCall: (toolCall) => mutationExecutor.executeToolCallInSession(session, toolCall),
             getStatus: currentAutomationStatus,
             hasDocument: () => useEditorStore.getState().document !== null,
             includeImageContext: command.includeImageContext,
             instruction: command.instruction,
             maxRounds: command.maxRounds,
-            model,
+            model: command.model ?? OPENAI_AUTOMATION_DEFAULT_MODEL,
             snapshotComposite: actions?.snapshotComposite,
+            });
           });
           const result = run.result;
 
@@ -1516,101 +1254,10 @@ export function AutomationPanel() {
         return;
       }
 
-      if (command.command === 'run-openai-edit') {
-        const abortController = new AbortController();
-
-        aiAbortControllerRef.current = abortController;
-        setRunningAiEdit(true);
-        setAiLiveVerification('running');
-        setAiInstructionText(command.instruction);
-
-        let commandSourceImageName = '';
-
-        if (command.sourceImage) {
-          if (!actions) {
-            throw new Error('Canvas actions are not ready for image import.');
-          }
-
-          if (command.document && command.sourceImage.mode === 'place') {
-            createAutomationDocument(command.document);
-          }
-
-          const file = await automationSourceImageFileFromDataUrl(command.sourceImage);
-
-          commandSourceImageName = file.name;
-          setAiSourceImageFile(file);
-          await actions.openImageFile(file, command.sourceImage.mode ?? 'open', { confirmDiscard: false });
-        } else if (command.document) {
-          setAiSourceImageFile(null);
-          createAutomationDocument(command.document);
-        } else {
-          setAiSourceImageFile(null);
-        }
-        if (command.model) {
-          updateOpenAiModel(command.model);
-        }
-        setAiHarnessErrors([]);
-        setAiHarnessMetadata(null);
-        setAiHarnessResult('');
-        setAiHarnessRunSource('live');
-        setAiHarnessRunInstruction(command.instruction.trim());
-        setAiRunSourceImageLabel(commandSourceImageName);
-        setAiSnapshotLabel('');
-
-        try {
-          const run = await runAiHarnessInstruction({
-            includeImageContext: command.includeImageContext,
-            instruction: command.instruction,
-            maxRounds: command.maxRounds,
-            model: command.model,
-            signal: abortController.signal,
-          });
-          const result = run.result;
-
-          applyAiHarnessRunDetail({
-            ...run,
-            instruction: command.instruction,
-            model: result.model,
-            source: 'live',
-            sourceImageName: commandSourceImageName || null,
-          });
-          actions?.showToast('Ran OpenAI AI edit from Agent Command', 'success');
-        } catch (error) {
-          if (abortController.signal.aborted) {
-            setAiHarnessErrors([]);
-            setAgentCommandErrors([]);
-            setAiLiveVerification(openAiApiKey.trim().length > 0 ? 'unverified' : 'key-needed');
-            actions?.showToast('AI Edit cancelled.', 'info');
-            return;
-          }
-
-          const nextErrors = openAiAutomationErrorLines(error, 'AI Edit failed.');
-
-          setAiHarnessErrors(nextErrors);
-          setAgentCommandErrors(nextErrors);
-          setAiLiveVerification(openAiApiKey.trim().length > 0 ? 'failed' : 'key-needed');
-          actions?.showToast(nextErrors[0] ?? 'AI Edit failed.', 'error');
-        } finally {
-          if (aiAbortControllerRef.current === abortController) {
-            aiAbortControllerRef.current = null;
-          }
-
-          setRunningAiEdit(false);
-        }
-
-        return;
-      }
-
       if (command.command === 'open-image-data-url') {
-        if (!actions) {
-          throw new Error('Canvas actions are not ready for image import.');
-        }
-
-        const file = await automationSourceImageFileFromDataUrl(command.image);
-
-        await actions.openImageFile(file, command.image.mode ?? 'open', { confirmDiscard: false });
-        setAgentCommandResult(agentCommandResultText(currentAutomationStatus()));
-        actions.showToast('Opened image from Agent Command', 'success');
+        const status = await mutationExecutor.openImageDataUrl(command.image);
+        setAgentCommandResult(agentCommandResultText(status));
+        actions?.showToast('Opened image from Agent Command', 'success');
         return;
       }
 
@@ -1623,10 +1270,8 @@ export function AutomationPanel() {
           return;
         }
 
-        createAutomationDocument(command.document);
-
         if (command.command === 'create-and-run-recipe-json') {
-          const result = await runAutomationRecipe(recipeParse.recipe, runtime, command.variables);
+          const result = await mutationExecutor.createAndRunRecipeJson(command);
 
           setLatestReport({
             exportCount: result.exportFiles.length,
@@ -1639,7 +1284,7 @@ export function AutomationPanel() {
           setAgentCommandResult(agentCommandResultText(result));
           actions?.showToast('Created a document and ran agent command: ' + result.recipeName, 'success');
         } else {
-          const result = await runAutomationVariantQueue(recipeParse.recipe, command.jobs, runtime);
+          const result = await mutationExecutor.createAndRunRecipeJsonVariants(command);
 
           setLatestReport({
             exportCount: result.exportFiles.length,
@@ -1678,7 +1323,7 @@ export function AutomationPanel() {
           return;
         }
 
-        const result = await runAutomationRecipe(recipe, runtime, command.variables);
+        const result = await mutationExecutor.runRecipe(recipe, command.variables);
 
         setLatestReport({
           exportCount: result.exportFiles.length,
@@ -1702,7 +1347,7 @@ export function AutomationPanel() {
           return;
         }
 
-        const result = await runAutomationVariantQueue(recipe, command.jobs, runtime);
+        const result = await mutationExecutor.runRecipeVariants(recipe, command.jobs);
 
         setLatestReport({
           exportCount: result.exportFiles.length,
@@ -1717,6 +1362,62 @@ export function AutomationPanel() {
         return;
       }
 
+      if (command.command === 'run-project-batch') {
+        if (!libraryHydrated) {
+          await hydrateLibrary();
+        }
+
+        const project = useLibraryStore.getState().projects.find((candidate) => candidate.id === command.projectId);
+
+        if (!project) {
+          setAgentCommandErrors(['Library project "' + command.projectId + '" was not found.']);
+          actions?.showToast('Agent command project id was not found.', 'error');
+          return;
+        }
+
+        const recipeParse = parseAutomationRecipeJson(command.recipe);
+
+        if (!recipeParse.recipe) {
+          setAgentCommandErrors(recipeParse.errors);
+          actions?.showToast('Agent command recipe needs fixes.', 'error');
+          return;
+        }
+
+        const validation = validateProjectAutomationPlan(project, recipeParse.recipe, command.variables);
+        if (!validation.plan) {
+          setAgentCommandErrors(validation.errors);
+          actions?.showToast('Agent command project plan needs fixes.', 'error');
+          return;
+        }
+        // Pasted agent commands may run after asynchronous AI work. Keep them
+        // query-only so they never unexpectedly trigger a native permission UI.
+        const receipt = await submitProjectBatch(projectAutomationSubmission(validation.plan, command.idempotencyKey), {
+          requestHandlePermission: false,
+        });
+        setAgentCommandResult((receipt.status === 'deduped' ? 'Already queued' : 'Queued')
+          + ' project automation job ' + receipt.jobId + '. Open Jobs to track progress and results.');
+        actions?.showToast((receipt.status === 'deduped' ? 'Already queued' : 'Queued') + ' project automation. Open Jobs to track it.', 'success');
+        return;
+      }
+
+      if (command.command === 'run-ai-treatment-artifact') {
+        const result = await mutationExecutor.runAiTreatmentArtifact(command.artifact);
+        setLatestReport({
+          exportCount: result.exportFiles.length,
+          fileName: reportFileName(result.recipeId, 'ai-treatment-plan-replay'),
+          noteCount: result.notes.length,
+          sourceCount: 1,
+          text: aiTreatmentPlanReplayReportMarkdown(result, {
+            kind: 'ai-treatment-plan-replay',
+            planFingerprint: command.artifact.planFingerprint,
+          }),
+          title: result.recipeName + ' AI Treatment Plan Replay',
+        });
+        setAgentCommandResult(agentCommandResultText(result));
+        actions?.showToast('Replayed AI treatment plan: ' + result.recipeName + '.', 'success');
+        return;
+      }
+
       const recipeParse = parseAutomationRecipeJson(command.json);
 
       if (!recipeParse.recipe) {
@@ -1726,7 +1427,7 @@ export function AutomationPanel() {
       }
 
       if (command.command === 'run-recipe-json') {
-        const result = await runAutomationRecipe(recipeParse.recipe, runtime, command.variables);
+        const result = await mutationExecutor.runRecipe(recipeParse.recipe, command.variables);
 
         setLatestReport({
           exportCount: result.exportFiles.length,
@@ -1739,7 +1440,7 @@ export function AutomationPanel() {
         setAgentCommandResult(agentCommandResultText(result));
         actions?.showToast('Ran agent command: ' + result.recipeName, 'success');
       } else {
-        const result = await runAutomationVariantQueue(recipeParse.recipe, command.jobs, runtime);
+        const result = await mutationExecutor.runRecipeVariants(recipeParse.recipe, command.jobs);
 
         setLatestReport({
           exportCount: result.exportFiles.length,
@@ -1795,36 +1496,36 @@ export function AutomationPanel() {
       .catch((error: unknown) => actions?.showToast(clipboardErrorMessage(error, 'Could not copy task pack command.'), 'error'));
   };
   const executeTaskPack = async (pack: AutomationDesignerLoopTaskPack) => {
-    createAutomationDocument(pack.command.payload.document);
+    const result = await mutationExecutor.runTaskPack(pack.id);
 
     if (pack.command.command === 'create-and-run-recipe-json') {
-      const result = await runAutomationRecipe(pack.command.payload.json, runtime, pack.command.payload.variables ?? {});
+      const runResult = result as Awaited<ReturnType<typeof mutationExecutor.runRecipe>>;
 
       setLatestReport({
-        exportCount: result.exportFiles.length,
-        fileName: reportFileName(result.recipeId, 'task-pack-run'),
-        noteCount: result.notes.length,
+        exportCount: runResult.exportFiles.length,
+        fileName: reportFileName(runResult.recipeId, 'task-pack-run'),
+        noteCount: runResult.notes.length,
         sourceCount: 1,
-        text: automationRunReportMarkdown(result),
-        title: result.recipeName + ' Task Pack',
+        text: automationRunReportMarkdown(runResult),
+        title: runResult.recipeName + ' Task Pack',
       });
-      setAgentCommandResult(agentCommandResultText(result));
+      setAgentCommandResult(agentCommandResultText(runResult));
       actions?.showToast('Ran task pack: ' + pack.title, 'success');
 
       return result;
     }
 
-    const result = await runAutomationVariantQueue(pack.command.payload.json, pack.command.payload.jobs, runtime);
+    const variantResult = result as Awaited<ReturnType<typeof mutationExecutor.runRecipeVariants>>;
 
     setLatestReport({
-      exportCount: result.exportFiles.length,
-      fileName: reportFileName(result.recipeId, 'task-pack-variants'),
-      noteCount: result.notes.length,
-      sourceCount: result.processedVariantCount,
-      text: automationVariantReportMarkdown(result),
-      title: result.recipeName + ' Task Pack Variants',
+      exportCount: variantResult.exportFiles.length,
+      fileName: reportFileName(variantResult.recipeId, 'task-pack-variants'),
+      noteCount: variantResult.notes.length,
+      sourceCount: variantResult.processedVariantCount,
+      text: automationVariantReportMarkdown(variantResult),
+      title: variantResult.recipeName + ' Task Pack Variants',
     });
-    setAgentCommandResult(agentCommandResultText(result));
+    setAgentCommandResult(agentCommandResultText(variantResult));
     actions?.showToast('Ran task pack variants: ' + pack.title, 'success');
 
     return result;
@@ -1981,8 +1682,8 @@ export function AutomationPanel() {
     }
 
     void copyTextToClipboard(latestReport.text)
-      .then(() => actions?.showToast('Copied automation run report', 'success'))
-      .catch((error: unknown) => actions?.showToast(clipboardErrorMessage(error, 'Could not copy automation run report.'), 'error'));
+      .then(() => actions?.showToast('Copied ' + latestReport.title + ' report.', 'success'))
+      .catch((error: unknown) => actions?.showToast(clipboardErrorMessage(error, 'Could not copy ' + latestReport.title + ' report.'), 'error'));
   };
   const downloadLatestReport = () => {
     if (!latestReport) {
@@ -1990,7 +1691,7 @@ export function AutomationPanel() {
     }
 
     saveTextFile(latestReport.fileName, latestReport.text);
-    actions?.showToast('Downloaded automation run report', 'success');
+    actions?.showToast('Downloaded ' + latestReport.title + ' report.', 'success');
   };
   const saveImportedRecipe = () => {
     const parsed = parseAutomationRecipeJson(importText);
@@ -2065,42 +1766,25 @@ export function AutomationPanel() {
 
   return (
     <div className="space-y-3 p-3 text-[12px] text-secondary">
-      <div className="grid gap-2">
-        {recipes.map((recipe) => {
-          const recipeStats = automationRecipeStats(recipe);
-          const selected = recipe.id === selectedRecipe.id;
-          const custom = customRecipeIds.has(recipe.id);
-
-          return (
-            <button
-              aria-pressed={selected}
-              className={[
-                'focus-ring rounded border px-2.5 py-2 text-left transition-colors duration-150 ease-pro',
-                selected ? 'border-accent-muted bg-active text-primary' : 'border-border bg-input text-secondary hover:bg-hover hover:text-primary',
-              ].join(' ')}
-              key={recipe.id}
-              onClick={() => setSelectedRecipeId(recipe.id)}
-              type="button"
-            >
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate font-medium">{recipe.name}</span>
-                <span className="flex shrink-0 items-center gap-1">
-                  {custom ? (
-                    <span className="rounded border border-accent-muted bg-accent-muted/50 px-1.5 py-0.5 text-[10px] text-primary">Custom</span>
-                  ) : null}
-                  <span className="numeric rounded border border-border bg-panel px-1.5 py-0.5 text-[10px] text-muted">
-                    {recipeStats.totalStepCount}
-                  </span>
-                </span>
-              </span>
-              <span className="mt-1 block text-[11px] leading-4 text-muted">{recipe.description}</span>
-            </button>
-          );
-        })}
-      </div>
+      {AgentRunWorkspace ? (
+        <Suspense fallback={<div aria-live="polite" className="rounded border border-border bg-input p-3 text-[11px] text-muted">Loading Agent Run…</div>}>
+          <AgentRunWorkspace executionAvailable={automationExecution.available} />
+        </Suspense>
+      ) : null}
 
       <div className="rounded border border-border bg-input p-2">
-        <div className="mb-2 flex items-center justify-between gap-2">
+        <label className="mb-1 block text-[12px] font-medium text-primary" htmlFor="automation-recipe-select">Recipe</label>
+        <select
+          className="focus-ring h-9 w-full min-w-0 rounded border border-border bg-panel px-2 text-[12px] text-primary outline-none"
+          id="automation-recipe-select"
+          onChange={(event) => setSelectedRecipeId(event.currentTarget.value)}
+          value={selectedRecipe.id}
+        >
+          {recipes.map((recipe) => (
+            <option key={recipe.id} value={recipe.id}>{recipe.name + (customRecipeIds.has(recipe.id) ? ' (Custom)' : '')}</option>
+          ))}
+        </select>
+        <div className="mb-2 mt-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">{selectedRecipe.name}</div>
             <div className="numeric mt-0.5 text-[11px] text-muted">
@@ -2117,14 +1801,21 @@ export function AutomationPanel() {
           </div>
         </div>
 
-        <ol className="space-y-1.5">
-          {selectedRecipe.steps.map((step, index) => (
-            <li className="flex gap-2 text-[11px] leading-4" key={index}>
-              <span className="numeric text-muted">{index + 1}</span>
-              <span className="min-w-0 text-secondary">{automationRecipeStepLabel(step)}</span>
-            </li>
-          ))}
-        </ol>
+        <div className="flex flex-wrap gap-1 text-[10px] text-muted">
+          {selectedRecipe.tags.map((tag) => <span className="rounded border border-border bg-panel px-1.5 py-0.5" key={tag}>{tag}</span>)}
+        </div>
+        <div className="mt-1.5 text-[11px] leading-4 text-muted">{selectedRecipe.description}</div>
+        <details className="mt-2 rounded border border-border bg-panel">
+          <summary className="focus-ring flex min-h-11 cursor-pointer items-center px-2 text-[12px] font-medium text-primary">Review Recipe Steps</summary>
+          <ol className="space-y-1.5 border-t border-border p-2">
+            {selectedRecipe.steps.map((step, index) => (
+              <li className="flex gap-2 text-[11px] leading-4" key={index}>
+                <span className="numeric text-muted">{index + 1}</span>
+                <span className="min-w-0 text-secondary">{automationRecipeStepLabel(step)}</span>
+              </li>
+            ))}
+          </ol>
+        </details>
       </div>
 
       {parameterIds.length > 0 ? (
@@ -2150,7 +1841,7 @@ export function AutomationPanel() {
             value={parameterText}
           />
           {parameterErrors.length > 0 ? (
-            <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
               {parameterErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
@@ -2160,17 +1851,18 @@ export function AutomationPanel() {
       ) : null}
 
       {parameterIds.length > 0 ? (
-        <div
-          className="rounded border border-border bg-input p-2"
+        <details
+          className="rounded border border-border bg-input"
           data-automation-variant-queue="ready"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <summary className="focus-ring flex min-h-11 cursor-pointer items-center justify-between gap-2 px-2">
             <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-primary">Variant Queue</div>
+              <div className="truncate text-[12px] font-medium text-primary">Run Multiple Variants</div>
               <div className="mt-0.5 text-[11px] text-muted">Run one recipe across multiple parameter sets</div>
             </div>
             <Files aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-          </div>
+          </summary>
+          <div className="border-t border-border p-2">
           <textarea
             aria-label="Automation variant queue"
             className="h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
@@ -2181,7 +1873,7 @@ export function AutomationPanel() {
             value={variantQueueText}
           />
           {variantQueueErrors.length > 0 ? (
-            <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+            <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
               {variantQueueErrors.slice(0, 3).map((error) => (
                 <div key={error}>{error}</div>
               ))}
@@ -2189,39 +1881,36 @@ export function AutomationPanel() {
           ) : null}
           <button
             className="focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-            disabled={!hasDocument || running}
+            aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
+            aria-disabled={!automationExecution.available || !hasDocument || running}
+            disabled={!automationExecution.available || !hasDocument || running}
             onClick={() => void runVariants()}
             type="button"
           >
             <Play aria-hidden="true" className="h-3.5 w-3.5" />
             <span className="truncate">Run Variants</span>
           </button>
-        </div>
+          </div>
+        </details>
       ) : null}
 
-      <div className="grid grid-cols-[1fr_auto_auto_auto_auto] gap-1.5">
+      <div>
         <button
-          className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
-          disabled={!hasDocument || running}
+          className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+          aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
+          aria-disabled={!automationExecution.available || !hasDocument || running}
+          disabled={!automationExecution.available || !hasDocument || running}
           onClick={() => void runRecipe()}
           type="button"
         >
           <Play aria-hidden="true" className="h-3.5 w-3.5" />
           <span className="truncate">{running ? 'Running' : 'Run'}</span>
         </button>
-        <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON">
-          <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON">
-          <FileJson aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton label="Download LLM tool manifest" onClick={downloadLlmManifest} size="sm" tooltip="Download LLM tool manifest">
-          <Download aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
-        <TooltipIconButton label="Download agent playbook" onClick={downloadAgentPlaybook} size="sm" tooltip="Download agent playbook">
-          <FileText aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
       </div>
+
+      {!automationExecution.available ? <p className="rounded border border-yellow-400/30 bg-yellow-400/10 p-2 text-[11px] leading-4 text-yellow-100" id="automation-execution-unavailable">{AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE}</p> : null}
+
+      {latestReport ? <AutomationLatestReport onCopy={copyLatestReport} onDownload={downloadLatestReport} report={latestReport} /> : null}
 
       <div
         className="rounded border border-border bg-input p-2"
@@ -2292,17 +1981,19 @@ export function AutomationPanel() {
               )}
             </select>
             <div className="mb-1.5 text-[11px] leading-4 text-muted">
-              Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
+              Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs; file-handle documents re-open losslessly.
             </div>
             <button
               className="focus-ring inline-flex h-8 w-full min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
               data-automation-batch-run-project="ready"
-              disabled={batchProjectDocumentCount === 0 || running}
+              aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
+              aria-disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
+              disabled={!automationExecution.available || batchProjectDocumentCount === 0 || running}
               onClick={() => void runProjectBatch()}
               type="button"
             >
               <Play aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Run Project Batch</span>
+              <span className="truncate">Queue Project Batch</span>
             </button>
           </>
         ) : (
@@ -2318,7 +2009,9 @@ export function AutomationPanel() {
             <button
               className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
               data-automation-batch-run-picked="ready"
-              disabled={batchFiles.length === 0 || running}
+              aria-describedby={!automationExecution.available ? 'automation-execution-unavailable' : undefined}
+              aria-disabled={!automationExecution.available || batchFiles.length === 0 || running}
+              disabled={!automationExecution.available || batchFiles.length === 0 || running}
               onClick={() => void runBatch()}
               type="button"
             >
@@ -2329,6 +2022,15 @@ export function AutomationPanel() {
         )}
       </div>
 
+      <details className="rounded border border-border bg-input" data-automation-developer-integrations="ready">
+        <summary className="focus-ring flex min-h-11 cursor-pointer items-center px-2 text-[12px] font-medium text-primary">Developer &amp; Agent Integrations</summary>
+        <div className="space-y-3 border-t border-border p-2">
+      <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
+        <TooltipIconButton label="Copy recipe JSON" onClick={copyRecipeJson} size="sm" tooltip="Copy recipe JSON"><Clipboard aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+        <TooltipIconButton label="Download recipe JSON" onClick={downloadRecipe} size="sm" tooltip="Download recipe JSON"><FileJson aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+        <TooltipIconButton label="Download LLM tool manifest" onClick={downloadLlmManifest} size="sm" tooltip="Download LLM tool manifest"><Download aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+        <TooltipIconButton label="Download agent playbook" onClick={downloadAgentPlaybook} size="sm" tooltip="Download agent playbook"><FileText aria-hidden="true" className="h-3.5 w-3.5" /></TooltipIconButton>
+      </div>
       <div className="rounded border border-border bg-input p-2">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -2340,16 +2042,17 @@ export function AutomationPanel() {
           <Bot aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
         </div>
         <textarea
+          aria-label="Import recipe JSON"
           className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none placeholder:text-muted"
           onChange={(event) => {
             setImportText(event.currentTarget.value);
             setImportErrors([]);
           }}
-          placeholder="{ &quot;id&quot;: &quot;client-launch-square&quot;, &quot;name&quot;: &quot;Client Launch Square&quot;, ... }"
+          placeholder="{ &quot;id&quot;: &quot;client-launch-square&quot;, &quot;name&quot;: &quot;Client Launch Square&quot;, … }"
           value={importText}
         />
         {importErrors.length > 0 ? (
-          <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
+          <div aria-live="polite" role="alert" className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
             {importErrors.slice(0, 3).map((error) => (
               <div key={error}>{error}</div>
             ))}
@@ -2576,23 +2279,19 @@ export function AutomationPanel() {
       <div
         className="rounded border border-border bg-input p-2"
         data-automation-openai-harness="ready"
-        data-automation-openai-key={openAiEditStatus.apiKeyPresent ? 'set' : 'missing'}
-        data-automation-openai-image-context={openAiEditStatus.imageContext.status}
-        data-automation-openai-live-verification={liveVerificationState}
-        data-automation-openai-model={openAiModel.trim() || OPENAI_AUTOMATION_DEFAULT_MODEL}
+        data-automation-openai-key="disabled"
+        data-automation-openai-model={OPENAI_AUTOMATION_DEFAULT_MODEL}
         data-automation-openai-mock-verification={aiMockVerification}
-        data-automation-openai-readiness={openAiEditStatus.status}
         data-automation-openai-report-status={aiHarnessReportStatus}
         data-automation-openai-run-source-image-name={aiRunSourceImageLabel}
         data-automation-openai-snapshot={aiSnapshotLabel ? 'attached' : hasDocument ? 'available' : 'none'}
         data-automation-openai-source-file={aiSourceImageFile ? 'selected' : 'none'}
         data-automation-openai-source-file-name={aiSourceImageFile?.name ?? ''}
-        data-automation-openai-source-image={openAiEditStatus.sourceImage.status}
       >
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-[12px] font-medium text-primary">AI Edit</div>
-            <div className="mt-0.5 text-[11px] text-muted">OpenAI tool calls through the visible bridge</div>
+            <div className="mt-0.5 text-[11px] text-muted">Deterministic local image-edit automation</div>
           </div>
           <WandSparkles aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
         </div>
@@ -2645,29 +2344,9 @@ export function AutomationPanel() {
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </div>
-        <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_104px] gap-1.5">
-          <div className="relative min-w-0">
-            <KeyRound aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <input
-              aria-label="OpenAI API key"
-              autoComplete="off"
-              className="h-8 w-full rounded border border-border bg-panel py-1.5 pl-7 pr-2 text-[11px] leading-none text-secondary outline-none transition-colors duration-150 ease-pro focus-ring placeholder:text-muted"
-              onChange={(event) => {
-                updateOpenAiApiKey(event.currentTarget.value);
-                setAiHarnessErrors([]);
-              }}
-              placeholder="sk-..."
-              type="password"
-              value={openAiApiKey}
-            />
-          </div>
-          <input
-            aria-label="OpenAI model"
-            className="h-8 w-full rounded border border-border bg-panel px-2 py-1.5 text-[11px] leading-none text-secondary outline-none transition-colors duration-150 ease-pro focus-ring placeholder:text-muted"
-            onChange={(event) => updateOpenAiModel(event.currentTarget.value)}
-            placeholder={OPENAI_AUTOMATION_DEFAULT_MODEL}
-            value={openAiModel}
-          />
+        <div className="mt-1.5 rounded border border-border bg-panel p-2 text-[11px] leading-4 text-secondary" data-automation-external-llm-handoff="ready">
+          <div className="font-medium text-primary">External LLM Handoff</div>
+          <div className="mt-0.5">Copy or download the manifest and prompt, then run the Node CLI. It defaults to deterministic mock mode; live use requires <code>--live --allow-remote-content</code> and defaults to Gemini from your local Keychain helper.</div>
         </div>
         <div
           className="mt-2 grid grid-cols-2 gap-3 border-y border-border py-1.5 text-[10px] leading-4"
@@ -2679,12 +2358,7 @@ export function AutomationPanel() {
               {openAiAutomationVerificationText(aiMockVerification)}
             </span>
           </div>
-          <div className="min-w-0">
-            <span className="text-muted">Live</span>
-            <span className={'ml-1 font-medium ' + aiVerificationBadgeClass(liveVerificationState)}>
-              {openAiAutomationVerificationText(liveVerificationState)}
-            </span>
-          </div>
+          <div className="min-w-0"><span className="text-muted">Provider</span><span className="ml-1 font-medium text-secondary">External only</span></div>
         </div>
         {aiHarnessErrors.length > 0 ? (
           <div className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary">
@@ -2693,32 +2367,7 @@ export function AutomationPanel() {
             ))}
           </div>
         ) : null}
-        <button
-          className={
-            'focus-ring mt-1.5 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:text-white disabled:cursor-not-allowed disabled:opacity-45 ' +
-            (runningAiEdit
-              ? 'border-danger/60 bg-danger/20 hover:bg-danger'
-              : 'border-accent-muted bg-accent-muted hover:bg-accent')
-          }
-          disabled={!runningAiEdit && (running || aiInstructionText.trim().length === 0 || openAiApiKey.trim().length === 0)}
-          onClick={() => {
-            if (runningAiEdit) {
-              cancelAiEdit();
-              return;
-            }
-
-            void runAiEdit();
-          }}
-          type="button"
-        >
-          {runningAiEdit ? (
-            <CircleStop aria-hidden="true" className="h-3.5 w-3.5" />
-          ) : (
-            <SendHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
-          )}
-          <span className="truncate">{runningAiEdit ? 'Cancel AI Edit' : 'Run AI Edit'}</span>
-        </button>
-        <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+        <div className="mt-1.5 grid grid-cols-3 gap-1.5">
           <button
             aria-label="Run OpenAI mock edit"
             className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
@@ -2760,29 +2409,6 @@ export function AutomationPanel() {
           >
             <Upload aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{runningAiSmoke ? 'Running Image' : 'Mock Image'}</span>
-          </button>
-          <button
-            aria-label="Run OpenAI live smoke"
-            className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45"
-            data-automation-openai-live-smoke="ready"
-            data-automation-openai-live-smoke-state={openAiApiKey.trim().length === 0 ? 'key-needed' : runningAiLiveSmoke ? 'running' : 'idle'}
-            disabled={!runningAiLiveSmoke && (running || openAiApiKey.trim().length === 0)}
-            onClick={() => {
-              if (runningAiLiveSmoke) {
-                cancelAiEdit();
-                return;
-              }
-
-              void runAiLiveSmoke();
-            }}
-            type="button"
-          >
-            {runningAiLiveSmoke ? (
-              <CircleStop aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span className="truncate">{runningAiLiveSmoke ? 'Cancel Live' : 'Live Smoke'}</span>
           </button>
         </div>
         {aiHarnessResult ? (
@@ -2857,6 +2483,8 @@ export function AutomationPanel() {
         />
         {agentCommandErrors.length > 0 ? (
           <div
+            aria-live="polite"
+            role="alert"
             className="mt-2 rounded border border-danger/50 bg-danger/10 p-2 text-[11px] leading-4 text-primary"
             data-automation-agent-command-errors="ready"
           >
@@ -2885,49 +2513,6 @@ export function AutomationPanel() {
         ) : null}
       </div>
 
-      {latestReport ? (
-        <div
-          className="rounded border border-border bg-input p-2"
-          data-automation-run-report="ready"
-          data-automation-run-report-exports={latestReport.exportCount}
-          data-automation-run-report-sources={latestReport.sourceCount}
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate text-[12px] font-medium text-primary">{latestReport.title}</div>
-              <div className="numeric mt-0.5 text-[11px] text-muted">
-                {latestReport.sourceCount} source / {latestReport.exportCount} export / {latestReport.noteCount} notes
-              </div>
-            </div>
-            <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-accent" />
-          </div>
-          <div className="mb-1.5 grid grid-cols-2 gap-1.5">
-            <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={copyLatestReport}
-              type="button"
-            >
-              <Clipboard aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Copy Report</span>
-            </button>
-            <button
-              className="focus-ring inline-flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-panel px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-              onClick={downloadLatestReport}
-              type="button"
-            >
-              <Download aria-hidden="true" className="h-3.5 w-3.5" />
-              <span className="truncate">Download</span>
-            </button>
-          </div>
-          <textarea
-            aria-label="Automation run report"
-            className="h-24 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
-            readOnly
-            value={latestReport.text}
-          />
-        </div>
-      ) : null}
-
       <div className="grid grid-cols-2 gap-1.5" data-automation-agent-playbook="ready">
         <button
           className="focus-ring flex h-8 min-w-0 items-center justify-center gap-1.5 rounded border border-border bg-input px-2 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
@@ -2948,10 +2533,13 @@ export function AutomationPanel() {
       </div>
 
       <textarea
+        aria-label="Recipe Markdown"
         className="h-28 w-full resize-none rounded border border-border bg-panel p-2 text-[11px] leading-4 focus-ring text-secondary outline-none"
         readOnly
         value={automationRecipeMarkdown(selectedRecipe)}
       />
+        </div>
+      </details>
     </div>
   );
 }

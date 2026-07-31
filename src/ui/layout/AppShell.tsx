@@ -1,11 +1,11 @@
 import { Minimize2, PanelsLeftRight, RefreshCw, X } from 'lucide-react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { CanvasView } from '@/ui/canvas/CanvasView';
 import { CONTEXTUAL_ACTION_BAR_PORTAL_ID } from '@/ui/canvas/ContextualActionBar';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { AutomationBridge } from '@/ui/automation/AutomationBridge';
+import { AutomationJobCoordinatorProvider } from '@/ui/automation/AutomationJobCoordinatorProvider';
 import { EditorCommandRegistryProvider } from '@/ui/automation/EditorCommandRegistry';
 import { PanelDock } from '@/ui/layout/PanelDock';
 import { MenuBar } from '@/ui/layout/MenuBar';
@@ -13,7 +13,7 @@ import { StatusBar } from '@/ui/layout/StatusBar';
 import { Toolbar } from '@/ui/layout/Toolbar';
 import { ToolOptionsBar } from '@/ui/layout/ToolOptionsBar';
 import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
-import { IconButton, Tooltip, TooltipProvider } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, IconButton, Tooltip, TooltipProvider } from '@/ui/primitives';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_KEYBOARD_LARGE_STEP,
@@ -21,14 +21,54 @@ import {
   PANEL_DOCK_MAX_WIDTH,
   PANEL_DOCK_MIN_WIDTH,
   clampPanelDockWidth,
+  dispatchAutomationPanelCommand,
+  AUTOMATION_PANEL_COMMAND_EVENT,
+  isAutomationPanelCommandEventDetail,
   isNarrowPanelDockWorkspace,
   panelDockRestoreLabel,
   panelDockRestoreTooltip,
+  type AutomationPanelCommand,
 } from '@/lib/panelDock';
 import { reloadForServiceWorkerUpdate, useServiceWorkerUpdateStore } from '@/lib/swUpdate';
-import { useEditorStore } from '@/state/editorStore';
+import { isAutomationWorkspaceTarget } from '@/lib/keymap';
+import { useEditorStore, type AutomationIsolationQuarantine } from '@/state/editorStore';
+
+const AutomationWorkspaceHost = lazy(async () => ({
+  default: (await import('@/ui/automation/AutomationWorkspaceHost')).AutomationWorkspaceHost,
+}));
+
+export const AUTOMATION_ISOLATION_GUARD_CLASS = 'pointer-events-none fixed inset-0 z-30 flex items-end justify-center bg-black/20 p-4';
+export const reloadRecoveryPage = (): void => window.location.reload();
+
+export function recoveryDialogSurfaceStyle(viewportWidth: number, viewportHeight: number, rootZoom = 1): CSSProperties {
+  const zoom = Number.isFinite(rootZoom) && rootZoom > 0 ? rootZoom : 1;
+  const margin = 12 / zoom;
+  return {
+    width: Math.min(420, Math.max(0, viewportWidth / zoom - margin * 2)),
+    maxHeight: Math.max(0, viewportHeight / zoom - margin * 2),
+  };
+}
+export function shouldBlockAutomationIsolationKey(event: Pick<globalThis.KeyboardEvent, 'key' | 'target'>): boolean {
+  return event.key !== 'Tab' && !isAutomationWorkspaceTarget(event.target);
+}
+
+/**
+ * The recovery alertdialog remains the active safety boundary when its nested
+ * reload confirmation closes. Only restore focus after this particular
+ * confirmation was opened, so initially mounting recovery does not steal
+ * focus from Radix's alertdialog setup.
+ */
+export function shouldRestoreRecoveryReloadFocus(
+  confirmReloadOpen: boolean,
+  restoreRequested: boolean,
+  recoveryOpen: boolean,
+): boolean {
+  return !confirmReloadOpen && restoreRequested && recoveryOpen;
+}
 
 export function AppShell() {
+  const automationDocumentIsolationActive = useEditorStore((state) => state.automationDocumentIsolationActive);
+  const automationIsolationQuarantine = useEditorStore((state) => state.automationIsolationQuarantine);
   const showPanels = useEditorStore((state) => state.showPanels);
   const panelWidth = useEditorStore((state) => state.panelWidth);
   const setPanelWidth = useEditorStore((state) => state.setPanelWidth);
@@ -40,7 +80,10 @@ export function AppShell() {
   const collapsedPanels = useEditorStore((state) => state.collapsedPanels);
   const narrowWorkspace = useNarrowPanelDockWorkspace();
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
+  const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] = useState<Extract<AutomationPanelCommand, 'focus' | 'show'> | null>(null);
+  const appChromeRef = useRef<HTMLDivElement | null>(null);
   const narrowPanelTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const deliveringNarrowAutomationCommandRef = useRef(false);
   const previousShowPanelsRef = useRef(showPanels);
   const previousEssentialPanelRef = useRef(activeEssentialPanel);
   const previousCollapsedPanelsRef = useRef(collapsedPanels);
@@ -83,18 +126,82 @@ export function AppShell() {
       setNarrowPanelSheetOpen(true);
     }
   }, [collapsedPanels, narrowWorkspace, showPanels]);
+
+  // At narrow widths the dock stays mounted behind its temporary sheet. The
+  // command listener can therefore stay subscribed and the Agent Run workspace
+  // retains local preview, review, receipt, and controller state while the
+  // user temporarily returns to the canvas.
+  useEffect(() => {
+    const receiveAutomationPanelCommand = (event: Event) => {
+      if (!narrowWorkspace || deliveringNarrowAutomationCommandRef.current) {
+        return;
+      }
+
+      const detail = event instanceof CustomEvent ? event.detail : null;
+      if (!isAutomationPanelCommandEventDetail(detail) || (detail.command !== 'focus' && detail.command !== 'show')) {
+        return;
+      }
+
+      setPendingNarrowAutomationCommand(detail.command);
+      setNarrowPanelSheetOpen(true);
+    };
+
+    window.addEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receiveAutomationPanelCommand);
+    return () => window.removeEventListener(AUTOMATION_PANEL_COMMAND_EVENT, receiveAutomationPanelCommand);
+  }, [narrowWorkspace]);
+
+  useEffect(() => {
+    if (!narrowWorkspace || !narrowPanelSheetOpen || !pendingNarrowAutomationCommand) {
+      return;
+    }
+
+    const command = pendingNarrowAutomationCommand;
+    const frame = window.requestAnimationFrame(() => {
+      deliveringNarrowAutomationCommandRef.current = true;
+      try {
+        dispatchAutomationPanelCommand(command);
+      } finally {
+        deliveringNarrowAutomationCommandRef.current = false;
+        setPendingNarrowAutomationCommand(null);
+      }
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [narrowPanelSheetOpen, narrowWorkspace, pendingNarrowAutomationCommand]);
+
+  useEffect(() => {
+    const chrome = appChromeRef.current;
+
+    if (!chrome) {
+      return;
+    }
+
+    if (
+      automationDocumentIsolationActive
+      || chrome.dataset.documentTabsBusy === 'true'
+    ) {
+      chrome.setAttribute('inert', '');
+    } else {
+      chrome.removeAttribute('inert');
+    }
+  }, [automationDocumentIsolationActive]);
+
   const closeNarrowPanelSheet = () => {
+    setPendingNarrowAutomationCommand(null);
     setNarrowPanelSheetOpen(false);
   };
 
   return (
     <CanvasActionsProvider>
       <EditorCommandRegistryProvider>
-        <AutomationBridge />
-        <TooltipProvider>
+        <AutomationJobCoordinatorProvider>
+          <AutomationBridge />
+          <TooltipProvider>
           <div
             className="app-chrome grid h-full w-full overflow-hidden bg-app text-primary"
             data-hub-open={hubOpen ? 'true' : 'false'}
+            data-automation-isolated={automationDocumentIsolationActive ? 'true' : 'false'}
+            ref={appChromeRef}
             style={{
               // Hub takes precedence over zen: MenuBar stays as the one global header
               // (topbar row), everything else collapses to the full-bleed workspace.
@@ -147,12 +254,11 @@ export function AppShell() {
                       onClick={() => setNarrowPanelSheetOpen(true)}
                       open={narrowPanelSheetOpen}
                     />
-                    {narrowPanelSheetOpen ? (
-                      <NarrowPanelDockSheet
-                        onClose={closeNarrowPanelSheet}
-                        triggerRef={narrowPanelTriggerRef}
-                      />
-                    ) : null}
+                    <NarrowPanelDockSheet
+                      onClose={closeNarrowPanelSheet}
+                      open={narrowPanelSheetOpen}
+                      triggerRef={narrowPanelTriggerRef}
+                    />
                   </>
                 ) : (
                   <PanelDockRestoreButton onClick={togglePanels} />
@@ -169,9 +275,140 @@ export function AppShell() {
             {zenMode || hubOpen ? null : <StatusBar />}
             <ServiceWorkerUpdateBanner />
           </div>
-        </TooltipProvider>
+          <AutomationIsolationGuard active={automationDocumentIsolationActive && !automationIsolationQuarantine} />
+          <AutomationRecoveryGuard quarantine={automationIsolationQuarantine} />
+          </TooltipProvider>
+          {automationIsolationQuarantine ? null : (
+            <Suspense fallback={null}>
+              <AutomationWorkspaceHost />
+            </Suspense>
+          )}
+        </AutomationJobCoordinatorProvider>
       </EditorCommandRegistryProvider>
     </CanvasActionsProvider>
+  );
+}
+
+function AutomationRecoveryGuard({ quarantine }: { quarantine: AutomationIsolationQuarantine | null }) {
+  const [confirmReload, setConfirmReload] = useState(false);
+  const reloadButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreReloadFocusRef = useRef(false);
+  const [surfaceStyle, setSurfaceStyle] = useState<CSSProperties>(() => recoverySurfaceStyleFromWindow());
+
+  const handleConfirmReloadOpenChange = (open: boolean) => {
+    if (open) restoreReloadFocusRef.current = true;
+    setConfirmReload(open);
+  };
+
+  useEffect(() => {
+    if (!shouldRestoreRecoveryReloadFocus(confirmReload, restoreReloadFocusRef.current, quarantine !== null)) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      restoreReloadFocusRef.current = false;
+      reloadButtonRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [confirmReload, quarantine]);
+
+  useEffect(() => {
+    if (!quarantine) return;
+    const update = () => setSurfaceStyle(recoverySurfaceStyleFromWindow());
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    return () => {
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      observer.disconnect();
+    };
+  }, [quarantine]);
+
+  return (
+    <>
+      <Dialog
+        description="GIMPshop Web could not verify that the automation restored safely. Editing remains blocked to protect this session."
+        dismissable={false}
+        initialFocusRef={reloadButtonRef}
+        onOpenChange={() => undefined}
+        open={quarantine !== null}
+        overlayClassName="z-[100]"
+        role="alertdialog"
+        showCloseButton={false}
+        surfaceClassName="z-[100]"
+        surfaceStyle={surfaceStyle}
+        title="Automation Recovery Required"
+      >
+        <p className="mt-2 text-[12px] leading-5 text-muted">
+          Reloading is the only available recovery action and may discard unsaved work in this browser session.
+        </p>
+        <button
+          className="focus-ring-danger mt-4 min-h-11 rounded border border-danger bg-danger px-3 text-[12px] font-medium text-white hover:brightness-110"
+          onClick={() => handleConfirmReloadOpenChange(true)}
+          ref={reloadButtonRef}
+          type="button"
+        >
+          Reload GIMPshop Web…
+        </button>
+      </Dialog>
+      <ConfirmDialog
+        body="Reloading may discard unsaved work in this browser session. If you stay, this browser session remains open but editing remains blocked. Reload restarts GIMPshop Web; it does not recover the automation."
+        cancelLabel="Stay Blocked"
+        confirmLabel="Reload GIMPshop Web"
+        onConfirm={reloadRecoveryPage}
+        onOpenChange={handleConfirmReloadOpenChange}
+        overlayClassName="z-[110]"
+        open={confirmReload}
+        surfaceClassName="z-[110]"
+        surfaceStyle={surfaceStyle}
+        title="Reload GIMPshop Web?"
+      />
+    </>
+  );
+}
+
+function recoverySurfaceStyleFromWindow(): CSSProperties {
+  if (typeof window === 'undefined') return {};
+  const viewport = window.visualViewport;
+  const width = viewport?.width ?? window.innerWidth;
+  const height = viewport?.height ?? window.innerHeight;
+  const rootZoom = Number.parseFloat(window.getComputedStyle(document.documentElement).zoom) || 1;
+  return recoveryDialogSurfaceStyle(width, height, rootZoom);
+}
+
+function AutomationIsolationGuard({ active }: { active: boolean }) {
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    const blockInteractiveShortcut = (event: globalThis.KeyboardEvent) => {
+      if (!shouldBlockAutomationIsolationKey(event)) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    window.addEventListener('keydown', blockInteractiveShortcut, true);
+    return () => window.removeEventListener('keydown', blockInteractiveShortcut, true);
+  }, [active]);
+
+  if (!active) {
+    return null;
+  }
+
+  return (
+    <div
+      aria-live="polite"
+      className={AUTOMATION_ISOLATION_GUARD_CLASS}
+      role="status"
+    >
+      <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
+        Automation is running an isolated variant. Editing is temporarily unavailable.
+      </div>
+    </div>
   );
 }
 
@@ -220,59 +457,81 @@ function useNarrowPanelDockWorkspace(): boolean {
 
 function NarrowPanelDockSheet({
   onClose,
+  open,
   triggerRef,
 }: {
   onClose: () => void;
+  open: boolean;
   triggerRef: RefObject<HTMLButtonElement>;
 }) {
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(open);
+
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    if (open) content.removeAttribute('inert');
+    else content.setAttribute('inert', '');
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) {
+      if (wasOpenRef.current) {
+        const frame = window.requestAnimationFrame(() => triggerRef.current?.focus());
+        wasOpenRef.current = false;
+        return () => window.cancelAnimationFrame(frame);
+      }
+      return;
+    }
+
+    wasOpenRef.current = true;
+    const frame = window.requestAnimationFrame(() => {
+      const content = contentRef.current;
+      const focusTarget = content?.querySelector<HTMLElement>('[data-agent-run-primary-action]:not(:disabled), #agent-run-goal');
+      focusTarget?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, triggerRef]);
+
   return (
-    <DialogPrimitive.Root
-      modal
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-    >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay
-          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
-          data-narrow-panel-sheet-overlay="true"
-        />
-        <DialogPrimitive.Content
-          aria-modal="true"
-          className="fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none data-[state=open]:animate-slide-up-fade data-[state=closed]:animate-fade-out"
-          data-narrow-panel-sheet="open"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            window.requestAnimationFrame(() => triggerRef.current?.focus());
-          }}
-        >
+    <>
+      <div
+        aria-hidden={!open}
+        className={'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' + (open ? 'animate-fade-in' : 'pointer-events-none invisible')}
+        data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
+      />
+      <div
+        aria-hidden={!open}
+        aria-modal={open ? 'true' : undefined}
+        className={'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' + (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')}
+        data-narrow-panel-sheet={open ? 'open' : 'closed'}
+        onKeyDown={(event) => {
+          if (open && event.key === 'Escape') onClose();
+        }}
+        ref={contentRef}
+        role={open ? 'dialog' : undefined}
+      >
           <header className="flex h-10 shrink-0 items-center gap-2 border-b border-strong bg-app px-3">
             <PanelsLeftRight aria-hidden="true" className="h-4 w-4 text-accent" />
             <div className="min-w-0 flex-1">
-              <DialogPrimitive.Title className="truncate text-[12px] font-semibold text-primary">
+              <h2 className="truncate text-[12px] font-semibold text-primary">
                 Inspector
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="truncate text-[9px] text-muted">
+              </h2>
+              <p className="truncate text-[9px] text-muted">
                 Canvas-first drawer · changes stay live
-              </DialogPrimitive.Description>
+              </p>
             </div>
             <Tooltip content="Close Inspector drawer" side="left">
-              <DialogPrimitive.Close asChild>
-                <IconButton label="Close Inspector drawer" size="sm">
-                  <X aria-hidden="true" className="h-3.5 w-3.5" />
-                </IconButton>
-              </DialogPrimitive.Close>
+              <IconButton label="Close Inspector drawer" onClick={onClose} size="sm">
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
             </Tooltip>
           </header>
-          <div className="min-h-0 flex-1">
+          <div className="flex min-h-0 flex-1">
             <PanelDock />
           </div>
-        </DialogPrimitive.Content>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
+      </div>
+    </>
   );
 }
 
@@ -290,7 +549,7 @@ function NarrowPanelDockOpenButton({
       <Tooltip content="Open the Inspector as a temporary drawer" side="left">
         <button
           aria-label="Open Inspector drawer"
-          className="focus-ring inline-flex h-8 items-center gap-1.5 rounded border border-border bg-panel/95 px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+          className="focus-ring inline-flex min-h-11 items-center gap-1.5 rounded border border-border bg-panel/95 px-2.5 text-[11px] font-medium text-secondary shadow-xl shadow-black/25 backdrop-blur-sm transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
           data-narrow-panel-sheet-trigger="true"
           onClick={onClick}
           ref={buttonRef}

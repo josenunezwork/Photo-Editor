@@ -1,6 +1,7 @@
 import { ClipboardPaste, Code2, FilePlus2, FolderInput, FolderOpen, Layers3, Sparkles, Type } from 'lucide-react';
 
 import { DOCUMENT_SIZE_PRESETS, type DocumentSizePreset } from '@/lib/documentPresets';
+import { supportsDirectoryPicker } from '@/lib/fsAccess';
 import {
   emptyCanvasPresetMeta,
   SAMPLE_QUICK_OPEN_LABEL,
@@ -19,6 +20,33 @@ const sampleTourIcons: Record<EmptyCanvasSampleTourId, typeof Type> = {
   'live-stack': Layers3,
   handoff: Code2,
 };
+
+export interface FolderImportMeta {
+  actionLabel: string;
+  ariaLabel: string;
+  subtitle: string;
+  tooltip: string;
+}
+
+/**
+ * Keep the Start tile honest: only Chromium can traverse a picked folder.
+ * Other browsers use the existing multi-file-picker fallback instead.
+ */
+export function folderImportMeta(canPickDirectory: boolean): FolderImportMeta {
+  return canPickDirectory
+    ? {
+      actionLabel: 'Import Folder',
+      ariaLabel: 'Import a folder of images',
+      subtitle: 'Open supported images in a folder',
+      tooltip: 'Open every supported image in a folder',
+    }
+    : {
+      actionLabel: 'Select Multiple Images',
+      ariaLabel: 'Select multiple images',
+      subtitle: 'Open supported images with a multi-file picker',
+      tooltip: 'Open a multi-file picker for supported images',
+    };
+}
 
 export interface StartSectionProps {
   experienceMode: ExperienceMode;
@@ -75,6 +103,8 @@ export function StartSection({
   onOpenSampleTour,
   onOpenProjects,
 }: StartSectionProps) {
+  const folderMeta = folderImportMeta(supportsDirectoryPicker());
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <div className="mx-auto w-full max-w-[720px]">
@@ -103,16 +133,16 @@ export function StartSection({
               <span className="mt-1 block text-[11px] text-muted">{openMeta.subtitle}</span>
             </button>
           </Tooltip>
-          <Tooltip content="Open every supported image in a folder as its own tab" side="top">
+          <Tooltip content={folderMeta.tooltip} side="top">
             <button
-              aria-label="Import a folder of images"
+              aria-label={folderMeta.ariaLabel}
               className="group focus-ring rounded border border-border bg-input px-3 py-2.5 text-left transition-[background,border,color,transform,box-shadow] duration-150 ease-pro hover:-translate-y-0.5 hover:border-accent-muted hover:bg-hover hover:shadow-lg hover:shadow-black/20"
               onClick={onImportFolder}
               type="button"
             >
               <FolderInput aria-hidden="true" className="mb-3 h-5 w-5 text-accent transition-transform duration-150 ease-pro group-hover:scale-110" />
-              <span className="block text-[13px] font-medium text-primary">Import folder</span>
-              <span className="mt-1 block text-[11px] text-muted">Open every image in a folder</span>
+              <span className="block text-[13px] font-medium text-primary">{folderMeta.actionLabel}</span>
+              <span className="mt-1 block text-[11px] text-muted">{folderMeta.subtitle}</span>
             </button>
           </Tooltip>
           {experienceMode === 'pro' ? (

@@ -98,6 +98,30 @@ const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   color: Palette,
 };
 
+const AGENT_RUN_GOAL_FOCUS_MAX_FRAMES = 4;
+
+/**
+ * The Automation panel is lazy and, at narrow widths, may be mounted only
+ * after AppShell replays the focus command. Keep the request bounded while
+ * allowing the newly expanded local Agent Run surface to claim focus.
+ */
+function focusAgentRunGoal(attempt = 0): void {
+  const goal = typeof document === 'undefined'
+    ? null
+    : document.querySelector<HTMLTextAreaElement>('#agent-run-goal');
+
+  if (goal) {
+    goal.focus({ preventScroll: true });
+    return;
+  }
+
+  if (attempt >= AGENT_RUN_GOAL_FOCUS_MAX_FRAMES || typeof window === 'undefined') {
+    return;
+  }
+
+  window.requestAnimationFrame(() => focusAgentRunGoal(attempt + 1));
+}
+
 export function PanelDock() {
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const document = useEditorStore((state) => state.document);
@@ -248,6 +272,7 @@ export function PanelDock() {
       if (detail.command === 'focus') {
         useEditorStore.getState().setAllPanelsCollapsed(true);
         setAutomationPanelCollapsed(false);
+        window.requestAnimationFrame(() => focusAgentRunGoal());
         return;
       }
 
@@ -281,7 +306,7 @@ export function PanelDock() {
   return (
     <aside
       aria-label="Pro workspace panel dock"
-      className="grid min-h-0 border-l border-strong bg-panel"
+      className="grid min-h-0 min-w-0 w-full overflow-hidden border-l border-strong bg-panel"
       data-experience-mode={experienceMode}
       data-pro-panel-dock="split"
       ref={proDockRef}
@@ -378,13 +403,13 @@ function ProDockGroup({
   name: 'stack' | 'inspector';
 }) {
   return (
-    <section className="flex min-h-0 flex-col" data-pro-dock-group={name}>
-      <header className="flex h-7 shrink-0 items-center justify-between gap-2 border-b border-border bg-app px-2.5">
+    <section className="flex min-h-0 min-w-0 w-full flex-col overflow-hidden" data-pro-dock-group={name}>
+      <header className="flex h-7 min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border bg-app px-2.5">
         <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{label}</span>
         <span className="min-w-0 truncate text-right text-[9px] text-muted">{detail}</span>
       </header>
-      <ScrollArea.Root className="min-h-0 flex-1">
-        <ScrollArea.Viewport className="h-full w-full" data-pro-dock-scroll={name}>
+      <ScrollArea.Root className="min-h-0 min-w-0 w-full flex-1 overflow-hidden">
+        <ScrollArea.Viewport className="h-full min-w-0 w-full [&>div]:!block [&>div]:min-w-0 [&>div]:w-full" data-pro-dock-scroll={name}>
           {children}
         </ScrollArea.Viewport>
         <ScrollArea.Scrollbar className="flex w-2.5 touch-none select-none bg-panel p-0.5" orientation="vertical">

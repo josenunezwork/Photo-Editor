@@ -75,7 +75,7 @@ import {
   experienceModeToggleMeta,
   type ExperienceMode,
 } from '@/lib/experienceMode';
-import { isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
+import { hubPaletteCommandAvailability, isHubFileMenuCommandTitle, menuItemRequiresInput, stripMenuCommandTitle } from '@/lib/menuCommands';
 import { layerStylePresetPaletteCommandMeta, lookPresetPaletteCommandMeta, textStylePresetPaletteCommandMeta } from '@/lib/presetPaletteCommands';
 import { projectFileNamePreview } from '@/lib/project/gimpshop';
 import { recentFilesClearSummary } from '@/lib/recent';
@@ -1471,28 +1471,28 @@ export function MenuBar() {
   }, [actions]);
 
   const sampleTourItems = useMemo(() => emptyCanvasSampleTourItems(), []);
-  const openSampleTourCommand = useCallback((item: EmptyCanvasSampleTourItem) => {
+  const openSampleTourCommand = useCallback(async (item: EmptyCanvasSampleTourItem) => {
     const createSample = actions?.createSample;
 
     if (!createSample) {
       return;
     }
 
-    void createSample()
-      .then((opened) => {
-        if (!opened) {
-          return;
-        }
+    try {
+      const opened = await createSample();
+      if (!opened) {
+        return;
+      }
 
-        const state = useEditorStore.getState();
-        if (!state.showPanels) {
-          state.togglePanels();
-        }
-        state.focusPanel(item.targetPanel);
-      })
-      .catch((error: unknown) => {
-        actions?.showToast(errorMessage(error, 'Could not open the sample project.'), 'error');
-      });
+      const state = useEditorStore.getState();
+      if (!state.showPanels) {
+        state.togglePanels();
+      }
+      state.focusPanel(item.targetPanel);
+    } catch (error) {
+      actions?.showToast(errorMessage(error, 'Could not open the sample project.'), 'error');
+      throw error;
+    }
   }, [actions]);
 
   const dialogActions = useMemo(
@@ -1680,6 +1680,15 @@ export function MenuBar() {
     label: experienceMode === 'essentials'
       ? 'Focus Automation Panel in Pro Workspace'
       : 'Focus Automation Panel',
+    onSelect: () => openAutomationPanel(true),
+  });
+
+  // Agent Run is deliberately a local-development capability. The compile-time
+  // flag is also what keeps its UI and companion route out of static and hosted
+  // builds, so do not offer a command that can only lead to a missing surface.
+  const agentRunItem = (): DropdownItem => ({
+    commandId: 'editor.window.agent-run',
+    label: 'Agent Run…',
     onSelect: () => openAutomationPanel(true),
   });
 
@@ -2044,11 +2053,7 @@ export function MenuBar() {
           commandId: 'editor.file.close-document',
           disabled: !hasDocument,
           disabledReason: 'Open a document first.',
-          onSelect: () => {
-            if (actions) {
-              void actions.closeDocumentTab(actions.activeDocumentTabId);
-            }
-          },
+          onSelect: () => actions?.closeDocumentTab(actions.activeDocumentTabId),
         },
         { label: '-' },
         { label: 'Save Project', shortcut: SHORTCUTS.save, disabled: !hasDocument, onSelect: () => actions?.saveProject() },
@@ -2632,6 +2637,7 @@ export function MenuBar() {
             panelItem('properties'),
             panelItem('history'),
             panelItem('color'),
+            ...(__LOCAL_AGENT_RUNS__ ? [agentRunItem()] : []),
             automationPanelItem(),
             panelItem('scopes'),
             panelItem('navigator'),
@@ -2691,9 +2697,10 @@ export function MenuBar() {
   // surface. The File menu is further trimmed to its four library-relevant items
   // (New…, Open…, Open Recent…, Open Folder…); Close Document, the Save/Export
   // group, Quick Export, Export for Web, and Place as Layer all drop out.
-  // Only the RENDERED triggers are filtered: paletteCommands below is built from
-  // the full array, so every command (palette, bridge, shortcuts) stays
-  // registered while the hub is open.
+  // The full command list remains registered while the Hub is open so search,
+  // shortcuts, and automation can describe the product consistently. The
+  // palette applies the same surface boundary below: only visible File/Help
+  // actions remain executable, and every obscured editor command explains why.
   const visibleMenus = hubOpen
     ? menusWithDisabledReasons
         .filter((menu) => menu.label === 'File' || menu.label === 'Help')
@@ -2791,6 +2798,17 @@ export function MenuBar() {
     });
   }
 
+  const hubScopedPaletteCommands = hubOpen
+    ? paletteCommands.map((command) => {
+        const availability = hubPaletteCommandAvailability(command, true);
+
+        return availability.enabled === command.enabled
+          && availability.disabledReason === command.disabledReason
+          ? command
+          : { ...command, ...availability };
+      })
+    : paletteCommands;
+
   const contextualSuggestions = experienceMode === 'essentials'
     ? resolveContextualCommands({
         activeLayerLocked: activeLayer?.locked ?? false,
@@ -2799,7 +2817,7 @@ export function MenuBar() {
         hasDocument,
         hasSelection,
         isFreshBlankCanvas: documentStartContext === 'blank-canvas',
-      }, paletteCommands)
+      }, hubScopedPaletteCommands)
     : [];
   const contextualActionBarVisible = contextualActionBarVisibilityMeta({
     activeTool,
@@ -2819,12 +2837,12 @@ export function MenuBar() {
   };
 
   useLayoutEffect(() => {
-    commandRegistry.registerCommands(paletteCommands);
+    commandRegistry.registerCommands(hubScopedPaletteCommands);
 
-    return () => commandRegistry.clearCommands(paletteCommands);
-  }, [commandRegistry, paletteCommands]);
+    return () => commandRegistry.clearCommands(hubScopedPaletteCommands);
+  }, [commandRegistry, hubScopedPaletteCommands]);
 
-  const paletteLauncher = commandPaletteLauncherMeta(paletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
+  const paletteLauncher = commandPaletteLauncherMeta(hubScopedPaletteCommands.length, SHORTCUTS.commandPalette, experienceMode);
   const experienceToggle = experienceModeToggleMeta(experienceMode);
   const topbarStatus = documentTopbarStatusMeta(document, dirty, savedProjectName, viewport.zoom);
   const handoffLauncher = editorHandoffLauncherMeta(hasDocument);
@@ -2918,7 +2936,7 @@ export function MenuBar() {
   return (
     <>
       <CommandPalette
-        commands={paletteCommands}
+        commands={hubScopedPaletteCommands}
         contextualSuggestions={contextualSuggestions}
         experienceMode={experienceMode}
         hasDocument={hasDocument}
@@ -2931,7 +2949,7 @@ export function MenuBar() {
         ? createPortal(
             <ContextualActionBar
               collapsed={contextualActionBarCollapsed}
-              commandCount={paletteCommands.length}
+              commandCount={hubScopedPaletteCommands.length}
               onCollapsedChange={setContextualActionBarCollapsed}
               onMoreActions={() => setCommandPaletteOpen(true)}
               onRun={runContextualAction}

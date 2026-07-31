@@ -8,24 +8,22 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_COLOR_HEX } from '@/ui/projects/projectColor';
 import { ConfirmDialog, Dialog, DialogButtons, Tooltip } from '@/ui/primitives';
-import { downloadBlob, type PixelBuffer } from '@/lib/export/encode';
+import { downloadBlob } from '@/lib/export/encode';
 import { ensureReadPermission } from '@/lib/fsAccess';
-import { MAX_LIBRARY_THUMBNAIL_BYTES } from '@/lib/library/libraryDb';
-import {
-  projectDocumentToFile,
-  saveProjectDocumentSnapshotDetailed,
-} from '@/lib/library/projectDocuments';
-import {
-  projectExportTone,
+import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
+import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { projectExportTone,
   runProjectExport,
   summarizeProjectExport,
 } from '@/lib/library/batchExport';
-import { createId } from '@/model/Layer';
 import {
   getProjectDocumentLink,
   rememberProjectDocumentLink,
 } from '@/ui/projects/projectDocumentLinkage';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { addCurrentDocument } from '@/ui/projects/addCurrentDocument';
+import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFallbackDialog';
+import { editableSnapshotDecision, pendingSnapshotMatches } from '@/ui/projects/projectSnapshotModel';
 
 /** Notes preview shown in the row tooltip — first ~100 chars, whitespace-collapsed. */
 function notesPreview(notes: string): string {
@@ -71,6 +69,12 @@ export function ProjectPanel() {
   // the compositor / IndexedDB and should not overlap. It disables every
   // document action button while any one of them runs.
   const [working, setWorking] = useState(false);
+  const [flattenedTarget, setFlattenedTarget] = useState<{
+    project: LibraryProject;
+    ref?: LibraryDocumentRef;
+    documentId: string;
+    revision: number;
+  } | null>(null);
 
   useEffect(() => {
     if (!hydrated) {
@@ -144,7 +148,7 @@ export function ProjectPanel() {
     return projectDocumentToFile(ref);
   };
 
-  const handleAddCurrent = async (project: LibraryProject): Promise<void> => {
+  const saveCurrentSnapshot = async (project: LibraryProject, fidelity: 'editable' | 'flattened'): Promise<void> => {
     if (!actions || !activeDocument || working) {
       return;
     }
@@ -152,50 +156,8 @@ export function ProjectPanel() {
     setWorking(true);
 
     try {
-      // Two composite snapshots: a small one for the stored thumbnail, and a
-      // full-resolution one whose pixels back the durable tile snapshot.
-      const thumb = await actions.snapshotComposite({ maxEdge: 192 });
-      const full = await actions.snapshotComposite({
-        maxEdge: Math.max(activeDocument.width, activeDocument.height),
-      });
-
-      if (!full) {
-        actions.showToast('Could not capture the current document.', 'error');
-        return;
-      }
-
-      const composite = await decodeCompositePixels(full.blob);
-      const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
-        document: activeDocument,
-        composite,
-        // Composite-only snapshot: reopening flattens to a single layer, so the
-        // per-layer pixels are not persisted here.
-        readLayerPixels: () => null,
-      });
-
-      const thumbnail = thumb && thumb.dataUrl.length <= MAX_LIBRARY_THUMBNAIL_BYTES ? thumb.dataUrl : null;
-      const title = activeDocument.name.trim().length > 0 ? activeDocument.name.trim() : 'Untitled';
-      const ref: LibraryDocumentRef = {
-        id: createId('library-doc-ref'),
-        title,
-        width: activeDocument.width,
-        height: activeDocument.height,
-        layerCount: activeDocument.layers.length,
-        thumbnail,
-        source: { kind: 'snapshot', tileDocumentId },
-        addedAt: Date.now(),
-        // IMP7 analytics: capture the revision at add time and the snapshot's
-        // residency estimate so the Projects browser can report honest, local
-        // megapixel/size figures without re-reading the tile database.
-        revisionAtAdd: activeDocument.revision,
-        storageBytes: estimatedBytes,
-      };
-
-      await addDocumentToProject(project.id, ref);
-      // Link the live document to the just-captured snapshot ref so "Save
-      // version" lights up on this row immediately (mirrors addCurrentDocument).
-      rememberProjectDocumentLink(activeDocument.id, { projectId: project.id, refId: ref.id });
-      actions.showToast(`Added “${title}” to ${project.name}.`, 'success');
+      const ref = await addCurrentDocument({ projectId: project.id, document: activeDocument, actions, addDocumentToProject, fidelity });
+      actions.showToast(`Added “${ref.title}” to ${project.name}.`, 'success');
     } catch (error) {
       actions.showToast(error instanceof Error ? error.message : 'Could not add the document.', 'error');
     } finally {
@@ -203,13 +165,21 @@ export function ProjectPanel() {
     }
   };
 
+  const handleAddCurrent = async (project: LibraryProject): Promise<void> => {
+    if (!actions || !activeDocument || working) return;
+    const choice = editableSnapshotDecision(await assessProjectSnapshotCapacity(activeDocument, 'editable'));
+    if (choice.kind === 'capture-editable') {
+      await saveCurrentSnapshot(project, 'editable');
+    } else if (choice.kind === 'confirm-flattened') {
+      setFlattenedTarget({ project, documentId: activeDocument.id, revision: activeDocument.revision });
+    } else {
+      actions.showToast(choice.message, 'error');
+    }
+  };
+
   // Save the active document as a new version of the snapshot ref it was opened
-  // from. Runs the exact two-snapshot capture flow as `handleAddCurrent`, then —
-  // instead of appending a sibling ref — archives the outgoing head into the
-  // ref's `versions[]` via `pushDocumentVersion` (which also refreshes
-  // `storageBytes` and prunes at the cap). A budget failure throws out of
-  // `saveProjectDocumentSnapshotDetailed` before the mutator runs, so the ref is
-  // left untouched and the error surfaces honestly.
+  // from. Canvas captures direct GPU resources; the store then archives the
+  // outgoing head into `versions[]`, refreshes metadata, and prunes at the cap.
   const handleSaveVersion = async (project: LibraryProject, ref: LibraryDocumentRef): Promise<void> => {
     if (!actions || !activeDocument || working || ref.source.kind !== 'snapshot') {
       return;
@@ -218,24 +188,24 @@ export function ProjectPanel() {
     setWorking(true);
 
     try {
-      const thumb = await actions.snapshotComposite({ maxEdge: 192 });
-      const full = await actions.snapshotComposite({
-        maxEdge: Math.max(activeDocument.width, activeDocument.height),
-      });
-
-      if (!full) {
-        actions.showToast('Could not capture the current document.', 'error');
+      const decision = editableSnapshotDecision(await assessProjectSnapshotCapacity(activeDocument, 'editable'));
+      if (decision.kind === 'confirm-flattened') {
+        setFlattenedTarget({ project, ref, documentId: activeDocument.id, revision: activeDocument.revision });
         return;
       }
-
-      const composite = await decodeCompositePixels(full.blob);
-      const { tileDocumentId, estimatedBytes } = await saveProjectDocumentSnapshotDetailed({
-        document: activeDocument,
-        composite,
-        readLayerPixels: () => null,
+      if (decision.kind === 'blocked') {
+        actions.showToast(decision.message, 'error');
+        return;
+      }
+      const saved = await actions.captureLibrarySnapshot('editable', activeDocument.id);
+      await pushDocumentVersion(project.id, ref.id, {
+        ...saved,
+        title: activeDocument.name.trim() || 'Untitled',
+        width: activeDocument.width,
+        height: activeDocument.height,
+        layerCount: activeDocument.layers.length,
+        revision: activeDocument.revision,
       });
-
-      await pushDocumentVersion(project.id, ref.id, { tileDocumentId, estimatedBytes });
 
       // Report how many versions survived pruning at the cap of 5.
       const kept =
@@ -270,14 +240,22 @@ export function ProjectPanel() {
     setWorking(true);
 
     try {
-      const file = await resolveDocumentFile(ref);
+      if (ref.source.kind === 'snapshot') {
+        const result = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
+        if (!result.opened) {
+          actions.showToast(result.reason, 'error');
+          return;
+        }
+      } else {
+        const file = await resolveDocumentFile(ref);
 
-      if (!file) {
-        actions.showToast('This document’s pixels are no longer available.', 'error');
-        return;
+        if (!file) {
+          actions.showToast('This document’s pixels are no longer available.', 'error');
+          return;
+        }
+
+        await actions.openFileByMode(file, 'open');
       }
-
-      await actions.openFileByMode(file, 'open');
       // Record the in-memory linkage so "Save version" can archive THIS ref's
       // head instead of minting a sibling. Only snapshot refs can hold versions,
       // so handle/placeholder opens deliberately record nothing (button hidden).
@@ -487,7 +465,7 @@ export function ProjectPanel() {
                       key={ref.id}
                     >
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-input">
-                        {ref.thumbnail ? (
+                        {isBoundedLocalLibraryThumbnail(ref.thumbnail) ? (
                           <img
                             alt=""
                             className="h-full w-full object-cover"
@@ -625,6 +603,44 @@ export function ProjectPanel() {
         open={deleteTarget !== null}
         title="Delete Project"
       />
+      <ProjectSnapshotFallbackDialog
+        onConfirm={() => {
+          const target = flattenedTarget;
+          setFlattenedTarget(null);
+          if (!target) return;
+          if (!pendingSnapshotMatches(target, activeDocument)) {
+            actions?.showToast('The active document changed before the flattened snapshot was confirmed. Review the document and try again.', 'error');
+            return;
+          }
+          if (!target.ref) {
+            void saveCurrentSnapshot(target.project, 'flattened');
+            return;
+          }
+          const versionRef = target.ref;
+          if (!actions || !activeDocument) return;
+          void (async () => {
+            setWorking(true);
+            try {
+              const saved = await actions.captureLibrarySnapshot('flattened', activeDocument.id);
+              await pushDocumentVersion(target.project.id, versionRef.id, {
+                ...saved,
+                title: activeDocument.name.trim() || 'Untitled',
+                width: activeDocument.width,
+                height: activeDocument.height,
+                layerCount: activeDocument.layers.length,
+                revision: activeDocument.revision,
+              });
+              actions.showToast('Flattened version saved.', 'success');
+            } catch (error) {
+              actions.showToast(error instanceof Error ? error.message : 'Could not save the version.', 'error');
+            } finally {
+              setWorking(false);
+            }
+          })();
+        }}
+        onOpenChange={(open) => { if (!open) setFlattenedTarget(null); }}
+        open={flattenedTarget !== null}
+      />
 
       <ConfirmDialog
         body={removeTarget
@@ -646,32 +662,4 @@ export function ProjectPanel() {
       />
     </div>
   );
-}
-
-/**
- * Decode an encoded composite {@link Blob} (from `snapshotComposite`) back into a
- * straight-alpha RGBA {@link PixelBuffer} so it can seed a durable tile snapshot.
- * This is a one-off IO decode (not layer compositing) via a throwaway 2D canvas —
- * the only CPU path from an encoded blob to raw pixels available in the panel.
- */
-async function decodeCompositePixels(blob: Blob): Promise<PixelBuffer> {
-  const bitmap = await createImageBitmap(blob);
-
-  try {
-    const { width, height } = bitmap;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-
-    if (!context) {
-      throw new Error('A 2D canvas context is required to capture the document.');
-    }
-
-    context.drawImage(bitmap, 0, 0);
-    const { data } = context.getImageData(0, 0, width, height);
-    return { width, height, data: new Uint8Array(data.buffer.slice(0)) };
-  } finally {
-    bitmap.close();
-  }
 }

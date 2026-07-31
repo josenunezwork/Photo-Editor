@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import {
   AlertTriangle,
@@ -38,6 +38,44 @@ import {
  */
 
 const BACKEND_UNAVAILABLE = 'Cloud backup unavailable';
+
+/**
+ * A disabled cloud action must remain discoverable to keyboard users. Native
+ * disabled buttons cannot receive focus, so render a non-operable button
+ * surrogate instead; callers pair it with the prerequisite tooltip.
+ */
+function DisabledCloudAction({
+  ariaChecked,
+  ariaLabel,
+  children,
+  className,
+  dataAttributes,
+  id,
+  role = 'button',
+}: {
+  ariaChecked?: boolean;
+  ariaLabel: string;
+  children: ReactNode;
+  className: string;
+  dataAttributes?: Record<`data-${string}`, string | boolean | undefined>;
+  id?: string;
+  role?: 'button' | 'switch';
+}) {
+  return (
+    <span
+      aria-checked={ariaChecked}
+      aria-disabled="true"
+      aria-label={ariaLabel}
+      className={className + ' cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary'}
+      id={id}
+      role={role}
+      tabIndex={0}
+      {...dataAttributes}
+    >
+      {children}
+    </span>
+  );
+}
 
 /** Per-state icon + accent for the {@link SyncBadge}. */
 const BADGE_META: Record<SyncState, { Icon: typeof Cloud; className: string; spin: boolean }> = {
@@ -106,6 +144,7 @@ export function BrowserRefreshButton() {
   }
   const backend = getProjectSyncBackend();
   const disabled = !backend || busy;
+  const disabledReason = busy ? 'Refreshing cloud projects…' : BACKEND_UNAVAILABLE;
   const refresh = () => {
     if (!backend) {
       return;
@@ -118,17 +157,26 @@ export function BrowserRefreshButton() {
       .finally(() => setBusy(false));
   };
   return (
-    <Tooltip content={backend ? 'Refresh cloud projects' : BACKEND_UNAVAILABLE}>
+    <Tooltip content={disabled ? disabledReason : 'Refresh cloud projects'}>
+      {disabled ? (
+        <DisabledCloudAction
+          ariaLabel="Refresh cloud projects"
+          className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro"
+          dataAttributes={{ 'data-cloud-refresh': 'true' }}
+        >
+          <RefreshCw aria-hidden="true" className={'h-3.5 w-3.5 ' + (busy ? 'animate-spin' : '')} />
+        </DisabledCloudAction>
+      ) : (
       <button
         aria-label="Refresh cloud projects"
         className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-input text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
         data-cloud-refresh="true"
-        disabled={disabled}
         onClick={refresh}
         type="button"
       >
         <RefreshCw aria-hidden="true" className={'h-3.5 w-3.5 ' + (busy ? 'animate-spin' : '')} />
       </button>
+      )}
     </Tooltip>
   );
 }
@@ -156,6 +204,7 @@ export function RemoteProjectActions({
   const backend = getProjectSyncBackend();
   const busy = Boolean(busyLabel);
   const disabled = !backend || busy;
+  const disabledReason = busy ? busyLabel ?? 'Cloud action in progress…' : BACKEND_UNAVAILABLE;
 
   const setDialog = (open: boolean) => {
     setConfirmOpen(open);
@@ -183,27 +232,46 @@ export function RemoteProjectActions({
   return (
     <>
       <div className="mt-1.5 flex items-center gap-1.5">
-        <button
+        {disabled ? (
+          <Tooltip content={disabledReason}>
+            <DisabledCloudAction
+              ariaLabel={'Download ' + remoteName + ' from cloud'}
+              className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro"
+              dataAttributes={{ 'data-remote-download': remoteId }}
+            >
+              <Download aria-hidden="true" className="h-3 w-3" />
+              {busy ? busyLabel : 'Download'}
+            </DisabledCloudAction>
+          </Tooltip>
+        ) : <button
           aria-label={'Download ' + remoteName + ' from cloud'}
           className="focus-ring inline-flex h-6 items-center gap-1 rounded border border-border bg-input px-1.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-download={remoteId}
-          disabled={disabled}
           onClick={download}
           type="button"
         >
           <Download aria-hidden="true" className="h-3 w-3" />
           {busy ? busyLabel : 'Download'}
-        </button>
-        <button
+        </button>}
+        {disabled ? (
+          <Tooltip content={disabledReason}>
+            <DisabledCloudAction
+              ariaLabel={'Delete ' + remoteName + ' from cloud'}
+              className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro"
+              dataAttributes={{ 'data-remote-delete': remoteId }}
+            >
+              <Trash2 aria-hidden="true" className="h-3 w-3" />
+            </DisabledCloudAction>
+          </Tooltip>
+        ) : <button
           aria-label={'Delete ' + remoteName + ' from cloud'}
           className="focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-danger hover:bg-danger/10 hover:text-danger disabled:cursor-not-allowed disabled:opacity-40"
           data-remote-delete={remoteId}
-          disabled={disabled}
           onClick={() => setDialog(true)}
           type="button"
         >
           <Trash2 aria-hidden="true" className="h-3 w-3" />
-        </button>
+        </button>}
       </div>
       <Dialog
         description={
@@ -258,6 +326,7 @@ export function PlaceholderDownloadButton({
   }
   const backend = getProjectSyncBackend();
   const disabled = !backend || Boolean(busyLabel);
+  const disabledReason = busyLabel ?? BACKEND_UNAVAILABLE;
   const download = () => {
     if (!backend) {
       return;
@@ -267,17 +336,24 @@ export function PlaceholderDownloadButton({
     });
   };
   return (
-    <Tooltip content={backend ? 'Download this document from the cloud' : BACKEND_UNAVAILABLE} side="top">
-      <button
+    <Tooltip content={disabled ? disabledReason : 'Download this document from the cloud'} side="top">
+      {disabled ? (
+        <DisabledCloudAction
+          ariaLabel={'Download ' + title + ' from cloud'}
+          className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro"
+          dataAttributes={{ 'data-project-doc-download': documentId }}
+        >
+          <Download aria-hidden="true" className="h-3 w-3" />
+        </DisabledCloudAction>
+      ) : <button
         aria-label={'Download ' + title + ' from cloud'}
         className="focus-ring inline-flex h-6 w-6 items-center justify-center rounded border border-transparent text-secondary transition-colors duration-150 ease-pro hover:border-border hover:bg-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
         data-project-doc-download={documentId}
-        disabled={disabled}
         onClick={download}
         type="button"
       >
         <Download aria-hidden="true" className="h-3 w-3" />
-      </button>
+      </button>}
     </Tooltip>
   );
 }
@@ -310,6 +386,7 @@ export function CloudBackupSection({
   const label = syncBadgeLabel(state, project, busyLabel);
   const handleCount = handleSourceDocCount(project);
   const controlsDisabled = !backend || busy;
+  const controlsDisabledReason = busy ? busyLabel ?? 'Cloud backup is in progress…' : BACKEND_UNAVAILABLE;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);
@@ -366,7 +443,20 @@ export function CloudBackupSection({
           <label className="text-[12px] text-primary" htmlFor="cloud-backup-toggle">
             Back up this project to your account
           </label>
-          <button
+          {controlsDisabled ? (
+            <Tooltip content={controlsDisabledReason}>
+              <DisabledCloudAction
+                ariaChecked={enabled}
+                ariaLabel="Back up this project to your account"
+                className={'focus-ring relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150 ease-pro ' + (enabled ? 'border-accent bg-accent' : 'border-border bg-input')}
+                dataAttributes={{ 'data-cloud-backup-toggle': 'true' }}
+                id="cloud-backup-toggle"
+                role="switch"
+              >
+                <span className={'inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-4' : 'translate-x-0.5')} />
+              </DisabledCloudAction>
+            </Tooltip>
+          ) : <button
             aria-checked={enabled}
             aria-label="Back up this project to your account"
             className={
@@ -374,7 +464,6 @@ export function CloudBackupSection({
               (enabled ? 'border-accent bg-accent' : 'border-border bg-input')
             }
             data-cloud-backup-toggle="true"
-            disabled={controlsDisabled}
             id="cloud-backup-toggle"
             onClick={toggle}
             role="switch"
@@ -386,22 +475,32 @@ export function CloudBackupSection({
                 (enabled ? 'translate-x-4' : 'translate-x-0.5')
               }
             />
-          </button>
+          </button>}
         </div>
 
         {enabled ? (
           <div className="mt-3 flex flex-wrap items-center gap-2" data-cloud-backup-status="true">
             <SyncBadge label={label} state={state} title={syncBadgeTitle(state, project, label)} />
-            <button
+            {controlsDisabled ? (
+              <Tooltip content={controlsDisabledReason}>
+                <DisabledCloudAction
+                  ariaLabel={state === 'error' ? 'Retry cloud backup' : 'Back up now'}
+                  className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro"
+                  dataAttributes={{ 'data-cloud-backup-now': 'true' }}
+                >
+                  <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
+                  {state === 'error' ? 'Retry' : 'Back up now'}
+                </DisabledCloudAction>
+              </Tooltip>
+            ) : <button
               className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-accent-muted bg-accent-muted px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-accent hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
               data-cloud-backup-now="true"
-              disabled={controlsDisabled}
               onClick={backupNow}
               type="button"
             >
               <Cloud aria-hidden="true" className="h-3.5 w-3.5" />
               {state === 'error' ? 'Retry' : 'Back up now'}
-            </button>
+            </button>}
             {state === 'conflict' ? (
               <button
                 className="focus-ring inline-flex h-7 items-center gap-1.5 rounded border border-border bg-input px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"

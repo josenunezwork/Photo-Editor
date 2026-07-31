@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -17,13 +17,26 @@ interface DialogProps {
   initialFocusRef?: RefObject<HTMLElement>;
   onOpenChange: (open: boolean) => void;
   open: boolean;
+  overlayClassName?: string;
   role?: 'alertdialog' | 'dialog';
   showCloseButton?: boolean;
   /** Extra utilities appended to the surface (rarely needed). */
   surfaceClassName?: string;
+  /** Optional inline sizing for a surface that must respond to browser zoom. */
+  surfaceStyle?: CSSProperties;
   /** Override the default 420px surface width, e.g. for wide dialogs. */
   surfaceWidthClass?: string;
   title: string;
+}
+
+/** Shared guard for every close gesture Radix exposes on a dialog surface. */
+export function preventDialogDismissal(
+  dismissable: boolean,
+  event: Pick<{ preventDefault: () => void }, 'preventDefault'>,
+): void {
+  if (!dismissable) {
+    event.preventDefault();
+  }
 }
 
 export function Dialog({
@@ -34,9 +47,11 @@ export function Dialog({
   initialFocusRef,
   onOpenChange,
   open,
+  overlayClassName,
   role = 'dialog',
   showCloseButton = true,
   surfaceClassName,
+  surfaceStyle,
   surfaceWidthClass,
   title,
 }: DialogProps) {
@@ -45,7 +60,7 @@ export function Dialog({
   return (
     <DialogPrimitive.Root onOpenChange={onOpenChange} open={open}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+        <DialogPrimitive.Overlay className={'fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out ' + (overlayClassName ?? '')} />
         <DialogPrimitive.Content
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={
@@ -53,9 +68,10 @@ export function Dialog({
             ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'
           }
           onInteractOutside={(event) => {
-            if (!dismissable) {
-              event.preventDefault();
-            }
+            preventDialogDismissal(dismissable, event);
+          }}
+          onEscapeKeyDown={(event) => {
+            preventDialogDismissal(dismissable, event);
           }}
           onOpenAutoFocus={(event) => {
             if (initialFocusRef?.current) {
@@ -64,6 +80,7 @@ export function Dialog({
             }
           }}
           role={role}
+          style={surfaceStyle}
         >
           <div className={DIALOG_HEADER_CLASS}>
             <DialogPrimitive.Title className={DIALOG_TITLE_CLASS}>{title}</DialogPrimitive.Title>

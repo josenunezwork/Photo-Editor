@@ -16,7 +16,7 @@ export function Panel({ title, badge, collapsed, onToggle, children }: PanelProp
   const contentId = useId();
 
   return (
-    <section className="min-h-0 border-b border-strong bg-panel">
+    <section className="min-h-0 min-w-0 w-full border-b border-strong bg-panel">
       <PanelHeader
         badge={badge}
         collapsed={collapsed}
@@ -24,7 +24,7 @@ export function Panel({ title, badge, collapsed, onToggle, children }: PanelProp
         onToggle={onToggle}
         title={title}
       />
-      <div className="min-h-0" hidden={collapsed} id={contentId}>
+      <div className="min-h-0 min-w-0 w-full" hidden={collapsed} id={contentId}>
         {collapsed ? null : children}
       </div>
     </section>

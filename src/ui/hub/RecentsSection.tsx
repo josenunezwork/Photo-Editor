@@ -28,7 +28,7 @@ export interface RecentsSectionProps {
   recentAssets: Record<string, RecentAsset>;
   /** Reopen a recent entry — losslessly from its handle when captured, else the picker. */
   onOpenRecent: (entry: RecentFileEntry) => void;
-  /** Open the file picker (the "Pick file…" quick action in the populated header). */
+  /** Open the file picker (the "Pick File…" quick action in the populated header). */
   onOpenFilePicker: () => void;
   /** Jump the hub to the Start section — the empty-state CTA (nothing to reopen yet). */
   onJumpToStart: () => void;
@@ -84,7 +84,7 @@ export function RecentsSection({
           onClick={onOpenFilePicker}
           type="button"
         >
-          Pick file...
+          Pick File…
         </button>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 min-[420px]:grid-cols-3 lg:grid-cols-4">
