@@ -49,6 +49,7 @@ import type {
   LibraryProject,
   LibraryProjectSyncMeta,
 } from '@/lib/library/types';
+import type { ProjectMutationResult } from '@/lib/library/libraryDb';
 import type { ProjectSyncBackend, RemoteProjectSummary } from '@/state/libraryStore';
 
 // ---------------------------------------------------------------------------
@@ -66,6 +67,12 @@ export interface SyncEngineStore {
   getRemoteProjects(): readonly RemoteProjectSummary[];
   /** Persists a merged project verbatim (trusts the supplied `updatedAt`). */
   applyRemoteProjectMetadata(project: LibraryProject): Promise<void>;
+  /** Atomically materializes a still-pending remote placeholder from the durable row. */
+  materializeRemotePendingDocument(
+    projectId: string,
+    documentId: string,
+    saved: SavedProjectDocumentSnapshot,
+  ): Promise<ProjectMutationResult>;
   /** Replaces a project's sync bookkeeping (never bumps `updatedAt`). */
   updateProjectSyncMeta(projectId: string, sync: LibraryProjectSyncMeta | undefined): Promise<void>;
   /** Replaces the cached remote-only summaries. */
@@ -214,6 +221,19 @@ function placeholderRefFromRemote(doc: RemoteDocumentMeta): LibraryDocumentRef {
   return ref;
 }
 
+/**
+ * Carries the tile store's authoritative fidelity classification onto a newly
+ * materialized local source. Older tile-store seams did not return a marker, so
+ * deliberately omit it in that case rather than inventing a classification.
+ */
+function snapshotSourceFromSaved(saved: SavedProjectDocumentSnapshot): LibraryDocumentRef['source'] {
+  return {
+    kind: 'snapshot',
+    tileDocumentId: saved.tileDocumentId,
+    ...(saved.fidelity !== undefined ? { fidelity: saved.fidelity } : {}),
+  };
+}
+
 /** The first remote document carrying a thumbnail (the "In cloud" card cover). */
 function firstThumbnail(documents: readonly RemoteDocumentMeta[]): string | null {
   for (const doc of documents) {
@@ -272,7 +292,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
    */
   async function pullRemote(local: LibraryProject, row: RemoteProjectRow): Promise<void> {
     const localById = new Map(local.documents.map((ref) => [ref.id, ref] as const));
-    const remoteIds = new Set(row.documents.map((doc) => doc.id));
 
     const documents: LibraryDocumentRef[] = row.documents.map((doc) => {
       const existing = localById.get(doc.id);
@@ -285,16 +304,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       }
       return placeholderRefFromRemote(doc);
     });
-
-    // Local snapshot refs the remote no longer has: drop them and cascade the
-    // durable tile snapshot deletion (applyRemoteProjectMetadata replaces the
-    // record wholesale, so it will not run the normal remove-path cascade).
-    const orphanTileIds: string[] = [];
-    for (const ref of local.documents) {
-      if (!remoteIds.has(ref.id) && ref.source.kind === 'snapshot') {
-        orphanTileIds.push(ref.source.tileDocumentId);
-      }
-    }
 
     const merged: LibraryProject = {
       ...local,
@@ -313,9 +322,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     applyColorTag(merged, row.colorTag);
 
     await store.applyRemoteProjectMetadata(merged);
-    for (const tileId of orphanTileIds) {
-      await snapshots.deleteProjectDocumentSnapshot(tileId);
-    }
   }
 
   /**
@@ -343,7 +349,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       layerCount: doc.layerCount,
       thumbnail: doc.thumbnail,
       addedAt: doc.addedAt,
-      source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId },
+      source: snapshotSourceFromSaved(saved),
       storageBytes: saved.estimatedBytes,
     };
     applyRemoteCullMetadata(ref, doc);
@@ -640,33 +646,34 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!ref || ref.source.kind !== 'placeholder' || ref.source.reason !== 'remote-pending') return;
 
     store.setSyncBusy(projectId, 'Downloading 1 of 1…');
+    let saved: SavedProjectDocumentSnapshot | null = null;
     try {
       const bytes = await api.downloadDocumentArchive(projectId, documentId);
       const snapshot = await codec.syncArchiveToSnapshot(bytes);
-      const saved = await snapshots.saveProjectDocumentSnapshotDetailed({
+      saved = await snapshots.saveProjectDocumentSnapshotDetailed({
         document: snapshot.document,
         composite: snapshot.composite,
         readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
         readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
       });
-      // Replace only the one ref's source; do NOT bump `updatedAt` — swapping a
-      // placeholder for its bytes is not a content mutation.
-      const next: LibraryProject = {
-        ...local,
-        documents: local.documents.map((candidate) => (
-          candidate.id === documentId
-            ? {
-                ...candidate,
-                source: { kind: 'snapshot' as const, tileDocumentId: saved.tileDocumentId },
-                storageBytes: saved.estimatedBytes,
-              }
-            : candidate
-        )),
-      };
-      await store.applyRemoteProjectMetadata(next);
+      // The download/archive work above can take long enough for another tab to
+      // mutate or delete this project. This store call runs the precondition and
+      // source swap inside one durable transaction; never whole-row replace the
+      // stale project captured before the awaits.
+      const result = await store.materializeRemotePendingDocument(projectId, documentId, saved);
+      if (result.status !== 'changed') {
+        await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
+        saved = null;
+        throw new Error('This Library document changed or was removed before its cloud download completed.');
+      }
+      saved = null;
     } catch (error) {
-      if (local.sync) {
-        await store.updateProjectSyncMeta(projectId, { ...local.sync, lastError: messageOf(error) });
+      if (saved) {
+        await snapshots.deleteProjectDocumentSnapshot(saved.tileDocumentId);
+      }
+      const latest = findLocal(projectId);
+      if (latest?.sync) {
+        await store.updateProjectSyncMeta(projectId, { ...latest.sync, lastError: messageOf(error) });
       }
     } finally {
       store.setSyncBusy(projectId, null);

@@ -7,12 +7,15 @@ import { HostedAccessContext, type HostedAccessContextValue } from './HostedAcce
 export { useHostedAccess } from './HostedAccessContext';
 export { HostedAccountButton } from './HostedAccountButton';
 
-// The hosted implementation statically imports @supabase/supabase-js. Loading it
-// lazily keeps the SDK out of the offline/PWA startup bundle: it is fetched only
-// when a synchronous config check reports hosted access is enabled. Vite emits
-// the impl and its Supabase dependency as a separate chunk (see the manualChunks
-// `hosted-vendor` rule in vite.config.ts).
-const HostedAccessGateImpl = lazy(() => import('./HostedAccessGateImpl'));
+// The hosted implementation statically imports @supabase/supabase-js. Keep the
+// dynamic import behind the compile-time mode flag so Rollup omits the entire
+// implementation and SDK from standalone/PWA artifacts. In hosted builds the
+// implementation remains lazy and is fetched only after configuration enables
+// the admission boundary.
+const hostedBuild = import.meta.env.VITE_HOSTED_ACCESS_ENABLED?.trim().toLowerCase() === 'true';
+const HostedAccessGateImpl = hostedBuild
+  ? lazy(() => import('./HostedAccessGateImpl'))
+  : null;
 
 function HostedGatePending() {
   return (
@@ -48,6 +51,10 @@ export function HostedAccessGate({ children }: { children: ReactNode }) {
 
   if (!config.enabled) {
     return <HostedAccessContext.Provider value={disabledValue}>{children}</HostedAccessContext.Provider>;
+  }
+
+  if (!HostedAccessGateImpl) {
+    throw new Error('Hosted access is enabled at runtime, but this standalone build does not contain the hosted access boundary.');
   }
 
   return (

@@ -45,6 +45,9 @@ export default function ProjectSyncController({
           getProjects: () => useLibraryStore.getState().projects,
           getRemoteProjects: () => useLibraryStore.getState().remoteProjects,
           applyRemoteProjectMetadata: (project) => useLibraryStore.getState().applyRemoteProjectMetadata(project),
+          materializeRemotePendingDocument: (projectId, documentId, saved) => (
+            useLibraryStore.getState().materializeRemotePendingDocument(projectId, documentId, saved)
+          ),
           updateProjectSyncMeta: (projectId, sync) => useLibraryStore.getState().updateProjectSyncMeta(projectId, sync),
           setRemoteProjects: (list) => useLibraryStore.getState().setRemoteProjects(list),
           setSyncBusy: (projectId, label) => useLibraryStore.getState().setSyncBusy(projectId, label),
