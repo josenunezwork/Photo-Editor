@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import { automationCommandExample, parseAutomationCommand, parseAutomationCommandJson } from './commands';
+import { createAiTreatmentPlanArtifact } from './aiTreatmentPlan';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
 import { automationCreativeBriefExample } from './briefs';
 
 describe('automation agent commands', () => {
+  it('accepts only a serialized, fingerprinted AI treatment artifact command', () => {
+    const artifact = createAiTreatmentPlanArtifact({
+      createdAt: '2026-07-27T12:00:00.000Z', goal: 'Apply treatment.', modelLabel: 'Test', providerLabel: 'Test',
+      projectId: 'project-1', projectUpdatedAt: 1,
+      recipeSnapshot: { description: 'Apply treatment.', id: 'treatment', loop: 'product-cleanup', name: 'Treatment', tags: ['test'], steps: [{ type: 'apply-photo-action', action: 'denoise' }, { type: 'export', export: { fileSuffix: 'ai-treatment', format: 'png' } }] },
+      selectedProjectRefIds: ['document-1'], toolCallSummaries: [{ command: 'run-recipe-json', stepCount: 2, tool: 'gimpshop.apply_recipe' }],
+    });
+    const parsed = parseAutomationCommand({ command: 'run-ai-treatment-artifact', payload: { artifact: JSON.stringify(artifact) } });
+    expect(parsed).toMatchObject({ command: { command: 'run-ai-treatment-artifact', artifact }, errors: [] });
+    expect(parseAutomationCommand({ command: 'run-ai-treatment-artifact', payload: { artifact: JSON.stringify({ ...artifact, goal: 'tampered' }) } }).command).toBeNull();
+    expect(parseAutomationCommand({ command: 'run-ai-treatment-artifact', payload: { artifact } }).command).toBeNull();
+  });
+
   it('parses visible inbox run commands with variables', () => {
     const parsed = parseAutomationCommandJson(automationCommandExample());
 
@@ -45,6 +59,53 @@ describe('automation agent commands', () => {
         { variables: { enabled: true, headline: 'Red' } },
       ],
     });
+  });
+
+  it('parses saved project batch commands with a serializable recipe and variables', () => {
+    expect(parseAutomationCommandJson(JSON.stringify({
+      command: 'run-project-batch',
+      payload: {
+        projectId: 'project-summer-campaign',
+        recipe: {
+          id: 'project-batch-proof',
+          name: 'Project Batch Proof',
+          description: 'Apply a proof note to a saved project.',
+          loop: 'proofing-handoff',
+          tags: ['agent'],
+          steps: [{ type: 'operator-note', note: 'Review {{client}}.' }],
+        },
+        variables: { client: 'Northstar' },
+      },
+    }))).toEqual({
+      command: {
+        command: 'run-project-batch',
+        projectId: 'project-summer-campaign',
+        recipe: JSON.stringify({
+          id: 'project-batch-proof',
+          name: 'Project Batch Proof',
+          description: 'Apply a proof note to a saved project.',
+          loop: 'proofing-handoff',
+          tags: ['agent'],
+          steps: [{ type: 'operator-note', note: 'Review {{client}}.' }],
+        }),
+        variables: { client: 'Northstar' },
+      },
+      errors: [],
+    });
+
+    expect(parseAutomationCommand({ command: 'run-project-batch', payload: { recipe: {} } })).toEqual({
+      command: null,
+      errors: ['run-project-batch requires payload.projectId.'],
+    });
+  });
+
+  it('preserves an optional project-batch idempotency key for durable enqueue retries', () => {
+    const parsed = parseAutomationCommand({
+      command: 'run-project-batch',
+      payload: { idempotencyKey: 'retry-identity-123', projectId: 'project-1', recipe: { id: 'recipe', name: 'Recipe', description: 'Test', loop: 'proofing-handoff', tags: [], steps: [{ type: 'fit-to-window' }] } },
+    });
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.command).toMatchObject({ command: 'run-project-batch', idempotencyKey: 'retry-identity-123' });
   });
 
   it('parses read-only and by-id commands for every agent transport', () => {
@@ -239,7 +300,7 @@ describe('automation agent commands', () => {
     }))).toMatchObject({
       command: null,
       errors: [
-        'run-openai-edit must not include API keys or bearer tokens; paste the OpenAI key into the AI Edit session field instead.',
+        'run-openai-edit must not include API keys or bearer tokens; browser commands never accept provider credentials. Use the external Node CLI handoff for provider-backed work.',
         'run-openai-edit requires a non-empty instruction.',
       ],
     });
@@ -252,7 +313,7 @@ describe('automation agent commands', () => {
       },
     }))).toMatchObject({
       command: null,
-      errors: ['run-openai-edit must not include API keys or bearer tokens; paste the OpenAI key into the AI Edit session field instead.'],
+      errors: ['run-openai-edit must not include API keys or bearer tokens; browser commands never accept provider credentials. Use the external Node CLI handoff for provider-backed work.'],
     });
 
     expect(parseAutomationCommandJson(JSON.stringify({
@@ -314,7 +375,18 @@ describe('automation agent commands', () => {
       },
     }))).toMatchObject({
       command: null,
-      errors: ['run-openai-mock-edit must not include API keys or bearer tokens; paste the OpenAI key into the AI Edit session field instead.'],
+      errors: ['run-openai-mock-edit must not include API keys or bearer tokens; browser commands never accept provider credentials. Use the external Node CLI handoff for provider-backed work.'],
+    });
+
+    expect(parseAutomationCommandJson(JSON.stringify({
+      command: 'run-openai-mock-edit',
+      payload: {
+        GEMINI_API_KEY: 'not-accepted',
+        instruction: 'Denoise the supplied source image.',
+      },
+    }))).toMatchObject({
+      command: null,
+      errors: ['run-openai-mock-edit must not include API keys or bearer tokens; browser commands never accept provider credentials. Use the external Node CLI handoff for provider-backed work.'],
     });
   });
 

@@ -9,6 +9,7 @@ describe('automation editor status', () => {
   it('summarizes no-document readiness for agents', () => {
     const status = automationEditorStatus({
       activeTool: 'move',
+      automationExecution: { available: false, reason: 'web-locks-missing' },
       backgroundColor: '#000000',
       builtInRecipeCount: 5,
       customRecipeCount: 2,
@@ -27,6 +28,7 @@ describe('automation editor status', () => {
     expect(status.hasDocument).toBe(false);
     expect(status.experienceMode).toBe('essentials');
     expect(status.canRunRecipes).toBe(false);
+    expect(status.automationExecution).toEqual({ available: false, reason: 'web-locks-missing' });
     expect(status.document).toBeNull();
     expect(status.guides).toEqual({ count: 0, snapping: true, visible: true });
     expect(status.effectComparison).toEqual({ active: false, enabled: false, peek: false, split: 0.5 });
@@ -46,6 +48,7 @@ describe('automation editor status', () => {
     });
     const status = automationEditorStatus({
       activeTool: 'brush',
+      automationExecution: { available: true, mode: 'web-locks' },
       backgroundColor: '#111111',
       builtInRecipeCount: 5,
       customRecipeCount: 1,
@@ -66,6 +69,7 @@ describe('automation editor status', () => {
     expect(status.hasDocument).toBe(true);
     expect(status.experienceMode).toBe('pro');
     expect(status.canRunRecipes).toBe(true);
+    expect(status.automationExecution).toEqual({ available: true, mode: 'web-locks' });
     expect(status.document).toMatchObject({
       height: 240,
       name: 'Agent proof',

@@ -1,6 +1,6 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
-import type { AutomationBatchRunResult, AutomationRunResult, AutomationVariantRunResult } from './runtime';
+import { automationRunReportMarkdown, type AutomationBatchRunResult, type AutomationRunResult, type AutomationVariantRunResult } from './runtime';
 
 export type AutomationReportKind = 'batch' | 'run' | 'variants';
 export type AutomationReportSource = 'browser-api' | 'dom-event' | 'panel';
@@ -18,10 +18,65 @@ export interface OpenAiAutomationPanelReportMetadata {
   toolNames: readonly string[];
 }
 
+export interface AiTreatmentPlanReplayProvenance {
+  kind: 'ai-treatment-plan-replay';
+  planFingerprint: string;
+}
+
 export type AutomationReportEventDetail =
   | { kind: 'batch'; result: AutomationBatchRunResult; source: AutomationReportSource }
-  | { kind: 'run'; result: AutomationRunResult; source: AutomationReportSource }
+  | { kind: 'run'; provenance?: AiTreatmentPlanReplayProvenance; result: AutomationRunResult; source: AutomationReportSource }
   | { kind: 'variants'; result: AutomationVariantRunResult; source: AutomationReportSource };
+
+const AI_TREATMENT_PLAN_FINGERPRINT_PATTERN = /^fnv1a64:[0-9a-f]{16}$/;
+const INVALID_DATA_PROPERTY = Symbol('invalid-data-property');
+
+function strictOwnDataRecord(
+  value: unknown,
+  expectedKeys: readonly string[],
+): Record<string, PropertyDescriptor> | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  try {
+    const prototype = Object.getPrototypeOf(value);
+
+    if ((prototype !== Object.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length !== 0) {
+      return null;
+    }
+
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    const keys = Object.keys(descriptors);
+
+    if (keys.length !== expectedKeys.length || !expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(descriptors, key))) {
+      return null;
+    }
+
+    for (const key of expectedKeys) {
+      const descriptor = descriptors[key];
+
+      if (!descriptor?.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) {
+        return null;
+      }
+    }
+
+    return descriptors;
+  } catch {
+    return null;
+  }
+}
+
+function ownDataValue(
+  descriptors: Record<string, PropertyDescriptor>,
+  key: string,
+): unknown | typeof INVALID_DATA_PROPERTY {
+  const descriptor = descriptors[key];
+
+  return descriptor?.enumerable && Object.prototype.hasOwnProperty.call(descriptor, 'value')
+    ? descriptor.value
+    : INVALID_DATA_PROPERTY;
+}
 
 function hasStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -57,13 +112,50 @@ export function isAutomationVariantRunResult(value: unknown): value is Automatio
     && hasStringArray(value.notes);
 }
 
+export function aiTreatmentPlanReplayProvenanceFromUnknown(value: unknown): AiTreatmentPlanReplayProvenance | null {
+  const descriptors = strictOwnDataRecord(value, ['kind', 'planFingerprint']);
+
+  if (!descriptors) {
+    return null;
+  }
+
+  const kind = ownDataValue(descriptors, 'kind');
+  const planFingerprint = ownDataValue(descriptors, 'planFingerprint');
+
+  if (
+    kind !== 'ai-treatment-plan-replay'
+    || typeof planFingerprint !== 'string'
+    || !AI_TREATMENT_PLAN_FINGERPRINT_PATTERN.test(planFingerprint)
+  ) {
+    return null;
+  }
+
+  return Object.freeze({ kind, planFingerprint });
+}
+
+export function isAiTreatmentPlanReplayProvenance(value: unknown): value is AiTreatmentPlanReplayProvenance {
+  return aiTreatmentPlanReplayProvenanceFromUnknown(value) !== null;
+}
+
+export function automationReportDetail(kind: 'run', result: AutomationRunResult, source: AutomationReportSource, provenance?: AiTreatmentPlanReplayProvenance): AutomationReportEventDetail;
+export function automationReportDetail(kind: 'batch', result: AutomationBatchRunResult, source: AutomationReportSource): AutomationReportEventDetail;
+export function automationReportDetail(kind: 'variants', result: AutomationVariantRunResult, source: AutomationReportSource): AutomationReportEventDetail;
 export function automationReportDetail(
   kind: AutomationReportKind,
   result: AutomationReportResult,
   source: AutomationReportSource,
+  provenance?: AiTreatmentPlanReplayProvenance,
 ): AutomationReportEventDetail {
+  if (provenance !== undefined && kind !== 'run') {
+    throw new Error('AI Treatment plan replay provenance is only valid for run reports.');
+  }
+
   if (kind === 'run' && isAutomationRunResult(result)) {
-    return { kind, result, source };
+    if (provenance !== undefined && !isAiTreatmentPlanReplayProvenance(provenance)) {
+      throw new Error('AI Treatment plan replay provenance is invalid.');
+    }
+
+    return provenance !== undefined ? { kind, provenance, result, source } : { kind, result, source };
   }
 
   if (kind === 'batch' && isAutomationBatchRunResult(result)) {
@@ -77,35 +169,82 @@ export function automationReportDetail(
   throw new Error('Automation report kind does not match the result payload.');
 }
 
-export function isAutomationReportEventDetail(value: unknown): value is AutomationReportEventDetail {
-  if (!isRecord(value)) {
-    return false;
+export function automationReportEventDetailFromUnknown(value: unknown): AutomationReportEventDetail | null {
+  const baseDescriptors = strictOwnDataRecord(value, ['kind', 'result', 'source']);
+  const replayDescriptors = baseDescriptors ?? strictOwnDataRecord(value, ['kind', 'provenance', 'result', 'source']);
+
+  if (!replayDescriptors) {
+    return null;
   }
 
-  const sourceOk = value.source === 'browser-api' || value.source === 'dom-event' || value.source === 'panel';
+  const kind = ownDataValue(replayDescriptors, 'kind');
+  const result = ownDataValue(replayDescriptors, 'result');
+  const source = ownDataValue(replayDescriptors, 'source');
+  const provenanceValue = Object.prototype.hasOwnProperty.call(replayDescriptors, 'provenance')
+    ? ownDataValue(replayDescriptors, 'provenance')
+    : undefined;
+  const sourceOk = source === 'browser-api' || source === 'dom-event' || source === 'panel';
 
   if (!sourceOk) {
-    return false;
+    return null;
   }
 
-  if (value.kind === 'run') {
-    return isAutomationRunResult(value.result);
+  if (kind === 'run') {
+    if (!isAutomationRunResult(result)) {
+      return null;
+    }
+
+    if (provenanceValue === undefined) {
+      return { kind, result, source };
+    }
+
+    const provenance = aiTreatmentPlanReplayProvenanceFromUnknown(provenanceValue);
+
+    return provenance ? { kind, provenance, result, source } : null;
   }
 
-  if (value.kind === 'batch') {
-    return isAutomationBatchRunResult(value.result);
+  if (kind === 'batch') {
+    return provenanceValue === undefined && isAutomationBatchRunResult(result)
+      ? { kind, result, source }
+      : null;
   }
 
-  if (value.kind === 'variants') {
-    return isAutomationVariantRunResult(value.result);
+  if (kind === 'variants') {
+    return provenanceValue === undefined && isAutomationVariantRunResult(result)
+      ? { kind, result, source }
+      : null;
   }
 
-  return false;
+  return null;
+}
+
+export function isAutomationReportEventDetail(value: unknown): value is AutomationReportEventDetail {
+  return automationReportEventDetailFromUnknown(value) !== null;
+}
+
+/**
+ * A deliberately narrow handoff: fingerprint correlation is not authentication
+ * or authorization, and artifact/source identity is intentionally excluded.
+ */
+export function aiTreatmentPlanReplayReportMarkdown(result: AutomationRunResult, provenance: AiTreatmentPlanReplayProvenance): string {
+  const runReport = automationRunReportMarkdown(result);
+
+  return [
+    runReport.replace(/^# Automation Run:.*$/m, '# AI Treatment Plan Replay: ' + result.recipeName),
+    '',
+    '## Replay Provenance',
+    '',
+    '- Plan fingerprint (non-cryptographic correlation only): ' + provenance.planFingerprint,
+    '- Validation: Embedded plan fingerprint and closed grammar verified.',
+    'This replay does not prove canary review, approval, project revision, or target identity.',
+  ].join('\n');
 }
 
 export function redactOpenAiAutomationSecrets(value: string): string {
   return value
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-...redacted')
+    .replace(/AIza[A-Za-z0-9_-]{8,}/g, 'AIza...redacted')
+    .replace(/AQ\.[A-Za-z0-9_-]{8,}/g, 'AQ....redacted')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer ...redacted');
 }
 

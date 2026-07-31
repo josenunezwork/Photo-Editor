@@ -38,8 +38,8 @@ describe('automation validation reports', () => {
     });
     expect(validateAutomationCommandText(JSON.stringify({ command: 'get-openai-edit-status' }))).toMatchObject({
       command: 'get-openai-edit-status',
-      ok: true,
-      summary: 'Read-only agent command is valid.',
+      ok: false,
+      summary: 'Agent command uses a retired browser provider path.',
     });
     expect(validateAutomationCommandText(JSON.stringify({
       command: 'run-recipe-by-id',
@@ -62,8 +62,8 @@ describe('automation validation reports', () => {
       payload: { instruction: 'Make this a polished social proof.', includeImageContext: true },
     }))).toMatchObject({
       command: 'run-openai-edit',
-      ok: true,
-      summary: 'OpenAI AI edit command is valid; browser runtime requires a session API key.',
+      ok: false,
+      summary: 'Agent command uses a retired browser provider path.',
     });
     expect(validateAutomationCommandText(JSON.stringify({
       command: 'open-image-data-url',

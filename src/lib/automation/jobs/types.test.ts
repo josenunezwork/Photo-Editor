@@ -1,0 +1,175 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  assertAutomationMetadataSafe,
+  assertDurableAutomationMetadataSafe,
+  automationJobNeedsAttention,
+  decodeAutomationJobArtifact,
+  decodeAutomationJobAttachment,
+  decodeAutomationJobPlan,
+  decodeAutomationJobRecord,
+  hasAutomationJobAttentionCondition,
+} from './types';
+import { captureLookPresetSnapshotV1 } from '../lookPresetSnapshots';
+import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '../projectBatchActionPolicy';
+import { createProjectMissionScopeV1 } from '../projectMissionScope';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+
+function lookPlan(lookPresetSnapshots: unknown, includeSnapshots = true): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    kind: 'generic-v1',
+    recipeId: 'look-job',
+    recipeVersion: '1',
+    recipeSnapshot: {
+      id: 'look-job', name: 'Look Job', description: 'Apply a reviewed look.', loop: 'product-cleanup', tags: [],
+      steps: [{ type: 'apply-look-preset', presetId: 'reviewed-look' }],
+    },
+    target: { kind: 'active-document', documentId: null },
+    parameters: {}, attachments: [], steps: [],
+    ...(includeSnapshots ? { lookPresetSnapshots } : {}),
+  };
+}
+
+describe('automation job metadata safety', () => {
+  it('rejects embedded credential and opaque payload substrings without rejecting ordinary prose', () => {
+    const forbidden = [
+      'note: sk-abcdefghijklmnopqrstuvwxyz1234',
+      'aws AKIAIOSFODNN7EXAMPLE',
+      'stripe sk_live_1234567890abcdefghijk',
+      'Gemini AIza' + 'A'.repeat(35),
+      'github ghp_123456789012345678901234567890123456',
+      'jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signature_value',
+      'header Bearer abcdefghijklmnopqrstuvwxyz.1234567890',
+      'preview data:image/png;base64,AAABBBCCC',
+      'link blob:https://example.test/opaque',
+      `payload ${'A'.repeat(384)}`,
+    ];
+    forbidden.forEach((value) => expect(() => assertAutomationMetadataSafe(value)).toThrow(/forbidden/i));
+    expect(() => assertAutomationMetadataSafe('Bearer of good news')).not.toThrow();
+    expect(() => assertDurableAutomationMetadataSafe('Bearer not-a-log-value')).toThrow(/bearer/i);
+    expect(() => assertAutomationMetadataSafe('Export the campaign image after the review is complete.')).not.toThrow();
+  });
+});
+
+describe('durable look preset snapshots', () => {
+  const snapshot = captureLookPresetSnapshotV1({
+    id: 'reviewed-look', label: 'Reviewed Look',
+    nodes: [{ type: 'brightness-contrast', params: { contrast: 0.2 } }],
+  });
+
+  it('requires complete V1 coverage while accepting legacy absence for recipes without a look', () => {
+    expect(decodeAutomationJobPlan(lookPlan(undefined, false))).toBeNull();
+    const noLook = lookPlan([], false);
+    (noLook.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'operator-note', note: 'Reviewed without a look.' }];
+    expect(decodeAutomationJobPlan(noLook)?.lookPresetSnapshots).toBeUndefined();
+
+    const explicitlyReviewedNoLook = lookPlan([], true);
+    (explicitlyReviewedNoLook.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'operator-note', note: 'Reviewed without a look.' }];
+    const decoded = decodeAutomationJobPlan(explicitlyReviewedNoLook);
+    expect(decoded).toHaveProperty('lookPresetSnapshots', []);
+    expect(Object.prototype.hasOwnProperty.call(decoded, 'lookPresetSnapshots')).toBe(true);
+  });
+
+  it('rejects malformed and incompatible look snapshots', () => {
+    expect(decodeAutomationJobPlan(lookPlan([{ ...snapshot, opEngineVersion: 'op-registry-v0' }]))).toBeNull();
+    expect(decodeAutomationJobPlan(lookPlan([{ ...snapshot, nodes: [{ ...snapshot.nodes[0], params: { contrast: 0.2 } }] }]))).toBeNull();
+    expect(decodeAutomationJobPlan(lookPlan([snapshot]))?.lookPresetSnapshots).toEqual([snapshot]);
+  });
+});
+
+describe('durable project batch action policy', () => {
+  it('continues to decode a normal denoise job', () => {
+    const plan = lookPlan([], false);
+    (plan.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'apply-photo-action', action: 'denoise' }];
+    expect(decodeAutomationJobPlan(plan)).not.toBeNull();
+  });
+
+  it.each(PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS)('rejects persisted %s actions during durable plan decoding', (action) => {
+    const plan = lookPlan([], false);
+    (plan.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'apply-photo-action', action }];
+    expect(decodeAutomationJobPlan(plan)).toBeNull();
+  });
+});
+
+describe('durable Project Mission scope', () => {
+  const id = 'library-doc-ref-scope-test';
+  const documents: LibraryDocumentRef[] = [{ id, title: 'Mission.png', width: 10, height: 10, layerCount: 1, thumbnail: 'data:image/png;base64,AA==', addedAt: 1, flag: 'pick', source: { kind: 'snapshot', tileDocumentId: 'never-persisted' } }];
+  const scope = createProjectMissionScopeV1({ match: 'all', predicates: [{ field: 'flag', operator: 'eq', value: 'pick' }], order: 'project-order', take: null }, id, documents);
+
+  it('accepts only a closed project-batch scope and keeps legacy omission valid', () => {
+    const base = lookPlan([], false);
+    (base.recipeSnapshot as Record<string, unknown>).steps = [{ type: 'operator-note', note: 'Legacy selection.' }];
+    expect(decodeAutomationJobPlan(base)).not.toBeNull();
+    expect(decodeAutomationJobPlan({ ...base, projectMissionScope: null })).toBeNull();
+    expect(decodeAutomationJobPlan({ ...base, projectMissionScope: scope })).toBeNull();
+    const batch = { ...base, kind: 'project-batch-v1', target: { kind: 'project', projectId: 'project-1' }, projectMissionScope: scope };
+    expect(decodeAutomationJobPlan(batch)?.projectMissionScope).toEqual(scope);
+    expect(decodeAutomationJobPlan({ ...batch, projectMissionScope: { ...scope, selectedTargetCount: 2 } })).toBeNull();
+  });
+});
+
+describe('project-document source witnesses', () => {
+  it('round-trips only the strict metadata witness schema', () => {
+    const attachment = { kind: 'project-document', id: 'project-document:p:a', projectId: 'p', documentRefId: 'a', name: 'Original', sourceWitness: { kind: 'file-metadata-v1', byteLength: 12, lastModified: 34 }, approvedCanary: true };
+    expect(decodeAutomationJobAttachment(attachment)).toEqual(attachment);
+    expect(decodeAutomationJobAttachment({ ...attachment, sourceWitness: { byteLength: 12, lastModified: 34 } })).toBeNull();
+    expect(decodeAutomationJobAttachment({ ...attachment, tileDocumentId: 'never-persisted' })).toBeNull();
+  });
+
+  it('round-trips the exact v2 witness but rejects malformed or expanded metadata', () => {
+    const witness = { kind: 'file-content-v2' as const, byteLength: 12, lastModified: 34, sha256: 'a'.repeat(64) };
+    const attachment = { kind: 'project-document', id: 'project-document:p:a', projectId: 'p', documentRefId: 'a', name: 'Original', sourceWitness: witness };
+    expect(decodeAutomationJobAttachment(attachment)).toEqual(attachment);
+    expect(decodeAutomationJobAttachment({ ...attachment, sourceWitness: { ...witness, sha256: 'A'.repeat(64) } })).toBeNull();
+    expect(decodeAutomationJobAttachment({ ...attachment, sourceWitness: { ...witness, path: '/private/original.png' } })).toBeNull();
+    expect(JSON.stringify(attachment)).not.toContain('/private/');
+  });
+});
+
+describe('automation report artifacts', () => {
+  it('accepts bounded operational metrics and rejects data-bearing skipped reasons', () => {
+    expect(decodeAutomationJobArtifact({ kind: 'report', id: 'report-1', name: 'Report', summary: 'Safe summary.', metrics: { processed: 1, skipped: 2, exported: 3, skippedReasons: ['Missing saved snapshot.'] }, createdAt: 1 })).toMatchObject({ kind: 'report', metrics: { processed: 1, skipped: 2, exported: 3 } });
+    expect(decodeAutomationJobArtifact({ kind: 'report', id: 'report-1', name: 'Report', summary: 'Safe summary.', metrics: { processed: 1, skipped: 2, exported: 3, skippedReasons: ['data:image/png;base64,AAAA'] }, createdAt: 1 })).toBeNull();
+  });
+});
+
+function attentionRecord(status: 'queued' | 'running' | 'paused' | 'failed' | 'interrupted' | 'succeeded' | 'cancelled'): Record<string, unknown> {
+  const stepStatus = status === 'failed' ? 'failed' : status === 'cancelled' ? 'uncertain' : status === 'succeeded' ? 'succeeded' : status === 'running' ? 'running' : 'pending';
+  const completedAt = 20;
+  return {
+    schemaVersion: 1, id: `attention-${status}`, dedupeKey: `attention-${status}`, createdAt: 1, updatedAt: 2,
+    pinned: false,
+    plan: {
+      schemaVersion: 1, kind: 'generic-v1', recipeId: 'attention', recipeVersion: '1',
+      recipeSnapshot: { id: 'attention', name: 'Attention', description: 'Test attention contract.', loop: 'proofing-handoff', tags: [], steps: [{ type: 'operator-note', note: 'Review the result.' }] },
+      target: { kind: 'active-document', documentId: null }, parameters: {}, attachments: [], steps: [{ id: 'review', label: 'Review', sideEffect: 'external' }],
+    },
+    attempts: status === 'running' ? [{ status: 'running', number: 1, ownerId: 'worker', fencingEpoch: 1, startedAt: 10, endedAt: null, error: null }] : [],
+    steps: [{ status: stepStatus, id: 'review', label: 'Review', sideEffect: 'external', startedAt: stepStatus === 'pending' ? null : 10, endedAt: stepStatus === 'pending' || stepStatus === 'running' ? null : completedAt, error: stepStatus === 'pending' || stepStatus === 'running' || stepStatus === 'succeeded' ? null : 'Review required.' }],
+    artifacts: [], control: { kind: 'none' }, nextEventSequence: 0, fencingEpoch: status === 'running' ? 1 : 0,
+    status, lease: status === 'running' ? { ownerId: 'worker', fencingEpoch: 1, expiresAt: 30 } : null,
+    outcome: status === 'failed' ? { kind: 'failed', completedAt, error: 'Review required.' }
+      : status === 'cancelled' ? { kind: 'cancelled', completedAt, reason: 'Review required.' }
+        : status === 'succeeded' ? { kind: 'succeeded', completedAt } : null,
+  };
+}
+
+describe('automation attention acknowledgement contract', () => {
+  it('accepts a finite JavaScript-date marker only for durable attention-compatible states', () => {
+    expect(decodeAutomationJobPlan(attentionRecord('paused').plan)).not.toBeNull();
+    for (const status of ['paused', 'failed', 'interrupted', 'cancelled'] as const) {
+      const decoded = decodeAutomationJobRecord({ ...attentionRecord(status), attentionReviewedAt: 100 });
+      expect(decoded, status).not.toBeNull();
+      expect(hasAutomationJobAttentionCondition(decoded!)).toBe(true);
+      expect(automationJobNeedsAttention(decoded!)).toBe(false);
+    }
+    for (const status of ['queued', 'running', 'succeeded'] as const) {
+      expect(decodeAutomationJobRecord({ ...attentionRecord(status), attentionReviewedAt: 10 })).toBeNull();
+    }
+    expect(decodeAutomationJobRecord({ ...attentionRecord('paused'), attentionReviewedAt: -1 })).toBeNull();
+    expect(decodeAutomationJobRecord({ ...attentionRecord('paused'), attentionReviewedAt: Number.POSITIVE_INFINITY })).toBeNull();
+    const unreviewed = decodeAutomationJobRecord(attentionRecord('paused'));
+    expect(unreviewed && automationJobNeedsAttention(unreviewed)).toBe(true);
+  });
+});

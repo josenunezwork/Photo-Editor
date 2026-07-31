@@ -193,6 +193,10 @@ export interface AutomationValidationResult {
 }
 
 const HEX_COLOR_PATTERN = /^#[\da-f]{6}$/i;
+const MIN_AUTOMATION_TEXT_FONT_SIZE = 6;
+const MAX_AUTOMATION_TEXT_FONT_SIZE = 400;
+// Documents are limited to 16,384 px per side; text positions use zero-based pixels.
+const MAX_AUTOMATION_TEXT_POSITION = 16_383;
 const VALID_STEP_TYPES = new Set<AutomationRecipeStep['type']>([
   'apply-photo-action',
   'apply-look-preset',
@@ -216,6 +220,7 @@ const VALID_LOOP_KINDS = new Set<AutomationLoopKind>([
 ]);
 const VALID_EXPORT_FORMATS = new Set<ExportFormat>(['png', 'jpeg', 'webp']);
 const VALID_EXPORT_BACKGROUNDS = new Set<AutomationExportBackground>(['transparent', 'white', 'black']);
+const VALID_TEXT_ALIGNS = new Set<NonNullable<AutomationTextLayerStep['align']>>(['left', 'center', 'right']);
 const PARAMETER_ID_PATTERN = /^[a-z][a-z0-9._-]*$/i;
 const PARAMETER_TOKEN_PATTERN = /{{\s*([a-z][a-z0-9._-]*)\s*}}/gi;
 const VALID_ANCHORS = new Set<AutomationCanvasAnchor>([
@@ -444,6 +449,20 @@ function isPositiveFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+function isFiniteNumberInRange(value: unknown, minimum: number, maximum: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= minimum && value <= maximum;
+}
+
+function validateExactObjectKeys(value: Record<string, unknown>, allowedKeys: readonly string[], path: string, errors: string[]): void {
+  const allowed = new Set(allowedKeys);
+
+  Object.keys(value).forEach((key) => {
+    if (!allowed.has(key)) {
+      errors.push(path + '.' + key + ' is not supported.');
+    }
+  });
+}
+
 function validateHexColor(value: unknown, path: string, errors: string[], options: { allowTemplate: boolean } = { allowTemplate: false }): void {
   if (options.allowTemplate && isTemplateString(value)) {
     return;
@@ -525,17 +544,47 @@ function validateStep(step: unknown, index: number, errors: string[]): void {
   }
 
   if (type === 'add-text-layer') {
+    validateExactObjectKeys(step, ['type', 'text'], path, errors);
+
     if (!isRecord(step.text)) {
       errors.push(path + '.text must be an object.');
     } else {
+      validateExactObjectKeys(step.text, ['align', 'bold', 'color', 'content', 'fontSize', 'italic', 'name', 'position'], path + '.text', errors);
+
       if (!isNonEmptyString(step.text.content)) {
         errors.push(path + '.text.content must be non-empty.');
+      }
+      if (step.text.name !== undefined && !isNonEmptyString(step.text.name)) {
+        errors.push(path + '.text.name must be a non-empty string when provided.');
+      }
+      if (step.text.align !== undefined && (typeof step.text.align !== 'string' || !VALID_TEXT_ALIGNS.has(step.text.align as NonNullable<AutomationTextLayerStep['align']>))) {
+        errors.push(path + '.text.align must be left, center, or right.');
       }
       if (step.text.color !== undefined) {
         validateHexColor(step.text.color, path + '.text.color', errors, { allowTemplate: true });
       }
-      if (step.text.fontSize !== undefined && !isPositiveFiniteNumber(step.text.fontSize)) {
-        errors.push(path + '.text.fontSize must be a positive number.');
+      if (step.text.fontSize !== undefined && !isFiniteNumberInRange(step.text.fontSize, MIN_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_FONT_SIZE)) {
+        errors.push(path + '.text.fontSize must be a finite number between 6 and 400.');
+      }
+      if (step.text.bold !== undefined && typeof step.text.bold !== 'boolean') {
+        errors.push(path + '.text.bold must be a boolean.');
+      }
+      if (step.text.italic !== undefined && typeof step.text.italic !== 'boolean') {
+        errors.push(path + '.text.italic must be a boolean.');
+      }
+      if (step.text.position !== undefined) {
+        if (!isRecord(step.text.position)) {
+          errors.push(path + '.text.position must be an object.');
+        } else {
+          validateExactObjectKeys(step.text.position, ['x', 'y'], path + '.text.position', errors);
+
+          if (!isFiniteNumberInRange(step.text.position.x, 0, MAX_AUTOMATION_TEXT_POSITION)) {
+            errors.push(path + '.text.position.x must be a finite pixel coordinate between 0 and 16383.');
+          }
+          if (!isFiniteNumberInRange(step.text.position.y, 0, MAX_AUTOMATION_TEXT_POSITION)) {
+            errors.push(path + '.text.position.y must be a finite pixel coordinate between 0 and 16383.');
+          }
+        }
       }
     }
   }
@@ -610,8 +659,130 @@ export function validateAutomationRecipe(value: unknown): AutomationValidationRe
   return { ok: errors.length === 0, errors };
 }
 
+type AutomationRecipeJsonValue = boolean | null | number | string | AutomationRecipeJsonValue[] | { [key: string]: AutomationRecipeJsonValue };
+
+const AUTOMATION_RECIPE_CLONE_ERROR = 'Automation recipe clone rejected non-JSON data.';
+
+function isArrayIndexKey(key: string, length: number): boolean {
+  const index = Number(key);
+
+  return Number.isInteger(index) && index >= 0 && index < length && String(index) === key;
+}
+
+function cloneAutomationRecipeJsonValue(
+  value: unknown,
+  ancestors: WeakSet<object>,
+  arrayEntry: boolean,
+): AutomationRecipeJsonValue | undefined {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') {
+    return value;
+  }
+
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+
+  if (typeof value === 'undefined' || typeof value === 'function' || typeof value === 'symbol') {
+    return arrayEntry ? null : undefined;
+  }
+
+  if (typeof value !== 'object' || ancestors.has(value)) {
+    throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+  }
+
+  ancestors.add(value);
+
+  try {
+    if (Array.isArray(value)) {
+      const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+      const length = lengthDescriptor?.value;
+
+      if (
+        !lengthDescriptor
+        || !('value' in lengthDescriptor)
+        || typeof length !== 'number'
+        || !Number.isSafeInteger(length)
+        || length < 0
+      ) {
+        throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+      }
+
+      const entries = new Map<number, PropertyDescriptor>();
+
+      for (const key of Object.keys(value)) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+        if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+          throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+        }
+        if (isArrayIndexKey(key, length)) {
+          entries.set(Number(key), descriptor);
+        }
+      }
+
+      if (entries.size !== length) {
+        throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+      }
+
+      const cloned: AutomationRecipeJsonValue[] = [];
+
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = entries.get(index);
+
+        if (!descriptor) {
+          throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+        }
+        cloned.push(cloneAutomationRecipeJsonValue(descriptor.value, ancestors, true) ?? null);
+      }
+
+      return cloned;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+    }
+
+    const cloned: { [key: string]: AutomationRecipeJsonValue } = {};
+
+    for (const key of Object.keys(value)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+
+      if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+        throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+      }
+
+      const clonedValue = cloneAutomationRecipeJsonValue(descriptor.value, ancestors, false);
+
+      if (clonedValue !== undefined) {
+        Object.defineProperty(cloned, key, {
+          configurable: true,
+          enumerable: true,
+          value: clonedValue,
+          writable: true,
+        });
+      }
+    }
+
+    return cloned;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 function cloneAutomationRecipe(recipe: AutomationRecipe): AutomationRecipe {
-  return JSON.parse(JSON.stringify(recipe)) as AutomationRecipe;
+  try {
+    const cloned = cloneAutomationRecipeJsonValue(recipe, new WeakSet<object>(), false);
+
+    if (!cloned || Array.isArray(cloned) || typeof cloned !== 'object') {
+      throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+    }
+
+    return cloned as unknown as AutomationRecipe;
+  } catch {
+    throw new Error(AUTOMATION_RECIPE_CLONE_ERROR);
+  }
 }
 
 function recipeIdBase(id: string): string {
@@ -643,9 +814,11 @@ export function automationRecipeWithUniqueId(
   recipe: AutomationRecipe,
   existingRecipes: readonly Pick<AutomationRecipe, 'id'>[],
 ): AutomationRecipe {
+  const cloned = cloneAutomationRecipe(recipe);
+
   return {
-    ...cloneAutomationRecipe(recipe),
-    id: uniqueRecipeId(recipe.id, existingRecipes),
+    ...cloned,
+    id: uniqueRecipeId(cloned.id, existingRecipes),
   };
 }
 
@@ -864,9 +1037,10 @@ export function bindAutomationRecipeParameters(
   recipe: AutomationRecipe,
   variables: AutomationRecipeVariables = {},
 ): AutomationRecipeBinding {
+  const clonedRecipe = cloneAutomationRecipe(recipe);
   const mergedVariables: Record<string, string> = {};
 
-  recipe.parameters?.forEach((parameter) => {
+  clonedRecipe.parameters?.forEach((parameter) => {
     if (parameter.defaultValue !== undefined) {
       mergedVariables[parameter.id] = parameter.defaultValue;
     }
@@ -876,10 +1050,10 @@ export function bindAutomationRecipeParameters(
     mergedVariables[key] = stringValue(value);
   });
 
-  const tokenIds = recipeTokenIds(recipe);
+  const tokenIds = recipeTokenIds(clonedRecipe);
   const missingIds = new Set<string>();
 
-  recipe.parameters?.forEach((parameter) => {
+  clonedRecipe.parameters?.forEach((parameter) => {
     if (parameter.required && (!Object.prototype.hasOwnProperty.call(mergedVariables, parameter.id) || mergedVariables[parameter.id].trim().length === 0)) {
       missingIds.add(parameter.id);
     }
@@ -894,7 +1068,7 @@ export function bindAutomationRecipeParameters(
     throw new Error('Missing automation parameters: ' + Array.from(missingIds).sort((a, b) => a.localeCompare(b)).join(', '));
   }
 
-  const replaced = replaceRecipeTokens(cloneAutomationRecipe(recipe), mergedVariables, missingIds);
+  const replaced = replaceRecipeTokens(clonedRecipe, mergedVariables, missingIds);
 
   if (missingIds.size > 0) {
     throw new Error('Missing automation parameters: ' + Array.from(missingIds).sort((a, b) => a.localeCompare(b)).join(', '));
@@ -906,7 +1080,7 @@ export function bindAutomationRecipeParameters(
     throw new Error('Resolved automation recipe is invalid:\n' + validation.errors.join('\n'));
   }
 
-  const usedVariableIds = new Set([...automationRecipeParameterIds(recipe), ...tokenIds]);
+  const usedVariableIds = new Set([...automationRecipeParameterIds(clonedRecipe), ...tokenIds]);
   const usedVariables: Record<string, string> = {};
 
   Array.from(usedVariableIds).sort((a, b) => a.localeCompare(b)).forEach((id) => {
@@ -1010,14 +1184,17 @@ export const AUTOMATION_RECIPE_SCHEMA = {
                   align: { type: 'string', enum: ['left', 'center', 'right'] },
                   bold: { type: 'boolean' },
                   color: { type: 'string', anyOf: [{ pattern: '^#[0-9a-fA-F]{6}$' }, { pattern: '{{\\s*[a-zA-Z][a-zA-Z0-9._-]*\\s*}}' }] },
-                  content: { type: 'string', minLength: 1 },
-                  fontSize: { type: 'number', exclusiveMinimum: 0 },
+                  content: { type: 'string', minLength: 1, pattern: '.*\\S.*' },
+                  fontSize: { type: 'number', minimum: MIN_AUTOMATION_TEXT_FONT_SIZE, maximum: MAX_AUTOMATION_TEXT_FONT_SIZE },
                   italic: { type: 'boolean' },
-                  name: { type: 'string' },
+                  name: { type: 'string', minLength: 1, pattern: '.*\\S.*' },
                   position: {
                     type: 'object',
                     required: ['x', 'y'],
-                    properties: { x: { type: 'number' }, y: { type: 'number' } },
+                    properties: {
+                      x: { type: 'number', minimum: 0, maximum: MAX_AUTOMATION_TEXT_POSITION, description: 'Zero-based document pixel coordinate; documents are limited to 16,384 px per side.' },
+                      y: { type: 'number', minimum: 0, maximum: MAX_AUTOMATION_TEXT_POSITION, description: 'Zero-based document pixel coordinate; documents are limited to 16,384 px per side.' },
+                    },
                     additionalProperties: false,
                   },
                 },
@@ -1183,7 +1360,7 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       required: ['command'],
       additionalProperties: false,
       properties: {
-        command: { enum: ['list-recipes', 'list-task-packs', 'get-creative-brief-example', 'get-manifest', 'get-prompt', 'get-status', 'get-openai-edit-status'] },
+        command: { enum: ['list-recipes', 'list-task-packs', 'get-creative-brief-example', 'get-manifest', 'get-prompt', 'get-status'] },
       },
     },
     {
@@ -1208,6 +1385,25 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       required: ['command', 'payload'],
       additionalProperties: false,
       properties: {
+        command: { const: 'run-project-batch' },
+        payload: {
+          type: 'object',
+          required: ['projectId', 'recipe'],
+          additionalProperties: false,
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 8, maxLength: 96, pattern: '^[A-Za-z0-9_-]{8,96}$' },
+            recipe: AUTOMATION_RECIPE_JSON_VALUE_SCHEMA,
+            variables: AUTOMATION_VARIABLES_SCHEMA,
+          },
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
         command: { const: 'preview-editor-command' },
         payload: AUTOMATION_EDITOR_COMMAND_PREVIEW_SCHEMA,
       },
@@ -1219,15 +1415,6 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       properties: {
         command: { const: 'run-editor-command' },
         payload: AUTOMATION_EDITOR_COMMAND_RUN_SCHEMA,
-      },
-    },
-    {
-      type: 'object',
-      required: ['command', 'payload'],
-      additionalProperties: false,
-      properties: {
-        command: { const: 'run-openai-edit' },
-        payload: AUTOMATION_OPENAI_EDIT_SCHEMA,
       },
     },
     {
@@ -1390,6 +1577,22 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
       required: ['command', 'payload'],
       additionalProperties: false,
       properties: {
+        command: { const: 'run-ai-treatment-artifact' },
+        payload: {
+          type: 'object',
+          required: ['artifact'],
+          additionalProperties: false,
+          properties: {
+            artifact: { type: 'string', minLength: 1 },
+          },
+        },
+      },
+    },
+    {
+      type: 'object',
+      required: ['command', 'payload'],
+      additionalProperties: false,
+      properties: {
         command: { const: 'run-recipe-json-variants' },
         payload: {
           type: 'object',
@@ -1495,22 +1698,6 @@ export const AUTOMATION_AGENT_COMMAND_EXAMPLES = [
     label: 'Check editor status before running',
     command: {
       command: 'get-status',
-    },
-  },
-  {
-    label: 'Check OpenAI AI Edit readiness',
-    command: {
-      command: 'get-openai-edit-status',
-    },
-  },
-  {
-    label: 'Run an OpenAI AI edit from the session key',
-    command: {
-      command: 'run-openai-edit',
-      payload: {
-        instruction: 'Create a clean social proof with crisp contrast, editable headline text, and a web proof export.',
-        includeImageContext: true,
-      },
     },
   },
   {
@@ -1792,8 +1979,8 @@ export function automationAgentPlaybookMarkdown(): string {
     '',
     '## Required preflight',
     '',
-    '- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.',
-    '- Run get-openai-edit-status before run-openai-edit to confirm the session key presence, model, source-image import support, and current-image snapshot readiness without exposing secrets or mutating pixels; use run-openai-mock-edit for the same visible command path without a provider key.',
+    '- Run get-status first. If hasDocument is false and the source is an image, use open-image-data-url or run-openai-mock-edit payload.sourceImage; for blank-canvas work, use create-blank-document with the required width, height, optional name, and optional dpi before mutating pixels, running recipes, or exporting.',
+    '- Use run-openai-mock-edit for deterministic browser proof without a provider key. For external provider work, download the manifest and use the Node CLI handoff; browser command JSON never contains provider credentials.',
     '- Validate every generated recipe before running it.',
     '- Prefer editable steps: apply-photo-action for real image edits, look presets, text layers, style presets, foreground/background colors, canvas resize, fit-to-window, and export.',
     '- In OpenAI/tool-calling sessions, use gimpshop.apply_photo_action for one-step image cleanup or stylization before generating a full custom recipe.',
@@ -1807,14 +1994,16 @@ export function automationAgentPlaybookMarkdown(): string {
     '## Visible fallback command shape',
     '',
     '- Schema: ' + AUTOMATION_AGENT_COMMAND_SCHEMA.title + '.',
-    '- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-openai-edit-status, get-task-pack-command, run-openai-mock-edit, run-openai-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-recipe-variants-by-id, run-recipe-json-variants, run-task-pack-by-id.',
+    '- Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-task-pack-command, run-openai-mock-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-ai-treatment-artifact, run-recipe-variants-by-id, run-recipe-json-variants, run-project-batch, run-task-pack-by-id.',
     '- Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.',
-    '- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox; use run-openai-edit only after an OpenAI API key has been pasted into the AI Edit panel for the current browser session; include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL, include payload.document when the session needs a known blank canvas first, and do not put API keys in command JSON because secret-bearing OpenAI edit commands are rejected.',
+    '- Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox. Include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL or payload.document when the session needs a known blank canvas first. Use the external Node CLI handoff for live provider runs.',
     '- Use create-and-run-recipe-json or create-and-run-recipe-json-variants when the session needs a known canvas size and a generated recipe in one atomic visible command.',
     '- Use open-image-data-url when a local script has already embedded the source PNG/JPEG/WebP data URL and a later command will apply the edit.',
     '- Use run-task-pack-by-id when a shipped designer loop task pack already matches the task.',
     '- Use create-blank-document when the session only needs a known canvas size before later commands.',
     '- Use run-recipe-by-id or run-recipe-json for one parameter set, and run-recipe-variants-by-id or run-recipe-json-variants for a queue of named jobs.',
+    '- Use run-ai-treatment-artifact only for a serialized AI Treatment plan. It is a low-level, fingerprint- and grammar-verified deterministic plan replay; it does not prove canary review, approval, project revision, or target identity. The caller must establish review and target authority externally; do not synthesize this command in place of normal recipe planning.',
+    '- Use run-project-batch with a saved Library project id and a generated recipe when the same recipe should run across every project document.',
     '- Read-only commands write data-automation-agent-command-result="ready" with machine-readable text.',
     '',
     '## Report contract',
@@ -1951,38 +2140,12 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
   {
-    command: 'get-openai-edit-status',
-    browserMethod: 'getOpenAiEditStatus()',
-    description: 'Read OpenAI AI Edit preflight readiness: session-key presence, model, current document, source-image import support, image-context snapshot availability, maxRounds bounds, and warnings without exposing secrets.',
-    input: 'none',
-    producesRunReport: false,
-    recommendedFor: ['OpenAI AI Edit preflight', 'checking model/key/source image readiness before a live provider call'],
-    requiresOpenDocument: false,
-    schemaRef: 'none',
-    sideEffect: 'none',
-    transports: ALL_AGENT_TRANSPORTS,
-    validatesWith: 'not required; read-only command',
-  },
-  {
-    command: 'run-openai-edit',
-    browserMethod: 'runOpenAiEdit(payload)',
-    description: 'Send a natural-language instruction to the client-side OpenAI AI Edit harness, then run the returned editable GIMPshop tool commands through the browser bridge.',
-    input: 'instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; OpenAI API key must already be stored in the AI Edit session field; reaching maxRounds after tool calls reports an incomplete run',
-    producesRunReport: true,
-    recommendedFor: ['natural-language image edits', 'agent-driven OpenAI harness runs', 'using the current canvas snapshot as visual context'],
-    requiresOpenDocument: false,
-    schemaRef: 'schemas/visible-agent-command.schema.json',
-    sideEffect: 'document',
-    transports: ALL_AGENT_TRANSPORTS,
-    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
-  },
-  {
     command: 'run-openai-mock-edit',
     browserMethod: 'runOpenAiMockEdit(payload)',
     description: 'Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.',
     input: 'instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; no OpenAI API key is required because the deterministic mock provider is used',
     producesRunReport: true,
-    recommendedFor: ['no-key proof of arbitrary AI edit instructions', 'visible Agent Command smoke tests', 'source-image handoff verification before a live provider call'],
+    recommendedFor: ['no-key proof of arbitrary AI edit instructions', 'visible Agent Command smoke tests', 'source-image handoff verification'],
     requiresOpenDocument: false,
     schemaRef: 'schemas/visible-agent-command.schema.json',
     sideEffect: 'document',
@@ -2169,6 +2332,19 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
   {
+    command: 'run-ai-treatment-artifact',
+    browserMethod: 'runAiTreatmentArtifact(artifactJson)',
+    description: 'Replay one low-level, fingerprint- and grammar-verified deterministic AI Treatment plan. It does not establish canary review, approval, project revision, or target identity; the caller must establish review and target authority externally.',
+    input: '{ artifact: serialized AI Treatment plan JSON }',
+    producesRunReport: true,
+    recommendedFor: ['deterministic AI Treatment plan replays after the caller establishes review and target authority externally'],
+    requiresOpenDocument: true,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'document',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json; runtime revalidates the embedded artifact fingerprint and grammar',
+  },
+  {
     command: 'run-recipe-variants-by-id',
     browserMethod: 'runRecipeVariantsById(id, jobs)',
     description: 'Run one existing recipe across a named variable queue on the active document.',
@@ -2196,6 +2372,20 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
   },
   {
+    command: 'run-project-batch',
+    browserMethod: 'runProjectBatch(payload)',
+    description: 'Queue one generated recipe across every document in a saved local Library project and return a durable job receipt. Reuse idempotencyKey only to retry the identical request.',
+    input: '{ projectId, recipe, variables?, idempotencyKey? }',
+    producesRunReport: false,
+    recommendedFor: ['project-wide cleanup', 'project export recipes', 'saved shoot batches'],
+    requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json',
+    sideEffect: 'document',
+    toolName: 'gimpshop.run_project_batch',
+    transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
     command: 'run-task-pack-by-id',
     browserMethod: 'runTaskPackById(id)',
     description: 'Run a shipped designer loop pack by id, creating its intended canvas and visible Run Report.',
@@ -2213,7 +2403,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
 
 export const AUTOMATION_LLM_TOOL_MANIFEST = {
   name: 'gimpshop-web-automation',
-  version: '1.1.0',
+  version: '2.0.0',
   browserApi: {
     global: AUTOMATION_BROWSER_GLOBAL,
     methods: AUTOMATION_BROWSER_API_METHODS,
@@ -2370,13 +2560,14 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
     },
     {
       name: 'gimpshop.run_project_batch',
-      description: 'Run one recipe across every document in a saved Pro Library project. File-handle documents re-open losslessly; snapshot documents are materialized as flattened PNGs. Returns the combined batch report.',
+      description: 'Queue one recipe across every document in a saved local Library project and return a durable local job receipt. It does not synchronously return a combined batch report. Reuse idempotencyKey only to retry the identical request.',
       inputSchema: {
         type: 'object',
         required: ['projectId', 'recipe'],
         additionalProperties: false,
         properties: {
           projectId: { type: 'string', description: 'Id of the saved Library project whose documents will be batched, in the project document order.' },
+          idempotencyKey: { type: 'string', minLength: 8, maxLength: 96, pattern: '^[A-Za-z0-9_-]{8,96}$', description: 'Optional stable key for retrying the identical queued request.' },
           recipe: AUTOMATION_RECIPE_SCHEMA,
           variables: AUTOMATION_VARIABLES_SCHEMA,
         },
@@ -2433,12 +2624,13 @@ export function automationLlmPrompt(): string {
     'For repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.',
     'When running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.',
     'For multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.',
+    'For a saved Library project, call gimpshop.run_project_batch with its projectId and a recipe; it queues a durable local job receipt rather than returning a combined batch report. Supply idempotencyKey only when retrying the identical request.',
     'If page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.',
     'Use the same command names for DOM events and the visible Agent Command inbox.',
     'Run get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.',
     'For a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, and sideEffect.',
     'Only set run-editor-command.confirmed after user approval for destructive or external work. Only set allowUi when a human can finish the visible dialog.',
-    'Run get-openai-edit-status before run-openai-edit so a live OpenAI call only happens after the page reports key presence, model, source-image import support, and image-context snapshot readiness; use run-openai-mock-edit for no-key visible-command proof.',
+    'Use run-openai-mock-edit for no-key visible-command proof. For a live provider run, use the external Node CLI handoff; the browser never accepts a provider key.',
     'Use the generated Agent Playbook for transport choice, visible fallback details, and Run Report checks.',
     'When the user describes a campaign, client, channel list, or recurring queue, call get-creative-brief-example or plan-creative-brief before hand-authoring task-pack ids.',
     'For common designer loops, call list-task-packs, get-task-pack-command, or run-task-pack-by-id before generating a new recipe from scratch.',

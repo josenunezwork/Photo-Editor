@@ -3,11 +3,19 @@ import { describe, expect, it } from 'vitest';
 import {
   materializeProjectDocuments,
   runAutomationProjectBatch,
+  runAutomationProjectBatchWhileExclusive,
   type AutomationRuntime,
   type ProjectDocumentMaterializationDeps,
 } from './runtime';
 import type { AutomationRecipe } from './recipes';
+import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { captureSourceFileContentWitness } from './sourceFileWitness';
+
+const TEST_MUTATION_AUTHORITY = Object.freeze({
+  assertActive: () => undefined,
+  isolationToken: Object.freeze({}) as never,
+});
 
 function handleRef(id: string, title: string, granted = true): LibraryDocumentRef {
   const file = new File(['handle-bytes:' + id], title, { type: 'image/png' });
@@ -59,9 +67,26 @@ function makeRuntime(calls: string[]): AutomationRuntime {
         calls.push('export:' + request.fileName);
       },
       fitToWindow: () => calls.push('fit'),
-      openImageFile: async (file) => {
+      withTransientImageDocument: async (file, callback) => {
         calls.push('open:' + file.name);
+        return callback({
+          assertActive: () => undefined,
+          documentId: 'document-' + file.name,
+          leaseId: 'lease-' + file.name,
+          mutationAuthority: TEST_MUTATION_AUTHORITY,
+          sourceDocumentId: 'source-document',
+          sourceTabId: 'source-tab',
+          tabId: 'tab-' + file.name,
+        });
       },
+      withRevertedDocumentState: async (callback) => callback({
+        assertActive: () => undefined,
+        documentId: 'source-document',
+        leaseId: 'variant-lease',
+        sourceDocumentId: 'source-document',
+        sourceTabId: 'source-tab',
+        tabId: 'source-tab',
+      }),
       resizeCanvas: () => calls.push('resize'),
       showToast: () => undefined,
     },
@@ -136,6 +161,48 @@ describe('project document materialization', () => {
     expect(materialization.files).toEqual([]);
     expect(materialization.errors[0]?.message).toContain('handle gone');
   });
+
+  it('skips a changed durable handle before it can enter the batch input', async () => {
+    const document = handleRef('a', 'original.png');
+    const materialization = await materializeProjectDocuments([document], {
+      handleWitnesses: { a: { kind: 'file-metadata-v1', byteLength: 999, lastModified: 0 } },
+      requireHandleWitness: true,
+    });
+    expect(materialization.files).toEqual([]);
+    expect(materialization.errors[0]).toMatchObject({ documentId: 'a' });
+    expect(materialization.errors[0]?.message).toMatch(/changed after/i);
+  });
+
+  it('rejects a same-size, same-mtime durable handle replacement before it can enter the batch input', async () => {
+    const replacement = new File(['bbbb'], 'original.png', { lastModified: 42 });
+    const document: LibraryDocumentRef = {
+      ...handleRef('a', 'original.png'),
+      source: { kind: 'handle', handle: { getFile: async () => replacement } as unknown as FileSystemFileHandle },
+    };
+    const materialization = await materializeProjectDocuments([document], {
+      handleWitnesses: { a: await captureSourceFileContentWitness(new File(['aaaa'], 'original.png', { lastModified: 42 })) },
+      requireHandleWitness: true,
+    });
+    expect(materialization.files).toEqual([]);
+    expect(materialization.errors[0]?.message).toMatch(/changed after/i);
+  });
+
+  it('fails closed for a metadata-only legacy durable handle witness', async () => {
+    const document = handleRef('a', 'original.png');
+    const file = await (document.source.kind === 'handle' ? document.source.handle.getFile() : Promise.reject(new Error('expected handle')));
+    const materialization = await materializeProjectDocuments([document], {
+      handleWitnesses: { a: { kind: 'file-metadata-v1', byteLength: file.size, lastModified: file.lastModified } },
+      requireHandleWitness: true,
+    });
+    expect(materialization.files).toEqual([]);
+    expect(materialization.errors[0]?.message).toMatch(/changed after/i);
+  });
+
+  it('fails closed for a legacy durable handle without a witness', async () => {
+    const materialization = await materializeProjectDocuments([handleRef('a', 'original.png')], { requireHandleWitness: true });
+    expect(materialization.files).toEqual([]);
+    expect(materialization.errors[0]?.message).toMatch(/changed after/i);
+  });
 });
 
 describe('runAutomationProjectBatch', () => {
@@ -155,6 +222,76 @@ describe('runAutomationProjectBatch', () => {
     expect(result.processedFileCount).toBe(2);
     expect(result.files.map((file) => file.name)).toEqual(['first.png', 'second.png']);
     expect(materialization.errors).toEqual([]);
+  });
+
+  it('applies a captured look definition instead of resolving a live preset ID after preflight', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    const captured = captureLookPresetSnapshotV1({ id: 'cinematic-teal', label: 'Reviewed Teal', nodes: [{ type: 'brightness-contrast' as const, params: { contrast: 0.25 } }] });
+    runtime.editor.applyCapturedLookPreset = (preset) => calls.push(`captured:${preset.label}:${preset.nodes[0]?.type}`);
+    runtime.editor.applyLookPreset = () => calls.push('live-id-lookup');
+
+    await runAutomationProjectBatch(
+      RECIPE,
+      [snapshotRef('a', 'first.png')],
+      runtime,
+      {},
+      snapshotDeps(new Set(['a'])),
+      undefined,
+      undefined,
+      undefined,
+      [captured],
+    );
+
+    expect(calls).toEqual(['open:first.png', 'captured:Reviewed Teal:brightness-contrast']);
+  });
+
+  it('fails before export when a witnessed project mutation is a no-op', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    runtime.editor.getDocumentWitness = () => ({ documentId: 'project-document', revision: 4 });
+    runtime.editor.applyCapturedLookPreset = (preset) => calls.push('captured:' + preset.id);
+
+    await expect(runAutomationProjectBatch({
+      ...RECIPE,
+      steps: [
+        { type: 'apply-look-preset', presetId: 'cinematic-teal' },
+        { type: 'export', export: { fileSuffix: 'after-look', format: 'png' } },
+      ],
+    }, [snapshotRef('a', 'first.png')], runtime, {}, snapshotDeps(new Set(['a'])), undefined, undefined, undefined, [
+      captureLookPresetSnapshotV1({ id: 'cinematic-teal', label: 'Reviewed Teal', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.25 } }] }),
+    ])).rejects.toThrow(/Apply look preset did not change the editor/i);
+
+    expect(calls).toEqual(['open:first.png', 'captured:cinematic-teal']);
+  });
+
+  it('fails before export when a project mutation swaps the active document', async () => {
+    const calls: string[] = [];
+    const runtime = makeRuntime(calls);
+    let documentId = 'project-document';
+    runtime.editor.getDocumentWitness = () => ({ documentId, revision: 4 });
+    runtime.editor.applyCapturedLookPreset = (preset) => {
+      calls.push('captured:' + preset.id);
+      documentId = 'other-document';
+    };
+
+    await expect(runAutomationProjectBatch({
+      ...RECIPE,
+      steps: [
+        { type: 'apply-look-preset', presetId: 'cinematic-teal' },
+        { type: 'export', export: { fileSuffix: 'after-look', format: 'png' } },
+      ],
+    }, [snapshotRef('a', 'first.png')], runtime, {}, snapshotDeps(new Set(['a'])), undefined, undefined, undefined, [
+      captureLookPresetSnapshotV1({ id: 'cinematic-teal', label: 'Reviewed Teal', nodes: [{ type: 'brightness-contrast', params: { contrast: 0.25 } }] }),
+    ])).rejects.toThrow(/changed the active document/i);
+
+    expect(calls).toEqual(['open:first.png', 'captured:cinematic-teal']);
+  });
+
+  it('fails closed when a captured project look is missing instead of resolving live state', async () => {
+    const calls: string[] = [];
+    await expect(runAutomationProjectBatch(RECIPE, [snapshotRef('a', 'first.png')], makeRuntime(calls), {}, snapshotDeps(new Set(['a'])), undefined, undefined, undefined, [])).rejects.toThrow(/snapshots must cover/i);
+    expect(calls).toEqual([]);
   });
 
   it('runs over openable documents while reporting the skipped ones', async () => {
@@ -179,6 +316,64 @@ describe('runAutomationProjectBatch', () => {
     await expect(
       runAutomationProjectBatch(RECIPE, documents, makeRuntime([]), {}, snapshotDeps(new Set())),
     ).rejects.toThrow(/evicted\.png/);
+  });
+
+  it('returns a zero-file durable target result before opening or mutating when its ordinary source is unavailable', async () => {
+    const calls: string[] = [];
+
+    const run = await runAutomationProjectBatchWhileExclusive(
+      RECIPE,
+      [snapshotRef('a', 'evicted.png')],
+      makeRuntime(calls),
+      {},
+      snapshotDeps(new Set()),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { allowEmptyMaterializationResult: true },
+    );
+
+    expect(run.materialization.errors).toMatchObject([{ documentId: 'a', title: 'evicted.png' }]);
+    expect(run.result).toEqual({
+      exportFiles: [], files: [], notes: [], processedFileCount: 0,
+      recipeId: RECIPE.id, recipeName: RECIPE.name,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('still aborts a required canary source before any target opens', async () => {
+    const calls: string[] = [];
+
+    await expect(runAutomationProjectBatchWhileExclusive(
+      RECIPE,
+      [snapshotRef('a', 'evicted-canary.png')],
+      makeRuntime(calls),
+      {},
+      { ...snapshotDeps(new Set()), requiredDocumentIds: ['a'] },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { allowEmptyMaterializationResult: true },
+    )).rejects.toThrow(/evicted-canary\.png/);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('does not let the internal empty-result option soften an unavailable multi-target batch', async () => {
+    await expect(runAutomationProjectBatchWhileExclusive(
+      RECIPE,
+      [snapshotRef('a', 'first-missing.png'), snapshotRef('b', 'second-missing.png')],
+      makeRuntime([]),
+      {},
+      snapshotDeps(new Set()),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { allowEmptyMaterializationResult: true },
+    )).rejects.toThrow(/first-missing\.png/);
   });
 
   it('throws when the project has no documents', async () => {

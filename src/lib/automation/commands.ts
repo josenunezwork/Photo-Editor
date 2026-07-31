@@ -1,6 +1,7 @@
 import { errorMessage } from '@/lib/errors';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES } from './recipes';
+import { parseAiTreatmentPlanArtifact, type AiTreatmentPlanArtifact } from './aiTreatmentPlan';
 import { automationCreativeBriefFromUnknown, type AutomationCreativeBrief } from './briefs';
 import type { AutomationRecipeVariables, AutomationVariantJob } from './recipes';
 import type {
@@ -26,6 +27,17 @@ export interface AutomationCreateAndRunRecipeJsonVariantsPayload {
   document: AutomationCreateBlankDocumentPayload;
   jobs: AutomationVariantJob[];
   json: string;
+}
+
+export interface AutomationRunProjectBatchPayload {
+  idempotencyKey?: string;
+  projectId: string;
+  recipe: string;
+  variables: AutomationRecipeVariables;
+}
+
+export interface AutomationRunAiTreatmentArtifactPayload {
+  artifact: AiTreatmentPlanArtifact;
 }
 
 export type AutomationOpenImageMode = 'open' | 'place';
@@ -66,8 +78,10 @@ export type AutomationPanelCommand =
   | { command: 'plan-creative-brief'; brief: AutomationCreativeBrief }
   | { command: 'run-recipe-by-id'; id: string; variables: AutomationRecipeVariables }
   | { command: 'run-recipe-json'; json: string; variables: AutomationRecipeVariables }
+  | { command: 'run-ai-treatment-artifact'; artifact: AiTreatmentPlanArtifact }
   | { command: 'run-recipe-variants-by-id'; id: string; jobs: AutomationVariantJob[] }
   | { command: 'run-recipe-json-variants'; jobs: AutomationVariantJob[]; json: string }
+  | { command: 'run-project-batch'; idempotencyKey?: string; projectId: string; recipe: string; variables: AutomationRecipeVariables }
   | { command: 'run-openai-mock-edit'; document?: AutomationCreateBlankDocumentPayload; includeImageContext: boolean; instruction: string; maxRounds?: number; model?: string; sourceImage?: AutomationOpenImageDataUrlPayload }
   | { command: 'run-openai-edit'; document?: AutomationCreateBlankDocumentPayload; includeImageContext: boolean; instruction: string; maxRounds?: number; model?: string; sourceImage?: AutomationOpenImageDataUrlPayload }
   | { command: 'run-task-pack-by-id'; id: string }
@@ -288,6 +302,12 @@ const RUN_OPENAI_EDIT_SECRET_FIELD_NAMES = new Set([
   'apiKey',
   'authorization',
   'bearerToken',
+  'geminiApiKey',
+  'GeminiApiKey',
+  'GEMINI_API_KEY',
+  'googleApiKey',
+  'GoogleApiKey',
+  'GOOGLE_API_KEY',
   'openAiApiKey',
   'openaiApiKey',
   'OPENAI_API_KEY',
@@ -400,6 +420,45 @@ function createAndRunRecipeJsonVariantsFromUnknown(value: unknown, errors: strin
   return document && json && errors.length === 0 ? { document, jobs, json } : null;
 }
 
+function runProjectBatchFromUnknown(value: unknown, errors: string[]): AutomationRunProjectBatchPayload | null {
+  if (!isRecord(value)) {
+    errors.push('run-project-batch requires a payload object.');
+    return null;
+  }
+
+  const projectId = typeof value.projectId === 'string' ? value.projectId.trim() : '';
+
+  if (projectId.length === 0) {
+    errors.push('run-project-batch requires payload.projectId.');
+  }
+
+  const recipe = recipeJsonFromUnknown(value.recipe ?? value.json);
+
+  if (!recipe) {
+    errors.push('run-project-batch requires payload.recipe.');
+  }
+
+  const variables = variablesFromUnknown(value.variables, errors, 'payload.variables');
+  const idempotencyKey = typeof value.idempotencyKey === 'string' ? value.idempotencyKey : undefined;
+
+  return projectId.length > 0 && recipe && errors.length === 0
+    ? { ...(idempotencyKey === undefined ? {} : { idempotencyKey }), projectId, recipe, variables }
+    : null;
+}
+
+function runAiTreatmentArtifactFromUnknown(value: unknown, errors: string[]): AutomationRunAiTreatmentArtifactPayload | null {
+  if (!isRecord(value) || typeof value.artifact !== 'string') {
+    errors.push('run-ai-treatment-artifact requires a serialized payload.artifact.');
+    return null;
+  }
+  const parsed = parseAiTreatmentPlanArtifact(value.artifact);
+  if (!parsed.artifact) {
+    errors.push(...parsed.errors.map((error) => 'run-ai-treatment-artifact ' + error));
+    return null;
+  }
+  return { artifact: parsed.artifact };
+}
+
 function creativeBriefFromUnknown(value: unknown, errors: string[]): AutomationCreativeBrief | null {
   let source = value;
 
@@ -433,7 +492,7 @@ function runOpenAiEditFromUnknown(value: unknown, errors: string[], commandName:
 
   Object.keys(source).forEach((key) => {
     if (RUN_OPENAI_EDIT_SECRET_FIELD_NAMES.has(key)) {
-      errors.push(commandName + ' must not include API keys or bearer tokens; paste the OpenAI key into the AI Edit session field instead.');
+      errors.push(commandName + ' must not include API keys or bearer tokens; browser commands never accept provider credentials. Use the external Node CLI handoff for provider-backed work.');
     }
   });
 
@@ -649,6 +708,11 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     return { command: json && errors.length === 0 ? { command, json, variables } : null, errors };
   }
 
+  if (command === 'run-ai-treatment-artifact') {
+    const request = runAiTreatmentArtifactFromUnknown(payload, errors);
+    return { command: request && errors.length === 0 ? { command, artifact: request.artifact } : null, errors };
+  }
+
   if (command === 'run-recipe-variants-by-id') {
     const source = isRecord(payload) ? payload : parsed;
     const id = recipeIdFromUnknown(source, command, errors);
@@ -668,6 +732,23 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     const jobs = jobsFromUnknown(isRecord(source) ? source.jobs : undefined, errors);
 
     return { command: json && errors.length === 0 ? { command, jobs, json } : null, errors };
+  }
+
+  if (command === 'run-project-batch') {
+    const request = runProjectBatchFromUnknown(payload, errors);
+
+    return {
+      command: request && errors.length === 0
+        ? {
+          command,
+          ...(request.idempotencyKey === undefined ? {} : { idempotencyKey: request.idempotencyKey }),
+          projectId: request.projectId,
+          recipe: request.recipe,
+          variables: request.variables,
+        }
+        : null,
+      errors,
+    };
   }
 
   if (command === 'import-recipe-json' || command === 'validate-recipe') {
