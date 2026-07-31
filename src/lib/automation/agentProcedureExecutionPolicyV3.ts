@@ -1,4 +1,8 @@
-/** The shipped V3 policy is deliberately literal; milestone relaxation is not enabled here. */
+/**
+ * Source policies are deliberately non-authorizing.  The workspace may admit
+ * the milestone spelling, but only its separate local review-plan witness can
+ * ever turn that proposal into a bounded execution schedule.
+ */
 import type { AgentProcedureV3, AgentProcedureV3Ir } from "./agentProcedureV3";
 
 export const MAX_AGENT_PROCEDURE_CHECKPOINT_RECEIPTS_V3 = 16;
@@ -14,7 +18,9 @@ export function admitsAgentProcedureExecutionPolicyV3(
   procedure: AgentProcedureV3,
 ): boolean {
   return (
-    procedure.policy.review === AGENT_PROCEDURE_EXECUTION_POLICY_V3.review &&
+    (procedure.policy.review === AGENT_PROCEDURE_EXECUTION_POLICY_V3.review ||
+      procedure.policy.review ===
+        "human-approved-checked-local-milestones") &&
     procedure.policy.assertionFailure === "stop-for-review"
   );
 }

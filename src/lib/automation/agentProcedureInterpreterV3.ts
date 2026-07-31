@@ -23,6 +23,7 @@ import {
   type AgentProcedureCursorFrameV3,
   type AgentProcedureCursorV3,
   type AgentProcedureReceiptV3,
+  consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3,
 } from "./agentProcedureExecutionContractV3";
 import {
   admitsAgentProcedureExecutionPolicyV3,
@@ -108,6 +109,12 @@ export interface AgentProcedureInterpreterRunOptionsV3 {
   readonly resume?: unknown;
   /** Only a locally-created initial state may opt into an empty receipt chain. */
   readonly allowInitialCursor?: false | "trusted-initial";
+  /**
+   * A local, already-reviewed workspace may execute this many checked-local
+   * mutations before returning a review boundary.  Imported source never
+   * reaches this option; invalid values retain the literal one-edit behavior.
+   */
+  readonly milestonePermit?: unknown;
 }
 
 type Environment = Map<string, AgentProcedureInspectionResultV3>;
@@ -1111,6 +1118,15 @@ async function runAgentProcedureInterpreterV3Internal(
   let milestone = parsed.checkpoint.cursor.milestone;
   let priorReceiptDigest =
     receipts[receipts.length - 1]?.resultDigest ?? EMPTY_RECEIPT_DIGEST;
+  const maxMutationsBeforeReview =
+    consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(options.milestonePermit, {
+      sourceDigest: ir.sourceDigest,
+      executionDigest: ir.executionDigest,
+      bindingDigest,
+      program: ir,
+    }) ?? 1;
+  let mutationsSinceReview = 0;
+  let lastPersistedMutationState: AgentProcedureInterpreterStateV3 | null = null;
 
   const append = async (input: ReceiptInput) => {
     const next = await appendReceipt(receipts, input);
@@ -1127,6 +1143,14 @@ async function runAgentProcedureInterpreterV3Internal(
     if (adapter.revision() !== currentRevision)
       return result("stopped", receipts, { code: "revision-changed" });
     if (!instruction) {
+      // Reads/branches after a native call must not turn an unchecked span
+      // into a terminal completion. Resume from the last authenticated
+      // mutation checkpoint after the human reviews the exact final pixels.
+      if (mutationsSinceReview > 0 && lastPersistedMutationState)
+        return result("review-required", receipts, {
+          state: lastPersistedMutationState,
+          code: "final-review-required",
+        });
       const terminal = buildState(
         ir,
         bindingDigest,
@@ -1284,6 +1308,7 @@ async function runAgentProcedureInterpreterV3Internal(
       invariantObservedDigest: outcome.invariantObservedDigest,
     });
     milestone += 1;
+    mutationsSinceReview += 1;
 
     let postconditionCode: string | undefined;
     if (instruction.postcondition) {
@@ -1386,11 +1411,33 @@ async function runAgentProcedureInterpreterV3Internal(
         state: checkpointState,
         code: "checkpoint-failed-after-mutation",
       });
+    lastPersistedMutationState = checkpointState;
     if (postconditionCode === "postcondition-unavailable")
       return result("attention-required", receipts, {
         state: checkpointState,
         code: postconditionCode,
       });
+    // A Stop that arrives after a proven, persisted native mutation is a
+    // review boundary, never a pre-commit cancellation. Preserve the exact
+    // checkpoint and recovery witness for the mounted workspace.
+    if (options.signal?.aborted)
+      return result("review-required", receipts, {
+        state: checkpointState,
+        code: "cancelled-after-mutation",
+      });
+    if (postconditionCode)
+      return result("review-required", receipts, {
+        state: checkpointState,
+        code: postconditionCode,
+      });
+    normalizeRuntimeFrames(frames);
+    if (!currentBlock(frames)?.instructions[currentBlock(frames)!.index])
+      return result("review-required", receipts, {
+        state: checkpointState,
+        code: "final-review-required",
+      });
+    if (!postconditionCode && mutationsSinceReview < maxMutationsBeforeReview)
+      continue;
     return result("review-required", receipts, {
       state: checkpointState,
       ...(postconditionCode ? { code: postconditionCode } : {}),

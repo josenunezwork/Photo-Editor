@@ -224,6 +224,52 @@ describe("agent procedure V3 workspace admission", () => {
     ).resolves.toEqual({ status: "rejected", code: "invalid-expected-digest" });
   });
 
+  it("admits Procedure M through its closed sixteen-mutation envelope only", async () => {
+    const procedureM = {
+      ...source(),
+      policy: {
+        review: "human-approved-checked-local-milestones",
+        assertionFailure: "stop-for-review",
+      },
+      body: Array.from({ length: 16 }, (_, index) =>
+        call(`milestone-${index}`, index % 2 === 0),
+      ),
+    };
+    await expect(admitAgentProcedureWorkspacePolicyV3(procedureM)).resolves.toMatchObject({
+      status: "admitted",
+      audit: { worstCaseMutations: 16, worstCaseReviews: 5 },
+    });
+    await expect(admitAgentProcedureWorkspacePolicyV3({
+      ...procedureM,
+      body: [...procedureM.body, call("too-many", true)],
+    })).resolves.toEqual({
+      // The compiler's frozen grammar rejects the seventeenth mutation before
+      // policy admission; either way Procedure M cannot exceed its profile.
+      status: "rejected", code: "compilation-rejected",
+    });
+  });
+
+  it("reports milestone-spelled blend calls under the effective legacy review policy", async () => {
+    await expect(admitAgentProcedureWorkspacePolicyV3({
+      ...source(),
+      policy: {
+        review: "human-approved-checked-local-milestones",
+        assertionFailure: "stop-for-review",
+      },
+      body: [
+        { ...call("blend", true), args: { blendMode: "multiply" } },
+        call("show", true),
+      ],
+    })).resolves.toMatchObject({
+      status: "admitted",
+      audit: {
+        reviewPolicy: "after-every-mutation",
+        worstCaseMutations: 2,
+        worstCaseReviews: 3,
+      },
+    });
+  });
+
   it("rejects an import whose complete in-tab checkpoint cannot fit the frozen V3 grammar", async () => {
     const inspections = Array.from({ length: 16 }, (_, index) => ({
       kind: "inspect",
