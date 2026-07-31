@@ -20,6 +20,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'src/**/*.test.ts',
+      'src/**/*.test.tsx',
       'scripts/**/*.test.ts',
       'tests/e2e/agent-run-live-score.test.ts',
     ],
@@ -40,15 +41,31 @@ export default defineConfig({
         'src/engine/ops/registry.ts',
         'src/engine/ops/presets.ts',
         'src/model/**',
+        'src/ui/**',
       ],
       reporter: ['text-summary', 'html'],
-      // A floor (set below current ~82%/90%) so a regression that drops core
-      // coverage fails CI rather than landing silently.
+      // Keep the established core gate independent from the UI's deliberately
+      // newly-instrumented surface. A global threshold would average the two,
+      // letting UI coverage dilute the core contract (or making the initial UI
+      // rollout impossible to land). Every included source file belongs to one
+      // of these aggregate glob gates.
+      processingConcurrency: 1,
       thresholds: {
-        statements: 78,
-        branches: 85,
-        functions: 80,
-        lines: 78,
+        '{src/lib/**,src/state/**,src/model/**,src/engine/ops/{registry,presets}.ts}': {
+          statements: 78,
+          branches: 85,
+          functions: 80,
+          lines: 78,
+        },
+        // Initial measured UI coverage is 17.41 statements/lines, 73.78
+        // branches, and 43.38 functions. The conservative floor starts a
+        // ratchet without pretending the pre-existing UI suite is core-level.
+        'src/ui/**': {
+          statements: 15,
+          branches: 70,
+          functions: 40,
+          lines: 15,
+        },
       },
     },
   },

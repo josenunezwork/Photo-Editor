@@ -7,6 +7,9 @@ const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generati
 // This guard is intentionally scoped to companion-only route/session markers;
 // the provider transport guard above covers actual provider network exposure.
 const LOCAL_COMPANION_BROWSER_SEAM = /__gimpshop\/local-ai|gimpshop-local-ai-nonce/;
+// Agent Run is a local-companion-only workspace. Its stable root marker catches
+// accidental static-build reachability even if no provider hostname is emitted.
+const AGENT_RUN_WORKSPACE_MARKER = /\bdata-agent-run\b/;
 const SUPABASE_BROWSER_MODULE = /(?:^|[/\\])node_modules[/\\]@supabase[/\\]/i;
 const HOSTED_ONLY_CHUNK = /^(?:HostedAccessGateImpl|hosted-vendor)-.+\.(?:js|map)$/i;
 
@@ -42,6 +45,9 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     }
     if (LOCAL_COMPANION_BROWSER_SEAM.test(content)) {
       errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);
+    }
+    if (AGENT_RUN_WORKSPACE_MARKER.test(content)) {
+      errors.push(`Shipped artifact exposes Agent Run workspace marker: ${relative(dist, artifact)}`);
     }
     if (mode === 'standalone' && (HOSTED_ONLY_CHUNK.test(relative(dist, artifact).split('/').at(-1) ?? '')
       || SUPABASE_BROWSER_MODULE.test(content))) {

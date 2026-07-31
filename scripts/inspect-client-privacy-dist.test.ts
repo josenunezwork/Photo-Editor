@@ -45,6 +45,13 @@ describe('inspectClientPrivacyDist', () => {
       .toContain('Shipped artifact exposes local AI companion internals: app.js');
   });
 
+  it('rejects an Agent Run workspace marker in static client output', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'app.js'), 'const root = "data-agent-run";');
+    expect(inspectClientPrivacyDist({ dist, mode: 'standalone' }))
+      .toContain('Shipped artifact exposes Agent Run workspace marker: app.js');
+  });
+
   it('rejects hosted-only chunks and Supabase modules in standalone artifacts', () => {
     const dist = fixture('standalone');
     writeFileSync(resolve(dist, 'hosted-vendor-abc.js'), '');
