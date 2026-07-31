@@ -7,7 +7,7 @@
  * The mounted workspace may use the admitted IR through the separate local V3
  * authority and interpreter.
  */
-import { MAX_AGENT_MUTATIONS, canonicalStableJson } from "./agentRunProtocol";
+import { canonicalStableJson } from "./agentRunProtocol";
 import {
   MAX_AGENT_PROCEDURE_V3_JSON_BYTES,
   compileAgentProcedureV3,
@@ -56,7 +56,9 @@ export interface AgentProcedureWorkspaceAuditV3 {
   /** The number of exact reviews needed; admission itself captures none. */
   readonly worstCaseReviews: number;
   readonly previewsCaptured: 0;
-  readonly reviewPolicy: "after-every-mutation";
+  readonly reviewPolicy:
+    | "after-every-mutation"
+    | "human-approved-checked-local-milestones";
   readonly assertionFailurePolicy: "stop-for-review";
   /** Closed, canonical V2 primitives for audit rendering only. */
   readonly compiledSteps: readonly Readonly<{
@@ -125,6 +127,37 @@ function imported(value: unknown): unknown | typeof INVALID_JSON {
   }
 }
 
+function hasClosedCheckedLocalCalls(
+  compiled: NonNullable<Awaited<ReturnType<typeof compileAgentProcedureV3>>>,
+): boolean {
+  let calls = 0;
+  const visit = (instructions: readonly AgentProcedureV3Instruction[]): boolean => {
+    // Compiler-frozen arrays intentionally have a null prototype, so use
+    // indexed access rather than the Array iterator.
+    for (let index = 0; index < instructions.length; index += 1) {
+      const step = instructions[index]!;
+      if (step.kind === "if" || step.kind === "foreach") {
+        if (!visit(step.thenInstructions ?? [])) return false;
+        if (step.kind === "if" && !visit(step.elseInstructions ?? [])) return false;
+        continue;
+      }
+      // Compiled V3 call instructions are the fixed set_layer_properties
+      // primitive; the IR deliberately does not carry a caller-selectable tool.
+      if (step.kind !== "call") continue;
+    calls += 1;
+    const args = step.args as Readonly<Record<string, unknown>>;
+    const keys = Object.keys(args);
+    if (keys.length !== 1 || (keys[0] !== "visible" && keys[0] !== "opacityBps"))
+      return false;
+    if (keys[0] === "visible" && typeof args.visible !== "boolean") return false;
+    if (keys[0] === "opacityBps" &&
+      (!Number.isSafeInteger(args.opacityBps) || (args.opacityBps as number) < 0 || (args.opacityBps as number) > 10_000)) return false;
+    }
+    return true;
+  };
+  return visit(compiled.instructions) && calls > 0;
+}
+
 export async function admitAgentProcedureWorkspacePolicyV3(
   input: unknown,
   expectedDigest?: unknown,
@@ -148,7 +181,17 @@ export async function admitAgentProcedureWorkspacePolicyV3(
   // The compiler intentionally exposes a closed null outcome (for example,
   // unsafe expansion).  Do not pretend that is a hashing outage.
   if (!compiled) return rejected("compilation-rejected");
-  if (compiled.budget.mutations > MAX_AGENT_MUTATIONS)
+  // Procedure M is explicit and closed. Legacy after-every-mutation sources
+  // retain the interactive-S cap; only the opt-in policy receives its 16-edit
+  // admission envelope.
+  const effectiveMilestonePolicy = procedure.policy.review === "human-approved-checked-local-milestones" && hasClosedCheckedLocalCalls(compiled);
+  const mutationCap = effectiveMilestonePolicy
+    // Keep this paired with the closed procedure-m profile (16). The profile
+    // registry is a discriminated union and intentionally does not expose a
+    // common maxMutations field for every profile.
+    ? 16
+    : 4;
+  if (compiled.budget.mutations > mutationCap)
     return rejected("mutation-budget-exceeded");
   if (!admitsAgentProcedureIrExecutionPolicyV3(compiled))
     return rejected("checkpoint-capacity-exceeded");
@@ -200,10 +243,14 @@ export async function admitAgentProcedureWorkspacePolicyV3(
         : {}),
     });
   }
-  // A procedure needs an initial exact review plus one fresh review after each
-  // possible mutation. Phase 1A records that requirement but captures no
-  // preview bytes or witnesses here.
-  const worstCaseReviews = 1 + compiled.budget.mutations;
+  // Legacy sources retain a review after every edit. Procedure M has an
+  // explicit four-edit runtime span, so its final/terminal boundary is the
+  // last span boundary rather than a fictional per-call review.
+  const worstCaseReviews = 1 + (
+    effectiveMilestonePolicy
+      ? Math.ceil(compiled.budget.mutations / 4)
+      : compiled.budget.mutations
+  );
   return freeze({
     status: "admitted" as const,
     procedure,
@@ -222,7 +269,9 @@ export async function admitAgentProcedureWorkspacePolicyV3(
       worstCaseInstructions: compiled.budget.instructions,
       worstCaseReviews,
       previewsCaptured: 0 as const,
-      reviewPolicy: procedure.policy.review,
+      reviewPolicy: effectiveMilestonePolicy
+        ? "human-approved-checked-local-milestones"
+        : "after-every-mutation",
       assertionFailurePolicy: procedure.policy.assertionFailure,
       compiledSteps,
       instructions: compiled.instructions,

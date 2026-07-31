@@ -128,6 +128,91 @@ function contrast(value: number) {
 }
 
 describe("V3 interpreter", () => {
+  it("keeps the legacy source policy at one mutation when no local milestone schedule is supplied", async () => {
+    const ir = await compiled({
+      version: "agent-procedure-v3",
+      title: "Two legacy edits",
+      policy: { review: "after-every-mutation", assertionFailure: "stop-for-review" },
+      roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+      targetSets: [],
+      body: [
+        { kind: "call", id: "one", title: "One", tool: "gimpshop.set_layer_properties", target: { kind: "role", role: "subject" }, args: { visible: false } },
+        { kind: "call", id: "two", title: "Two", tool: "gimpshop.set_layer_properties", target: { kind: "role", role: "subject" }, args: { visible: true } },
+      ],
+    });
+    let revision = 1;
+    let mutations = 0;
+    const result = await runAgentProcedureInterpreterV3(
+      ir,
+      {
+        revision: () => revision,
+        inspect: async () => contrast(2),
+        mutate: async () => {
+          mutations += 1;
+          const before = revision++;
+          return {
+            committed: true,
+            revisionBefore: before,
+            revisionAfter: revision,
+            commandWitnessDigest: "b".repeat(64),
+            invariantObservedDigest: "c".repeat(64),
+          };
+        },
+        persist: () => true,
+      },
+    );
+    expect(result.status).toBe("review-required");
+    expect(mutations).toBe(1);
+  });
+
+  it("does not allow a caller to bypass one-edit review without an activation permit", async () => {
+    const ir = await compiled({
+      version: "agent-procedure-v3",
+      title: "Four local changes",
+      policy: {
+        review: "human-approved-checked-local-milestones",
+        assertionFailure: "stop-for-review",
+      },
+      roles: [{ key: "subject", label: "Subject", accepts: ["raster"] }],
+      targetSets: [],
+      body: Array.from({ length: 5 }, (_, index) => ({
+        kind: "call",
+        id: `opacity-${index}`,
+        title: `Opacity ${index}`,
+        tool: "gimpshop.set_layer_properties",
+        target: { kind: "role", role: "subject" },
+        args: { opacityBps: 5000 + index },
+      })),
+    });
+    let revision = 3;
+    let mutations = 0;
+    let retained: AgentProcedureInterpreterStateV3 | null = null;
+    const adapter = {
+      revision: () => revision,
+      inspect: async () => null,
+      mutate: async () => {
+        mutations += 1;
+        const before = revision++;
+        return {
+          committed: true,
+          revisionBefore: before,
+          revisionAfter: revision,
+          commandWitnessDigest: "b".repeat(64),
+          invariantObservedDigest: "c".repeat(64),
+        };
+      },
+      persist: (state: AgentProcedureInterpreterStateV3) => {
+        retained = state;
+        return true;
+      },
+    };
+    const milestone = await runAgentProcedureInterpreterV3(ir, adapter, {
+      bindingDigest: BINDING_DIGEST,
+    });
+    expect(milestone.status).toBe("review-required");
+    expect(mutations).toBe(1);
+    expect(milestone.state?.checkpoint.cursor.milestone).toBe(1);
+  });
   it("selects one structured branch, commits once, then requires review", async () => {
     let revision = 4;
     let mutated = "";

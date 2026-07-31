@@ -39,7 +39,7 @@ describe("ReviewedProcedureWorkspace source contract", () => {
     expect(v3Source).toContain("trusted,");
     expect(v3Source).toContain("record.trusted");
     expect(v3Source).toMatch(
-      /consumeAgentProcedureReviewActivationV3\(\s*record\.capability,\s*activationOwnerRef\.current,\s*record\.trusted/,
+      /consumeAgentProcedureMilestoneExecutionPermitV3\(\s*record\.capability,\s*activationOwnerRef\.current,\s*record\.trusted/,
     );
     expect(v3Source).not.toMatch(
       /currentCapability as unknown|\.trusted \?\?|humanApprovedReviewPlanDigest: ""/,
@@ -71,7 +71,7 @@ describe("ReviewedProcedureWorkspace source contract", () => {
     expect(v3Source).toContain("store.history !== witness.afterHistory");
     expect(v3Source).toContain("useEditorStore.getState().undo()");
     expect(v3Source).toContain(
-      "last(historyAfter.redoStack) === witness.command",
+      "sameCommands(historyAfter.redoStack, nextRedo)",
     );
     expect(v3Source).toContain("interpreterStateRef.current = null");
     expect(v3Source).toContain(
@@ -460,5 +460,44 @@ describe("ReviewedProcedureWorkspace source contract", () => {
     );
     expect(v2ReviewRequired).not.toContain("setAcknowledged(false)");
     expect(v2).toContain("(checkpointRef.current !== null && !reviewed)");
+  });
+
+  it("keeps reviewed-procedure fault injection local, DEV-only, and one-use", () => {
+    expect(v3Source).toContain("__gimpshopReviewedProcedureV3Fault");
+    expect(v3Source).toContain("import.meta.env.DEV");
+    expect(v3Source).toContain("delete window.__gimpshopReviewedProcedureV3Fault");
+    expect(v3Source).toContain('"no-successor" | "bad-digest"');
+    expect(v3Source).toContain('persist?: "fail"');
+  });
+
+  it("replaces a stale milestone preview with a fenced partial-revert preview", () => {
+    expect(v3Source).toContain("setPreview(null);");
+    expect(v3Source).toContain("await captureFinalPreview(");
+    expect(v3Source).toContain("partialSnapshot.epoch");
+  });
+
+  it("labels an Undo that published before throwing as potentially partial", () => {
+    expect(v3Source).toContain("const partialChanged =");
+    expect(v3Source).toContain("fully verified inverse edits; rollback may be partial");
+  });
+
+  it("labels a terminal milestone as a mandatory final human review", () => {
+    expect(v3Source).toContain('result.code === "final-review-required"');
+    expect(v3Source).toContain("Final human review required");
+    expect(v3Source).toContain("Accept Final Result");
+    expect(v3Source).toContain("data-agent-procedure-v3-final-review");
+  });
+
+  it("gates a read-only tail behind a fresh final acceptance", () => {
+    expect(v3Source).toContain("if (!acceptingFinalReview) {");
+    expect(v3Source).toContain('await prepareExactPreview("final")');
+    expect(v3Source).toContain("the subsequent one-use read-only resume may mark completion");
+    expect(v3Source).toContain('record.preview.kind === "final" && finalReviewRequired');
+  });
+
+  it("requires an exact terminal History witness before offering span recovery", () => {
+    expect(v3Source).toContain("const terminalRecoveryWitness");
+    expect(v3Source).toContain("recoveryHistory === terminalRecoveryWitness.afterHistory");
+    expect(v3Source).toContain("no exact recovery witness remains");
   });
 });
