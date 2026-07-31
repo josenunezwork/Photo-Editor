@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createProjectIntentTreatmentHandoffV1,
   serializeProjectIntentTreatmentHandoffV1,
-} from '@/lib/automation/projectIntentTreatmentHandoff';
-import { createProjectIntentPlanV1, projectIntentToolClassification } from '@/lib/automation/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentTreatmentHandoff';
+import { createProjectIntentPlanV1, projectIntentToolClassification } from '@/lib/automation/project/projectIntentPlan';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
   PROJECT_INTENT_TREATMENT_IMPORT_GOAL,
@@ -13,7 +13,7 @@ import {
   PROJECT_INTENT_TREATMENT_IMPORT_TOOL,
   importProjectIntentTreatmentHandoffToAiTreatmentPlan,
 } from './projectIntentTreatmentImportModel';
-import { serializeAiTreatmentPlanArtifact } from '@/lib/automation/aiTreatmentPlan';
+import { serializeAiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 
 function document(id: string, revisionAtAdd: number): LibraryDocumentRef {
   return { id, title: `${id}.png`, width: 100, height: 100, layerCount: 1, thumbnail: null, source: { kind: 'snapshot', tileDocumentId: id }, addedAt: 1, revisionAtAdd };

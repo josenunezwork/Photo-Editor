@@ -4,8 +4,8 @@ import {
   type ProjectIntentOneOffActionV1,
   type ProjectIntentPlanV1,
   type ProjectIntentReplayableBatchV1,
-} from '@/lib/automation/projectIntentPlan';
-import type { ProjectIntentPlanningContext } from '@/lib/automation/projectIntentPlanningContract';
+} from '@/lib/automation/project/projectIntentPlan';
+import type { ProjectIntentPlanningContext } from '@/lib/automation/project/projectIntentPlanningContract';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 export interface ProjectIntentReviewAction {

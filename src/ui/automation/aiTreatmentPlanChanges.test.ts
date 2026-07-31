@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createAiTreatmentPlanArtifact } from '@/lib/automation/aiTreatmentPlan';
+import { createAiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { compareAiTreatmentPlanSnapshots, createAiTreatmentPlanComparisonSession, isAiTreatmentPlanComparisonResult, prepareAiTreatmentPlanComparisonSnapshot, type AiTreatmentPlanComparisonContext } from './aiTreatmentPlanChanges';
 
 const project = (sources: Array<'handle' | 'snapshot'> = ['handle']) => ({ id: 'project-a', updatedAt: 4, documents: sources.map((kind, index) => ({ id: `doc-${index + 1}`, revisionAtAdd: 2, width: 100, height: 100, source: { kind } })) });

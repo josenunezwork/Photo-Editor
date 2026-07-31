@@ -115,9 +115,9 @@ import {
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/toolStatus';
 import type { HistogramData } from '@/model/Histogram';
 import { layerSourceSize, layerStyleDefaultParams, type Layer, type LayerStyleType } from '@/model/Layer';
+import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
   useEditorStore,
-  type EffectDropPosition,
   type LayerAlignKind,
   type LayerAlignTarget,
   type LayerAnchor,
@@ -3517,4 +3517,3 @@ function NodeEditor({
     </div>
   );
 }
-

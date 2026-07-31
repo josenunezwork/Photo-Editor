@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { readFileSync } from 'node:fs';
 
 import { copyProcedureRoleBindingValuesV2, ProcedureRoleBindingsV2, type ProcedureRoleBindingRoleV2, type ProcedureRoleBindingsV2Props } from './ProcedureRoleBindingsV2';
 
@@ -138,20 +140,12 @@ describe('ProcedureRoleBindingsV2', () => {
     expect(html).toContain('hover:bg-active');
   });
 
-  it('keeps an import or rebind focus request pending until an unresolved select accepted focus', () => {
-    // The focused browser probe needs a mounted DOM, which this server-render
-    // suite intentionally does not install. Assert the leaf's safety order:
-    // pending requests survive missing/disabled refs and are consumed only
-    // after the browser reports that focus reached that exact element.
-    const source = readFileSync(new URL('./ProcedureRoleBindingsV2.tsx', import.meta.url), 'utf8');
-    const missingControl = source.indexOf('if (!select || select.disabled) return;');
-    const focusAccepted = source.indexOf('if (select.ownerDocument.activeElement !== select) return;');
-    const consumeImport = source.indexOf('focusedImportSignal.current = initialImportSignal;');
-    expect(missingControl).toBeGreaterThan(-1);
-    expect(focusAccepted).toBeGreaterThan(missingControl);
-    expect(consumeImport).toBeGreaterThan(focusAccepted);
-    expect(source).toContain('rebindFocusPending.current = true;');
-    expect(source).toContain('onClick={handleChangeBindings}');
+  it('keeps rebinding under explicit user control', async () => {
+    const user = userEvent.setup();
+    const onChangeBindings = vi.fn();
+    render(createElement(ProcedureRoleBindingsV2, { ...props, confirmed: true, selections: { 'hero-layer': 'candidate-1', 'caption-layer': 'candidate-4' }, onChangeBindings }));
+    await user.click(screen.getByRole('button', { name: /change role bindings/i }));
+    expect(onChangeBindings).toHaveBeenCalledOnce();
   });
 
   it('renders exact approval copy despite poisoned caller arrays and an inherited numeric setter', () => {

@@ -7,7 +7,7 @@ import { AI_TREATMENT_REMOTE_DATA_DISCLOSURE } from "./AiTreatmentWorkspace";
 import {
   resolveGeminiPlanningProfile,
   type GeminiPlanningProfile,
-} from "@/lib/automation/providerDefaults";
+} from "@/lib/automation/provider/providerDefaults";
 
 import {
   PROJECT_INTENT_PLAN_V1_MAX_BYTES,
@@ -15,8 +15,8 @@ import {
   serializeProjectIntentPlanV1,
   type ProjectIntentCapabilityClassification,
   type ProjectIntentPlanV1,
-} from "@/lib/automation/projectIntentPlan";
-import type { ProjectIntentCapabilityIndexEntry } from "@/lib/automation/projectIntentPlanningContract";
+} from "@/lib/automation/project/projectIntentPlan";
+import type { ProjectIntentCapabilityIndexEntry } from "@/lib/automation/project/projectIntentPlanningContract";
 import { saveTextFile } from "@/lib/export/encode";
 import { isBoundedLocalLibraryThumbnail } from "@/lib/library/thumbnailSizing";
 import type { LibraryProject } from "@/lib/library/types";
@@ -24,9 +24,9 @@ import {
   LocalPlanningFailureError,
   localPlanningFailure,
   type LocalPlanningFailure,
-} from "@/lib/automation/localPlanningFailure";
-import { inspectPlanningGoalSafety } from "@/lib/automation/planningGoalSafety";
-import type { ProjectIntentCompanionPlanRequest } from "@/lib/automation/projectIntentCompanion";
+} from "@/lib/automation/provider/localPlanningFailure";
+import { inspectPlanningGoalSafety } from "@/lib/automation/core/planningGoalSafety";
+import type { ProjectIntentCompanionPlanRequest } from "@/lib/automation/provider/projectIntentCompanion";
 import {
   PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES,
   PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS,
@@ -34,7 +34,7 @@ import {
   renderProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisBundle,
   type ProjectVisualAnalysisSelection,
-} from "@/lib/automation/projectVisualAnalysis";
+} from "@/lib/automation/project/projectVisualAnalysis";
 
 import {
   projectIntentPlanFilename,
@@ -1192,7 +1192,7 @@ export function FullProjectRequestWorkspace({
     setCheckingCompanion(true);
     try {
       const { getAiTreatmentCompanionStatus } =
-        await import("@/lib/automation/aiTreatmentCompanion");
+        await import("@/lib/automation/provider/aiTreatmentCompanion");
       const status = await getAiTreatmentCompanionStatus();
       if (
         !fullProjectRequestCompanionStatusIsCurrent(
@@ -1240,9 +1240,9 @@ export function FullProjectRequestWorkspace({
     let active = true;
     setDisclosure(null);
     void Promise.all([
-      import("@/lib/automation/projectIntentPlanningContract"),
-      import("@/lib/automation/projectIntentDisclosure"),
-      import("@/lib/automation/toolCatalog"),
+      import("@/lib/automation/project/projectIntentPlanningContract"),
+      import("@/lib/automation/project/projectIntentDisclosure"),
+      import("@/lib/automation/recipe/toolCatalog"),
     ])
       .then(([contract, sharedDisclosure, catalog]) => {
         if (!active) return;
@@ -1372,7 +1372,7 @@ export function FullProjectRequestWorkspace({
     const frozenFingerprint = pixelPreviewFingerprint;
     try {
       const { prepareAiTreatmentCompanionImage } =
-        await import("@/lib/automation/aiTreatmentCompanion");
+        await import("@/lib/automation/provider/aiTreatmentCompanion");
       const image = await prepareAiTreatmentCompanionImage({
         dataUrl: representative.thumbnail,
         label: "Planning target",
@@ -1497,7 +1497,7 @@ export function FullProjectRequestWorkspace({
                   "Review the current local project analysis sheets before requesting a plan.",
                 );
               const { requestProjectAnalysisCompanionPlan } =
-                await import("@/lib/automation/projectAnalysisCompanion");
+                await import("@/lib/automation/provider/projectAnalysisCompanion");
               return requestProjectAnalysisCompanionPlan(
                 {
                   allowRemoteContent: true,
@@ -1568,7 +1568,7 @@ export function FullProjectRequestWorkspace({
                 version: 1,
               };
               const { requestProjectIntentCompanionPlan } =
-                await import("@/lib/automation/projectIntentCompanion");
+                await import("@/lib/automation/provider/projectIntentCompanion");
               const plan = await requestProjectIntentCompanionPlan(
                 legacyRequest,
                 {

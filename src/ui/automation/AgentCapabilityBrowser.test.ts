@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { AGENT_CAPABILITY_CATALOG_V1, searchAgentCapabilitiesV1 } from '@/lib/automation/agentCapabilityCatalog';
+import { AGENT_CAPABILITY_CATALOG_V1, searchAgentCapabilitiesV1 } from '@/lib/automation/agent/agentCapabilityCatalog';
 
 import {
   AgentCapabilityBrowserContents,

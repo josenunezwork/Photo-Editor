@@ -1,5 +1,5 @@
 import { LOCAL_REGION_CLEANUP_MAX_REGIONS, type LocalRegionCleanupRect } from './localRegionCleanupModel';
-import { isRegionSuggestionVisibleText } from '@/lib/automation/regionSuggestionText';
+import { isRegionSuggestionVisibleText } from '@/lib/automation/spatial/regionSuggestionText';
 
 export interface RegionSuggestionProposalBounds {
   bottomBp: number;

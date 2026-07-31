@@ -1,6 +1,7 @@
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
+import type { SelectCriterion } from '@/model/ToolValueTypes';
 
-export type SelectCriterion = 'composite' | 'red' | 'green' | 'blue' | 'alpha' | 'hue' | 'saturation' | 'value';
+export type { SelectCriterion } from '@/model/ToolValueTypes';
 
 export interface PixelBuffer {
   width: number;

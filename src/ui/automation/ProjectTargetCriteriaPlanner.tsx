@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   PROJECT_TARGET_CRITERIA_PLANNING_MAX_TEXT_CHARS,
   type ProjectTargetCriteriaPlanningResult,
-} from '@/lib/automation/projectTargetCriteriaPlanningContract';
+} from '@/lib/automation/project/projectTargetCriteriaPlanningContract';
 import type {
   ProjectTargetCriteriaV1,
-} from '@/lib/automation/projectTargetCriteria';
+} from '@/lib/automation/project/projectTargetCriteria';
 import { formatProjectTargetCriteriaReview } from './projectTargetCriteriaReview';
 export { formatProjectTargetCriteriaReview } from './projectTargetCriteriaReview';
 
@@ -165,7 +165,7 @@ export function ProjectTargetCriteriaPlanner({ invalidationKey, onApply, onAppli
     controllerRef.current = controller;
     try {
       const request: ProjectTargetCriteriaPlannerRequest = requestCriteria
-        ?? ((requestInput, options) => import('@/lib/automation/projectTargetCriteriaCompanion')
+        ?? ((requestInput, options) => import('@/lib/automation/provider/projectTargetCriteriaCompanion')
           .then(({ requestProjectTargetCriteriaCompanion }) => requestProjectTargetCriteriaCompanion(requestInput, options)));
       const next = await requestProjectTargetCriteriaPlannerProposal({
         criteriaText: normalizedCriteriaText,

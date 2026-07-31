@@ -6,7 +6,7 @@ import {
   AI_TREATMENT_PROGRESS_EVENT,
   isAiTreatmentProgressEventDetail,
   type AiTreatmentProgressEventDetail,
-} from '@/lib/automation/aiTreatmentEvents';
+} from '@/lib/automation/project/aiTreatmentEvents';
 
 const TERMINAL_STAGES = new Set(['canary-ready', 'completed', 'failed']);
 export const AI_TREATMENT_OVERLAY_CONTROL_CLASS = 'focus-ring inline-flex min-h-11 min-w-11 items-center justify-center rounded text-muted transition-colors hover:bg-hover hover:text-primary';

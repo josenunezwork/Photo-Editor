@@ -27,7 +27,8 @@ import {
   ZoomIn,
 } from 'lucide-react';
 
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, type ToolId, useEditorStore } from '@/state/editorStore';
+import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import type { ToolId } from '@/model/EditorValueTypes';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/keymap';
 import { toolTooltipMeta } from '@/lib/toolHints';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarRovingKeyboardAction } from '@/lib/toolbarNav';

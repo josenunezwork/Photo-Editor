@@ -5,12 +5,12 @@ import {
   serializeProjectIntentTreatmentHandoffV1,
   type ProjectIntentTreatmentHandoffLaneCounts,
   type ProjectIntentTreatmentHandoffSourceOrigin,
-} from '@/lib/automation/projectIntentTreatmentHandoff';
+} from '@/lib/automation/project/projectIntentTreatmentHandoff';
 import {
   parseProjectIntentPlanV1,
   serializeProjectIntentPlanV1,
   type ProjectIntentPlanV1,
-} from '@/lib/automation/projectIntentPlan';
+} from '@/lib/automation/project/projectIntentPlan';
 
 /** This boundary intentionally retains an origin category, never the local goal prose. */
 export type ProjectIntentTreatmentHandoffReviewOrigin =

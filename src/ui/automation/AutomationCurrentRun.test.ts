@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { AutomationJobRecord } from "@/lib/automation/jobs";
+import type { AutomationJobRecord } from "@/lib/automation/project/jobs/index";
 
 import { automationCurrentRunPresentation } from "./AutomationCurrentRun";
 

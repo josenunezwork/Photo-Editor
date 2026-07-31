@@ -1,7 +1,7 @@
 import type {
   ProjectTargetCriteriaV1,
   ProjectTargetPredicateV1,
-} from '@/lib/automation/projectTargetCriteria';
+} from '@/lib/automation/project/projectTargetCriteria';
 
 const PREDICATE_LABELS: Readonly<Record<ProjectTargetPredicateV1['field'], string>> = Object.freeze({
   'aspect-ratio': 'Aspect ratio',

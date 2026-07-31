@@ -5,11 +5,10 @@ import { AlignCenter, AlignLeft, AlignRight, ArrowRightLeft, Bold, Copy, GripVer
 import { clsx } from 'clsx';
 
 import type { BlendMode } from '@/model/types';
-import type { LiquifyMode } from '@/tools/paint/liquify';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { TextContent } from '@/model/Layer';
-import type { SelectCriterion } from '@/tools/select/fuzzy';
-import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops, type GradientBlendSpace, type GradientColorMode, type GradientShape, type GradientStop } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops } from '@/tools/paint/gradient';
+import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboardText';
 import { ariaKeyShortcut } from '@/lib/keymap';
 import { TEXT_FONT_OPTIONS } from '@/lib/textOptions';
@@ -58,7 +57,8 @@ import {
   wandScopeToggleItems,
   wandToolGuideText,
 } from '@/lib/toolStatus';
-import { type AspectRatioPreset, type LassoMode, type MarqueeShape, type MarqueeStyle, type MoveAutoSelect, type PickerSampleSize, type PickerTarget, type SymmetryMode, type ToolId, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import type { AspectRatioPreset, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, SymmetryMode, ToolId } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NumberInput, ScrubValue, Select, Separator, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 

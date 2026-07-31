@@ -6,8 +6,8 @@
 import {
   createSpatialCleanupMaskDescriptorV1,
   type SpatialCleanupMaskDescriptorV1,
-} from '@/lib/automation/spatialCleanup';
-import type { LocalSpatialReviewLoadFailureCode } from '@/lib/automation/localSpatialReview';
+} from '@/lib/automation/spatial/spatialCleanup';
+import type { LocalSpatialReviewLoadFailureCode } from '@/lib/automation/spatial/localSpatialReview';
 
 export const LOCAL_REGION_CLEANUP_BASIS_POINTS = 10_000;
 export const LOCAL_REGION_CLEANUP_MAX_REGIONS = 8;

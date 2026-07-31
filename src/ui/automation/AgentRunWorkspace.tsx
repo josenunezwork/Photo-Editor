@@ -14,30 +14,27 @@ import {
   getAgentCompanionStatus,
   isAgentCompanionFailureError,
   requestAgentCompanionTurn,
-} from "@/lib/automation/agentCompanion";
+} from "@/lib/automation/provider/agentCompanion";
 import {
   buildAgentDocumentGraphV1,
   type AgentDocumentGraphV1,
-} from "@/lib/automation/agentDocumentGraph";
+} from "@/lib/automation/agent/agentDocumentGraph";
 import {
   agentGoalRequiresLocalRegionReview,
   classifyAgentExecutionCall,
   type AgentObservedEffectStateV1,
-} from "@/lib/automation/agentExecutionPolicy";
-import { stageAgentLocalRegionHandoffV1, stageAgentSelectRectLocalRegionReviewV2 } from "@/lib/automation/agentLocalRegionHandoff";
-import { executeAgentLocalToolV1 } from "@/lib/automation/agentLocalToolExecution";
-import { verifyAgentMutationCheckpointTransition, type AgentMutationCheckpoint } from "@/lib/automation/agentMutationCheckpoint";
+} from "@/lib/automation/agent/agentExecutionPolicy";
+import { stageAgentLocalRegionHandoffV1, stageAgentSelectRectLocalRegionReviewV2 } from "@/lib/automation/agent/agentLocalRegionHandoff";
+import { executeAgentLocalToolV1 } from "@/lib/automation/agent/agentLocalToolExecution";
+import { verifyAgentMutationCheckpointTransition, type AgentMutationCheckpoint } from "@/lib/automation/agent/agentMutationCheckpoint";
 import {
   agentObservationFenceStaleness,
   buildAgentObservationV1,
   type AgentObservationSnapshotInput,
-} from "@/lib/automation/agentObservation";
+} from "@/lib/automation/agent/agentObservation";
 import {
   AGENT_RUN_PROTOCOL_VERSION,
   AGENT_RUN_PROFILE,
-  MAX_AGENT_MUTATIONS,
-  MAX_AGENT_TURNS,
-  MAX_AGENT_VISUAL_OBSERVATIONS,
   agentJournalHasPostMutationVisualEvidenceV1,
   parseAgentObservationV1,
   parseAgentTurnRequestV1,
@@ -46,26 +43,32 @@ import {
   type AgentReadResultV1,
   type AgentCheckpointDiffReceiptV1,
   type AgentProposalV1,
-} from "@/lib/automation/agentRunProtocol";
-import type { AgentAuthorityProfileId } from "@/lib/automation/agentAuthorityProfile";
+} from "@/lib/automation/agent/agentRunProtocol";
+import {
+  AGENT_RUN_OPERATIONAL_BUDGET,
+  waitForAgentRunDispatchSlot,
+} from "@/lib/automation/agent/agentRunBudget";
+import { sha256Blob } from "@/lib/automation/core/index";
+import type { AgentAuthorityProfileId } from "@/lib/automation/agent/agentAuthorityProfile";
 import {
   AGENT_RUN_RECEIPT_FILENAME,
   agentRunReceiptJsonV1,
   agentRunReceiptMarkdownV1,
   buildAgentRunReceiptV1,
-} from "@/lib/automation/agentRunReceipt";
+} from "@/lib/automation/agent/agentRunReceipt";
 import {
   clipboardErrorMessage,
   copyTextToClipboard,
 } from "@/lib/clipboardText";
 import { downloadBlob } from "@/lib/export/encode";
-import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipes";
-import type { AutomationEditorStatus } from "@/lib/automation/status";
+import { AUTOMATION_PHOTO_ACTIONS } from "@/lib/automation/recipe/recipes";
+import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
 import type { Document as EditorDocument } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
 import { useLibraryStore } from "@/state/libraryStore";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
-import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
+import { useAutomationRuntime } from "@/app/useAutomationRuntime";
+import { reviewedProcedureV3RunCoordinator, useReviewedProcedureV3RunPresentation } from "@/app/reviewedProcedureV3RunCoordinator";
 import { addCurrentDocument } from "@/ui/projects/addCurrentDocument";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
 import {
@@ -170,14 +173,6 @@ function observedEffectStatesForPolicy(
   return Object.freeze(states);
 }
 
-const BUDGET = Object.freeze({
-  maxMutations: MAX_AGENT_MUTATIONS,
-  maxTurns: MAX_AGENT_TURNS,
-  maxVisualObservations: MAX_AGENT_VISUAL_OBSERVATIONS,
-});
-// The local companion admits starts at one-second intervals. Keep a small
-// margin so a fast valid turn is deliberately paced instead of rate-limited.
-const AGENT_DISPATCH_MIN_INTERVAL_MS = 1_050;
 const ACTION_LABELS = new Map(
   AUTOMATION_PHOTO_ACTIONS.map((action) => [action.id, action.label]),
 );
@@ -396,14 +391,6 @@ function localMutationDetail(
     : "Applied one reversible local edit. Undo is available.";
 }
 
-async function sha256Blob(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
-
 function statusFenceMatches(
   before: AutomationEditorStatus,
   after: AutomationEditorStatus,
@@ -412,31 +399,6 @@ function statusFenceMatches(
     before.document?.id === after.document?.id &&
     before.document?.revision === after.document?.revision
   );
-}
-
-async function waitForAgentDispatchSlot(
-  lastStartedAt: number | null,
-  signal: AbortSignal,
-): Promise<void> {
-  if (signal.aborted) throw new Error("agent-run-dispatch-cancelled");
-  const remaining = Math.max(
-    0,
-    AGENT_DISPATCH_MIN_INTERVAL_MS - (Date.now() - (lastStartedAt ?? 0)),
-  );
-  if (remaining === 0) return;
-  await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(done, remaining);
-    const abort = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", abort);
-      reject(new Error("agent-run-dispatch-cancelled"));
-    };
-    function done() {
-      signal.removeEventListener("abort", abort);
-      resolve();
-    }
-    signal.addEventListener("abort", abort, { once: true });
-  });
 }
 
 function appendJournal(
@@ -530,6 +492,8 @@ export function AgentRunWorkspace({
 }: {
   executionAvailable: boolean;
 }) {
+  const procedureRunPresentation = useReviewedProcedureV3RunPresentation();
+  const procedureRecoveryBlocksAcquisition = procedureRunPresentation.phase !== "idle";
   const actions = useCanvasActions();
   const runtime = useAutomationRuntime();
   const currentDocument = useEditorStore((state) => state.document);
@@ -563,10 +527,12 @@ export function AgentRunWorkspace({
     useState<AgentWorkspaceMode>("gemini");
   const [executionOwner, setExecutionOwner] =
     useState<AgentExecutionOwner>(null);
+  const [procedureRecoveryBusy, setProcedureRecoveryBusy] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
   const executionOwnerRef = useRef<AgentExecutionOwner>(null);
   const providerExecutionGenerationRef = useRef(0);
   const procedureExecutionGenerationRef = useRef(0);
+  const procedureAbortRef = useRef<(() => void) | null>(null);
   const pauseRequestedRef = useRef(false);
   const stopRequestedRef = useRef(false);
   const previewPendingRef = useRef(false);
@@ -635,13 +601,15 @@ export function AgentRunWorkspace({
   const acquireProcedureExecutionLease =
     useCallback((): ReviewedProcedureExecutionLease | null => {
       if (
-        !executionAvailable ||
+        !executionAvailable || procedureRecoveryBlocksAcquisition ||
         controllerRef.current ||
         executionOwnerRef.current !== null
       ) {
         return null;
       }
-      const generation = procedureExecutionGenerationRef.current + 1;
+      const coordinated = reviewedProcedureV3RunCoordinator.acquire(() => procedureAbortRef.current?.());
+      if (!coordinated) return null;
+      const generation = coordinated.generation;
       procedureExecutionGenerationRef.current = generation;
       executionOwnerRef.current = "procedure";
       setExecutionOwner("procedure");
@@ -650,6 +618,7 @@ export function AgentRunWorkspace({
         generation,
         isActive: () =>
           !released &&
+          coordinated.isActive() &&
           executionOwnerRef.current === "procedure" &&
           procedureExecutionGenerationRef.current === generation,
         release: () => {
@@ -662,9 +631,13 @@ export function AgentRunWorkspace({
             executionOwnerRef.current = null;
             if (mountedRef.current) setExecutionOwner(null);
           }
+          coordinated.release();
         },
+        onExactPublication: () => coordinated.onExactPublication(),
+        detach: () => coordinated.detach(),
+        settle: (outcome: "idle" | "recovery-required" | "quarantined") => coordinated.settle(outcome),
       });
-    }, [executionAvailable]);
+    }, [executionAvailable, procedureRecoveryBlocksAcquisition]);
 
   const addTimeline = useCallback(
     (code: string, outcome: TimelineOutcome, turn = 0, detail?: string) => {
@@ -680,15 +653,15 @@ export function AgentRunWorkspace({
   );
 
   const recordOneMutation = useCallback(() => {
-    const next = Math.min(BUDGET.maxMutations, mutationsRef.current + 1);
+    const next = Math.min(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations, mutationsRef.current + 1);
     mutationsRef.current = next;
     setMutations(next);
     return next;
   }, []);
 
   const consumeRemainingMutationAuthority = useCallback(() => {
-    mutationsRef.current = BUDGET.maxMutations;
-    setMutations(BUDGET.maxMutations);
+    mutationsRef.current = AGENT_RUN_OPERATIONAL_BUDGET.maxMutations;
+    setMutations(AGENT_RUN_OPERATIONAL_BUDGET.maxMutations);
   }, []);
 
   const previewAuthorityMatches = useCallback(
@@ -900,7 +873,7 @@ export function AgentRunWorkspace({
         return null;
       }
       const visualCount = options.resetVisualBudget ? 0 : visuals;
-      if (visualCount >= BUDGET.maxVisualObservations) {
+      if (visualCount >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations) {
         setStage("finished");
         addTimeline("visual-budget-exhausted", "rejected");
         previewPreparationRef.current = false;
@@ -1063,7 +1036,7 @@ export function AgentRunWorkspace({
       const requireVisualReview = async (
         tool: string,
       ): Promise<"pause" | "finish"> => {
-        const localFinalReview = turn >= BUDGET.maxTurns;
+        const localFinalReview = turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns;
         addTimeline("visual-check-required", "ok", turn);
         reviewFocusRequestedRef.current = true;
         const prepared = await prepareExactPreview();
@@ -1725,7 +1698,7 @@ export function AgentRunWorkspace({
         !controller.signal.aborted &&
         !pauseRequestedRef.current &&
         !stopRequestedRef.current &&
-        turn < BUDGET.maxTurns
+        turn < AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
       ) {
         const observedDocument = useEditorStore.getState().document;
         const status = api.getStatus();
@@ -1770,7 +1743,7 @@ export function AgentRunWorkspace({
         }
         const outgoingRequest = {
           allowRemoteContent: true,
-          budget: BUDGET,
+          budget: AGENT_RUN_OPERATIONAL_BUDGET,
           goal: runGoal,
           journal: journalRef.current,
           observation,
@@ -1799,7 +1772,7 @@ export function AgentRunWorkspace({
           });
           checkpointBaselineDocumentRef.current = observedDocument;
         }
-        await waitForAgentDispatchSlot(
+        await waitForAgentRunDispatchSlot(
           lastProviderDispatchStartedAtRef.current,
           controller.signal,
         );
@@ -1840,9 +1813,9 @@ export function AgentRunWorkspace({
         runPhase = "proposal-execution";
         if (
           proposalConsumesMutationV1(response.proposal) &&
-          (mutationsRef.current >= BUDGET.maxMutations ||
-            turn >= BUDGET.maxTurns ||
-            visuals >= BUDGET.maxVisualObservations)
+          (mutationsRef.current >= AGENT_RUN_OPERATIONAL_BUDGET.maxMutations ||
+            turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns ||
+            visuals >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations)
         ) {
           journalRef.current = appendJournal(
             journalRef.current,
@@ -1860,15 +1833,15 @@ export function AgentRunWorkspace({
             "budget-exhausted",
           );
           addTimeline(
-            visuals >= BUDGET.maxVisualObservations
+            visuals >= AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations
               ? "visual-budget-exhausted"
-              : turn >= BUDGET.maxTurns
+              : turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns
                 ? "turn-budget-exhausted"
                 : "mutation-budget-exhausted",
             "rejected",
             turn,
           );
-          if (turn >= BUDGET.maxTurns) {
+          if (turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns) {
             if (
               !agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)
             ) {
@@ -1983,7 +1956,7 @@ export function AgentRunWorkspace({
       if (pauseRequestedRef.current) {
         addTimeline("paused-after-bounded-action", "ok", turn);
         setStage("paused");
-      } else if (turn >= BUDGET.maxTurns) {
+      } else if (turn >= AGENT_RUN_OPERATIONAL_BUDGET.maxTurns) {
         if (!agentJournalHasPostMutationVisualEvidenceV1(journalRef.current)) {
           const prepared = await prepareExactPreview();
           if (prepared) {
@@ -2286,7 +2259,7 @@ export function AgentRunWorkspace({
       actions?.renderPrecision === "uint8",
     isAgentRunReady:
       companionReady &&
-      executionAvailable &&
+      executionAvailable && !procedureRecoveryBlocksAcquisition &&
       Boolean(currentDocument) &&
       Boolean(actions),
   };
@@ -2326,7 +2299,7 @@ export function AgentRunWorkspace({
   const runReceipt = buildAgentRunReceiptV1({
     model: "gemini-3.6-flash",
     profile: AGENT_RUN_PROFILE,
-    budget: BUDGET,
+    budget: AGENT_RUN_OPERATIONAL_BUDGET,
     counts: { turns, mutations, visualObservations: visuals },
     terminal: { stage: receiptStage, status: statusCode },
     journal: journalRef.current,
@@ -2344,19 +2317,19 @@ export function AgentRunWorkspace({
   const canPrepare =
     !spatialGoal &&
     companionReady &&
-    executionAvailable &&
+    executionAvailable && !procedureRecoveryBlocksAcquisition &&
     hasGoal &&
     Boolean(currentDocument) &&
     Boolean(actions) &&
     executionOwner !== "procedure" &&
     !controllerRef.current &&
     !previewPreparationRef.current &&
-    (terminalStage || visuals < BUDGET.maxVisualObservations);
+    (terminalStage || visuals < AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations);
   const initialMutationCapableSegment = !runIdRef.current && mutations === 0;
   const canRun =
     !rendererRecoveryRequired &&
     companionReady &&
-    executionAvailable &&
+    executionAvailable && !procedureRecoveryBlocksAcquisition &&
     previewAuthorityMatches(renderedPreview, previewPendingRef.current) &&
     goal.trim().length > 0 &&
     stage !== "idle" &&
@@ -2544,6 +2517,12 @@ export function AgentRunWorkspace({
       setReceiptFeedback("Could not download the run receipt.");
     }
   };
+  const revertDetachedProcedure = useCallback(async () => {
+    if (procedureRecoveryBusy) return;
+    setProcedureRecoveryBusy(true);
+    try { await reviewedProcedureV3RunCoordinator.revertRecovery(); }
+    finally { if (mountedRef.current) setProcedureRecoveryBusy(false); }
+  }, [procedureRecoveryBusy]);
 
   return (
     <section
@@ -2575,6 +2554,15 @@ export function AgentRunWorkspace({
           <WandSparkles aria-hidden="true" className="h-4 w-4 text-accent" />
         </div>
       </div>
+      {procedureRunPresentation.phase === "recovery-required" ? (
+        <section aria-label="Reviewed Procedure recovery" className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary" role="status">
+          <p className="font-medium text-primary">A previous Reviewed Procedure run needs exact recovery.</p>
+          <p className="mt-1">Further Gemini and Procedure acquisition is blocked. Revert the exact native History span, or inspect History if recovery becomes quarantined.</p>
+          <button className="focus-ring mt-2 min-h-11 rounded border border-danger/60 px-2 text-[11px] text-primary hover:bg-hover disabled:opacity-45" disabled={procedureRecoveryBusy} onClick={() => void revertDetachedProcedure()} type="button">{procedureRecoveryBusy ? "Reverting Exact Native Edit…" : "Revert Exact Native Edit"}</button>
+        </section>
+      ) : procedureRunPresentation.phase === "quarantined" ? (
+        <p className="mt-2 rounded border border-danger/50 bg-panel p-2 text-[11px] leading-4 text-secondary" role="status">Reviewed Procedure recovery was quarantined because the exact History witness drifted or reverted only partially. Inspect History before any further automation.</p>
+      ) : null}
       <fieldset className="mt-2 rounded border border-border bg-panel p-1">
         <legend className="sr-only">Automation authority profile</legend>
         <div className="grid grid-cols-1 gap-1">
@@ -2583,14 +2571,14 @@ export function AgentRunWorkspace({
             ["procedure-m", "Procedure M", "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits"],
             ["project-l", "Project L", "Durable Batch Treatment · route to Jobs · no interactive mutation"],
           ] as const).map(([id, label, detail]) => (
-            <button aria-describedby={executionOwner !== null || Boolean(controllerRef.current) ? "agent-authority-profile-unavailable" : undefined} aria-pressed={authorityProfile === id} className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active" disabled={executionOwner !== null || Boolean(controllerRef.current)} key={id} onClick={() => selectAuthorityProfile(id)} ref={id === "project-l" ? projectLProfileRef : undefined} type="button">
+            <button aria-describedby={executionOwner !== null || Boolean(controllerRef.current) || procedureRecoveryBlocksAcquisition ? "agent-authority-profile-unavailable" : undefined} aria-pressed={authorityProfile === id} className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active" disabled={executionOwner !== null || Boolean(controllerRef.current) || procedureRecoveryBlocksAcquisition} key={id} onClick={() => selectAuthorityProfile(id)} ref={id === "project-l" ? projectLProfileRef : undefined} type="button">
               <span className="block font-medium">{label}</span>
               <span className={authorityProfile === id ? "block text-[10px] leading-4 text-primary" : "block text-[10px] leading-4 text-secondary"}>{detail}</span>
             </button>
           ))}
         </div>
       </fieldset>
-      {executionOwner !== null || controllerRef.current ? <p aria-live="polite" className="mt-1 text-[10px] leading-4 text-secondary" id="agent-authority-profile-unavailable">Authority profiles are temporarily unavailable while the current bounded action holds the execution lease.</p> : null}
+      {executionOwner !== null || controllerRef.current || procedureRecoveryBlocksAcquisition ? <p aria-live="polite" className="mt-1 text-[10px] leading-4 text-secondary" id="agent-authority-profile-unavailable">Authority profiles are temporarily unavailable while a bounded action or exact recovery holds the execution lease.</p> : null}
       {statusCode === "profile-changed-recapture-required" &&
       authorityProfile !== "interactive-s" ? (
         <p
@@ -2724,13 +2712,13 @@ export function AgentRunWorkspace({
             </div>
             <div className="mt-2 grid grid-cols-3 gap-1 text-[10px] numeric text-muted">
               <span>
-                Turns {turns}/{BUDGET.maxTurns}
+                Turns {turns}/{AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}
               </span>
               <span>
-                Edits {mutations}/{BUDGET.maxMutations}
+                Edits {mutations}/{AGENT_RUN_OPERATIONAL_BUDGET.maxMutations}
               </span>
               <span>
-                Views {visuals}/{BUDGET.maxVisualObservations}
+                Views {visuals}/{AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations}
               </span>
             </div>
             {!rendererRecoveryRequired ? (
@@ -2825,8 +2813,8 @@ export function AgentRunWorkspace({
                       />
                       I approve Interactive S sending this exact preview, the displayed goal,
                       provider-safe observations, and bounded run progress to
-                      Google Gemini for this segment of up to {BUDGET.maxTurns}{" "}
-                      turns and {BUDGET.maxMutations} edits. Review is required after every edit.
+                      Google Gemini for this segment of up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns}{" "}
+                      turns and {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} edits. Review is required after every edit.
                     </label>
                     <p
                       className="mt-1 text-[10px] leading-4 text-muted"
@@ -2967,7 +2955,7 @@ export function AgentRunWorkspace({
               turns (<code>store:false</code>) and does not persist raw provider
               output locally. After approval, this bounded run segment may send
               the displayed goal, later provider-safe observations, and
-              sanitized progress receipts for up to {BUDGET.maxTurns} turns,
+              sanitized progress receipts for up to {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} turns,
               until a new exact preview, a goal edit, Stop, or run end. One
               same-turn format repair may make a second Gemini request and may
               retransmit the exact preview on its preview-bearing turn. Stop can
@@ -2991,9 +2979,9 @@ export function AgentRunWorkspace({
               document revision numbers, and fixed summary/error codes—not local
               IDs, names, pixels, provider prose, or raw errors. Recognized
               spatial goals are forced into local review before provider
-              dispatch. Maximum: {BUDGET.maxTurns} agent turns,{" "}
-              {BUDGET.maxTurns * 2} Gemini requests, {BUDGET.maxMutations} local
-              mutations, and {BUDGET.maxVisualObservations} visual observations.
+              dispatch. Maximum: {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns} agent turns,{" "}
+              {AGENT_RUN_OPERATIONAL_BUDGET.maxTurns * 2} Gemini requests, {AGENT_RUN_OPERATIONAL_BUDGET.maxMutations} local
+              mutations, and {AGENT_RUN_OPERATIONAL_BUDGET.maxVisualObservations} visual observations.
               One same-turn format repair may occur; there is no automatic
               transport retry. Hidden reasoning and raw provider output are not
               shown or stored.

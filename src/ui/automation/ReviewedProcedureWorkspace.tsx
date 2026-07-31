@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Play, Square } from "lucide-react";
 
-import { buildAgentDocumentGraphV1 } from "@/lib/automation/agentDocumentGraph";
+import { buildAgentDocumentGraphV1 } from "@/lib/automation/agent/agentDocumentGraph";
+import { sha256Text } from "@/lib/automation/core/index";
 import {
   executeAgentLocalToolV1,
   type AgentLocalToolExecutionResultV1,
-} from "@/lib/automation/agentLocalToolExecution";
-import { buildAgentObservationV1 } from "@/lib/automation/agentObservation";
+} from "@/lib/automation/agent/agentLocalToolExecution";
+import { buildAgentObservationV1 } from "@/lib/automation/agent/agentObservation";
 import {
   AGENT_PROCEDURE_REGISTRY,
   runAgentProcedureV1,
@@ -16,24 +17,24 @@ import {
   type AgentProcedureReviewWitnessV1,
   type AgentProcedureTool,
   type AgentProcedureV1,
-} from "@/lib/automation/agentProcedure";
+} from "@/lib/automation/procedure/agentProcedure";
 import {
   admitAgentProcedureWorkspacePolicyV1,
   type AgentProcedureWorkspaceAuditV1,
-} from "@/lib/automation/agentProcedureWorkspacePolicy";
-import { admitAgentProcedureVersionedWorkspacePolicy } from "@/lib/automation/agentProcedureVersionedWorkspacePolicy";
+} from "@/lib/automation/procedure/agentProcedureWorkspacePolicy";
+import { admitAgentProcedureVersionedWorkspacePolicy } from "@/lib/automation/procedure/agentProcedureVersionedWorkspacePolicy";
 import {
   AGENT_PROCEDURE_V2_VERSION,
   type AgentProcedureCheckpointV2,
   type AgentProcedureV2,
-} from "@/lib/automation/agentProcedureV2";
+} from "@/lib/automation/procedure/agentProcedureV2";
 import {
   AGENT_PROCEDURE_V3_VERSION,
   type AgentProcedureV3,
   type AgentProcedureV3Instruction,
-} from "@/lib/automation/agentProcedureV3";
-import type { AgentProcedureWorkspaceAuditV3 } from "@/lib/automation/agentProcedureWorkspacePolicyV3";
-import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/agentProcedureDocumentEpochV2";
+} from "@/lib/automation/procedure/agentProcedureV3";
+import type { AgentProcedureWorkspaceAuditV3 } from "@/lib/automation/procedure/agentProcedureWorkspacePolicyV3";
+import { createAgentProcedureDocumentEpochTracker } from "@/lib/automation/procedure/agentProcedureDocumentEpochV2";
 import {
   confirmAgentProcedureRoleBindingV2,
   createAgentProcedureRoleCandidateSessionV2,
@@ -41,16 +42,16 @@ import {
   revokeAgentProcedureRoleCandidateSessionV2,
   type AgentProcedureRoleAuthorityV2,
   type AgentProcedureRoleCandidateSessionV2,
-} from "@/lib/automation/agentProcedureRoleBindingV2";
+} from "@/lib/automation/procedure/agentProcedureRoleBindingV2";
 import {
   runAgentProcedureRoleExecutionV2,
   type AgentProcedureRoleExecutionResultV2,
-} from "@/lib/automation/agentProcedureRoleExecutionV2";
-import type { AutomationEditorStatus } from "@/lib/automation/status";
+} from "@/lib/automation/procedure/agentProcedureRoleExecutionV2";
+import type { AutomationEditorStatus } from "@/lib/automation/recipe/status";
 import type { Document as EditorDocument } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
-import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
+import { useAutomationRuntime } from "@/app/useAutomationRuntime";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
 import { ProcedureRoleBindingsV2 } from "./ProcedureRoleBindingsV2";
 import { ReviewedProcedureWorkspaceV3 } from "./ReviewedProcedureWorkspaceV3";
@@ -61,6 +62,10 @@ export interface ReviewedProcedureExecutionLease {
   readonly generation: number;
   isActive(): boolean;
   release(): void;
+  /** Local-only exact-publication lifecycle hooks supplied by Agent Run. */
+  onExactPublication?(): void;
+  detach?(): void;
+  settle?(outcome: "idle" | "recovery-required" | "quarantined"): void;
 }
 
 export interface ReviewedProcedureWorkspaceProps {
@@ -1678,15 +1683,7 @@ async function reviewedProcedurePreviewDigest(
   dataUrl: string,
 ): Promise<string | null> {
   try {
-    const bytes = await globalThis.crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(dataUrl),
-    );
-    const values = new Uint8Array(bytes);
-    let hex = "";
-    for (let index = 0; index < values.length; index += 1)
-      hex += values[index]!.toString(16).padStart(2, "0");
-    return hex;
+    return await sha256Text(dataUrl);
   } catch {
     return null;
   }

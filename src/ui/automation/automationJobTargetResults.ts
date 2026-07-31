@@ -1,4 +1,4 @@
-import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/jobs';
+import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/project/jobs/index';
 
 const MAX_REASON_LENGTH = 1_000;
 

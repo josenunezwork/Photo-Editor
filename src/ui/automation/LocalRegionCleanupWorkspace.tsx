@@ -7,7 +7,7 @@ import {
   localSpatialReviewLoadFailureCode,
   materializeLocalSpatialReviewSource,
   type LocalSpatialReviewMaterialization,
-} from '@/lib/automation/localSpatialReview';
+} from '@/lib/automation/spatial/localSpatialReview';
 import {
   addLocalRegionCleanupRegion,
   createLastApprovedLocalRegionDraft,
@@ -35,12 +35,12 @@ import {
   type SpatialCleanupApprovalV1,
   type SpatialCleanupExecutionReceiptV1,
   type SpatialCleanupOperationV1,
-} from '@/lib/automation/spatialCleanup';
-import { SpatialMaskStore } from '@/lib/automation/spatialMaskStore';
+} from '@/lib/automation/spatial/spatialCleanup';
+import { SpatialMaskStore } from '@/lib/automation/spatial/spatialMaskStore';
 import {
   createSpatialCleanupReceiptExportV1,
   type SpatialCleanupReceiptExportV1,
-} from '@/lib/automation/spatialCleanupReceiptExport';
+} from '@/lib/automation/spatial/spatialCleanupReceiptExport';
 import {
   createSpatialTreatmentApprovalV2,
   createSpatialTreatmentExecutionReceiptV2,
@@ -48,11 +48,11 @@ import {
   type SpatialTreatmentApprovalV2,
   type SpatialTreatmentExecutionReceiptV2,
   type SpatialTreatmentOperationV2,
-} from '@/lib/automation/spatialTreatment';
+} from '@/lib/automation/spatial/spatialTreatment';
 import {
   createSpatialTreatmentReceiptExportV2,
   type SpatialTreatmentReceiptExportV2,
-} from '@/lib/automation/spatialTreatmentReceiptExport';
+} from '@/lib/automation/spatial/spatialTreatmentReceiptExport';
 import {
   createSpatialTreatmentApprovalV3,
   createSpatialTreatmentExecutionReceiptV3,
@@ -61,23 +61,23 @@ import {
   type SpatialTreatmentApprovalV3,
   type SpatialTreatmentExecutionReceiptV3,
   type SpatialTreatmentOperationV3,
-} from '@/lib/automation/spatialTreatmentV3';
+} from '@/lib/automation/spatial/spatialTreatmentV3';
 import {
   digestMaskAuthorityV1,
   mintApprovedMaskCapabilityV1,
   mintApprovedMaskReviewTokenV1,
   parseApprovedMaskAuthorityV1,
-} from '@/lib/automation/approvedMaskAuthority';
-import { sha256SpatialMask } from '@/lib/automation/spatialMaskStore';
+} from '@/lib/automation/spatial/approvedMaskAuthority';
+import { sha256SpatialMask } from '@/lib/automation/spatial/spatialMaskStore';
 import {
   createSpatialTreatmentReceiptExportV3,
   type SpatialTreatmentReceiptExportV3,
-} from '@/lib/automation/spatialTreatmentReceiptExportV3';
+} from '@/lib/automation/spatial/spatialTreatmentReceiptExportV3';
 import {
   verifyRegionalBlurFullResolutionPngIntegrity,
   type RegionalBlurFullResolutionIntegrityEvidence,
-} from '@/lib/automation/regionalBlurFullResolutionIntegrity';
-import type { LocalSpatialTreatment } from '@/lib/automation/localSpatialGoalPreflight';
+} from '@/lib/automation/spatial/regionalBlurFullResolutionIntegrity';
+import type { LocalSpatialTreatment } from '@/lib/automation/spatial/localSpatialGoalPreflight';
 import type { LibraryProject } from '@/lib/library/types';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -87,7 +87,7 @@ import { validRegionSuggestionQuery } from './regionSuggestionUiModel';
 import {
   automationExecutionGate,
   type AutomationExecutionCapability,
-} from '@/lib/automation/executionGate';
+} from '@/lib/automation/recipe/executionGate';
 
 const FIXED_ERROR =
   'Local region treatment could not be completed. Review the source and regions, then try again.';

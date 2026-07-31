@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/jobs';
+import type { AutomationJobItem, AutomationJobPlan } from '@/lib/automation/project/jobs/index';
 
 import { neutralizeCsvFormula, serializeAutomationJobTargetResultsCsv } from './automationJobTargetResults';
 

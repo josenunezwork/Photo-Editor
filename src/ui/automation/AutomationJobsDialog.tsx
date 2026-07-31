@@ -36,7 +36,7 @@ import {
   type AutomationJobArtifact,
   type AutomationJobRecord,
   type AutomationJobStatus,
-} from "@/lib/automation/jobs";
+} from "@/lib/automation/project/jobs/index";
 import { saveTextFile } from "@/lib/export/encode";
 import { loadProjectsStrict } from "@/lib/library/libraryDb";
 import type { LibraryProject } from "@/lib/library/types";
@@ -77,7 +77,7 @@ import {
 import {
   useAutomationJobCoordinator,
   type AutomationJobRunnerState,
-} from "./AutomationJobCoordinatorProvider";
+} from "@/app/AutomationJobCoordinatorProvider";
 import { serializeAutomationJobTargetResultsCsv } from "./automationJobTargetResults";
 import {
   automationJobsHealth,

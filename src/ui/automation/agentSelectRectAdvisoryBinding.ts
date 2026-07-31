@@ -1,4 +1,4 @@
-import type { AgentSelectRectProposalV2 } from "@/lib/automation/agentObservationContractV2";
+import type { AgentSelectRectProposalV2 } from "@/lib/automation/agent/agentObservationContractV2";
 import type { Document as EditorDocument } from "@/model/Document";
 
 /**

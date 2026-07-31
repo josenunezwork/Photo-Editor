@@ -1,11 +1,13 @@
+import type { LiquifyMode } from '@/model/ToolValueTypes';
+
+export type { LiquifyMode } from '@/model/ToolValueTypes';
+
 // Liquify forward-warp engine (CPU side). A liquify stroke accumulates a
 // displacement field — for each grid cell, a backward-sampling offset measured
 // in grid pixels — that the GPU warp shader reads as `out(p) = source(p + D(p))`.
 // Working on a coarse grid (independent of the layer resolution) keeps the field
 // small and the per-move upload cheap; the shader bilinearly interpolates it back
 // up to full resolution. Pure + deterministic so the warp math is unit-tested.
-
-export type LiquifyMode = 'push' | 'grow' | 'shrink' | 'twirl';
 
 export interface LiquifyField {
   /** Grid columns. */
