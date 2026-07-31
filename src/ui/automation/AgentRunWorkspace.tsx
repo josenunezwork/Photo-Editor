@@ -231,7 +231,7 @@ const STATUS_COPY: Readonly<Record<string, string>> = Object.freeze({
   "exact-preview-prepared":
     "Exact preview prepared locally. Review the disclosure and approve the next Gemini turn.",
   "profile-changed-recapture-required":
-    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before Interactive S can continue.",
+    "Profile changed. The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue.",
   "exact-preview-unavailable":
     "The exact preview could not be prepared. The preview was not sent.",
   "provider-turn-requested":
@@ -2580,7 +2580,7 @@ export function AgentRunWorkspace({
         <div className="grid grid-cols-1 gap-1">
           {([
             ["interactive-s", "Interactive S", "Runs here · 8 turns, 4 edits, 5 views · review after every edit"],
-            ["procedure-m", "Procedure M", "Runs locally · up to 16 edits · exact review after every edit"],
+            ["procedure-m", "Procedure M", "Runs locally · up to 16 edits · review after every edit by default; separately approved checked-local spans may include up to four edits"],
             ["project-l", "Project L", "Durable Batch Treatment · route to Jobs · no interactive mutation"],
           ] as const).map(([id, label, detail]) => (
             <button aria-describedby={executionOwner !== null || Boolean(controllerRef.current) ? "agent-authority-profile-unavailable" : undefined} aria-pressed={authorityProfile === id} className="focus-ring min-h-11 rounded border border-transparent px-2 py-1 text-left text-[11px] text-primary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-45 aria-pressed:border-accent aria-pressed:bg-active" disabled={executionOwner !== null || Boolean(controllerRef.current)} key={id} onClick={() => selectAuthorityProfile(id)} ref={id === "project-l" ? projectLProfileRef : undefined} type="button">

@@ -419,7 +419,10 @@ export interface AgentProcedureV3 {
   readonly version: typeof AGENT_PROCEDURE_V3_VERSION;
   readonly title: string;
   readonly policy: Readonly<{
-    readonly review: "after-every-mutation";
+    /** A source policy is a proposal. Workspace activation stays local. */
+    readonly review:
+      | "after-every-mutation"
+      | "human-approved-checked-local-milestones";
     readonly assertionFailure: "stop-for-review";
   }>;
   readonly roles: readonly AgentProcedureV3Role[];
@@ -1046,7 +1049,8 @@ export function parseAgentProcedureV3(value: unknown): AgentProcedureV3 | null {
       !title ||
       !policy ||
       !exact(policy, ["review", "assertionFailure"]) ||
-      policy.review !== "after-every-mutation" ||
+      (policy.review !== "after-every-mutation" &&
+        policy.review !== "human-approved-checked-local-milestones") ||
       policy.assertionFailure !== "stop-for-review" ||
       !rolesRaw?.length ||
       !setsRaw ||
@@ -1149,7 +1153,7 @@ export function parseAgentProcedureV3(value: unknown): AgentProcedureV3 | null {
       version: AGENT_PROCEDURE_V3_VERSION,
       title,
       policy: Object.freeze({
-        review: "after-every-mutation" as const,
+        review: policy.review,
         assertionFailure: "stop-for-review" as const,
       }),
       roles: state.roles,

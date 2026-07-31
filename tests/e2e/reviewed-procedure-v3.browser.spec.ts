@@ -1,6 +1,10 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { collectBrowserErrors, openFreshEditor } from "./helpers";
+import {
+  collectBrowserErrors,
+  openFreshEditor,
+  openLayeredSample,
+} from "./helpers";
 
 const LOCAL_AI_PREFIX = "/__gimpshop/local-ai/";
 
@@ -17,6 +21,7 @@ interface AutomationWindow extends Window {
 interface MountedState {
   readonly history: number;
   readonly jobs: number;
+  readonly opacity: number | null;
   readonly revision: number;
   readonly visible: boolean | null;
 }
@@ -75,6 +80,64 @@ function noOpProcedureV3Json(): string {
   });
 }
 
+function milestoneProcedureV3Json(): string {
+  return milestoneProcedureV3JsonWithOpacities([9000, 8000, 7000, 6000]);
+}
+
+function milestoneProcedureV3JsonWithOpacities(
+  opacitiesBps: readonly number[],
+): string {
+  return JSON.stringify({
+    version: "agent-procedure-v3",
+    title: "Reviewed Four Opacity Changes",
+    policy: {
+      review: "human-approved-checked-local-milestones",
+      assertionFailure: "stop-for-review",
+    },
+    roles: [{ key: "subject", label: "Subject art", accepts: ["raster"] }],
+    targetSets: [],
+    body: opacitiesBps.map((opacityBps, index) => ({
+      kind: "call",
+      id: `opacity-${index}`,
+      title: `Set opacity ${index + 1}`,
+      tool: "gimpshop.set_layer_properties",
+      target: { kind: "role", role: "subject" },
+      args: { opacityBps },
+    })),
+  });
+}
+
+function milestoneProcedureV3JsonWithTrailingInspect(): string {
+  return JSON.stringify({
+    version: "agent-procedure-v3",
+    title: "Reviewed milestone with trailing inspection",
+    policy: {
+      review: "human-approved-checked-local-milestones",
+      assertionFailure: "stop-for-review",
+    },
+    roles: [{ key: "subject", label: "Subject art", accepts: ["raster"] }],
+    targetSets: [],
+    body: [
+      ...[9000, 8000, 7000, 6000].map((opacityBps, index) => ({
+        kind: "call",
+        id: `opacity-${index}`,
+        title: `Set opacity ${index + 1}`,
+        tool: "gimpshop.set_layer_properties",
+        target: { kind: "role", role: "subject" },
+        args: { opacityBps },
+      })),
+      {
+        kind: "inspect",
+        id: "terminal-contrast",
+        title: "Verify terminal contrast",
+        bind: "terminal",
+        tool: "gimpshop.inspect_image",
+        args: { scope: "document", metrics: ["contrast"] },
+      },
+    ],
+  });
+}
+
 async function closeRemoteAndCompanionRequests(
   page: Page,
 ): Promise<() => Readonly<{ companion: number; remote: number }>> {
@@ -108,25 +171,38 @@ async function editorAndJobsState(page: Page): Promise<MountedState> {
     return {
       history: state.history.undoStack.length,
       jobs: jobs.useAutomationJobsStore.getState().jobs.length,
+      opacity: state.document?.layers[0]?.opacity ?? null,
       revision: state.document?.revision ?? -1,
       visible: state.document?.layers[0]?.visible ?? null,
     };
   });
 }
 
-async function openV3Document(page: Page, name: string): Promise<void> {
+async function openV3Document(
+  page: Page,
+  name: string,
+  layered = false,
+): Promise<void> {
   await openFreshEditor(page);
-  await page.evaluate(async (documentName) => {
-    const editor = await import("/src/state/editorStore.ts");
-    editor.useEditorStore.getState().setExperienceMode("pro");
-    const api = (window as AutomationWindow).gimpshopAutomation;
-    if (!api) throw new Error("Automation bridge unavailable.");
-    await api.createBlankDocument({
-      height: 96,
-      name: documentName,
-      width: 128,
+  if (layered) {
+    await openLayeredSample(page);
+    await page.evaluate(async () => {
+      const editor = await import("/src/state/editorStore.ts");
+      editor.useEditorStore.getState().setExperienceMode("pro");
     });
-  }, name);
+  } else {
+    await page.evaluate(async (documentName) => {
+      const editor = await import("/src/state/editorStore.ts");
+      editor.useEditorStore.getState().setExperienceMode("pro");
+      const api = (window as AutomationWindow).gimpshopAutomation;
+      if (!api) throw new Error("Automation bridge unavailable.");
+      await api.createBlankDocument({
+        height: 96,
+        name: documentName,
+        width: 128,
+      });
+    }, name);
+  }
   const restore = page.getByRole("dialog", { name: "Restore previous tabs?" });
   await restore
     .waitFor({ state: "visible", timeout: 2_000 })
@@ -135,7 +211,7 @@ async function openV3Document(page: Page, name: string): Promise<void> {
     await restore.getByRole("button", { name: "Discard" }).click();
     await expect(restore).toBeHidden();
   }
-  await page.getByText(name, { exact: true }).click();
+  if (!layered) await page.getByText(name, { exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-experience", "pro");
 }
 
@@ -143,8 +219,9 @@ async function openV3(
   page: Page,
   name: string,
   procedureJson = procedureV3Json(),
+  layered = false,
 ): Promise<Locator> {
-  await openV3Document(page, name);
+  await openV3Document(page, name, layered);
   let workspace: Locator;
   const narrowInspector = page.getByRole("button", {
     name: "Open Inspector drawer",
@@ -192,6 +269,15 @@ async function bindAndPrepare(procedure: Locator): Promise<void> {
     "data-agent-procedure-v3-status",
     "ready",
   );
+  const approveSchedule = procedure.getByRole("button", {
+    name: "Approve Procedure M Schedule",
+  });
+  if (await approveSchedule.isVisible()) {
+    await approveSchedule.click();
+    await expect(
+      procedure.getByRole("button", { name: "Procedure M Schedule Approved" }),
+    ).toBeVisible();
+  }
   await procedure
     .getByRole("button", { name: "Prepare Exact Preview" })
     .click();
@@ -200,9 +286,331 @@ async function bindAndPrepare(procedure: Locator): Promise<void> {
     "preview-ready",
   );
   await expect(
-    procedure.getByRole("img", { name: "Exact local procedure preview" }),
+    procedure.getByRole("img", {
+      name: "Exact local procedure preview",
+    }),
   ).toBeVisible();
 }
+
+test("mounted Procedure M requires a distinct schedule approval and reverts its whole unreviewed span", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 milestone execution proof",
+    milestoneProcedureV3Json(),
+  );
+  const before = await editorAndJobsState(page);
+  await procedure
+    .getByRole("combobox", { name: "Bind Subject art" })
+    .selectOption({ index: 1 });
+  await procedure.getByRole("button", { name: "Bind Roles" }).click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "ready",
+  );
+  const approveSchedule = procedure.getByRole("button", {
+    name: "Approve Procedure M Schedule",
+  });
+  const preparePreview = procedure.getByRole("button", {
+    name: "Prepare Exact Preview",
+  });
+  await expect(approveSchedule).toBeVisible();
+  await expect(preparePreview).toBeDisabled();
+  await expect(procedure).toContainText(
+    /Approval required for checked-local milestones/u,
+  );
+  await approveSchedule.click();
+  await expect(preparePreview).toBeEnabled();
+  await preparePreview.click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "preview-ready",
+  );
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 4,
+      revision: before.revision + 4,
+      jobs: 0,
+    });
+  await expect(
+    procedure.getByRole("img", {
+      name: "Final exact local procedure preview",
+    }),
+  ).toBeVisible();
+  await procedure
+    .getByRole("button", { name: "Revert Unreviewed Span" })
+    .click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history,
+      revision: before.revision,
+    });
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted Procedure M requires final acceptance after a trailing read at the milestone boundary", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M trailing read final review proof",
+    milestoneProcedureV3JsonWithTrailingInspect(),
+    true,
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 4,
+      revision: before.revision + 4,
+      jobs: 0,
+    });
+  const afterMilestone = await editorAndJobsState(page);
+  await expect(
+    procedure.getByRole("img", {
+      name: "Exact local procedure result preview",
+    }),
+  ).toBeVisible();
+
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-final-review",
+    "required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "Final human review required",
+  );
+  await expect(
+    procedure.getByRole("img", {
+      name: "Final exact local procedure preview",
+    }),
+  ).toBeVisible();
+  await expect.poll(() => editorAndJobsState(page)).toEqual(afterMilestone);
+
+  const accept = procedure.getByRole("button", {
+    name: "Accept Final Result",
+  });
+  await expect(accept).toBeEnabled();
+  await accept.click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "complete",
+  );
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-final-review",
+    "none",
+  );
+  await expect.poll(() => editorAndJobsState(page)).toEqual(afterMilestone);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+for (const [kind, spareCommands] of [
+  ["full", 0],
+  ["low", 3],
+] as const) {
+  test(`mounted Procedure M refuses a ${kind} History capacity before any mutation`, async ({
+    page,
+  }) => {
+    const errors = collectBrowserErrors(page);
+    const requestCounts = await closeRemoteAndCompanionRequests(page);
+    const procedure = await openV3(
+      page,
+      `V3 Procedure M ${kind} History capacity proof`,
+      milestoneProcedureV3Json(),
+    );
+    const before = await editorAndJobsState(page);
+    await bindAndPrepare(procedure);
+    await page.evaluate(async (spare) => {
+      const editor = await import("/src/state/editorStore.ts");
+      const history = editor.useEditorStore.getState().history;
+      editor.useEditorStore.setState({
+        history: {
+          ...history,
+          maxDepth: history.undoStack.length + spare,
+        },
+      });
+    }, spareCommands);
+    await expect.poll(() => editorAndJobsState(page)).toMatchObject(before);
+    await procedure
+      .getByRole("button", { name: "Run Approved Milestone" })
+      .click();
+    await expect(procedure).toHaveAttribute(
+      "data-agent-procedure-v3-status",
+      "attention-required",
+    );
+    await expect(procedure.getByRole("status")).toContainText(
+      "enough retained History depth",
+    );
+    await expect.poll(() => editorAndJobsState(page)).toMatchObject(before);
+    expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+    errors.assertClean();
+  });
+}
+
+test("mounted Procedure M accepts a four-edit span then reverts only its fifth native edit", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M fifth edit revert proof",
+    milestoneProcedureV3JsonWithOpacities([9000, 8000, 7000, 6000, 5000]),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 4,
+      revision: before.revision + 4,
+      opacity: 0.6,
+      jobs: 0,
+    });
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 5,
+      revision: before.revision + 5,
+      opacity: 0.5,
+      jobs: 0,
+    });
+  await procedure.getByRole("button", { name: "Revert Native Edit" }).click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 4,
+      revision: before.revision + 4,
+      opacity: 0.6,
+      jobs: 0,
+    });
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted Procedure M stops after one partial Undo failure without auto-Redo and preserves recovery preview", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M partial Undo recovery proof",
+    milestoneProcedureV3Json(),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await page.evaluate(() => {
+    (
+      window as unknown as Record<string, unknown>
+    ).__gimpshopReviewedProcedureV3Fault = { undoFailAt: 1 };
+  });
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 4,
+      revision: before.revision + 4,
+      opacity: 0.6,
+      jobs: 0,
+    });
+  await procedure
+    .getByRole("button", { name: "Revert Unreviewed Span" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 3,
+      revision: before.revision + 3,
+      opacity: 0.7,
+      jobs: 0,
+    });
+  await expect(
+    procedure.getByRole("img", {
+      name: "Exact local procedure recovery preview",
+    }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("img", {
+      name: "Exact local procedure recovery preview",
+    }),
+  ).toHaveAttribute(
+    "data-agent-procedure-v3-preview-revision",
+    (before.revision + 3).toString(),
+  );
+  await expect(
+    procedure.getByRole("button", {
+      name: /Revert (?:Native Edit|Unreviewed Span)/u,
+    }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 3,
+      revision: before.revision + 3,
+      opacity: 0.7,
+    });
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
 
 test("mounted V3 performs two native mutations with fresh one-use reviews and a final preview", async ({
   page,
@@ -261,12 +669,22 @@ test("mounted V3 performs two native mutations with fresh one-use reviews and a 
       visible: true,
     });
 
-  await procedure
-    .getByRole("button", { name: "Prepare Exact Preview" })
-    .click();
-  await procedure
-    .getByRole("button", { name: "Keep Result & Continue" })
-    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-final-review",
+    "required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "Final human review required",
+  );
+  await expect(
+    procedure.getByRole("img", {
+      name: "Final exact local procedure preview",
+    }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("button", { name: "Accept Final Result" }),
+  ).toBeEnabled();
+  await procedure.getByRole("button", { name: "Accept Final Result" }).click();
   await expect(procedure).toHaveAttribute(
     "data-agent-procedure-v3-status",
     "complete",
@@ -349,6 +767,112 @@ test("mounted V3 Revert uses the exact native History command and fails closed a
   errors.assertClean();
 });
 
+test("mounted Procedure M retains a recovery preview and rollback-only Revert when publication loses its successor digest", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M post-publication digest recovery proof",
+    milestoneProcedureV3Json(),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await page.evaluate(() => {
+    (
+      window as unknown as Record<string, unknown>
+    ).__gimpshopReviewedProcedureV3Fault = {
+      postPublication: "no-successor",
+    };
+  });
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 1,
+      revision: before.revision + 1,
+      opacity: 0.9,
+      jobs: 0,
+    });
+  await expect(
+    procedure.getByRole("img", {
+      name: "Exact local procedure recovery preview",
+    }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("button", { name: "Revert Native Edit" }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("button", { name: "Keep Result & Continue" }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Run Approved Milestone" }),
+  ).toBeDisabled();
+  await procedure.getByRole("button", { name: "Revert Native Edit" }).click();
+  await expect.poll(() => editorAndJobsState(page)).toEqual(before);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted Procedure M keeps recovery preview and rollback-only Revert when checkpoint persistence fails", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M persist recovery proof",
+    milestoneProcedureV3Json(),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await page.evaluate(() => {
+    (
+      window as unknown as Record<string, unknown>
+    ).__gimpshopReviewedProcedureV3Fault = { persist: "fail" };
+  });
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 1,
+      revision: before.revision + 1,
+      opacity: 0.9,
+      jobs: 0,
+    });
+  await expect(
+    procedure.getByRole("img", {
+      name: "Exact local procedure recovery preview",
+    }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("button", { name: "Revert Native Edit" }),
+  ).toBeVisible();
+  await expect(
+    procedure.getByRole("button", { name: "Keep Result & Continue" }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Run Approved Milestone" }),
+  ).toBeDisabled();
+  await procedure.getByRole("button", { name: "Revert Native Edit" }).click();
+  await expect.poll(() => editorAndJobsState(page)).toEqual(before);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
 test("mounted V3 invalidates an ABA preview and settles Stop after native publication", async ({
   page,
 }) => {
@@ -387,8 +911,20 @@ test("mounted V3 invalidates an ABA preview and settles Stop after native public
     Object.defineProperty(subtle, "digest", {
       configurable: true,
       value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const input = args[1];
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : null;
+        const isCommandWitness = Boolean(
+          bytes &&
+          new TextDecoder()
+            .decode(bytes)
+            .includes('"domain":"command-witness"'),
+        );
         const output = await original(...args);
-        if (state.__v3DigestGateSeen !== true) {
+        if (isCommandWitness && state.__v3DigestGateSeen !== true) {
           state.__v3DigestGateSeen = true;
           await gate;
         }
@@ -430,6 +966,120 @@ test("mounted V3 invalidates an ABA preview and settles Stop after native public
     "retained",
   );
   expect((await editorAndJobsState(page)).jobs).toBe(0);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted Procedure M Stop settles a partial checked-local span for local review and Revert", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M partial Stop proof",
+    milestoneProcedureV3JsonWithOpacities([9000, 8000, 7000, 6000, 5000]),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await page.evaluate(() => {
+    const subtle = crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    let releaseGate: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const state = window as unknown as Record<string, unknown>;
+    state.__v3PartialSpanDigestGateSeen = false;
+    state.__v3ReleasePartialSpanDigestGate = () => releaseGate?.();
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const input = args[1];
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : null;
+        const isMutationReceipt =
+          bytes &&
+          new TextDecoder().decode(bytes).includes('"kind":"mutation"');
+        const output = await original(...args);
+        if (isMutationReceipt && state.__v3PartialSpanDigestGateSeen !== true) {
+          state.__v3PartialSpanDigestGateSeen = true;
+          await gate;
+        }
+        return output;
+      },
+    });
+  });
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 1,
+      revision: before.revision + 1,
+      opacity: 0.9,
+      jobs: 0,
+    });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as Record<string, unknown>)
+            .__v3PartialSpanDigestGateSeen,
+      ),
+    )
+    .toBe(true);
+  await procedure.getByRole("button", { name: "Stop" }).click();
+  await page.evaluate(() => {
+    const release = (window as unknown as Record<string, unknown>)
+      .__v3ReleasePartialSpanDigestGate;
+    if (typeof release === "function") release();
+  });
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "Stop settled after a proven native edit",
+  );
+  await procedure.getByRole("button", { name: "Revert Native Edit" }).click();
+  await expect.poll(() => editorAndJobsState(page)).toMatchObject(before);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted legacy after-every-mutation requires one review and reverts exactly one native edit", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(page, "V3 legacy one edit review proof");
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 1,
+      revision: before.revision + 1,
+      visible: false,
+      jobs: 0,
+    });
+  await expect(
+    procedure.getByRole("button", { name: "Revert Unreviewed Span" }),
+  ).toHaveCount(0);
+  await procedure.getByRole("button", { name: "Revert Native Edit" }).click();
+  await expect.poll(() => editorAndJobsState(page)).toEqual(before);
   expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
   errors.assertClean();
 });
@@ -480,17 +1130,6 @@ test("mounted V3 rejects a final preview whose exact document drifts during dige
   await procedure
     .getByRole("button", { name: "Prepare Exact Preview" })
     .click();
-  await procedure
-    .getByRole("button", { name: "Keep Result & Continue" })
-    .click();
-  await expect(procedure).toHaveAttribute(
-    "data-agent-procedure-v3-status",
-    "review-required",
-  );
-  await procedure
-    .getByRole("button", { name: "Prepare Exact Preview" })
-    .click();
-
   await page.evaluate(() => {
     const subtle = crypto.subtle;
     const original = subtle.digest.bind(subtle);
@@ -552,6 +1191,11 @@ test("mounted V3 rejects a final preview whose exact document drifts during dige
   await expect(
     procedure.getByRole("img", { name: "Final exact local procedure preview" }),
   ).toHaveCount(0);
+  const reboundRole = procedure.getByRole("combobox", {
+    name: "Bind Subject art",
+  });
+  await expect(reboundRole).toBeEnabled();
+  await reboundRole.selectOption({ index: 1 });
   await expect(
     procedure.getByRole("button", { name: "Bind Roles" }),
   ).toBeEnabled();
@@ -664,6 +1308,115 @@ test("mounted V3 clears prior Revert authority when a later checkpoint settlemen
   await expect(
     procedure.getByRole("button", { name: "Prepare Exact Preview" }),
   ).toBeDisabled();
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted Procedure M clears an earlier span when a later native settlement has ABA History drift", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 Procedure M terminal witness drift proof",
+    milestoneProcedureV3JsonWithOpacities([9000, 8000]),
+  );
+  const before = await editorAndJobsState(page);
+  await bindAndPrepare(procedure);
+  await page.evaluate(() => {
+    const subtle = crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    let releaseGate: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const state = window as unknown as Record<string, unknown>;
+    state.__v3MTerminalDigestGateSeen = false;
+    state.__v3ReleaseMTerminalDigestGate = () => releaseGate?.();
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const input = args[1];
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : null;
+        const digestInput = bytes ? new TextDecoder().decode(bytes) : "";
+        const isSecondMutationReceipt =
+          digestInput.includes("gimpshop/receipt/v3") &&
+          digestInput.includes('"kind":"mutation"') &&
+          digestInput.includes('"nodeId":"opacity-1"');
+        const output = await original(...args);
+        if (
+          isSecondMutationReceipt &&
+          state.__v3MTerminalDigestGateSeen !== true
+        ) {
+          state.__v3MTerminalDigestGateSeen = true;
+          await gate;
+        }
+        return output;
+      },
+    });
+  });
+  await procedure
+    .getByRole("button", { name: "Run Approved Milestone" })
+    .click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      history: before.history + 2,
+      revision: before.revision + 2,
+      opacity: 0.8,
+      jobs: 0,
+    });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as Record<string, unknown>)
+            .__v3MTerminalDigestGateSeen,
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    const layerId = state.document?.activeLayerId;
+    if (!layerId) throw new Error("Active layer unavailable.");
+    state.setLayerOpacity(layerId, 0.5);
+    editor.useEditorStore.getState().undo();
+    const release = (window as unknown as Record<string, unknown>)
+      .__v3ReleaseMTerminalDigestGate;
+    if (typeof release === "function") release();
+  });
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "no exact recovery witness remains",
+  );
+  await expect(
+    procedure.getByRole("button", {
+      name: /Revert (?:Native Edit|Unreviewed Span)/u,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Keep Result & Continue" }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
+  const clear = procedure.getByRole("button", { name: "Clear Procedure" });
+  await expect(clear).toBeEnabled();
+  await clear.click();
+  await expect(procedure).not.toHaveAttribute(
+    "data-agent-procedure-version",
+    "agent-procedure-v3",
+  );
   expect((await editorAndJobsState(page)).jobs).toBe(0);
   expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
   errors.assertClean();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_RECEIPT_DIGEST,
+  consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3,
+  consumeAgentProcedureMilestoneExecutionPermitV3,
   consumeAgentProcedureReviewActivationV3,
   digestAgentProcedureReceiptV3,
   digestAgentProcedureReviewPlanV3,
@@ -263,7 +265,9 @@ describe("V3 execution contract", () => {
       executionDigest: d("b"),
       bindingDigest: d("c"),
       profileId: "procedure-m" as const,
+      reviewPolicy: "after-every-mutation" as const,
       maxUncheckedMutations: 1,
+      checkedLocalInvariantKinds: [] as const,
       invariantKinds: ["revision-pair"] as const,
       milestones: [
         { nodeId: "mutate", label: "Review", maxUncheckedMutations: 1 },
@@ -276,6 +280,37 @@ describe("V3 execution contract", () => {
     expect(
       await verifyAgentProcedureReviewPlanV3({ ...parsed, planDigest: d("f") }),
     ).toBe(false);
+  });
+  it("rejects relaxed plans without the checked-local allowlist and detects schedule tampering", async () => {
+    const input = {
+      version: "agent-procedure-review-plan-v3" as const,
+      sourceDigest: d(),
+      executionDigest: d("b"),
+      bindingDigest: d("c"),
+      profileId: "procedure-m" as const,
+      reviewPolicy: "human-approved-checked-local-milestones" as const,
+      maxUncheckedMutations: 4,
+      checkedLocalInvariantKinds: ["opacity", "visibility"] as const,
+      invariantKinds: ["revision-pair", "native-commit"] as const,
+      milestones: [
+        { nodeId: "opacity", label: "Review changes", maxUncheckedMutations: 4 },
+      ],
+      humanApproved: false as const,
+    };
+    const planDigest = await digestAgentProcedureReviewPlanV3(input);
+    const plan = parseAgentProcedureReviewPlanV3({ ...input, planDigest });
+    expect(plan?.checkedLocalInvariantKinds).toEqual(["opacity", "visibility"]);
+    await expect(verifyAgentProcedureReviewPlanV3(plan!)).resolves.toBe(true);
+    await expect(
+      verifyAgentProcedureReviewPlanV3({ ...plan!, maxUncheckedMutations: 3 }),
+    ).resolves.toBe(false);
+    expect(
+      parseAgentProcedureReviewPlanV3({
+        ...input,
+        checkedLocalInvariantKinds: [],
+        planDigest,
+      }),
+    ).toBeNull();
   });
   it("binds review witnesses across revision, cursor, preview, epoch, and generation", () => {
     const raw = {
@@ -341,7 +376,9 @@ describe("V3 execution contract", () => {
       executionDigest: d("b"),
       bindingDigest: d("c"),
       profileId: "procedure-m" as const,
+      reviewPolicy: "after-every-mutation" as const,
       maxUncheckedMutations: 1,
+      checkedLocalInvariantKinds: [] as const,
       invariantKinds: ["revision-pair"] as const,
       milestones: [
         { nodeId: "mutate", label: "Review", maxUncheckedMutations: 1 },
@@ -382,6 +419,7 @@ describe("V3 execution contract", () => {
       plan,
       witness,
       trusted,
+      {},
     );
     expect(capability).not.toBeNull();
     expect(
@@ -395,6 +433,7 @@ describe("V3 execution contract", () => {
       plan,
       witness,
       trusted,
+      {},
     );
     expect(
       consumeAgentProcedureReviewActivationV3(fresh!, owner, trusted),
@@ -402,5 +441,43 @@ describe("V3 execution contract", () => {
     expect(
       consumeAgentProcedureReviewActivationV3(fresh!, owner, trusted),
     ).toBe(false);
+
+    const reviewedProgram = {};
+    const substitutedProgram = {};
+    const reviewedActivation = await mintAgentProcedureReviewActivationV3(
+      owner, plan, witness, trusted, reviewedProgram,
+    );
+    await expect(consumeAgentProcedureMilestoneExecutionPermitV3(
+      reviewedActivation!, owner, trusted, plan, substitutedProgram,
+    )).resolves.toBeNull();
+    await expect(consumeAgentProcedureMilestoneExecutionPermitV3(
+      reviewedActivation!, owner, trusted, plan, reviewedProgram,
+    )).resolves.toBeNull();
+    const exactActivation = await mintAgentProcedureReviewActivationV3(
+      owner, plan, witness, trusted, reviewedProgram,
+    );
+    const permit = await consumeAgentProcedureMilestoneExecutionPermitV3(
+      exactActivation!, owner, trusted, plan, reviewedProgram,
+    );
+    expect(consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(permit, {
+      sourceDigest: plan.sourceDigest,
+      executionDigest: plan.executionDigest,
+      bindingDigest: plan.bindingDigest,
+      program: substitutedProgram,
+    })).toBeNull();
+    const finalActivation = await mintAgentProcedureReviewActivationV3(
+      owner, plan, witness, trusted, reviewedProgram,
+    );
+    const exactPermit = await consumeAgentProcedureMilestoneExecutionPermitV3(
+      finalActivation!, owner, trusted, plan, reviewedProgram,
+    );
+    const expected = {
+      sourceDigest: plan.sourceDigest,
+      executionDigest: plan.executionDigest,
+      bindingDigest: plan.bindingDigest,
+      program: reviewedProgram,
+    };
+    expect(consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(exactPermit, expected)).toBe(1);
+    expect(consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(exactPermit, expected)).toBeNull();
   });
 });

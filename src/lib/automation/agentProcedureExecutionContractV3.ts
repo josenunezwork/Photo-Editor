@@ -21,6 +21,13 @@ const INVARIANT_KINDS = [
   "numeric-postcondition",
 ] as const;
 type InvariantKind = (typeof INVARIANT_KINDS)[number];
+const CHECKED_LOCAL_INVARIANT_KINDS = [
+  "opacity",
+  "visibility",
+  "effect-enabled",
+] as const;
+export type AgentProcedureCheckedLocalInvariantKindV3 =
+  (typeof CHECKED_LOCAL_INVARIANT_KINDS)[number];
 type BlockKind = "root" | "then" | "else" | "foreach-body";
 
 export type AgentProcedureCursorFrameV3 =
@@ -80,7 +87,12 @@ export interface AgentProcedureReviewPlanV3 {
   readonly executionDigest: string;
   readonly bindingDigest: string;
   readonly profileId: "procedure-m";
+  readonly reviewPolicy:
+    | "after-every-mutation"
+    | "human-approved-checked-local-milestones";
   readonly maxUncheckedMutations: number;
+  /** A local allowlist, derived from closed calls rather than source advice. */
+  readonly checkedLocalInvariantKinds: readonly AgentProcedureCheckedLocalInvariantKindV3[];
   readonly invariantKinds: readonly InvariantKind[];
   readonly milestones: readonly Readonly<{
     nodeId: string;
@@ -130,12 +142,23 @@ export interface AgentProcedureReviewWitnessTrustedStateV3 {
   readonly previewDigest: string;
 }
 export type AgentProcedureReviewActivationCapabilityV3 = object;
+export type AgentProcedureMilestoneExecutionPermitV3 = object;
 interface ReviewActivationRecord {
   readonly owner: object;
+  /** The compiled IR that was present while the human reviewed this plan. */
+  readonly program: object;
   readonly witness: AgentProcedureReviewWitnessV3;
   readonly trusted: AgentProcedureReviewWitnessTrustedStateV3;
 }
 const reviewActivations = new WeakMap<object, ReviewActivationRecord>();
+const milestoneExecutionPermits = new WeakMap<object, Readonly<{
+  program: object;
+  sourceDigest: string;
+  executionDigest: string;
+  bindingDigest: string;
+  planDigest: string;
+  maxUncheckedMutations: number;
+}>>();
 
 function natural(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -478,7 +501,9 @@ function reviewPlanDto(
     executionDigest: plan.executionDigest,
     bindingDigest: plan.bindingDigest,
     profileId: plan.profileId,
+    reviewPolicy: plan.reviewPolicy,
     maxUncheckedMutations: plan.maxUncheckedMutations,
+    checkedLocalInvariantKinds: plan.checkedLocalInvariantKinds,
     invariantKinds: plan.invariantKinds,
     milestones: plan.milestones,
     humanApproved: plan.humanApproved,
@@ -498,7 +523,9 @@ export function parseAgentProcedureReviewPlanV3(
     "executionDigest",
     "bindingDigest",
     "profileId",
+    "reviewPolicy",
     "maxUncheckedMutations",
+    "checkedLocalInvariantKinds",
     "invariantKinds",
     "milestones",
     "planDigest",
@@ -511,6 +538,8 @@ export function parseAgentProcedureReviewPlanV3(
     !digest(raw.executionDigest) ||
     !digest(raw.bindingDigest) ||
     raw.profileId !== "procedure-m" ||
+    (raw.reviewPolicy !== "after-every-mutation" &&
+      raw.reviewPolicy !== "human-approved-checked-local-milestones") ||
     !natural(raw.maxUncheckedMutations) ||
     raw.maxUncheckedMutations > 4 ||
     !digest(raw.planDigest) ||
@@ -518,10 +547,15 @@ export function parseAgentProcedureReviewPlanV3(
   )
     return null;
   const inputKinds = readDenseDataArray(raw.invariantKinds, 3);
+  const inputCheckedLocalKinds = readDenseDataArray(
+    raw.checkedLocalInvariantKinds,
+    3,
+  );
   const inputMilestones = readDenseDataArray(raw.milestones, 16);
   if (
     !inputKinds ||
     inputKinds.length === 0 ||
+    !inputCheckedLocalKinds ||
     !inputMilestones ||
     inputMilestones.length === 0
   )
@@ -531,6 +565,30 @@ export function parseAgentProcedureReviewPlanV3(
     if (!invariant(kind)) return null;
     invariantKinds.push(kind);
   }
+  const checkedLocalInvariantKinds: AgentProcedureCheckedLocalInvariantKindV3[] = [];
+  for (const kind of inputCheckedLocalKinds) {
+    if (
+      typeof kind !== "string" ||
+      !(CHECKED_LOCAL_INVARIANT_KINDS as readonly string[]).includes(kind) ||
+      checkedLocalInvariantKinds.includes(
+        kind as AgentProcedureCheckedLocalInvariantKindV3,
+      )
+    )
+      return null;
+    checkedLocalInvariantKinds.push(
+      kind as AgentProcedureCheckedLocalInvariantKindV3,
+    );
+  }
+  if (
+    raw.reviewPolicy === "after-every-mutation" &&
+    (raw.maxUncheckedMutations !== 1 || checkedLocalInvariantKinds.length !== 0)
+  )
+    return null;
+  if (
+    raw.reviewPolicy === "human-approved-checked-local-milestones" &&
+    (raw.maxUncheckedMutations < 1 || checkedLocalInvariantKinds.length === 0)
+  )
+    return null;
   const milestones: {
     nodeId: string;
     label: string;
@@ -564,7 +622,9 @@ export function parseAgentProcedureReviewPlanV3(
     executionDigest: raw.executionDigest,
     bindingDigest: raw.bindingDigest,
     profileId: "procedure-m",
+    reviewPolicy: raw.reviewPolicy,
     maxUncheckedMutations: raw.maxUncheckedMutations,
+    checkedLocalInvariantKinds,
     invariantKinds,
     milestones,
     planDigest: raw.planDigest,
@@ -578,6 +638,8 @@ export async function verifyAgentProcedureReviewPlanV3(
     plan.planDigest ===
     (await digestAgentProcedureReviewPlanV3({
       ...plan,
+      reviewPolicy: plan.reviewPolicy,
+      checkedLocalInvariantKinds: plan.checkedLocalInvariantKinds,
       invariantKinds: plan.invariantKinds,
       milestones: plan.milestones,
       humanApproved: false,
@@ -660,6 +722,7 @@ export async function mintAgentProcedureReviewActivationV3(
   plan: AgentProcedureReviewPlanV3,
   witness: AgentProcedureReviewWitnessV3,
   trusted: AgentProcedureReviewWitnessTrustedStateV3,
+  program: object,
 ): Promise<AgentProcedureReviewActivationCapabilityV3 | null> {
   if (
     !(await verifyAgentProcedureReviewPlanV3(plan)) ||
@@ -668,7 +731,7 @@ export async function mintAgentProcedureReviewActivationV3(
   )
     return null;
   const capability = Object.freeze({});
-  reviewActivations.set(capability, { owner, witness, trusted });
+  reviewActivations.set(capability, { owner, witness, trusted, program });
   return capability;
 }
 export function consumeAgentProcedureReviewActivationV3(
@@ -684,6 +747,66 @@ export function consumeAgentProcedureReviewActivationV3(
     activation.trusted === trusted &&
     verifyAgentProcedureReviewWitnessV3(activation.witness, trusted),
   );
+}
+/**
+ * The only bridge from a one-use human review activation to a multi-edit
+ * interpreter span. A source document or plan digest alone cannot mint this.
+ */
+export async function consumeAgentProcedureMilestoneExecutionPermitV3(
+  capability: AgentProcedureReviewActivationCapabilityV3,
+  owner: object,
+  trusted: AgentProcedureReviewWitnessTrustedStateV3,
+  plan: AgentProcedureReviewPlanV3,
+  program: object,
+): Promise<AgentProcedureMilestoneExecutionPermitV3 | null> {
+  // This is a one-use elevation attempt. Burn the activation before awaits or
+  // validation so a wrong IR/owner/trusted tuple cannot be retried.
+  const activation = reviewActivations.get(capability);
+  reviewActivations.delete(capability);
+  if (
+    !activation ||
+    activation.owner !== owner ||
+    activation.trusted !== trusted ||
+    activation.program !== program ||
+    !(await verifyAgentProcedureReviewPlanV3(plan)) ||
+    plan.planDigest !== trusted.humanApprovedReviewPlanDigest ||
+    !verifyAgentProcedureReviewWitnessV3(activation.witness, trusted)
+  )
+    return null;
+  const permit = Object.freeze({});
+  milestoneExecutionPermits.set(
+    permit,
+    Object.freeze({
+      sourceDigest: plan.sourceDigest,
+      program,
+      executionDigest: plan.executionDigest,
+      bindingDigest: plan.bindingDigest,
+      planDigest: plan.planDigest,
+      maxUncheckedMutations: plan.maxUncheckedMutations,
+    }),
+  );
+  return permit;
+}
+export function consumeAgentProcedureMilestoneExecutionPermitForInterpreterV3(
+  permit: unknown,
+  expected: Readonly<{
+    sourceDigest: string;
+    executionDigest: string;
+    bindingDigest: string;
+    program: object;
+  }>,
+): number | null {
+  const record = milestoneExecutionPermits.get(permit as object);
+  milestoneExecutionPermits.delete(permit as object);
+  return record && digest(record.planDigest) &&
+    record.sourceDigest === expected.sourceDigest &&
+    record.executionDigest === expected.executionDigest &&
+    record.bindingDigest === expected.bindingDigest &&
+    record.program === expected.program &&
+    Number.isSafeInteger(record.maxUncheckedMutations) &&
+    record.maxUncheckedMutations >= 1 && record.maxUncheckedMutations <= 4
+    ? record.maxUncheckedMutations
+    : null;
 }
 export async function digestAgentProcedureV3Domain(
   value: unknown,
