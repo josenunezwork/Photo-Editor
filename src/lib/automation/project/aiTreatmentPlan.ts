@@ -1,0 +1,781 @@
+import { isRecord } from '@/lib/guards';
+
+import { assertAutomationMetadataSafe, utf8AutomationBytes } from './jobs/types';
+import { inspectPortableStringSafety } from '../core/planningGoalSafety';
+import {
+  AUTOMATION_PHOTO_ACTIONS,
+  parseAutomationRecipeJson,
+  validateAutomationRecipe,
+  type AutomationRecipe,
+} from '../recipe/recipes';
+import {
+  assertLookPresetSnapshotCoverage,
+  assertValidLookPresetSnapshots,
+  serializeLookPresetSnapshotsCanonical,
+  type LookPresetSnapshotV1,
+} from './lookPresetSnapshots';
+
+export const AI_TREATMENT_PLAN_ARTIFACT_KIND = 'gimpshop-ai-treatment-plan' as const;
+/** v2 expands the immutable treatment grammar to witnessed text/canvas mutations. */
+export const AI_TREATMENT_PLAN_ARTIFACT_VERSION = 3 as const;
+export const AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION = 2 as const;
+export const AI_TREATMENT_PORTABLE_LOOK_IDS = ['vivid', 'matte-fade', 'sepia'] as const;
+type AiTreatmentPortableLookId = typeof AI_TREATMENT_PORTABLE_LOOK_IDS[number];
+export const AI_TREATMENT_PORTABLE_LOOK_POLICY_VERSION = 1 as const;
+export const AI_TREATMENT_MAX_PROJECT_DIMENSION = 16_384;
+/** RGBA8 allocation/replay ceiling; dimensions are checked with safe integer arithmetic. */
+export const AI_TREATMENT_MAX_RGBA8_BYTES = 512 * 1024 * 1024;
+
+// Audited, immutable snapshots. Deliberately do not derive this parser policy
+// from OP_PRESETS: editor presets may evolve, while a portable plan must retain
+// exactly the semantics a reviewer approved.
+const PORTABLE_LOOK_POLICY_SNAPSHOTS: readonly LookPresetSnapshotV1[] = [
+  { schemaVersion: 1, opEngineVersion: 'op-registry-v1', id: 'vivid', label: 'Vivid', nodes: [{ type: 'vibrance', params: { vibrance: 0.4, saturation: 0.1 }, opacity: 1, enabled: true }, { type: 'brightness-contrast', params: { brightness: 0, contrast: 0.12 }, opacity: 1, enabled: true }] },
+  { schemaVersion: 1, opEngineVersion: 'op-registry-v1', id: 'matte-fade', label: 'Matte Fade', nodes: [{ type: 'brightness-contrast', params: { brightness: 0.05, contrast: -0.12 }, opacity: 1, enabled: true }, { type: 'vibrance', params: { vibrance: 0, saturation: -0.18 }, opacity: 1, enabled: true }, { type: 'color-temperature', params: { temperature: 0.1, tint: 0.05 }, opacity: 1, enabled: true }] },
+  { schemaVersion: 1, opEngineVersion: 'op-registry-v1', id: 'sepia', label: 'Sepia', nodes: [{ type: 'black-white', params: { red: 0.4, yellow: 0.6, green: 0.4, cyan: 0.5, blue: 0.2, magenta: 0.6 }, opacity: 1, enabled: true }, { type: 'photo-filter', params: { color: '#a06a2c', density: 0.55, preserveLuminosity: true }, opacity: 1, enabled: true }] },
+];
+const PORTABLE_LOOK_POLICY_BY_ID = new Map(assertValidLookPresetSnapshots(PORTABLE_LOOK_POLICY_SNAPSHOTS).map((snapshot) => [snapshot.id, serializeLookPresetSnapshotsCanonical([snapshot])]));
+/** Canonical snapshot fingerprints for audit/reporting; values derive only from the static policy above. */
+export const AI_TREATMENT_PORTABLE_LOOK_POLICY_FINGERPRINTS: Readonly<Record<AiTreatmentPortableLookId, string>> = Object.freeze(Object.fromEntries(PORTABLE_LOOK_POLICY_BY_ID) as Record<AiTreatmentPortableLookId, string>);
+
+/** Validates against the closed, versioned audit policy without registry lookup. */
+export function validateAiTreatmentPortableLookSnapshots(value: unknown): LookPresetSnapshotV1[] {
+  const snapshots = assertValidLookPresetSnapshots(value);
+  if (snapshots.length !== 1) throw new Error('Portable AI treatment look plans require exactly one audited snapshot.');
+  const snapshot = snapshots[0]!;
+  const expected = PORTABLE_LOOK_POLICY_BY_ID.get(snapshot.id);
+  if (!expected || serializeLookPresetSnapshotsCanonical([snapshot]) !== expected) {
+    throw new Error('Portable AI treatment look snapshot does not match the closed audited policy.');
+  }
+  return snapshots;
+}
+
+const RECIPE_COMMANDS = ['run-recipe-json', 'create-and-run-recipe-json'] as const;
+type RecipeCommand = typeof RECIPE_COMMANDS[number];
+
+export interface AiTreatmentPlanToolCallSummary {
+  command: RecipeCommand;
+  stepCount: number;
+  tool: string;
+}
+
+/**
+ * A small, portable record of a provider's proposed treatment. It deliberately
+ * contains recipe metadata only: never source pixels, provider responses, or
+ * credentials.
+ */
+interface AiTreatmentPlanArtifactBase {
+  artifactKind: typeof AI_TREATMENT_PLAN_ARTIFACT_KIND;
+  createdAt: string;
+  goal: string;
+  modelLabel: string;
+  planFingerprint: string;
+  projectId: string;
+  projectUpdatedAt: number;
+  providerLabel: string;
+  recipeSnapshot: AutomationRecipe;
+  selectedProjectRefIds: string[];
+  toolCallSummaries: AiTreatmentPlanToolCallSummary[];
+}
+
+/** Exact legacy format: standard recipes only, intentionally no snapshot field. */
+export interface AiTreatmentPlanArtifactV2 extends AiTreatmentPlanArtifactBase {
+  version: typeof AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION;
+}
+
+/** Current format: snapshots bind portable look recipes to shipped op semantics. */
+export interface AiTreatmentPlanArtifactV3 extends AiTreatmentPlanArtifactBase {
+  lookPresetSnapshots: LookPresetSnapshotV1[];
+  version: typeof AI_TREATMENT_PLAN_ARTIFACT_VERSION;
+}
+
+export type AiTreatmentPlanArtifact = AiTreatmentPlanArtifactV2 | AiTreatmentPlanArtifactV3;
+type AiTreatmentPlanArtifactUnsigned = Omit<AiTreatmentPlanArtifactV2, 'planFingerprint'> | Omit<AiTreatmentPlanArtifactV3, 'planFingerprint'>;
+
+/** Stable portable snapshot access for consumers that must never consult a mutable preset registry. */
+export function aiTreatmentPlanLookPresetSnapshots(artifact: AiTreatmentPlanArtifact): readonly LookPresetSnapshotV1[] {
+  if (artifact.version !== AI_TREATMENT_PLAN_ARTIFACT_VERSION) return [];
+  return JSON.parse(JSON.stringify(artifact.lookPresetSnapshots)) as LookPresetSnapshotV1[];
+}
+
+export type AiTreatmentPlanArtifactInput = Omit<AiTreatmentPlanArtifactBase, 'artifactKind' | 'createdAt' | 'planFingerprint'> & {
+  createdAt?: string;
+  lookPresetSnapshots?: LookPresetSnapshotV1[];
+};
+
+export interface AiTreatmentPlanParseResult {
+  artifact: AiTreatmentPlanArtifact | null;
+  errors: string[];
+}
+
+export interface AiTreatmentRecipeProposal {
+  recipe: AutomationRecipe | null;
+  summaries: AiTreatmentPlanToolCallSummary[];
+  errors: string[];
+}
+
+/**
+ * Provider-neutral, detached treatment recipe.  This is intentionally not an
+ * AiTreatmentPlanArtifact: callers that already have a local, witnessed
+ * recipe must not manufacture provider, approval, or project metadata merely
+ * to reuse the v3 replay grammar.
+ */
+export interface AiTreatmentV3DetachedRecipe {
+  lookPresetSnapshots: LookPresetSnapshotV1[];
+  recipe: AutomationRecipe;
+}
+
+export interface AiTreatmentV3DetachedRecipeValidation {
+  errors: string[];
+  result: AiTreatmentV3DetachedRecipe | null;
+}
+
+const DETACHED_RECIPE_MAX_DEPTH = 32;
+const DETACHED_RECIPE_MAX_PROPERTIES = 4_096;
+
+/**
+ * Safely copies one ordinary JSON tree. This is intentionally stricter than
+ * JSON.stringify: no getters, custom prototypes, symbols, cycles, sparse
+ * arrays, or toJSON hooks can run at this boundary.
+ */
+function detachStrictJsonTree(value: unknown, errors: string[]): unknown | null {
+  const active = new WeakSet<object>();
+  let properties = 0;
+  const detach = (entry: unknown, path: string, depth: number): unknown | null => {
+    if (depth > DETACHED_RECIPE_MAX_DEPTH) { errors.push(path + ' exceeds the maximum nesting depth.'); return null; }
+    if (entry === null || typeof entry === 'boolean' || typeof entry === 'string') return entry;
+    if (typeof entry === 'number') {
+      if (!Number.isFinite(entry)) errors.push(path + ' must contain finite JSON numbers.');
+      return Number.isFinite(entry) ? entry : null;
+    }
+    if (typeof entry !== 'object') { errors.push(path + ' must contain JSON data only.'); return null; }
+    try {
+      if (active.has(entry)) { errors.push(path + ' must not contain cycles or shared object references.'); return null; }
+      if (Object.getOwnPropertySymbols(entry).length > 0) { errors.push(path + ' must not contain symbol properties.'); return null; }
+      active.add(entry);
+      if (Array.isArray(entry)) {
+        if (Object.getPrototypeOf(entry) !== Array.prototype) { errors.push(path + ' must be a plain dense array.'); active.delete(entry); return null; }
+        const keys = Object.keys(entry);
+        if (keys.length !== entry.length || !keys.every((key, index) => key === index.toString())) { errors.push(path + ' must be a dense array.'); active.delete(entry); return null; }
+        const result: unknown[] = [];
+        for (let index = 0; index < entry.length; index += 1) {
+          const descriptor = Object.getOwnPropertyDescriptor(entry, index.toString());
+          if (!descriptor || !('value' in descriptor) || !descriptor.enumerable || !descriptor.configurable || !descriptor.writable) { errors.push(path + ' must not contain accessors or nonstandard descriptors.'); active.delete(entry); return null; }
+          properties += 1;
+          if (properties > DETACHED_RECIPE_MAX_PROPERTIES) { errors.push('Detached AI treatment recipe exceeds the property limit.'); active.delete(entry); return null; }
+          result.push(detach(descriptor.value, path + '[' + index.toString() + ']', depth + 1));
+        }
+        active.delete(entry);
+        return result;
+      }
+      if (Object.getPrototypeOf(entry) !== Object.prototype) { errors.push(path + ' must be a plain object.'); active.delete(entry); return null; }
+      const result: Record<string, unknown> = {};
+      for (const key of Object.keys(entry)) {
+        const descriptor = Object.getOwnPropertyDescriptor(entry, key);
+        if (!descriptor || !('value' in descriptor) || !descriptor.enumerable || !descriptor.configurable || !descriptor.writable || key === 'toJSON' || key === '__proto__' || key === 'prototype' || key === 'constructor') { errors.push(path + ' must not contain accessors, reserved keys, or nonstandard descriptors.'); active.delete(entry); return null; }
+        properties += 1;
+        if (properties > DETACHED_RECIPE_MAX_PROPERTIES) { errors.push('Detached AI treatment recipe exceeds the property limit.'); active.delete(entry); return null; }
+        result[key] = detach(descriptor.value, path + '.' + key, depth + 1);
+      }
+      active.delete(entry);
+      return result;
+    } catch {
+      errors.push(path + ' could not be safely detached.');
+      return null;
+    }
+  };
+  const detached = detach(value, 'recipe', 0);
+  return errors.length === 0 ? detached : null;
+}
+
+function detachedStringsAreSafe(value: unknown): boolean {
+  if (typeof value === 'string') return inspectPortableStringSafety(value).safe;
+  if (Array.isArray(value)) return value.every(detachedStringsAreSafe);
+  if (value !== null && typeof value === 'object') return Object.values(value).every(detachedStringsAreSafe);
+  return true;
+}
+
+const V2_ARTIFACT_KEYS = new Set<string>([
+  'artifactKind', 'createdAt', 'goal', 'modelLabel', 'planFingerprint', 'projectId', 'projectUpdatedAt', 'providerLabel', 'recipeSnapshot', 'selectedProjectRefIds', 'toolCallSummaries', 'version',
+]);
+const V3_ARTIFACT_KEYS = new Set<string>([...V2_ARTIFACT_KEYS, 'lookPresetSnapshots']);
+const SUMMARY_KEYS = new Set<keyof AiTreatmentPlanToolCallSummary>(['command', 'stepCount', 'tool']);
+const FORBIDDEN_FIELD = /(?:secret|api[-_]?key|token|authorization|credential|password|pixel|base64|data[-_]?url|raw[-_]?response|response[-_]?body|image[-_]?data|thumbnail|blob)/i;
+/** Imported artifacts remain bounded even when they include a full recipe snapshot. */
+const MAX_PLAN_BYTES = 1024 * 1_024;
+const MAX_GOAL_CHARS = 32_768;
+const MAX_LABEL_CHARS = 256;
+/** Stable project/document identifiers are metadata, never an unbounded payload channel. */
+export const AI_TREATMENT_MAX_PROJECT_REF_CHARS = 512;
+/** Large projects are supported without permitting unbounded batch metadata. */
+export const AI_TREATMENT_MAX_SELECTED_PROJECT_REFS = 1_000;
+/** Leaves durable-plan capacity for recipe, audit labels, and fingerprints. */
+export const AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS = 256 * 1_024;
+const MAX_RECIPE_ID_CHARS = 128;
+const MAX_RECIPE_NAME_CHARS = 512;
+const MAX_RECIPE_DESCRIPTION_CHARS = 8_192;
+const MAX_RECIPE_TAGS = 32;
+const MAX_RECIPE_TAG_CHARS = 128;
+const MAX_TEXT_CONTENT_CHARS = 16_384;
+const MAX_TEXT_NAME_CHARS = 512;
+const MAX_RECIPE_STEPS = 64;
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isBoundedString(value: unknown, maximum: number, options: { nonEmpty?: boolean } = {}): value is string {
+  return typeof value === 'string'
+    && value.length <= maximum
+    && (!options.nonEmpty || value.trim().length > 0);
+}
+
+function isSafeDisplayText(value: unknown, maximum: number): value is string {
+  return isBoundedString(value, maximum, { nonEmpty: true }) && value === value.trim()
+    && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(value);
+}
+
+function normalizeSelectedProjectRefIds(value: unknown, errors: string[]): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > AI_TREATMENT_MAX_SELECTED_PROJECT_REFS) {
+    errors.push('selectedProjectRefIds must contain 1 to ' + AI_TREATMENT_MAX_SELECTED_PROJECT_REFS.toString() + ' entries.');
+    return null;
+  }
+  const normalized = value.map((ref) => typeof ref === 'string' ? ref.trim() : null);
+  if (normalized.some((ref) => ref === null || ref.length === 0 || ref.length > AI_TREATMENT_MAX_PROJECT_REF_CHARS)) {
+    errors.push('selectedProjectRefIds must contain non-empty strings of at most ' + AI_TREATMENT_MAX_PROJECT_REF_CHARS.toString() + ' characters.');
+    return null;
+  }
+  const refs = normalized as string[];
+  if (new Set(refs).size !== refs.length) {
+    errors.push('selectedProjectRefIds must be unique after trimming.');
+    return null;
+  }
+  if (refs.reduce((total, ref) => total + ref.length, 0) > AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS) {
+    errors.push('selectedProjectRefIds exceed the ' + AI_TREATMENT_MAX_SELECTED_PROJECT_REF_CHARS.toString() + '-character metadata limit.');
+    return null;
+  }
+  return refs;
+}
+
+function hasUnsafeImportedText(value: unknown, path: string, errors: string[]): void {
+  if (typeof value === 'string') {
+    // Newlines/tabs are intentional only in freeform creative input and
+    // executable layer content. All labels, IDs, tags, and persisted display
+    // metadata must remain single-line/control-free for safe UI rendering.
+    const permitsWhitespace = path === 'goal' || /^recipeSnapshot\.steps\[\d+\]\.text\.content$/.test(path);
+    const unsafe = permitsWhitespace
+      ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/
+      : /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+    if (unsafe.test(value)) errors.push(path + ' contains unsafe control or bidi text.');
+    return;
+  }
+  if (Array.isArray(value)) value.forEach((entry, index) => hasUnsafeImportedText(entry, `${path}[${index}]`, errors));
+  else if (isRecord(value)) Object.entries(value).forEach(([key, entry]) => hasUnsafeImportedText(entry, path ? `${path}.${key}` : key, errors));
+}
+
+function isCanonicalUtcIso(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
+  const timestamp = Date.parse(value);
+  return !Number.isNaN(timestamp) && new Date(timestamp).toISOString() === value;
+}
+
+function cloneRecipe(recipe: AutomationRecipe): AutomationRecipe {
+  return JSON.parse(JSON.stringify(recipe)) as AutomationRecipe;
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  if (isRecord(value)) {
+    return '{' + Object.keys(value).sort().map((key) => JSON.stringify(key) + ':' + canonicalJson(value[key])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+/** Browser-safe deterministic (non-cryptographic) FNV-1a fingerprint. */
+function fnv1a64(value: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= BigInt(value.charCodeAt(index));
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, '0');
+}
+
+function fingerprintPayload(artifact: AiTreatmentPlanArtifactUnsigned): Record<string, unknown> {
+  return {
+    artifactKind: artifact.artifactKind,
+    createdAt: artifact.createdAt,
+    goal: artifact.goal,
+    modelLabel: artifact.modelLabel,
+    projectId: artifact.projectId,
+    projectUpdatedAt: artifact.projectUpdatedAt,
+    providerLabel: artifact.providerLabel,
+    recipeSnapshot: artifact.recipeSnapshot,
+    selectedProjectRefIds: artifact.selectedProjectRefIds,
+    toolCallSummaries: artifact.toolCallSummaries,
+    version: artifact.version,
+    ...(artifact.version === AI_TREATMENT_PLAN_ARTIFACT_VERSION ? { lookPresetSnapshots: artifact.lookPresetSnapshots } : {}),
+  };
+}
+
+export function buildAiTreatmentPlanFingerprint(artifact: AiTreatmentPlanArtifactUnsigned): string {
+  return 'fnv1a64:' + fnv1a64(canonicalJson(fingerprintPayload(artifact)));
+}
+
+function hasForbiddenFields(value: unknown, path: string, errors: string[]): void {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => hasForbiddenFields(item, path + '[' + index.toString() + ']', errors));
+    return;
+  }
+  if (!isRecord(value)) return;
+  Object.entries(value).forEach(([key, item]) => {
+    const fieldPath = path ? path + '.' + key : key;
+    if (FORBIDDEN_FIELD.test(key)) errors.push(fieldPath + ' is not permitted in an AI treatment plan.');
+    hasForbiddenFields(item, fieldPath, errors);
+  });
+}
+
+function rejectUnknownKeys(value: unknown, allowed: readonly string[], path: string, errors: string[]): void {
+  if (!isRecord(value)) return;
+  const extras = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (extras.length > 0) errors.push(path + ' contains unsupported fields: ' + extras.join(', ') + '.');
+}
+
+function validateStrictRecipeShape(recipe: unknown, errors: string[]): void {
+  if (!isRecord(recipe)) return;
+  rejectUnknownKeys(recipe, ['id', 'name', 'description', 'loop', 'tags', 'parameters', 'steps'], 'recipeSnapshot', errors);
+  if (Array.isArray(recipe.parameters)) {
+    recipe.parameters.forEach((parameter, index) => rejectUnknownKeys(parameter, ['id', 'label', 'description', 'defaultValue', 'required'], 'recipeSnapshot.parameters[' + index.toString() + ']', errors));
+  }
+  if (!Array.isArray(recipe.steps)) return;
+  recipe.steps.forEach((step, index) => {
+    const path = 'recipeSnapshot.steps[' + index.toString() + ']';
+    if (!isRecord(step) || typeof step.type !== 'string') return;
+    const keysByType: Record<string, readonly string[]> = {
+      'add-text-layer': ['type', 'text'],
+      'apply-layer-style-preset': ['type', 'presetId'],
+      'apply-look-preset': ['type', 'presetId'],
+      'apply-photo-action': ['type', 'action'],
+      'apply-text-style-preset': ['type', 'presetId'],
+      'export': ['type', 'export'],
+      'fit-to-window': ['type'],
+      'operator-note': ['type', 'note'],
+      'resize-canvas': ['type', 'width', 'height', 'anchor'],
+      'set-background-color': ['type', 'color'],
+      'set-foreground-color': ['type', 'color'],
+    };
+    rejectUnknownKeys(step, keysByType[step.type] ?? ['type'], path, errors);
+    if (step.type === 'add-text-layer' && isRecord(step.text)) {
+      rejectUnknownKeys(step.text, ['align', 'bold', 'color', 'content', 'fontSize', 'italic', 'name', 'position'], path + '.text', errors);
+      if (isRecord(step.text.position)) rejectUnknownKeys(step.text.position, ['x', 'y'], path + '.text.position', errors);
+    }
+    if (step.type === 'export' && isRecord(step.export)) rejectUnknownKeys(step.export, ['background', 'fileSuffix', 'format', 'quality', 'scale'], path + '.export', errors);
+  });
+}
+
+function validateRecipeTextBounds(recipe: unknown, errors: string[]): void {
+  if (!isRecord(recipe)) return;
+  const strings: Array<{ key: string; maximum: number; nonEmpty?: boolean }> = [
+    { key: 'id', maximum: MAX_RECIPE_ID_CHARS, nonEmpty: true },
+    { key: 'name', maximum: MAX_RECIPE_NAME_CHARS, nonEmpty: true },
+    { key: 'description', maximum: MAX_RECIPE_DESCRIPTION_CHARS, nonEmpty: true },
+  ];
+  strings.forEach(({ key, maximum, nonEmpty }) => {
+    if (!isBoundedString(recipe[key], maximum, { nonEmpty })) errors.push('recipeSnapshot.' + key + ' must be a ' + (nonEmpty ? 'non-empty ' : '') + 'string of at most ' + maximum.toString() + ' characters.');
+  });
+  if (!Array.isArray(recipe.tags) || recipe.tags.length > MAX_RECIPE_TAGS || !recipe.tags.every((tag) => isBoundedString(tag, MAX_RECIPE_TAG_CHARS, { nonEmpty: true }))) {
+    errors.push('recipeSnapshot.tags must contain at most ' + MAX_RECIPE_TAGS.toString() + ' non-empty strings of at most ' + MAX_RECIPE_TAG_CHARS.toString() + ' characters.');
+  }
+  if (!Array.isArray(recipe.steps) || recipe.steps.length > MAX_RECIPE_STEPS) {
+    errors.push('recipeSnapshot.steps must contain at most ' + MAX_RECIPE_STEPS.toString() + ' steps.');
+    return;
+  }
+  recipe.steps.forEach((step, index) => {
+    if (!isRecord(step) || step.type !== 'add-text-layer' || !isRecord(step.text)) return;
+    if (!isBoundedString(step.text.content, MAX_TEXT_CONTENT_CHARS, { nonEmpty: true })) {
+      errors.push('recipeSnapshot.steps[' + index.toString() + '].text.content must be a non-empty string of at most ' + MAX_TEXT_CONTENT_CHARS.toString() + ' characters.');
+    }
+    if (step.text.name !== undefined && !isBoundedString(step.text.name, MAX_TEXT_NAME_CHARS, { nonEmpty: true })) {
+      errors.push('recipeSnapshot.steps[' + index.toString() + '].text.name must be a non-empty string of at most ' + MAX_TEXT_NAME_CHARS.toString() + ' characters.');
+    }
+  });
+}
+
+function hasTemplateToken(value: unknown): boolean {
+  if (typeof value === 'string') return /{{[^}]+}}/.test(value);
+  if (Array.isArray(value)) return value.some(hasTemplateToken);
+  return isRecord(value) && Object.values(value).some(hasTemplateToken);
+}
+
+/**
+ * Project treatment runs only retain new exported files. Keep this snapshot
+ * deliberately narrower than a general editor recipe so replay cannot discard
+ * a transient edit, wait on a UI command, or require values from a vanished form.
+ */
+export const AI_TREATMENT_MUTATION_STEP_TYPES = ['apply-photo-action', 'add-text-layer', 'resize-canvas'] as const;
+export const AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS = ['content-aware-fill', 'extract-palette', 'match-color-to-below'] as const;
+
+export function aiTreatmentReplaySafeRecipeErrors(recipe: AutomationRecipe, options: { legacyV2?: boolean } = {}): string[] {
+  const errors: string[] = [];
+  if (recipe.loop !== 'product-cleanup') {
+    errors.push('must use the product-cleanup designer loop.');
+  }
+  if (Object.prototype.hasOwnProperty.call(recipe, 'parameters')) {
+    errors.push('must not declare recipe parameters; treatment plans must be fully bound.');
+  }
+  if (hasTemplateToken(recipe)) errors.push('must not contain unresolved template tokens.');
+  const treatmentSteps = recipe.steps.filter((step) => step.type === 'apply-photo-action' || step.type === 'add-text-layer');
+  const lookSteps = recipe.steps.filter((step) => step.type === 'apply-look-preset');
+  const exportIndexes = recipe.steps.flatMap((step, index) => step.type === 'export' ? [index] : []);
+  if (treatmentSteps.length === 0 && lookSteps.length === 0) errors.push('must include one receipt-bearing treatment action or one portable look; resize-canvas alone is not a treatment.');
+  if (lookSteps.length > 1) errors.push('must contain exactly one portable look step.');
+  if (lookSteps.length === 1 && !AI_TREATMENT_PORTABLE_LOOK_IDS.includes(lookSteps[0]!.presetId as AiTreatmentPortableLookId)) errors.push('must use one supported portable look preset.');
+  const unsupported = recipe.steps.find((step) => !AI_TREATMENT_MUTATION_STEP_TYPES.includes(step.type as typeof AI_TREATMENT_MUTATION_STEP_TYPES[number]) && step.type !== 'apply-look-preset' && step.type !== 'export');
+  if (unsupported) errors.push('may only contain apply-photo-action, add-text-layer, resize-canvas, apply-look-preset, and export steps; found ' + unsupported.type + '.');
+  recipe.steps.forEach((step) => {
+    if (step.type === 'apply-photo-action' && AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS.includes(step.action as typeof AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS[number])) {
+      const action = AUTOMATION_PHOTO_ACTIONS.find((candidate) => candidate.id === step.action);
+      errors.push('cannot use ' + (action?.label ?? step.action) + ': it depends on workspace, selection, or another layer.');
+    }
+    if (step.type === 'add-text-layer') {
+      if (step.text.position && (!Number.isSafeInteger(step.text.position.x) || !Number.isSafeInteger(step.text.position.y))) {
+        errors.push('add-text-layer position x and y must be safe integer pixel coordinates.');
+      }
+    }
+  });
+  if (!options.legacyV2) {
+    let phase: 'resize' | 'photo' | 'look' | 'text' = 'resize';
+    let resizeCount = 0;
+    recipe.steps.forEach((step, index) => {
+      if (step.type === 'export') return;
+      if (step.type === 'resize-canvas') {
+        resizeCount += 1;
+        if (resizeCount > 1 || phase !== 'resize') errors.push(`resize-canvas step ${index + 1} must appear at most once and before treatment or text steps.`);
+        return;
+      }
+      if (step.type === 'add-text-layer') {
+        if (resizeCount !== 1) errors.push(`add-text-layer step ${index + 1} requires one leading resize-canvas step to normalize target canvases.`);
+        phase = 'text';
+        return;
+      }
+      if (step.type === 'apply-photo-action') {
+        if (phase === 'look' || phase === 'text') errors.push(`apply-photo-action step ${index + 1} must precede an audited look and add-text-layer steps.`);
+        else phase = 'photo';
+      }
+      if (step.type === 'apply-look-preset') {
+        if (phase === 'text') errors.push(`apply-look-preset step ${index + 1} cannot appear after add-text-layer steps.`);
+        else phase = 'look';
+      }
+    });
+  } else {
+    // Preserve v2's historical ordering where it cannot change the active
+    // layer, but refuse a later photo action after text created a new layer.
+    let sawText = false;
+    recipe.steps.forEach((step, index) => {
+      if (step.type === 'add-text-layer') sawText = true;
+      if (sawText && step.type === 'apply-photo-action') errors.push(`apply-photo-action step ${index + 1} cannot follow add-text-layer in a legacy v2 plan.`);
+      if (sawText && step.type === 'resize-canvas') errors.push(`resize-canvas step ${index + 1} cannot follow add-text-layer in a legacy v2 plan.`);
+    });
+  }
+  recipe.steps.forEach((step, index) => {
+    if (step.type !== 'resize-canvas') return;
+    if (!Number.isSafeInteger(step.width) || !Number.isSafeInteger(step.height) || step.width < 1 || step.height < 1 || step.width > AI_TREATMENT_MAX_PROJECT_DIMENSION || step.height > AI_TREATMENT_MAX_PROJECT_DIMENSION) {
+      errors.push(`resize-canvas step ${index + 1} must use integer dimensions from 1 through ${AI_TREATMENT_MAX_PROJECT_DIMENSION}.`);
+      return;
+    }
+    const pixels = step.width * step.height;
+    if (!Number.isSafeInteger(pixels) || pixels > Math.floor(AI_TREATMENT_MAX_RGBA8_BYTES / 4)) errors.push(`resize-canvas step ${index + 1} exceeds the AI treatment RGBA8 pixel budget.`);
+  });
+  if (!options.legacyV2) {
+    const leadingResize = recipe.steps[0]?.type === 'resize-canvas' ? recipe.steps[0] : null;
+    if (leadingResize) {
+      recipe.steps.forEach((step, index) => {
+        if (step.type !== 'add-text-layer' || !step.text.position) return;
+        const { x, y } = step.text.position;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= leadingResize.width || y >= leadingResize.height) {
+          errors.push(`add-text-layer step ${index + 1} position must fit the leading resized canvas.`);
+        }
+      });
+    }
+  }
+  if (exportIndexes.length !== 1) {
+    errors.push('must contain exactly one export step.');
+  } else if (exportIndexes[0] !== recipe.steps.length - 1) {
+    errors.push('must place its export step after all treatment mutations.');
+  } else {
+    const exportStep = recipe.steps[exportIndexes[0]!];
+    if (exportStep?.type === 'export' && exportStep.export.format !== 'png') {
+      errors.push('must create a PNG export.');
+    }
+    if (exportStep?.type === 'export' && exportStep.export.fileSuffix !== 'ai-treatment') {
+      errors.push('must use the ai-treatment export suffix.');
+    }
+    if (exportStep?.type === 'export' && (Object.keys(exportStep.export).length !== 2 || Object.keys(exportStep.export).some((key) => key !== 'format' && key !== 'fileSuffix'))) {
+      errors.push('must use the exact fixed AI treatment PNG export shape without scale, quality, or background overrides.');
+    }
+  }
+  return errors;
+}
+
+function validateRecipeSnapshot(value: unknown, errors: string[], options: { legacyV2?: boolean } = {}): AutomationRecipe | null {
+  hasForbiddenFields(value, 'recipeSnapshot', errors);
+  validateStrictRecipeShape(value, errors);
+  validateRecipeTextBounds(value, errors);
+  hasUnsafeImportedText(value, 'recipeSnapshot', errors);
+  const validation = validateAutomationRecipe(value);
+  if (!validation.ok) errors.push(...validation.errors.map((error) => 'recipeSnapshot.' + error));
+  if (!validation.ok) return null;
+  const recipe = cloneRecipe(value as AutomationRecipe);
+  errors.push(...aiTreatmentReplaySafeRecipeErrors(recipe, options).map((error) => 'recipeSnapshot ' + error));
+  return recipe;
+}
+
+/**
+ * Validates the current v3 treatment intersection without coupling it to a
+ * provider artifact. The returned objects are JSON-detached so later callers
+ * cannot mutate the source recipe or its semantic look snapshots in place.
+ */
+export function validateAiTreatmentV3DetachedRecipe(
+  recipeValue: unknown,
+  snapshotValue: unknown,
+): AiTreatmentV3DetachedRecipeValidation {
+  const errors: string[] = [];
+  try {
+    const detached = detachStrictJsonTree([recipeValue, snapshotValue], errors);
+    if (!Array.isArray(detached) || detached.length !== 2 || errors.length > 0) return { result: null, errors };
+    if (utf8AutomationBytes(detached) > MAX_PLAN_BYTES) {
+      errors.push('Detached AI treatment recipe exceeds the encoded byte limit.');
+    }
+    try {
+      assertAutomationMetadataSafe(detached, 'Detached AI treatment recipe');
+      if (!detachedStringsAreSafe(detached)) throw new Error('Unsafe detached metadata string.');
+    } catch {
+      errors.push('Detached AI treatment recipe contains forbidden opaque, image, or credential content.');
+    }
+    const recipe = validateRecipeSnapshot(detached[0], errors);
+    let lookPresetSnapshots: LookPresetSnapshotV1[] | null = null;
+    try {
+      lookPresetSnapshots = assertLookPresetSnapshotCoverage(recipe ?? { steps: [] }, detached[1]);
+      if (recipe?.steps.some((step) => step.type === 'apply-look-preset')) {
+        lookPresetSnapshots = validateAiTreatmentPortableLookSnapshots(lookPresetSnapshots);
+      }
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'lookPresetSnapshots must exactly cover portable look steps.');
+    }
+    const lookCount = recipe?.steps.filter((step) => step.type === 'apply-look-preset').length ?? 0;
+    if (lookCount === 0 && lookPresetSnapshots && lookPresetSnapshots.length !== 0) {
+      errors.push('Standard v3 AI treatment plans must not contain portable look snapshots.');
+    }
+    if (lookCount === 1 && (!lookPresetSnapshots || lookPresetSnapshots.length !== 1)) {
+      errors.push('Portable look plans require exactly one complete look preset snapshot.');
+    }
+    if (errors.length > 0 || !recipe || !lookPresetSnapshots) return { result: null, errors };
+    return {
+      result: {
+        recipe: cloneRecipe(recipe),
+        lookPresetSnapshots: JSON.parse(JSON.stringify(lookPresetSnapshots)) as LookPresetSnapshotV1[],
+      },
+      errors: [],
+    };
+  } catch {
+    // Boundary callers must be safe against proxies/getters and other hostile
+    // values. The handoff parser adds a stricter structural gate before here.
+    return { result: null, errors: ['Detached AI treatment recipe could not be validated.'] };
+  }
+}
+
+function validateSummary(value: unknown, index: number, errors: string[]): AiTreatmentPlanToolCallSummary | null {
+  const path = 'toolCallSummaries[' + index.toString() + ']';
+  if (!isRecord(value)) {
+    errors.push(path + ' must be an object.');
+    return null;
+  }
+  const extra = Object.keys(value).filter((key) => !SUMMARY_KEYS.has(key as keyof AiTreatmentPlanToolCallSummary));
+  if (extra.length > 0) errors.push(path + ' contains unsupported fields: ' + extra.join(', ') + '.');
+  hasForbiddenFields(value, path, errors);
+  const command = value.command;
+  const tool = value.tool;
+  const stepCount = value.stepCount;
+  if (!RECIPE_COMMANDS.includes(command as RecipeCommand)) errors.push(path + '.command must be a recipe command.');
+  if (!isBoundedString(tool, MAX_LABEL_CHARS, { nonEmpty: true })) errors.push(path + '.tool must be a non-empty string of at most ' + MAX_LABEL_CHARS.toString() + ' characters.');
+  if (typeof stepCount !== 'number' || !Number.isSafeInteger(stepCount) || stepCount < 1) errors.push(path + '.stepCount must be a positive integer.');
+  if (errors.some((error) => error.startsWith(path))) return null;
+  return { command: command as RecipeCommand, stepCount: stepCount as number, tool: tool as string };
+}
+
+function parseRecipeValue(value: unknown): AutomationRecipe | null {
+  if (typeof value === 'string') return parseAutomationRecipeJson(value).recipe;
+  if (!isRecord(value)) return null;
+  return parseAutomationRecipeJson(JSON.stringify(value)).recipe;
+}
+
+function recipeFromAgentCommand(command: Record<string, unknown>): { command: RecipeCommand; recipe: AutomationRecipe | null } | null {
+  if (!RECIPE_COMMANDS.includes(command.command as RecipeCommand)) return null;
+  const commandId = command.command as RecipeCommand;
+  const payload = command.payload;
+  const recipeValue = commandId === 'create-and-run-recipe-json'
+    ? (isRecord(payload) ? payload.json : undefined)
+    : (isRecord(payload) && Object.prototype.hasOwnProperty.call(payload, 'json') ? payload.json : payload);
+  return { command: commandId, recipe: parseRecipeValue(recipeValue) };
+}
+
+/**
+ * Narrows provider execution records to one coherent, already-valid recipe.
+ * Non-recipe/UI commands are intentionally excluded from a portable plan.
+ */
+export function extractAiTreatmentRecipeProposal(executions: readonly unknown[]): AiTreatmentRecipeProposal {
+  const errors: string[] = [];
+  const candidates: Array<{ command: RecipeCommand; recipe: AutomationRecipe; tool: string }> = [];
+
+  executions.forEach((execution, index) => {
+    if (!isRecord(execution) || !isRecord(execution.agentCommand)) return;
+    const candidate = recipeFromAgentCommand(execution.agentCommand);
+    if (!candidate) return;
+    if (!candidate.recipe) {
+      errors.push('Agent Command ' + (index + 1).toString() + ' does not contain a valid recipe.');
+      return;
+    }
+    const replayErrors = aiTreatmentReplaySafeRecipeErrors(candidate.recipe);
+    if (replayErrors.length > 0) {
+      errors.push(...replayErrors.map((error) => 'Agent Command ' + (index + 1).toString() + ' recipe ' + error));
+      return;
+    }
+    const tool = isRecord(execution.toolCall) && isNonEmptyString(execution.toolCall.name)
+      ? execution.toolCall.name.trim()
+      : 'provider-agent-command';
+    candidates.push({ command: candidate.command, recipe: candidate.recipe, tool });
+  });
+
+  if (candidates.length === 0) errors.push('Provider run must contain one validated recipe Agent Command.');
+  const distinctRecipes = new Map<string, AutomationRecipe>();
+  candidates.forEach((candidate) => distinctRecipes.set(canonicalJson(candidate.recipe), candidate.recipe));
+  if (distinctRecipes.size > 1) errors.push('Provider run contains conflicting recipe proposals.');
+  if (errors.length > 0) return { recipe: null, summaries: [], errors };
+
+  const first = candidates[0]!;
+  return {
+    recipe: cloneRecipe(first.recipe),
+    summaries: candidates.map((candidate) => ({ command: candidate.command, stepCount: candidate.recipe.steps.length, tool: candidate.tool })),
+    errors: [],
+  };
+}
+
+export function createAiTreatmentPlanArtifact(input: AiTreatmentPlanArtifactInput): AiTreatmentPlanArtifact {
+  const refErrors: string[] = [];
+  const selectedProjectRefIds = normalizeSelectedProjectRefIds(input.selectedProjectRefIds, refErrors);
+  if (!selectedProjectRefIds) throw new Error(refErrors.join(' '));
+  const candidate: Omit<AiTreatmentPlanArtifactV3, 'planFingerprint'> = {
+    artifactKind: AI_TREATMENT_PLAN_ARTIFACT_KIND,
+    createdAt: input.createdAt ?? new Date().toISOString(),
+    goal: input.goal,
+    modelLabel: input.modelLabel,
+    projectId: input.projectId,
+    projectUpdatedAt: input.projectUpdatedAt,
+    providerLabel: input.providerLabel,
+    recipeSnapshot: cloneRecipe(input.recipeSnapshot),
+    lookPresetSnapshots: input.lookPresetSnapshots ? JSON.parse(JSON.stringify(input.lookPresetSnapshots)) as LookPresetSnapshotV1[] : [],
+    selectedProjectRefIds,
+    toolCallSummaries: input.toolCallSummaries.map((summary) => ({ ...summary })),
+    version: AI_TREATMENT_PLAN_ARTIFACT_VERSION,
+  };
+  const parsed = parseAiTreatmentPlanArtifact(JSON.stringify({ ...candidate, planFingerprint: buildAiTreatmentPlanFingerprint(candidate) }));
+  if (!parsed.artifact) throw new Error(parsed.errors.join(' '));
+  return parsed.artifact;
+}
+
+export function serializeAiTreatmentPlanArtifact(artifact: AiTreatmentPlanArtifact): string {
+  const parsed = parseAiTreatmentPlanArtifact(JSON.stringify(artifact));
+  if (!parsed.artifact) throw new Error(parsed.errors.join(' '));
+  return canonicalJson(parsed.artifact);
+}
+
+export function parseAiTreatmentPlanArtifact(text: string): AiTreatmentPlanParseResult {
+  try {
+  if (new TextEncoder().encode(text).byteLength > MAX_PLAN_BYTES) {
+    return { artifact: null, errors: ['AI treatment plan is too large to import.'] };
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { artifact: null, errors: ['AI treatment plan JSON could not be parsed.'] };
+  }
+  if (!isRecord(value)) return { artifact: null, errors: ['AI treatment plan must be an object.'] };
+  const errors: string[] = [];
+  try {
+    // Artifact JSON is a metadata-only handoff. Run the shared recursive scan
+    // before fingerprint comparison so a re-fingerprinted blob or credential
+    // cannot be smuggled through a legitimate-looking free-text field.
+    assertAutomationMetadataSafe(value, 'AI treatment plan');
+  } catch {
+    errors.push('AI treatment plan contains forbidden opaque, image, or credential content.');
+  }
+  if (utf8AutomationBytes(value) > MAX_PLAN_BYTES) errors.push('AI treatment plan is too large to import.');
+  const version = value.version;
+  const artifactKeys = version === AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION ? V2_ARTIFACT_KEYS
+    : version === AI_TREATMENT_PLAN_ARTIFACT_VERSION ? V3_ARTIFACT_KEYS : null;
+  const extra = Object.keys(value).filter((key) => !artifactKeys?.has(key));
+  if (extra.length > 0) errors.push('AI treatment plan contains unsupported fields: ' + extra.join(', ') + '.');
+  hasForbiddenFields(value, '', errors);
+  hasUnsafeImportedText(value, '', errors);
+  if (value.artifactKind !== AI_TREATMENT_PLAN_ARTIFACT_KIND) errors.push('AI treatment plan artifactKind is not supported.');
+  if (!artifactKeys) errors.push('AI treatment plan version is not supported.');
+  if (!isCanonicalUtcIso(value.createdAt)) errors.push('createdAt must be a canonical UTC ISO date string.');
+  // Goals remain vocabulary-free creative prose, but a portable plan is not a
+  // general storage channel for arbitrarily large model output.
+  if (!isBoundedString(value.goal, MAX_GOAL_CHARS)) errors.push('goal must be a string of at most ' + MAX_GOAL_CHARS.toString() + ' characters.');
+  if (!isBoundedString(value.projectId, AI_TREATMENT_MAX_PROJECT_REF_CHARS, { nonEmpty: true })) errors.push('projectId must be a non-empty string of at most ' + AI_TREATMENT_MAX_PROJECT_REF_CHARS.toString() + ' characters.');
+  if (typeof value.projectUpdatedAt !== 'number' || !Number.isSafeInteger(value.projectUpdatedAt) || value.projectUpdatedAt < 0) errors.push('projectUpdatedAt must be a non-negative integer.');
+  if (!isSafeDisplayText(value.providerLabel, MAX_LABEL_CHARS)) errors.push('providerLabel must be a trimmed non-empty display string without control characters.');
+  if (!isSafeDisplayText(value.modelLabel, MAX_LABEL_CHARS)) errors.push('modelLabel must be a trimmed non-empty display string without control characters.');
+  // v2 is retained as a compatibility import format for its existing
+  // non-look replay grammar; v3 adds phase ordering so plans never switch the
+  // active layer before a later whole-image treatment step.
+  const recipeSnapshot = validateRecipeSnapshot(value.recipeSnapshot, errors, { legacyV2: version === AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION });
+  let lookPresetSnapshots: LookPresetSnapshotV1[] | null = null;
+  if (version === AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION) {
+    if (recipeSnapshot?.steps.some((step) => step.type === 'apply-look-preset')) errors.push('Legacy v2 AI treatment plans cannot contain portable looks.');
+  } else if (version === AI_TREATMENT_PLAN_ARTIFACT_VERSION) {
+    try {
+      lookPresetSnapshots = assertLookPresetSnapshotCoverage(recipeSnapshot ?? { steps: [] }, value.lookPresetSnapshots);
+      if (recipeSnapshot?.steps.some((step) => step.type === 'apply-look-preset')) lookPresetSnapshots = validateAiTreatmentPortableLookSnapshots(lookPresetSnapshots);
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : 'lookPresetSnapshots must exactly cover portable look steps.');
+    }
+    const lookCount = recipeSnapshot?.steps.filter((step) => step.type === 'apply-look-preset').length ?? 0;
+    if (lookCount === 0 && lookPresetSnapshots && lookPresetSnapshots.length !== 0) errors.push('Standard v3 AI treatment plans must not contain portable look snapshots.');
+    if (lookCount === 1 && (!lookPresetSnapshots || lookPresetSnapshots.length !== 1)) errors.push('Portable look plans require exactly one complete look preset snapshot.');
+  }
+  const refs = normalizeSelectedProjectRefIds(value.selectedProjectRefIds, errors);
+  const summariesInput = Array.isArray(value.toolCallSummaries) ? value.toolCallSummaries : null;
+  if (!summariesInput || summariesInput.length === 0) errors.push('toolCallSummaries must be a non-empty array.');
+  const summaries = (summariesInput ?? []).map((summary, index) => validateSummary(summary, index, errors)).filter((summary): summary is AiTreatmentPlanToolCallSummary => summary !== null);
+  if (recipeSnapshot && summaries.some((summary) => summary.stepCount !== recipeSnapshot.steps.length)) {
+    errors.push('toolCallSummaries stepCount must match the recipe snapshot.');
+  }
+  if (!isBoundedString(value.planFingerprint, MAX_LABEL_CHARS, { nonEmpty: true })) errors.push('planFingerprint must be a non-empty string of at most ' + MAX_LABEL_CHARS.toString() + ' characters.');
+  if (errors.length > 0 || !recipeSnapshot || !refs || summaries.length !== summariesInput?.length || (version === AI_TREATMENT_PLAN_ARTIFACT_VERSION && !lookPresetSnapshots)) return { artifact: null, errors };
+  const commonArtifact = {
+    artifactKind: AI_TREATMENT_PLAN_ARTIFACT_KIND,
+    createdAt: value.createdAt as string,
+    goal: value.goal as string,
+    modelLabel: value.modelLabel as string,
+    projectId: value.projectId as string,
+    projectUpdatedAt: value.projectUpdatedAt as number,
+    providerLabel: value.providerLabel as string,
+    recipeSnapshot,
+    selectedProjectRefIds: refs,
+    toolCallSummaries: summaries,
+  };
+  const artifactWithoutFingerprint: AiTreatmentPlanArtifactUnsigned = version === AI_TREATMENT_PLAN_ARTIFACT_VERSION
+    ? { ...commonArtifact, lookPresetSnapshots: lookPresetSnapshots!, version: AI_TREATMENT_PLAN_ARTIFACT_VERSION }
+    : { ...commonArtifact, version: AI_TREATMENT_LEGACY_PLAN_ARTIFACT_VERSION };
+  const expectedFingerprint = buildAiTreatmentPlanFingerprint(artifactWithoutFingerprint);
+  if (value.planFingerprint !== expectedFingerprint) return { artifact: null, errors: ['planFingerprint does not match the plan contents.'] };
+  return { artifact: { ...artifactWithoutFingerprint, planFingerprint: expectedFingerprint }, errors: [] };
+  } catch {
+    // JSON.parse can construct deeply nested values whose later recursive
+    // metadata checks overflow. Imports are always fail-closed, never thrown.
+    return { artifact: null, errors: ['AI treatment plan is invalid.'] };
+  }
+}

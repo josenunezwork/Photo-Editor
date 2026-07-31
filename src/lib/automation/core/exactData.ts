@@ -1,0 +1,63 @@
+/** A descriptor-validated, own-data-property record for automation parsers. */
+export type ExactDataRecord = Readonly<Record<string, unknown>>;
+export interface ExactDataRecordShape {
+  readonly required: readonly string[];
+  readonly optional?: readonly string[];
+}
+
+const OWN = Object.prototype.hasOwnProperty;
+const define = Object.defineProperty;
+
+function contains(values: readonly string[], candidate: string): boolean {
+  for (let index = 0; index < values.length; index += 1) if (values[index] === candidate) return true;
+  return false;
+}
+
+function isDataDescriptor(descriptor: PropertyDescriptor | undefined): descriptor is PropertyDescriptor & { value: unknown } {
+  return Boolean(descriptor && descriptor.enumerable && OWN.call(descriptor, 'value'));
+}
+
+/**
+ * Wave-0 freeze: future parser implementations must validate exact own keys
+ * without invoking caller-controlled getters. Lane E owns the implementation.
+ */
+export function readExactDataRecord(value: unknown, shape: ExactDataRecordShape): ExactDataRecord | null {
+  try {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+    const prototype = Object.getPrototypeOf(value);
+    if ((prototype !== Object.prototype && prototype !== null) || Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const required = shape.required;
+    const optional = shape.optional ?? [];
+    const names = Object.getOwnPropertyNames(value);
+    if (names.length < required.length || names.length > required.length + optional.length) return null;
+    const result: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+    for (let index = 0; index < names.length; index += 1) {
+      const key = names[index]!;
+      if (!contains(required, key) && !contains(optional, key)) return null;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!isDataDescriptor(descriptor)) return null;
+      define(result, key, { value: descriptor.value, enumerable: true, writable: false, configurable: false });
+    }
+    for (let index = 0; index < required.length; index += 1) if (!OWN.call(result, required[index]!)) return null;
+    return Object.freeze(result);
+  } catch { return null; }
+}
+
+/** Wave-0 fail-closed placeholder for bounded, dense array validation. */
+export function readDenseDataArray(value: unknown, maxLength: number): readonly unknown[] | null {
+  try {
+    if (!Number.isSafeInteger(maxLength) || maxLength < 0 || !Array.isArray(value) || (Object.getPrototypeOf(value) !== Array.prototype && Object.getPrototypeOf(value) !== null) || Object.getOwnPropertySymbols(value).length !== 0) return null;
+    const length = Object.getOwnPropertyDescriptor(value, 'length');
+    if (!length || length.enumerable || !OWN.call(length, 'value') || !Number.isSafeInteger(length.value) || length.value < 0 || length.value > maxLength) return null;
+    const names = Object.getOwnPropertyNames(value);
+    if (names.length !== length.value + 1 || !OWN.call(value, 'length')) return null;
+    const result: unknown[] = [];
+    for (let index = 0; index < length.value; index += 1) {
+      const key = String(index);
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!isDataDescriptor(descriptor)) return null;
+      define(result, key, { value: descriptor.value, enumerable: true, writable: false, configurable: false });
+    }
+    return Object.freeze(result);
+  } catch { return null; }
+}
