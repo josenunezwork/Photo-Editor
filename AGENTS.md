@@ -63,10 +63,11 @@ Non-destructive editing modeled on GIMP 2.10+/3.0's GEGL pipeline.
 - **History**: every mutating action is a reversible command pushed to a history stack
   (undo/redo). Prefer storing diffs/inverse-ops; for raster strokes, snapshot affected tiles.
 
-## Directory layout (target)
+## Directory layout
 ```
 src/
   main.tsx, App.tsx
+  app/               # composition and long-lived UI coordinators
   engine/            # WebGL2: context, textures, FBO pool, compositor, shader registry
     gl/              # low-level GL helpers (program, texture, framebuffer, quad)
     shaders/         # .glsl or .ts template strings: blendmodes, adjustments, filters
@@ -80,9 +81,39 @@ src/
     panels/          # LayersPanel, PropertiesPanel, HistoryPanel, ColorPanel
     canvas/          # CanvasView (WebGL canvas + pointer handling + overlays/rulers)
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
-  lib/               # file io (open/export), image decode, color utils, math, keymap
+  lib/               # file IO, image decode, color utils, math, keymap, persistence
+    automation/      # UI-neutral automation contracts and execution boundaries
+      agent/          # bounded agent observations, checked local commands, canvas port
+      core/           # shared parsers, canonical data/digests, budgets, witnesses
+      procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy
+      project/        # project planning, treatment handoff, and durable jobs/
+      provider/       # browser-safe protocol types and Node/loopback provider transports
+      recipe/         # closed recipes, command catalog, runtime, execution gate
+      spatial/        # review-gated local region drafts, receipts, and provenance
   theme/             # design tokens (CSS vars), tailwind config glue
 ```
+
+The detailed contributor map and runtime flows live in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Keep this tree aligned with the
+top-level architecture when directories move.
+
+### Automation boundaries
+
+- `src/ui/automation` presents review, consent, previews, recovery, and
+  accessible operator controls. `src/app` composes those surfaces and owns
+  long-lived coordinators; neither turns UI state into general execution
+  authority.
+- `src/lib/automation` is UI-neutral. Its `canvasPort` is injected by the
+  canvas host, so automation never imports React/canvas presentation modules.
+  Exact document mutations use checked execution and revision/history evidence;
+  resource-backed raster operations retain their checked resource semantics.
+- Shared parsers, canonical digests, witnesses, and budgets belong in `core`.
+  The closed recipe/agent/procedure contracts expose typed, discoverable
+  primitives only: there is no generic command-string, shell, browser, file, or
+  script authority.
+- Provider credentials and network transports remain Node or same-device
+  loopback concerns. Browser/static code may prepare reviewed payloads but must
+  not contain provider credentials or a direct provider transport.
 
 ## Design system (the "amazing UI" — adhere to these tokens)
 Dark pro theme. Define as CSS variables in `src/theme/tokens.css` and map into Tailwind.
@@ -196,6 +227,12 @@ supabase test db      # from a running local Supabase stack
     Storage bucket, both under owner-scoped RLS. Handle-source (on-disk) files are never
     uploaded. Cloud deletion is real deletion (row + objects) and account deletion cascades.
     Full design: `docs/adr/0002-hosted-project-backup.md`.
+- Library projects, history, File System Access handles, and local recovery
+  remain IndexedDB-only. The sole upload exception is the already-authorized,
+  explicit per-project Cloud backup for a signed-in hosted user: its scoped
+  metadata and snapshot-source archives described above. Standalone builds have
+  no upload path, and the hosted control plane otherwise remains limited to
+  identity, admission, billing, audit, and runtime configuration.
 - Do NOT expose Supabase secret/service-role keys or Stripe secrets through
   `VITE_*`, browser code, logs, or committed files. Billing state is webhook
   authoritative; browser redirects never grant entitlement.
