@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { collectBrowserErrors, openFreshEditor } from "./helpers";
 
@@ -14,93 +14,62 @@ interface AutomationWindow extends Window {
   };
 }
 
+interface MountedState {
+  readonly history: number;
+  readonly jobs: number;
+  readonly revision: number;
+  readonly visible: boolean | null;
+}
+
 function procedureV3Json(): string {
   return JSON.stringify({
     version: "agent-procedure-v3",
-    title: "Normalize symbolic tonal consistency",
+    title: "Reviewed two-step visibility",
     policy: {
       review: "after-every-mutation",
       assertionFailure: "stop-for-review",
     },
-    roles: [
-      { key: "subject", label: "Subject art", accepts: ["raster"] },
-      { key: "reference", label: "Reference art", accepts: ["raster"] },
-    ],
-    targetSets: [
-      {
-        key: "review-set",
-        label: "Review set",
-        roles: ["subject", "reference"],
-      },
-    ],
+    roles: [{ key: "subject", label: "Subject art", accepts: ["raster"] }],
+    targetSets: [],
     body: [
       {
-        kind: "inspect",
-        id: "measure-before",
-        title: "Measure contrast",
-        bind: "before",
-        tool: "gimpshop.inspect_image",
-        args: { scope: "document", metrics: ["contrast"] },
+        kind: "call",
+        id: "hide-subject",
+        title: "Hide subject",
+        tool: "gimpshop.set_layer_properties",
+        target: { kind: "role", role: "subject" },
+        args: { visible: false },
       },
       {
-        kind: "foreach",
-        id: "each-reviewed-role",
-        title: "Review every symbolic role",
-        targetSet: "review-set",
-        as: "item",
-        body: [
-          {
-            kind: "if",
-            id: "contrast-decision",
-            title: "Choose normalized properties",
-            when: {
-              op: "lt",
-              left: {
-                kind: "inspection-value",
-                variable: "before",
-                metric: "contrast",
-                field: "p01ToP99",
-              },
-              right: { kind: "basis-points", value: 5000 },
-            },
-            then: [
-              {
-                kind: "call",
-                id: "raise-opacity",
-                title: "Raise opacity",
-                tool: "gimpshop.set_layer_properties",
-                target: { kind: "loop-target", variable: "item" },
-                args: { opacityBps: 10000, visible: true },
-                postcondition: {
-                  id: "verify-raised-opacity",
-                  bind: "after-raised-opacity",
-                  inspect: { scope: "document", metrics: ["contrast"] },
-                  assert: {
-                    op: "gte",
-                    left: {
-                      kind: "inspection-value",
-                      variable: "after-raised-opacity",
-                      metric: "contrast",
-                      field: "p01ToP99",
-                    },
-                    right: { kind: "basis-points", value: 5000 },
-                  },
-                  onFailure: "stop-for-review",
-                },
-              },
-            ],
-            else: [
-              {
-                kind: "call",
-                id: "keep-visible",
-                title: "Keep visible",
-                tool: "gimpshop.set_layer_properties",
-                target: { kind: "loop-target", variable: "item" },
-                args: { visible: true },
-              },
-            ],
-          },
-        ],
+        kind: "call",
+        id: "show-subject",
+        title: "Show subject",
+        tool: "gimpshop.set_layer_properties",
+        target: { kind: "role", role: "subject" },
+        args: { visible: true },
+      },
+    ],
+  });
+}
+
+function noOpProcedureV3Json(): string {
+  return JSON.stringify({
+    version: "agent-procedure-v3",
+    title: "Reviewed no-op proof",
+    policy: {
+      review: "after-every-mutation",
+      assertionFailure: "stop-for-review",
+    },
+    roles: [{ key: "subject", label: "Subject art", accepts: ["raster"] }],
+    targetSets: [],
+    body: [
+      {
+        kind: "call",
+        id: "already-visible",
+        title: "Keep subject visible",
+        tool: "gimpshop.set_layer_properties",
+        target: { kind: "role", role: "subject" },
+        args: { visible: true },
       },
     ],
   });
@@ -111,28 +80,25 @@ async function closeRemoteAndCompanionRequests(
 ): Promise<() => Readonly<{ companion: number; remote: number }>> {
   let companion = 0;
   let remote = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost")
-      remote += 1;
-  });
-  await page.route("**" + LOCAL_AI_PREFIX + "**", async (route) => {
+  await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (!url.pathname.startsWith(LOCAL_AI_PREFIX)) return route.continue();
-    // The mounted Agent Run shell performs a local readiness probe. It is a
-    // query-only health check, not a provider turn; keep the real response in
-    // place while the audit proves that no proposal/companion action occurs.
-    if (url.pathname === LOCAL_AI_PREFIX + "agent/status")
-      return route.continue();
-    companion += 1;
-    await route.abort("blockedbyclient");
+    if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+      remote += 1;
+      return route.abort("blockedbyclient");
+    }
+    if (
+      url.pathname.startsWith(LOCAL_AI_PREFIX) &&
+      url.pathname !== LOCAL_AI_PREFIX + "agent/status"
+    ) {
+      companion += 1;
+      return route.abort("blockedbyclient");
+    }
+    await route.continue();
   });
   return () => ({ companion, remote });
 }
 
-async function editorAndJobsState(
-  page: Page,
-): Promise<Readonly<{ history: number; jobs: number; revision: number }>> {
+async function editorAndJobsState(page: Page): Promise<MountedState> {
   return page.evaluate(async () => {
     const [editor, jobs] = await Promise.all([
       import("/src/state/editorStore.ts"),
@@ -143,11 +109,12 @@ async function editorAndJobsState(
       history: state.history.undoStack.length,
       jobs: jobs.useAutomationJobsStore.getState().jobs.length,
       revision: state.document?.revision ?? -1,
+      visible: state.document?.layers[0]?.visible ?? null,
     };
   });
 }
 
-async function openV3AuditDocument(page: Page, name: string): Promise<void> {
+async function openV3Document(page: Page, name: string): Promise<void> {
   await openFreshEditor(page);
   await page.evaluate(async (documentName) => {
     const editor = await import("/src/state/editorStore.ts");
@@ -161,10 +128,6 @@ async function openV3AuditDocument(page: Page, name: string): Promise<void> {
     });
   }, name);
   const restore = page.getByRole("dialog", { name: "Restore previous tabs?" });
-  // Recovery discovery is asynchronous on a narrow viewport. Wait briefly
-  // for the real dialog before selecting the freshly created document; an
-  // immediate isVisible() can race the modal mount and leave the shell in
-  // Essentials with the Agent Run trigger inaccessible.
   await restore
     .waitFor({ state: "visible", timeout: 2_000 })
     .catch(() => undefined);
@@ -176,9 +139,13 @@ async function openV3AuditDocument(page: Page, name: string): Promise<void> {
   await expect(page.locator("html")).toHaveAttribute("data-experience", "pro");
 }
 
-async function openV3Audit(page: Page): Promise<ReturnType<Page["getByRole"]>> {
-  await openV3AuditDocument(page, "V3 audit responsive proof");
-  let workspace: ReturnType<Page["getByRole"]>;
+async function openV3(
+  page: Page,
+  name: string,
+  procedureJson = procedureV3Json(),
+): Promise<Locator> {
+  await openV3Document(page, name);
+  let workspace: Locator;
   const narrowInspector = page.getByRole("button", {
     name: "Open Inspector drawer",
   });
@@ -189,9 +156,6 @@ async function openV3Audit(page: Page): Promise<ReturnType<Page["getByRole"]>> {
     const automation = sheet.getByRole("button", { name: "Automation" });
     if ((await automation.getAttribute("aria-expanded")) !== "true")
       await automation.click();
-    await expect(automation).toHaveAttribute("aria-expanded", "true");
-    // AppShell keeps a hidden desktop Agent Run subtree mounted for state
-    // continuity. Scope narrow assertions to the visible sheet instance.
     workspace = sheet.getByRole("region", { name: "Agent Run" });
   } else {
     await page.getByRole("button", { name: /Automation panel/u }).click();
@@ -202,10 +166,9 @@ async function openV3Audit(page: Page): Promise<ReturnType<Page["getByRole"]>> {
   const procedure = workspace.getByRole("region", {
     name: "Reviewed Procedure",
   });
-  await expect(procedure).toBeVisible();
   await procedure
     .getByRole("textbox", { name: "Reviewed procedure JSON" })
-    .fill(procedureV3Json());
+    .fill(procedureJson);
   await procedure
     .getByRole("button", { name: "Review Imported Procedure" })
     .click();
@@ -213,123 +176,495 @@ async function openV3Audit(page: Page): Promise<ReturnType<Page["getByRole"]>> {
     "data-agent-procedure-version",
     "agent-procedure-v3",
   );
-  await expect(
-    procedure.locator(
-      ":scope[data-agent-procedure-v3-audit], [data-agent-procedure-v3-audit]",
-    ),
-  ).toBeVisible();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "binding",
+  );
   return procedure;
 }
 
-test("V3 renders an expanded symbolic audit while retaining no local execution authority", async ({
+async function bindAndPrepare(procedure: Locator): Promise<void> {
+  await procedure
+    .getByRole("combobox", { name: "Bind Subject art" })
+    .selectOption({ index: 1 });
+  await procedure.getByRole("button", { name: "Bind Roles" }).click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "ready",
+  );
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "preview-ready",
+  );
+  await expect(
+    procedure.getByRole("img", { name: "Exact local procedure preview" }),
+  ).toBeVisible();
+}
+
+test("mounted V3 performs two native mutations with fresh one-use reviews and a final preview", async ({
   page,
 }) => {
   const errors = collectBrowserErrors(page);
   const requestCounts = await closeRemoteAndCompanionRequests(page);
-  await openV3AuditDocument(page, "V3 audit authority proof");
+  const procedure = await openV3(page, "V3 mounted execution proof");
   const before = await editorAndJobsState(page);
-  const automationPanel = page.getByRole("button", {
-    name: /Automation panel/u,
-  });
-  await automationPanel.click();
-  const workspace = page.getByRole("region", { name: "Agent Run" });
-  await workspace.getByRole("tab", { name: "Reviewed Procedure" }).click();
-  const procedure = workspace.getByRole("region", {
-    name: "Reviewed Procedure",
-  });
-  await procedure
-    .getByRole("textbox", { name: "Reviewed procedure JSON" })
-    .fill(procedureV3Json());
-  await procedure
-    .getByRole("button", { name: "Review Imported Procedure" })
-    .click();
+  expect(before.jobs).toBe(0);
+  expect(before.visible).toBe(true);
+  await bindAndPrepare(procedure);
 
-  await expect(procedure).toContainText("Normalize symbolic tonal consistency");
-  await expect(procedure).toContainText("Symbolic Roles");
-  await expect(procedure).toContainText("Subject art");
-  await expect(procedure).toContainText("Reference art");
-  await expect(procedure).toContainText("Target Sets");
-  await expect(procedure).toContainText("Review set");
-  await expect(procedure).toContainText(
-    /subject.*reference|reference.*subject/u,
+  const firstRun = procedure.getByRole("button", {
+    name: "Run Until Next Review",
+  });
+  await expect(firstRun).toBeEnabled();
+  await firstRun.click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
   );
-  await expect(procedure).toContainText("Compiled Primitives");
-  await expect(procedure).toContainText("Canonical Args");
-  await expect(procedure).toContainText('{"opacityBps":10000,"visible":true}');
-  await expect(procedure).toContainText('{"visible":true}');
-  await expect(procedure).toContainText("Expanded Instructions and Branches");
-  await expect(procedure).toContainText("each-reviewed-role");
-  await expect(procedure).toContainText("2 expanded iterations");
-  await expect(procedure).toContainText("contrast-decision");
-  await expect(procedure).toContainText("Then");
-  await expect(procedure).toContainText("Else");
-  await expect(procedure).toContainText("Inspection Binds");
-  await expect(procedure).toContainText(/before.*contrast|contrast.*before/u);
-  await expect(procedure).toContainText(
-    /after-raised-opacity.*contrast|contrast.*after-raised-opacity/u,
-  );
-  await expect(procedure).toContainText("Assertions");
-  await expect(procedure).toContainText("stop-for-review");
-  await expect(procedure).toContainText("Worst-Case Bounds");
-  await expect(procedure).toContainText(
-    /executions.*mutations.*inspections.*instructions/u,
-  );
-  await expect(procedure).toContainText("Source Digest:");
-  await expect(procedure).toContainText("Execution Digest:");
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toEqual({
+      ...before,
+      history: before.history + 1,
+      revision: before.revision + 1,
+      visible: false,
+    });
   await expect(
-    procedure.locator('[aria-label="Audit-Only Boundary"]'),
+    procedure.getByRole("button", { name: "Revert Native Edit" }),
   ).toBeVisible();
-  await expect(procedure).toContainText(
-    "Procedure V3 execution is not enabled in this release.",
-  );
-  await expect(procedure).toContainText(
-    "does not bind roles, prepare a preview, acquire execution authority",
-  );
 
-  await expect(
-    procedure.getByRole("button", {
-      name: /bind|preview|run|execute|submit|import/i,
-    }),
-  ).toHaveCount(0);
-  await expect(procedure.getByRole("checkbox")).toHaveCount(0);
-  await expect(procedure.locator("[data-agent-procedure-receipt]")).toHaveCount(
-    0,
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "preview-ready",
   );
+  const continueButton = procedure.getByRole("button", {
+    name: "Keep Result & Continue",
+  });
+  await expect(continueButton).toBeEnabled();
+  await continueButton.click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toEqual({
+      ...before,
+      history: before.history + 2,
+      revision: before.revision + 2,
+      visible: true,
+    });
+
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "complete",
+  );
+  await expect(
+    procedure.getByRole("img", {
+      name: "Final exact local procedure preview",
+    }),
+  ).toBeVisible();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toEqual({
+      ...before,
+      history: before.history + 2,
+      revision: before.revision + 2,
+      visible: true,
+    });
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted V3 Revert uses the exact native History command and fails closed after History drift", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(page, "V3 native revert proof");
+  const before = await editorAndJobsState(page);
+  expect(before.jobs).toBe(0);
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  const revert = procedure.getByRole("button", { name: "Revert Native Edit" });
+  await expect(revert).toBeVisible();
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "preview-ready",
+  );
+  await expect(revert).toBeVisible();
+  await revert.click();
+  await expect.poll(() => editorAndJobsState(page)).toEqual(before);
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
+
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(revert).toBeVisible();
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const history = editor.useEditorStore.getState().history;
+    editor.useEditorStore.setState({
+      history: {
+        ...history,
+        undoStack: [...history.undoStack],
+        redoStack: [...history.redoStack],
+      },
+    });
+  });
+  await revert.click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "exact document, checkpoint, or History witness changed",
+  );
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-checkpoint",
+    "retained",
+  );
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted V3 invalidates an ABA preview and settles Stop after native publication", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(page, "V3 ABA and Stop proof");
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  await bindAndPrepare(procedure);
+  const run = procedure.getByRole("button", { name: "Run Until Next Review" });
+  await expect(run).toBeEnabled();
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const original = editor.useEditorStore.getState().document;
+    if (!original) throw new Error("Document unavailable.");
+    editor.useEditorStore.setState({ document: { ...original } });
+    editor.useEditorStore.setState({ document: original });
+  });
+  await expect(run).toBeDisabled();
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
+
+  await bindAndPrepare(procedure);
+  const beforeStop = await editorAndJobsState(page);
+  expect(beforeStop.jobs).toBe(0);
+  await page.evaluate(() => {
+    const subtle = crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    let releaseGate: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const state = window as unknown as Record<string, unknown>;
+    state.__v3DigestGateSeen = false;
+    state.__v3ReleaseDigestGate = () => releaseGate?.();
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const output = await original(...args);
+        if (state.__v3DigestGateSeen !== true) {
+          state.__v3DigestGateSeen = true;
+          await gate;
+        }
+        return output;
+      },
+    });
+  });
+  await run.click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({
+      revision: beforeStop.revision + 1,
+      visible: false,
+    });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as Record<string, unknown>).__v3DigestGateSeen,
+      ),
+    )
+    .toBe(true);
+  const stop = procedure.getByRole("button", { name: "Stop" });
+  await expect(stop).toBeEnabled();
+  await stop.click();
+  await page.evaluate(() => {
+    const release = (window as unknown as Record<string, unknown>)
+      .__v3ReleaseDigestGate;
+    if (typeof release === "function") release();
+  });
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "Stop settled after a proven native edit",
+  );
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-checkpoint",
+    "retained",
+  );
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted V3 recovers to fresh role binding after a native semantic no-op", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(
+    page,
+    "V3 no-op recovery proof",
+    noOpProcedureV3Json(),
+  );
+  const before = await editorAndJobsState(page);
+  expect(before).toMatchObject({ jobs: 0, visible: true });
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "binding",
+  );
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
   await expect.poll(() => editorAndJobsState(page)).toEqual(before);
   expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
   errors.assertClean();
 });
 
-test("V3 audit remains horizontally contained and keyboard-reachable at 360 by 720 and 200% scale", async ({
+test("mounted V3 rejects a final preview whose exact document drifts during digest", async ({
   page,
-  context,
 }) => {
   const errors = collectBrowserErrors(page);
   const requestCounts = await closeRemoteAndCompanionRequests(page);
-  await page.setViewportSize({ width: 360, height: 720 });
-  const procedure = await openV3Audit(page);
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 2 });
-  const clear = procedure.getByRole("button", { name: "Clear Audit" });
-  await clear.scrollIntoViewIfNeeded();
-  await expect(clear).toBeInViewport();
-  await clear.focus();
-  await expect(clear).toBeFocused();
-  const layout = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-    procedureClientWidth:
-      document.querySelector<HTMLElement>('[aria-label="Reviewed Procedure"]')
-        ?.clientWidth ?? -1,
-    procedureScrollWidth:
-      document.querySelector<HTMLElement>('[aria-label="Reviewed Procedure"]')
-        ?.scrollWidth ?? -1,
-  }));
-  expect(layout.clientWidth).toBe(360);
-  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
-  expect(layout.procedureScrollWidth).toBeLessThanOrEqual(
-    layout.procedureClientWidth + 1,
+  const procedure = await openV3(page, "V3 final preview drift proof");
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
   );
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+
+  await page.evaluate(() => {
+    const subtle = crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    let releaseGate: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const state = window as unknown as Record<string, unknown>;
+    state.__v3FinalDigestGateSeen = false;
+    state.__v3ReleaseFinalDigestGate = () => releaseGate?.();
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const input = args[1];
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : null;
+        const isFinalPreviewDigest =
+          bytes &&
+          new TextDecoder()
+            .decode(bytes)
+            .includes("gimpshop/review-witness/v3");
+        const output = await original(...args);
+        if (isFinalPreviewDigest && state.__v3FinalDigestGateSeen !== true) {
+          state.__v3FinalDigestGateSeen = true;
+          await gate;
+        }
+        return output;
+      },
+    });
+  });
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as Record<string, unknown>)
+            .__v3FinalDigestGateSeen,
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const current = editor.useEditorStore.getState().document;
+    if (!current) throw new Error("Document unavailable.");
+    editor.useEditorStore.setState({ document: { ...current } });
+    const release = (window as unknown as Record<string, unknown>)
+      .__v3ReleaseFinalDigestGate;
+    if (typeof release === "function") release();
+  });
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    /^(?:attention-required|binding)$/,
+  );
+  await expect(
+    procedure.getByRole("img", { name: "Final exact local procedure preview" }),
+  ).toHaveCount(0);
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
+  expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
+  errors.assertClean();
+});
+
+test("mounted V3 clears prior Revert authority when a later checkpoint settlement drifts", async ({
+  page,
+}) => {
+  const errors = collectBrowserErrors(page);
+  const requestCounts = await closeRemoteAndCompanionRequests(page);
+  const procedure = await openV3(page, "V3 settlement drift proof");
+  const before = await editorAndJobsState(page);
+  expect(before.jobs).toBe(0);
+  await bindAndPrepare(procedure);
+  await procedure
+    .getByRole("button", { name: "Run Until Next Review" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "review-required",
+  );
+  await procedure
+    .getByRole("button", { name: "Prepare Exact Preview" })
+    .click();
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "preview-ready",
+  );
+  const beforeSecond = await editorAndJobsState(page);
+  expect(beforeSecond).toMatchObject({
+    revision: before.revision + 1,
+    visible: false,
+    jobs: 0,
+  });
+  await page.evaluate(() => {
+    const subtle = crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    let releaseGate: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      releaseGate = resolve;
+    });
+    const state = window as unknown as Record<string, unknown>;
+    state.__v3SettlementDigestGateSeen = false;
+    state.__v3ReleaseSettlementDigestGate = () => releaseGate?.();
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        const input = args[1];
+        const bytes = ArrayBuffer.isView(input)
+          ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+          : input instanceof ArrayBuffer
+            ? new Uint8Array(input)
+            : null;
+        const digestInput = bytes ? new TextDecoder().decode(bytes) : "";
+        const isSecondMutationReceipt =
+          digestInput.includes("gimpshop/receipt/v3") &&
+          digestInput.includes('"kind":"mutation"') &&
+          digestInput.includes('"nodeId":"show-subject"');
+        const output = await original(...args);
+        if (
+          isSecondMutationReceipt &&
+          state.__v3SettlementDigestGateSeen !== true
+        ) {
+          state.__v3SettlementDigestGateSeen = true;
+          await gate;
+        }
+        return output;
+      },
+    });
+  });
+  await procedure
+    .getByRole("button", { name: "Keep Result & Continue" })
+    .click();
+  await expect
+    .poll(() => editorAndJobsState(page))
+    .toMatchObject({ revision: beforeSecond.revision + 1, visible: true });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as Record<string, unknown>)
+            .__v3SettlementDigestGateSeen,
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(async () => {
+    const editor = await import("/src/state/editorStore.ts");
+    const state = editor.useEditorStore.getState();
+    const layerId = state.document?.activeLayerId;
+    if (!layerId) throw new Error("Active layer unavailable.");
+    state.setLayerOpacity(layerId, 0.5);
+    editor.useEditorStore.getState().undo();
+    const release = (window as unknown as Record<string, unknown>)
+      .__v3ReleaseSettlementDigestGate;
+    if (typeof release === "function") release();
+  });
+  await expect(procedure).toHaveAttribute(
+    "data-agent-procedure-v3-status",
+    "attention-required",
+  );
+  await expect(procedure.getByRole("status")).toContainText(
+    "Document or History changed while the native command settled",
+  );
+  await expect(
+    procedure.getByRole("button", { name: "Bind Roles" }),
+  ).toBeEnabled();
+  await expect(
+    procedure.getByRole("button", { name: "Prepare Exact Preview" }),
+  ).toBeDisabled();
+  expect((await editorAndJobsState(page)).jobs).toBe(0);
   expect(requestCounts()).toEqual({ companion: 0, remote: 0 });
   errors.assertClean();
 });

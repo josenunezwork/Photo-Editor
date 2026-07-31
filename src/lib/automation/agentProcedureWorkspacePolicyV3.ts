@@ -1,9 +1,11 @@
 /**
- * Local, review-only admission for Procedure V3.
+ * Local, compiler-backed admission for Procedure V3.
  *
  * It parses and compiles a closed source document into an immutable audit, but
- * deliberately does not bind a symbolic role, render a preview, execute a
- * primitive, create a checkpoint/receipt/Job, or contact a provider.
+ * deliberately does not itself bind a symbolic role, render a preview,
+ * execute a primitive, create a checkpoint/receipt/Job, or contact a provider.
+ * The mounted workspace may use the admitted IR through the separate local V3
+ * authority and interpreter.
  */
 import { MAX_AGENT_MUTATIONS, canonicalStableJson } from "./agentRunProtocol";
 import {
@@ -13,6 +15,7 @@ import {
   type AgentProcedureV3,
   type AgentProcedureV3Instruction,
 } from "./agentProcedureV3";
+import { admitsAgentProcedureIrExecutionPolicyV3 } from "./agentProcedureExecutionPolicyV3";
 
 const DIGEST = /^[a-f0-9]{64}$/;
 const INVALID_JSON = Symbol("invalid-json");
@@ -22,13 +25,14 @@ export type AgentProcedureWorkspacePolicyFailureCodeV3 =
   | "invalid-procedure"
   | "compilation-rejected"
   | "mutation-budget-exceeded"
+  | "checkpoint-capacity-exceeded"
   | "invalid-expected-digest"
   | "digest-unavailable"
   | "digest-mismatch";
 
 export interface AgentProcedureWorkspaceAuditV3 {
   readonly title: string;
-  /** Symbolic names are review copy only; there are no local layer bindings. */
+  /** Symbolic names are admission copy; bindings are minted separately. */
   readonly roles: readonly Readonly<{
     readonly key: string;
     readonly label: string;
@@ -49,12 +53,12 @@ export interface AgentProcedureWorkspaceAuditV3 {
   readonly worstCaseInspections: number;
   readonly worstCaseAssertions: number;
   readonly worstCaseInstructions: number;
-  /** The number of future exact reviews needed; this admission captures none. */
+  /** The number of exact reviews needed; admission itself captures none. */
   readonly worstCaseReviews: number;
   readonly previewsCaptured: 0;
   readonly reviewPolicy: "after-every-mutation";
   readonly assertionFailurePolicy: "stop-for-review";
-  /** Closed, canonical V2 primitives for inert audit rendering only. */
+  /** Closed, canonical V2 primitives for audit rendering only. */
   readonly compiledSteps: readonly Readonly<{
     readonly id: string;
     readonly title: string;
@@ -68,7 +72,8 @@ export interface AgentProcedureWorkspaceAuditV3 {
     readonly postconditionParentId?: string;
   }>[];
   readonly instructions: readonly AgentProcedureV3Instruction[];
-  readonly execution: "not-enabled";
+  /** Provider-free, tab-local interpreter admission; never a Jobs authority. */
+  readonly execution: "local-only";
   readonly providerContacted: false;
   readonly durability: "in-tab-only";
 }
@@ -145,6 +150,8 @@ export async function admitAgentProcedureWorkspacePolicyV3(
   if (!compiled) return rejected("compilation-rejected");
   if (compiled.budget.mutations > MAX_AGENT_MUTATIONS)
     return rejected("mutation-budget-exceeded");
+  if (!admitsAgentProcedureIrExecutionPolicyV3(compiled))
+    return rejected("checkpoint-capacity-exceeded");
   if (expectedDigest !== undefined && compiled.sourceDigest !== expectedDigest)
     return rejected("digest-mismatch");
 
@@ -219,7 +226,7 @@ export async function admitAgentProcedureWorkspacePolicyV3(
       assertionFailurePolicy: procedure.policy.assertionFailure,
       compiledSteps,
       instructions: compiled.instructions,
-      execution: "not-enabled" as const,
+      execution: "local-only" as const,
       providerContacted: false as const,
       durability: "in-tab-only" as const,
     }),

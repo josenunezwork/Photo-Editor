@@ -53,6 +53,7 @@ import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import { useAutomationRuntime } from "@/ui/automation/useAutomationRuntime";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
 import { ProcedureRoleBindingsV2 } from "./ProcedureRoleBindingsV2";
+import { ReviewedProcedureWorkspaceV3 } from "./ReviewedProcedureWorkspaceV3";
 
 const MAX_IMPORT_BYTES = 262_144;
 
@@ -1004,6 +1005,8 @@ export function ReviewedProcedureWorkspace({
       <ReviewedProcedureWorkspaceV3
         procedure={v3Admission.procedure}
         audit={v3Admission.audit}
+        executionAvailable={executionAvailable}
+        acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
       />
     );
@@ -1408,7 +1411,7 @@ function ReviewedProcedureV3Program({
  * Phase 1A deliberately exposes V3 only as a locally compiled audit. This
  * component has no store, canvas, companion, role-candidate, or Jobs imports.
  */
-function ReviewedProcedureWorkspaceV3({
+function ReviewedProcedureWorkspaceV3Audit({
   procedure,
   audit,
   onClear,
