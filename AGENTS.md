@@ -207,6 +207,28 @@ npm run hosted:functions:verify
 supabase test db      # from a running local Supabase stack
 ```
 
+## Session hygiene (binding for every coding agent — Codex, Claude, or other)
+- **Never end a session with `main` red.** `npm run typecheck` must be clean and
+  `npx vitest run --no-file-parallelism` green before you stop. If you cannot get green,
+  say so explicitly in your final message — do not leave it silently broken.
+- **Commit early, in coherent chunks.** Do not accumulate hundreds of uncommitted files;
+  land each verified slice. The last known-good state is tagged (`baseline-green-*`,
+  `release-*`) — never rewrite or delete those tags.
+- **npm scripts are additive-only.** Never wrap, rename, or re-plumb an existing script:
+  fail-closed guard tests assert exact credential-absence behavior, and Playwright configs
+  pass `--port`/`--strictPort` through `npm run` argument forwarding. Both break silently
+  when a script becomes an indirection. Add a new `:live`/`:x` sibling instead.
+- **Never weaken a fail-closed test to make it pass.** Tests asserting
+  `provider-unavailable`, consent, budget, witness, or quarantine behavior are the safety
+  contract; if one blocks you, the fix is in your change, or you must stop and flag it.
+- **New agent authority requires an ADR first** (export, network, filesystem, spatial,
+  cross-document, or any consent-model change) — follow the ADR 0004–0008 pattern:
+  closed grammar, invariant proof, receipt.
+- **Regenerate, don't hand-edit** `docs/generated/*` and `automation-agent-kit/*`
+  (`npm run automation:manifest && npm run automation:agent-kit`).
+- **One writer per checkout.** Parallel work uses separate git worktrees; never run two
+  agents against the same working tree.
+
 ## Guardrails (do NOT)
 - Do NOT introduce a general application backend, Electron, or native deps. The
   narrowly scoped Supabase control plane is allowed only for identity,
