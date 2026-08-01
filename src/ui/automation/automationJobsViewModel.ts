@@ -35,6 +35,48 @@ export interface AutomationJobSection {
   jobs: AutomationJobRecord[];
 }
 
+/**
+ * Interactive Agent Runs retain a durable checkpoint only so the foreground
+ * workspace can recover it after an explicit operator action. They are never
+ * background Jobs, even though the shared Jobs surface renders their metadata.
+ */
+export interface InteractiveAgentRunJobPresentation {
+  readonly isInteractiveAgentRun: boolean;
+  readonly recoveryCopy: string | null;
+  readonly canContinue: boolean;
+  /** Generic pause/resume/cancel calls must never target an interactive run. */
+  readonly showGenericRunnerControls: boolean;
+}
+
+export function interactiveAgentRunJobPresentation(
+  job: Pick<AutomationJobRecord, "plan" | "status">,
+): InteractiveAgentRunJobPresentation {
+  if (job.plan.kind !== "interactive-agent-run-v1") {
+    return Object.freeze({
+      isInteractiveAgentRun: false,
+      recoveryCopy: null,
+      canContinue: false,
+      showGenericRunnerControls: true,
+    });
+  }
+  if (job.status === "interrupted") {
+    return Object.freeze({
+      isInteractiveAgentRun: true,
+      recoveryCopy:
+        "Inspect the document and its history, then start a fresh Agent Run. This local recovery checkpoint will not replay automatically.",
+      canContinue: false,
+      showGenericRunnerControls: false,
+    });
+  }
+  return Object.freeze({
+    isInteractiveAgentRun: true,
+    recoveryCopy:
+      "Interactive Agent Run · local recovery checkpoint. Open recovery in Agent Run to recheck the current document with fresh review; no background runner can replay it.",
+    canContinue: job.status === "paused",
+    showGenericRunnerControls: false,
+  });
+}
+
 export interface AutomationJobModelActivity {
   activitySummary: string | null;
   planner: string;

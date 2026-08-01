@@ -25,6 +25,7 @@ describe('CSP build modes', () => {
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
     expect(buildCspHeaderValue('standalone')).not.toContain('challenges.cloudflare.com');
+    expect(buildCspHeaderValue('standalone')).toContain("script-src 'self' 'wasm-unsafe-eval'");
   });
 
   it('allows only reviewed hosted connection origins', () => {
@@ -33,8 +34,16 @@ describe('CSP build modes', () => {
     ]);
     const hosted = buildCspHeaderValue('hosted');
     expect(hosted).not.toContain('openai');
-    expect(hosted).toContain("script-src 'self' https://challenges.cloudflare.com");
+    expect(hosted).toContain("script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com");
     expect(hosted).toContain('frame-src https://challenges.cloudflare.com');
+  });
+
+  it('permits only WebAssembly compilation, never JavaScript string evaluation', () => {
+    for (const mode of ['standalone', 'hosted'] as const) {
+      const scriptSource = cspDirectives(mode).find((directive) => directive.name === 'script-src');
+      expect(scriptSource?.values).toContain("'wasm-unsafe-eval'");
+      expect(scriptSource?.values).not.toContain("'unsafe-eval'");
+    }
   });
 
   it('emits stable mode-specific meta policies without frame-ancestors', () => {

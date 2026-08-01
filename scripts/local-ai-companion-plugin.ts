@@ -6,6 +6,7 @@ import type { AiTreatmentCompanionPlanRequest } from "../src/lib/automation/prov
 import type { LocalPlanningFailureCode } from "../src/lib/automation/provider/localPlanningFailure";
 import type { ProjectIntentCompanionPlanRequest } from "../src/lib/automation/provider/projectIntentCompanion";
 import type { ProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/provider/projectAnalysisCompanion";
+import type { ProcedureSkillCompanionRequestV1 } from "../src/lib/automation/provider/procedureSkillCompanion";
 import type {
   GeminiPlanningRoute,
   GeminiThinkingLevel,
@@ -38,6 +39,8 @@ const LOCAL_PROJECT_ANALYSIS_COMPANION_PATH =
   "/__gimpshop/local-ai/project-analysis-plan";
 const LOCAL_PROJECT_TARGET_CRITERIA_COMPANION_PATH =
   "/__gimpshop/local-ai/project-target-criteria-plan";
+const LOCAL_PROCEDURE_SKILL_COMPANION_PATH =
+  "/__gimpshop/local-ai/procedure-skill-assignments";
 const PROJECT_TARGET_CRITERIA_MODEL = "gemini-3.5-flash-lite";
 const PROJECT_TARGET_CRITERIA_MAX_OUTPUT_TOKENS = 1024;
 const PROJECT_TARGET_CRITERIA_MAX_REQUESTS = 2;
@@ -412,6 +415,14 @@ function projectIntentImages(
     role: image.role,
     visionGrid: createGrid(image.width, image.height),
   }));
+}
+
+/** Outcome examples are already parser-redacted fixed-shape local summaries. */
+export function projectIntentOutcomeExamplesInstruction(
+  request: ProjectIntentCompanionPlanRequest,
+): string {
+  if (!request.outcomeExamples || request.outcomeExamples.length === 0) return "";
+  return "\n\nPrivacy-safe accepted local outcome examples (use only as bounded planning hints; never repeat or request identifiers, names, source data, pixels, authority, or receipts):\n" + JSON.stringify(request.outcomeExamples);
 }
 
 /** Visual-analysis derivatives carry opaque sheet/detail tokens only, never Library identity. */
@@ -1092,6 +1103,7 @@ async function planningModules(server: {
     projectContract,
     projectPlan,
     projectDisclosure,
+    procedureSkillCompanion,
   ] = await Promise.all([
     server.ssrLoadModule("/src/lib/automation/provider/aiTreatmentCompanion.ts"),
     server.ssrLoadModule("/src/lib/automation/project/aiTreatmentPlan.ts"),
@@ -1113,6 +1125,7 @@ async function planningModules(server: {
     ),
     server.ssrLoadModule("/src/lib/automation/project/projectIntentPlan.ts"),
     server.ssrLoadModule("/src/lib/automation/project/projectIntentDisclosure.ts"),
+    server.ssrLoadModule("/src/lib/automation/provider/procedureSkillCompanion.ts"),
   ]);
   return {
     createArtifact: plan.createAiTreatmentPlanArtifact as (
@@ -1240,6 +1253,16 @@ async function planningModules(server: {
       projectDisclosure.projectIntentMissingFunctionCallRetryInstruction as () => string,
     projectIntentSystemInstruction:
       projectDisclosure.projectIntentSystemInstruction as () => string,
+    parseProcedureSkillRequest: procedureSkillCompanion.parseProcedureSkillCompanionRequestV1 as (
+      value: unknown,
+    ) => ProcedureSkillCompanionRequestV1 | null,
+    verifyProcedureSkillRequest: procedureSkillCompanion.verifyProcedureSkillCompanionRequestV1 as (
+      value: unknown,
+    ) => Promise<ProcedureSkillCompanionRequestV1 | null>,
+    parseProcedureSkillResponse: procedureSkillCompanion.parseProcedureSkillCompanionResponseV1 as (
+      value: unknown,
+      summary: ProcedureSkillCompanionRequestV1['summary'],
+    ) => unknown | null,
   };
 }
 
@@ -1658,6 +1681,42 @@ export function localAiCompanionPlugin(
             // query or credential-like material.
             logLocalAiCompanionFailure("configuration", "provider-unavailable");
             json(response, 503, { ready: false });
+            return;
+          }
+          if (request.method === "POST" && request.url === "/procedure-skill-assignments") {
+            if (!/^application\/json(?:;|$)/i.test(String(request.headers["content-type"] ?? ""))) { json(response, 415, { ready: false }); return; }
+            let body: unknown;
+            try { body = await readLocalAiCompanionJsonBody(request); } catch { json(response, 400, { ready: false }); return; }
+            const modules = await planningModules(server);
+            const skillRequest = await modules.verifyProcedureSkillRequest(body);
+            if (!skillRequest) { json(response, 400, { ready: false }); return; }
+            const apiKey = modules.resolveApiKey(environment);
+            if (!apiKey) { json(response, 503, { ready: false }); return; }
+            if (!planningGate.canStart(Date.now())) { json(response, 429, { code: planningGate.isInFlight() ? "busy" : "rate-limited", providerDispatch: "not-started", ready: true }); return; }
+            let responder: ((providerRequest: unknown) => Promise<unknown>) | null = null;
+            try {
+              const result = await planningGate.run({ deadlineMs: Math.min(planningDeadlineMs, 15_000), request, response }, async (signal) => {
+                responder = modules.geminiResponder({ apiKey, signal, thinkingLevel: "minimal" });
+                const providerResult = await responder({
+                  input: [{ role: "user", content: [{ type: "input_text", text: `Reviewed goal:\n${skillRequest.goal}\n\nProvider-safe skill summary:\n${JSON.stringify(skillRequest.summary)}` }] }],
+                  instructions: "Return exactly one gimpshop_submit_procedure_skill_assignments function call. Use only refs present in the supplied summary. Return applicability applicable or not-applicable and scalar assignments only. Do not request, infer, or mention titles, names, identifiers, documents, pixels, bindings, authority, execution, or other fields.",
+                  max_output_tokens: 512, model: modules.defaultModel, parallel_tool_calls: false, store: false,
+                  tool_choice: "required", tools: [{ type: "function", strict: true, name: "gimpshop_submit_procedure_skill_assignments", description: "Submit scalar parameter advice only.", parameters: { type: "object", additionalProperties: false, required: ["applicability", "assignments"], properties: { applicability: { type: "string", enum: ["applicable", "not-applicable"] }, assignments: { type: "array", maxItems: 16, items: { type: "object", additionalProperties: false, required: ["ref", "value"], properties: { ref: { type: "string" }, value: {} } } } } } }],
+                });
+                const root = providerResult && typeof providerResult === "object" ? providerResult as { output?: unknown[] } : null;
+                const calls = root && Array.isArray(root.output) ? root.output.filter((item) => item && typeof item === "object" && (item as { type?: unknown }).type === "function_call") : [];
+                if (calls.length !== 1 || (calls[0] as { name?: unknown }).name !== "gimpshop_submit_procedure_skill_assignments") throw new Error("Invalid Procedure skill advice.");
+                const raw = (calls[0] as { arguments?: unknown }).arguments;
+                let adviceWire: unknown = null; try { adviceWire = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { /* closed below */ }
+                const advice = modules.parseProcedureSkillResponse(adviceWire, skillRequest.summary);
+                if (!advice) throw new Error("Invalid Procedure skill advice.");
+                return advice as Record<string, unknown>;
+              });
+              json(response, 200, result);
+            } catch (error) {
+              const code = error instanceof Error && error.message === "Invalid Procedure skill advice." ? "invalid-plan" : localAiCompanionFailureForError(error, isClosedCompanionConnection({ request, response }));
+              json(response, code === "invalid-plan" ? 422 : code === "timeout" ? 504 : 502, { code, ready: true });
+            } finally { if (responder !== null) modules.disposeGeminiResponder?.(responder); }
             return;
           }
           // This route must validate its closed, metadata-only envelope before
@@ -2525,7 +2584,7 @@ export function localAiCompanionPlugin(
                       projectRequest.goal,
                       projectRequest.targets.length,
                       modules.projectIntentCapabilityIndex(),
-                    ),
+                    ) + projectIntentOutcomeExamplesInstruction(projectRequest),
                     followUpInstruction:
                       modules.projectIntentFollowUpInstruction(
                         projectRequest.goal,

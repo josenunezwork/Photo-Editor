@@ -32,6 +32,14 @@ describe('regional blur full-resolution PNG integrity', () => {
     });
   });
 
+  it('uses the complement semantics only on the explicit V2 verification basis', () => {
+    const before = image([1, 2, 3, 4, 5, 6, 7, 8]);
+    const after = image([1, 2, 3, 4, 99, 98, 97, 96]);
+    // Stored subject is pixel 0; the background complement is pixel 1.
+    expect(regionalBlurUnselectedRgba8Matches(before, after, Uint8Array.of(255, 0), 2, 1, 'stored-subject-alpha8-to-background-binary-complement-v1')).toBe(true);
+    expect(verifyRegionalBlurFullResolutionPngIntegrity(before, after, Uint8Array.of(255, 0), 2, 1, 'stored-subject-alpha8-to-background-binary-complement-v1')?.verificationBasis).toBe('pre-post-full-resolution-composite-png-decoded-rgba8-background-complement-v2');
+  });
+
   it('fails closed for dimension, mask-length, and RGBA-length errors', () => {
     const valid = image([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(regionalBlurUnselectedRgba8Matches(valid, image([1, 2, 3, 4, 5, 6, 7, 8], 1, 2), Uint8Array.of(0, 0), 2, 1)).toBe(false);

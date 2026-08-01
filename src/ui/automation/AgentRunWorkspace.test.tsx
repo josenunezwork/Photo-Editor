@@ -138,7 +138,6 @@ async function prepareAndApprove(user: ReturnType<typeof userEvent.setup>, goal 
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
   await user.click(await screen.findByTestId('agent-run-interactive-s-consent'));
-  await user.click(screen.getByLabelText(/I understand this click may allow at most one locally/i));
 }
 
 describe('Agent Run operational authority', () => {
@@ -196,7 +195,7 @@ describe('Agent Run operational authority', () => {
     renderWorkspace();
 
     await prepareAndApprove(user);
-    await user.click(screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }));
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
     await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
     await user.click(screen.getByRole('button', { name: 'Stop' }));
 
@@ -216,6 +215,90 @@ describe('Agent Run operational authority', () => {
     expect(screen.queryByRole('region', { name: 'Run receipt handoff' })).toBeNull();
   });
 
+  it('holds a validated proposal behind one human approval and ignores a second approval', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, {
+      args: { layer: 'layer-1', opacityBps: 5000 },
+      kind: 'tool-call',
+      tool: 'gimpshop.set_layer_properties',
+    })));
+    localExecution.execute.mockResolvedValue({ kind: 'read', revision: 0 });
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const approve = await screen.findByRole('button', { name: 'Approve' });
+    expect(localExecution.execute).not.toHaveBeenCalled();
+    await user.click(approve);
+    await user.click(approve);
+    await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    [
+      'layer properties',
+      { args: { layer: 'layer-1', opacityBps: 5000 }, kind: 'tool-call', tool: 'gimpshop.set_layer_properties' },
+      /Change Layer Properties/,
+      /Target:\s*Active layer/,
+      /Opacity:\s*50%/,
+    ],
+    [
+      'selection algebra',
+      { args: { operation: 'feather', radius: 12 }, kind: 'tool-call', tool: 'gimpshop.manage_selection' },
+      /Change Selection/,
+      /Target:\s*Document selection/,
+      /radius:\s*12/,
+    ],
+  ] as const)('renders exact bounded %s proposal details before Approve', async (_name, proposal, title, target, value) => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, proposal)));
+    renderWorkspace();
+
+    await prepareAndApprove(user);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const details = await screen.findByRole('region', { name: 'Exact proposal review details' });
+    expect(details.textContent).toMatch(title);
+    expect(details.textContent).toMatch(target);
+    expect(details.textContent).toMatch(value);
+    expect(details.textContent).toMatch(/Operation:/);
+    expect(document.activeElement).toBe(details.querySelector('h3'));
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+  });
+
+  it('revise preserves the editable goal draft but revokes its preview and proposal authority', async () => {
+    const user = userEvent.setup();
+    installDocument();
+    companion.requestTurn.mockImplementation((request) => Promise.resolve(responseFor(request, {
+      args: { layer: 'layer-1', opacityBps: 5000 },
+      kind: 'tool-call',
+      tool: 'gimpshop.set_layer_properties',
+    })));
+    renderWorkspace();
+
+    const oldGoal = 'Set the active layer opacity to 50%.';
+    await prepareAndApprove(user, oldGoal);
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
+    const revise = await screen.findByRole('button', { name: 'Revise' });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Change Layer Properties' }));
+    await user.click(revise);
+    // A late/double click against the detached review control cannot revive it.
+    await user.click(revise);
+
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Agent Run goal' }) as HTMLTextAreaElement).value).toBe(oldGoal));
+    expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();
+    expect((screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+    expect(localExecution.execute).not.toHaveBeenCalled();
+
+    // Preserving the draft alone is not authority: it still needs a brand-new
+    // exact preview and consent before any new provider request can exist.
+    expect((screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(companion.requestTurn).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['uncertain commit', { code: 'commit-state-uncertain', kind: 'uncertain', revisionAfter: 1, revisionBefore: 1 }, /may have changed the document without a complete receipt/i],
     ['partial mutation', { code: 'partial-revision-change', kind: 'attention-required', revisionAfter: 2, revisionBefore: 1 }, /changed the document but did not return a complete receipt/i],
@@ -231,9 +314,10 @@ describe('Agent Run operational authority', () => {
     renderWorkspace();
 
     await prepareAndApprove(user);
-    await user.click(screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }));
+    await user.click(screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }));
 
     await waitFor(() => expect(companion.requestTurn).toHaveBeenCalledOnce());
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(localExecution.execute).toHaveBeenCalledOnce());
     expect(await screen.findByText(expectedCopy)).toBeTruthy();
     expect(screen.getByText(/Local-only final review. These preview bytes were not sent to Google./i)).toBeTruthy();
@@ -246,8 +330,8 @@ describe('Agent Run operational authority', () => {
     renderWorkspace();
 
     await prepareAndApprove(user);
-    expect((screen.getByRole('button', { name: /Send to Gemini & Allow 1 Edit/i }) as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByRole('button', { name: /Procedure M/i }));
+    expect((screen.getByRole('button', { name: /Ask Gemini For A Proposal/i }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(screen.getByRole('button', { name: /^Procedure M Runs locally/i }));
 
     expect(screen.getByText(/The prior exact preview and consent were revoked; prepare a new exact preview before the selected profile can continue/i)).toBeTruthy();
     expect(screen.queryByTestId('agent-run-interactive-s-consent')).toBeNull();

@@ -7,6 +7,13 @@ import {
   type AgentCapabilityItem,
   type AgentCapabilityIntent,
 } from '@/lib/automation/agent/agentCapabilityCatalog';
+import {
+  searchAgentCapabilityStartersV1,
+  selectAgentCapabilityStarterV1,
+  type AgentCapabilityStarterGroupV1,
+  type AgentCapabilityStarterSelectionV1,
+  type AgentCapabilityStarterV1,
+} from '@/lib/automation/agent/agentCapabilityStarters';
 import { Dialog, SearchInput } from '@/ui/primitives';
 
 export interface AgentCapabilityBrowserContext {
@@ -30,8 +37,28 @@ export interface AgentCapabilityBrowserContext {
 
 export interface AgentCapabilityBrowserProps {
   readonly context?: AgentCapabilityBrowserContext;
+  /** Receives a bounded draft or typed local handoff; it is never execution authority. */
+  readonly onStarterSelection?: (selection: AgentCapabilityStarterSelectionV1) => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
+}
+
+const STARTER_GROUPS: readonly Readonly<{ readonly id: AgentCapabilityStarterGroupV1; readonly title: string; readonly description: string }>[] = Object.freeze([
+  { id: 'available-now', title: 'Available Now', description: 'Starts with a bounded goal for the existing reviewed Agent Run.' },
+  { id: 'needs-your-input', title: 'Needs Your Input', description: 'Opens a typed local handoff where you choose the target, settings, or review.' },
+  { id: 'not-yet-automated', title: 'Not Yet Automated', description: 'Shows an intentional boundary, not a disabled promise.' },
+]);
+
+export function agentCapabilityStarterUnavailableReason(
+  item: AgentCapabilityStarterV1,
+  context: AgentCapabilityBrowserContext | undefined,
+): string | null {
+  if (item.requiredContext.includes('open-document') && context?.hasDocument === false) return 'Open or create a document before using this capability.';
+  if (item.requiredContext.includes('active-layer') && context?.hasEditableLayer === false) return 'Select a compatible editable layer before using this capability.';
+  // These are collected by the typed local handoff itself. They are not
+  // preconditions for opening that handoff, and opening it grants nothing.
+  if (item.group === 'available-now' && context?.isAgentRunReady === false) return 'Agent Run is not ready. Recheck the local connection and wait for the editor before using this capability.';
+  return null;
 }
 
 interface CapabilityPresentation {
@@ -183,27 +210,55 @@ function CapabilityCard({ context, item }: { readonly context: AgentCapabilityBr
   );
 }
 
+function StarterCard({ context, item, onSelect }: { readonly context: AgentCapabilityBrowserContext | undefined; readonly item: AgentCapabilityStarterV1; readonly onSelect?: (selection: AgentCapabilityStarterSelectionV1) => void }) {
+  const unavailableReason = agentCapabilityStarterUnavailableReason(item, context);
+  const disabled = item.group === 'not-yet-automated' || unavailableReason !== null;
+  const descriptionId = `agent-capability-starter-${item.id}-description`;
+  const reasonId = `agent-capability-starter-${item.id}-reason`;
+  const label = item.group === 'available-now' ? 'Use This Capability' : item.group === 'needs-your-input' ? 'Open Local Handoff' : 'Not Yet Automated';
+  const select = () => {
+    if (disabled) return;
+    const selection = selectAgentCapabilityStarterV1(item.id);
+    if (selection) onSelect?.(selection);
+  };
+  return <article aria-describedby={unavailableReason || item.notYetReason ? `${descriptionId} ${reasonId}` : descriptionId} className="rounded border border-border bg-input p-3" data-agent-capability-starter={item.id} data-testid={`agent-capability-starter-${item.id}`}>
+    <div className="flex items-start gap-2">
+      <Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover" />
+      <div className="min-w-0 flex-1">
+        <h3 className="text-[12px] font-medium text-primary">{item.title}</h3>
+        <p className="mt-1 text-[11px] leading-4 text-secondary" id={descriptionId}>{item.description}</p>
+        <p className="mt-2 text-[11px] leading-4 text-muted">{item.authorityDisclosure}</p>
+        {unavailableReason || item.notYetReason ? <p className="mt-2 rounded border border-yellow-400/35 bg-yellow-400/10 px-2 py-1 text-[11px] leading-4 text-yellow-100" id={reasonId}>{unavailableReason ?? item.notYetReason}</p> : null}
+        <button aria-describedby={unavailableReason || item.notYetReason ? reasonId : undefined} className="focus-ring mt-3 inline-flex min-h-9 items-center rounded border border-border bg-panel px-3 text-[11px] font-medium text-primary transition-colors hover:bg-hover disabled:cursor-not-allowed disabled:opacity-55" disabled={disabled} onClick={select} type="button">{label}</button>
+      </div>
+    </div>
+  </article>;
+}
+
 /** A display-only capability catalog. It exposes no document handles, paths, or spatial targets. */
 export interface AgentCapabilityBrowserContentsProps {
   readonly context?: AgentCapabilityBrowserContext;
+  readonly onStarterSelection?: (selection: AgentCapabilityStarterSelectionV1) => void;
   readonly onQueryChange: (query: string) => void;
   readonly query: string;
   readonly searchContainerRef?: Ref<HTMLDivElement>;
 }
 
 /** The dialog body is separately testable because Radix portals do not render server-side. */
-export function AgentCapabilityBrowserContents({ context, onQueryChange, query, searchContainerRef }: AgentCapabilityBrowserContentsProps) {
+export function AgentCapabilityBrowserContents({ context, onQueryChange, onStarterSelection, query, searchContainerRef }: AgentCapabilityBrowserContentsProps) {
   const results = useMemo(() => searchAgentCapabilitiesV1({ query }), [query]);
   const groups = useMemo(() => INTENT_ORDER.map((intent) => ({ intent, items: results.filter((item) => item.intent === intent) })).filter((group) => group.items.length > 0), [results]);
+  const starterGroups = useMemo(() => STARTER_GROUPS.map((group) => ({ ...group, items: searchAgentCapabilityStartersV1({ group: group.id, query }) })).filter((group) => group.items.length > 0), [query]);
+  const totalResults = results.length + starterGroups.reduce((total, group) => total + group.items.length, 0);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
         <section className="rounded border border-accent-muted bg-accent-muted/15 p-3 text-[11px] leading-4 text-secondary" aria-label="Agent Run boundary">
-          <div className="flex gap-2"><Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover" /><p><span className="font-medium text-primary">After preview-transfer consent and Run, one reversible local edit may apply, then you review the result.</span> There is no separate proposal-approval screen. The model cannot choose file destinations, pixel targets, masks, or destructive operations for you.</p></div>
+          <div className="flex gap-2"><Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-accent-hover" /><p><span className="font-medium text-primary">After preview-transfer consent and Run, review the proposal before approving the next bounded local edit, then review its result.</span> The model cannot choose file destinations, pixel targets, masks, or destructive operations for you.</p></div>
         </section>
         <div ref={searchContainerRef} tabIndex={-1}>
           <SearchInput
-            countLabel={`${results.length} shown`}
+            countLabel={`${totalResults} shown`}
             label="Search agent capabilities"
             onChange={onQueryChange}
             onClear={() => onQueryChange('')}
@@ -211,8 +266,13 @@ export function AgentCapabilityBrowserContents({ context, onQueryChange, query, 
             value={query}
           />
         </div>
-        <p aria-live="polite" className="sr-only">{results.length} capabilities shown.</p>
-        {groups.length > 0 ? <div className="max-h-[min(510px,calc(100dvh-290px))] space-y-4 overflow-y-auto pr-1" aria-label="Agent capabilities">
+        <p aria-live="polite" className="sr-only">{totalResults} capabilities shown.</p>
+        {groups.length > 0 || starterGroups.length > 0 ? <div className="max-h-[min(510px,calc(100dvh-290px))] space-y-4 overflow-y-auto pr-1" aria-label="Agent capabilities">
+          {starterGroups.map((group) => <section aria-labelledby={`agent-capability-starter-group-${group.id}`} key={group.id}>
+            <h2 className="text-[12px] font-medium text-primary" id={`agent-capability-starter-group-${group.id}`}>{group.title}</h2>
+            <p className="mb-2 mt-1 text-[11px] leading-4 text-muted">{group.description}</p>
+            <div className="space-y-2">{group.items.map((item) => <StarterCard context={context} item={item} key={item.id} onSelect={onStarterSelection} />)}</div>
+          </section>)}
           {groups.map((group) => <section aria-labelledby={`agent-capability-group-${group.intent}`} key={group.intent}>
             <h2 className="mb-2 text-[12px] font-medium text-primary" id={`agent-capability-group-${group.intent}`}>{INTENT_LABELS[group.intent]}</h2>
             <div className="space-y-2">{group.items.map((item) => <CapabilityCard context={context} item={item} key={item.id} />)}</div>
@@ -226,7 +286,7 @@ export function AgentCapabilityBrowserContents({ context, onQueryChange, query, 
   );
 }
 
-export function AgentCapabilityBrowser({ context, onOpenChange, open }: AgentCapabilityBrowserProps) {
+export function AgentCapabilityBrowser({ context, onOpenChange, onStarterSelection, open }: AgentCapabilityBrowserProps) {
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
 
@@ -236,6 +296,13 @@ export function AgentCapabilityBrowser({ context, onOpenChange, open }: AgentCap
     const frame = window.requestAnimationFrame(focusSearch);
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
+
+  const handleStarterSelection = (selection: AgentCapabilityStarterSelectionV1) => {
+    onStarterSelection?.(selection);
+    // The parent owns focus restoration to its newly revealed goal or handoff.
+    // Closing here prevents the dialog from obscuring that destination.
+    onOpenChange(false);
+  };
 
   return (
     <Dialog
@@ -247,7 +314,7 @@ export function AgentCapabilityBrowser({ context, onOpenChange, open }: AgentCap
       surfaceWidthClass="w-[min(760px,calc(100vw-32px))]"
       title="Browse Agent Capabilities"
     >
-      <AgentCapabilityBrowserContents context={context} onQueryChange={setQuery} query={query} searchContainerRef={searchContainerRef} />
+      <AgentCapabilityBrowserContents context={context} onQueryChange={setQuery} onStarterSelection={handleStarterSelection} query={query} searchContainerRef={searchContainerRef} />
     </Dialog>
   );
 }

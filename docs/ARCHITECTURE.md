@@ -355,7 +355,7 @@ src/
     agent/                     bounded observations and checked local commands
     core/                      canonical data, parsers, digests, budgets, witnesses
     procedure/                 reviewed Procedure V1/V2/V3 contracts
-    project/                   planning/treatment contracts and jobs/
+    project/                   planning/treatment contracts, memory/, and jobs/
     provider/                  response protocol plus Node/loopback transports
     recipe/                    closed recipes, tool catalog, runtime, execution gate
     spatial/                   local region review, authority fences, receipts
@@ -402,6 +402,29 @@ budgets live in `core`, so each domain does not reimplement a weaker boundary.
 may make a bounded suggestion, but it never selects a treatment, region,
 resource, or local target by itself.
 
+The local-review extensions keep their authority in the same layers. `spatial/localSegmentation*`
+loads the bundled, same-origin LiteRT model and produces ephemeral candidate masks; only a local
+human acceptance token may expose the current revision-bound mask to the regional-review path.
+The background complement is private capability state and is admitted only to Regional Blur V4.
+`project/parameterCandidates` renders bounded reverted-branch comparisons; its opaque selection
+token is consumed before a fresh checked command applies the chosen value. Candidate comparison currently supports active-layer opacity only. `agent/agentExportAuthority`
+and `agent/placeLinkedDocument` model browser download and cross-document placement as distinct,
+one-use reviewed external/document effects. The latter embeds a copy; it does not preserve a live link.
+
+`project/memory` is a separate local IndexedDB database for parser-admitted Procedure V3 skill
+versions and privacy-safe outcome exemplars. A settled human-accepted procedure skill outcome is
+lineage-bound to its immutable version; a closed eligible Agent Run outcome is recorded only when
+the person keeps it. Stored artifacts carry no live role binding, preview, consent, document, or
+execution capability. Full Project may locally rank at most three verified skill versions, then—only
+after the person selects one—request anonymous goal-plus-structural scalar advice and issue a
+one-use handoff for fresh V3 admission. `project/jobs/interactiveRunCheckpoint` automatically
+writes safe-boundary status through digest compare-and-swap; its optional manual save uses the same
+boundary. It persists only bounded, identity-free recovery metadata with `executionAuthority: none`;
+an explicit resume restores zero authority and requires current-document recheck plus the required
+source-reopen, role-rebind, or preview-review recovery phase. Conversation, trust-dial,
+and capability-gallery components are projections over this local state and existing policies—not
+alternative executors or provider transports.
+
 ### Documents, canvas, and history
 
 Canvas hooks assemble a stable agent gateway while `CanvasView` remains the
@@ -429,6 +452,12 @@ coordinator, and checked submission/batch contracts carry reviewed metadata and
 receipts, not source/output pixels or provider credentials. Jobs use local
 execution coordination and explicit pause/resume/cancel/review states; a stale
 or uncertain result requires operator recovery rather than automatic replay.
+
+In particular, an interactive Agent Run checkpoint can record digests, bounded counters, an
+integrity-bound journal, and a settlement class, but no source bytes, goal, preview, provider
+transcript, role binding, consent, or unconsumed capability. Safe-boundary writes are digest-CAS
+updates, so a stale tab cannot replace a newer checkpoint. Recovery begins in one of the explicit
+fresh-review phases; `recovery-required` quarantines an uncertain settlement instead of replaying it.
 
 ### Provider, static, and hosted boundaries
 

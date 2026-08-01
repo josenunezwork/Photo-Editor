@@ -29,6 +29,11 @@ import type {
   CompositeSnapshotRequest,
   ExportRequest,
   ExportScope,
+  PlaceDocumentCompositeCopyRequest,
+  PlaceDocumentCompositeCopyResult,
+  PreparedReviewedExport,
+  ReviewedExportDownloadResult,
+  ReviewedExportPreparationRequest,
   SizeRequest,
 } from '@/lib/automation/agent/canvasPort';
 
@@ -45,6 +50,11 @@ export type {
   CompositeSnapshotRequest,
   ExportRequest,
   ExportScope,
+  PlaceDocumentCompositeCopyRequest,
+  PlaceDocumentCompositeCopyResult,
+  PreparedReviewedExport,
+  ReviewedExportDownloadResult,
+  ReviewedExportPreparationRequest,
   SizeRequest,
 } from '@/lib/automation/agent/canvasPort';
 
@@ -151,6 +161,10 @@ export interface CanvasActions extends AutomationCanvasActions {
   exportFlattenedOpenRaster: (fileName?: string) => Promise<void>;
   exportPhotoshop: (fileName?: string) => Promise<void>;
   exportComposite: (request: ExportRequest) => Promise<void>;
+  prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
+  downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
+  discardPreparedExport: (handle: string) => void;
+  placeDocumentCompositeCopy: (request: PlaceDocumentCompositeCopyRequest) => Promise<PlaceDocumentCompositeCopyResult>;
   snapshotComposite: (request?: CompositeSnapshotRequest) => Promise<CompositeSnapshot | null>;
   /** Bounded local statistics from one scoped GPU readback; no image bytes leave this seam. */
   inspectImage: (request: AgentImageInspectionRequest) => Promise<AgentImageInspectionV1 | null>;

@@ -1,0 +1,13 @@
+Selfie multiclass 256x256 LiteRT model
+=======================================
+
+Source: https://storage.googleapis.com/mediapipe-models/image_segmenter/
+  selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite
+Downloaded: 2026-07-31
+SHA-256: c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0
+Size: 16,371,837 bytes
+
+The MediaPipe model card identifies this model as Apache-2.0. This copy is
+bundled for offline, same-origin inference only. It is never fetched from a
+provider at runtime and no image pixels, model inputs, or inference outputs
+leave the browser.

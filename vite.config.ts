@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { defineConfig } from 'vite';
-import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './scripts/sw-build';
+import { deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './scripts/sw-build';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from './src/lib/security/cspPolicy';
 import { localAiCompanionPlugin } from './scripts/local-ai-companion-plugin';
 
@@ -102,21 +102,23 @@ function hostedArtifactBoundary() {
       // still resolves the brand-new hashed chunks referenced by index.html.
       // Sourcemaps are 'hidden' (never fetched at runtime), so precaching them
       // would only bloat the install — list every asset except the .map files.
-      const assetsDir = resolve(dist, 'assets');
-      let assetPaths: string[] = [];
-      try {
-        assetPaths = (readdirSync(assetsDir, { recursive: true, encoding: 'utf8' }) as string[])
-          .map((entry) => `assets/${entry.split(sep).join('/')}`)
-          .filter((entry) => !entry.endsWith('.map'))
-          // readdirSync(recursive) yields directory entries too; keep only
-          // files (those with a real extension, i.e. a dot in the basename).
-          .filter((entry) => entry.slice(entry.lastIndexOf('/') + 1).includes('.'));
-      } catch {
-        assetPaths = [];
-      }
+      const emittedFiles = (directory: string): string[] => {
+        try {
+          return (readdirSync(directory, { recursive: true, encoding: 'utf8' }) as string[])
+            .map((entry) => entry.split(sep).join('/'))
+            .filter((entry) => !entry.endsWith('.map'))
+            // readdirSync(recursive) includes directory entries. All runtime
+            // payloads have a basename extension; directory names do not.
+            .filter((entry) => entry.slice(entry.lastIndexOf('/') + 1).includes('.'));
+        } catch {
+          return [];
+        }
+      };
+      const assetPaths = emittedFiles(resolve(dist, 'assets'));
+      const liteRtWasmPaths = emittedFiles(resolve(dist, 'litert-wasm'));
       writeFileSync(
         resolve(dist, 'precache-manifest.json'),
-        buildPrecacheManifest(assetPaths),
+        standalonePrecachePaths(assetPaths, liteRtWasmPaths),
         'utf8',
       );
     },
@@ -189,6 +191,7 @@ export default defineConfig(({ command }) => ({
           // shortcut infrastructure. Keep that eager core in its own cache chunk
           // so ordinary AppShell changes do not push the main entry over budget.
           if (id.endsWith('/src/lib/keymap.ts')) return 'editor-core';
+          if (id.includes('node_modules/@litertjs/')) return 'litert-runtime';
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')

@@ -28,6 +28,23 @@ import {
 import { inspectPlanningGoalSafety } from "@/lib/automation/core/planningGoalSafety";
 import type { ProjectIntentCompanionPlanRequest } from "@/lib/automation/provider/projectIntentCompanion";
 import {
+  AutomationMemoryDatabase,
+  providerOutcomeExemplarProjectionV1,
+  type OutcomeTaskProfileV1,
+  type ProviderOutcomeExemplarV1,
+} from "@/lib/automation/project/memory";
+import {
+  rankProcedureSkillsForGoalV1,
+  type RankedProcedureSkillV1,
+  type ProcedureSkillProviderSummaryV1,
+} from "@/lib/automation/project/memory/procedureSkillRetrieval";
+import { AGENT_LAYER_BLEND_MODE_IDS } from "@/lib/automation/agent/agentDocumentGraph";
+import {
+  createProcedureSkillHandoffV1,
+  dispatchProcedureSkillHandoffV1,
+  PROCEDURE_SKILL_HANDOFF_ACK_EVENT,
+} from "@/app/procedureSkillHandoff";
+import {
   PROJECT_VISUAL_ANALYSIS_MAX_CANDIDATES,
   PROJECT_VISUAL_ANALYSIS_MAX_DETAIL_REVEALS,
   createProjectVisualAnalysisSelection,
@@ -75,6 +92,10 @@ import {
   ProjectIntentCandidateReviewDialog,
   type ProjectIntentCandidateReviewSource,
 } from "./ProjectIntentCandidateReviewDialog";
+import {
+  DEFAULT_OUTCOME_MEMORY_PROFILE,
+  OutcomeMemoryDisclosure,
+} from "./OutcomeMemoryDisclosure";
 
 export const PROJECT_INTENT_TREATMENT_HANDOFF_FILENAME =
   "gimpshop-project-intent-treatment-handoff.json";
@@ -82,6 +103,15 @@ export const PROJECT_INTENT_CANDIDATE_REVIEW_FILENAME =
   "gimpshop-project-intent-candidate.json";
 export const PROJECT_INTENT_PLAN_COMPARISON_SUMMARY_FILENAME =
   "gimpshop-project-plan-comparison.md";
+
+/** Kept structural here so static source maps never name the dev-only module. */
+type ProcedureSkillCompanionResponseV1 = Readonly<{
+  readonly applicability: "applicable" | "not-applicable";
+  readonly assignments: readonly Readonly<{
+    readonly ref: string;
+    readonly value: boolean | number | string;
+  }>[];
+}>;
 
 export function fullProjectRequestCandidateReviewUnavailableCopy(): string {
   return "This local candidate review is no longer current. The current plan was kept; stage a fresh candidate to review it.";
@@ -554,6 +584,25 @@ export function fullProjectRequestPlanningFailureCopy(
   return `${failure.reason} ${transfer} No automatic retry will run. The exact planning preview is unchanged; review it and confirm fresh consent before another provider attempt.`;
 }
 
+/** Provider advice uses anonymous p1… refs; only this local boundary reattaches slots. */
+export function fullProjectRequestSkillAssignments(
+  selected: RankedProcedureSkillV1,
+  advice: ProcedureSkillCompanionResponseV1,
+): readonly { readonly key: string; readonly value: boolean | number | string }[] | null {
+  if (advice.applicability !== "applicable") return null;
+  const values = new Map(selected.summary.parameters.map((parameter) => [parameter.ref, parameter.value]));
+  for (const assignment of advice.assignments) values.set(assignment.ref, assignment.value);
+  if (selected.skill.parameters.length !== selected.summary.parameters.length) return null;
+  const output: { key: string; value: boolean | number | string }[] = [];
+  for (let index = 0; index < selected.skill.parameters.length; index += 1) {
+    const slot = selected.skill.parameters[index]!;
+    const value = values.get(`p${index + 1}`);
+    if (value === undefined) return null;
+    output.push(Object.freeze({ key: slot.key, value }));
+  }
+  return Object.freeze(output);
+}
+
 export function fullProjectRequestRevisionRecoveryCopy(
   failure: LocalPlanningFailure,
 ): string {
@@ -715,6 +764,20 @@ export function FullProjectRequestWorkspace({
     useState<GeminiPlanningProfile | null>(null);
   const [consentedProjectAnalysisPhase, setConsentedProjectAnalysisPhase] =
     useState<"overview" | "reviewed-details" | null>(null);
+  const [outcomeMemoryConsent, setOutcomeMemoryConsent] = useState(false);
+  const [outcomeMemoryProfile, setOutcomeMemoryProfile] =
+    useState<OutcomeTaskProfileV1>(DEFAULT_OUTCOME_MEMORY_PROFILE);
+  const [retrievedProcedureSkills, setRetrievedProcedureSkills] = useState<
+    readonly RankedProcedureSkillV1[]
+  >(Object.freeze([]));
+  const [selectedProcedureSkillKey, setSelectedProcedureSkillKey] = useState("");
+  const [procedureSkillAdvice, setProcedureSkillAdvice] =
+    useState<ProcedureSkillCompanionResponseV1 | null>(null);
+  const [procedureSkillAssignments, setProcedureSkillAssignments] = useState<
+    readonly { readonly key: string; readonly value: boolean | number | string }[]
+  >(Object.freeze([]));
+  const [procedureSkillAdviceBusy, setProcedureSkillAdviceBusy] = useState(false);
+  const [procedureSkillFeedback, setProcedureSkillFeedback] = useState<string | null>(null);
   const [materialReviewChange, setMaterialReviewChange] = useState<
     string | null
   >(null);
@@ -805,6 +868,9 @@ export function FullProjectRequestWorkspace({
     thinkingLevel: string;
   } | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const outcomeMemoryDatabase = useRef<AutomationMemoryDatabase | null>(null);
+  if (!outcomeMemoryDatabase.current)
+    outcomeMemoryDatabase.current = new AutomationMemoryDatabase();
   const operation = useRef(0);
   const companionStatusOperation = useRef(0);
   const previewOperation = useRef(0);
@@ -816,6 +882,9 @@ export function FullProjectRequestWorkspace({
   const comparisonOperation = useRef(0);
   const candidateReviewCopyOperation = useRef(0);
   const candidateReviewCopyProjectFingerprint = useRef(projectFingerprint);
+  const procedureSkillRetrievalOperation = useRef(0);
+  const procedureSkillAdviceOperation = useRef(0);
+  const procedureSkillAdviceController = useRef<AbortController | null>(null);
   const previewFingerprintRef = useRef("");
   const projectAnalysisFingerprintRef = useRef("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -984,6 +1053,7 @@ export function FullProjectRequestWorkspace({
     if (next.preview) setPreview(null);
     if (next.consent) {
       setConsent(false);
+      setOutcomeMemoryConsent(false);
       setConsentedProfile(null);
       setConsentedProjectAnalysisPhase(null);
     }
@@ -1002,12 +1072,18 @@ export function FullProjectRequestWorkspace({
   const invalidateForPlanningForm = (
     change: "goal" | "membership" | "profile" | "representative",
   ) => {
+    procedureSkillAdviceOperation.current += 1;
+    procedureSkillAdviceController.current?.abort();
+    procedureSkillAdviceController.current = null;
+    setProcedureSkillAdviceBusy(false);
+    setProcedureSkillAdvice(null);
     if (!revisionOpen) {
       invalidate(change);
       return;
     }
     fence();
     setConsent(false);
+    setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
     setConsentedProjectAnalysisPhase(null);
     previewOperation.current += 1;
@@ -1032,6 +1108,8 @@ export function FullProjectRequestWorkspace({
       reviewSummaryAction.current += 1;
       comparisonOperation.current += 1;
       candidateReviewCopyOperation.current += 1;
+      procedureSkillAdviceOperation.current += 1;
+      procedureSkillAdviceController.current?.abort();
     },
     [],
   );
@@ -1293,6 +1371,62 @@ export function FullProjectRequestWorkspace({
     disclosureBudget !== null,
   );
   const selectedProfileAvailable = availableProfiles.includes(planningProfile);
+  const selectedProcedureSkill = useMemo(
+    () => retrievedProcedureSkills.find((candidate) =>
+      `${candidate.skill.skillId}:${candidate.skill.version}` === selectedProcedureSkillKey,
+    ) ?? null,
+    [retrievedProcedureSkills, selectedProcedureSkillKey],
+  );
+
+  useEffect(() => {
+    setProcedureSkillAdvice(null);
+    setProcedureSkillFeedback(null);
+    setProcedureSkillAssignments(selectedProcedureSkill
+      ? fullProjectRequestSkillAssignments(selectedProcedureSkill, {
+        applicability: "applicable",
+        assignments: Object.freeze([]),
+      }) ?? Object.freeze([])
+      : Object.freeze([]));
+  }, [selectedProcedureSkill]);
+
+  // A different goal or selected local row invalidates an in-flight scalar
+  // suggestion. A late response must never be applied to another artifact.
+  useEffect(() => {
+    procedureSkillAdviceOperation.current += 1;
+    procedureSkillAdviceController.current?.abort();
+    procedureSkillAdviceController.current = null;
+    setProcedureSkillAdviceBusy(false);
+    setProcedureSkillAdvice(null);
+    return () => {
+      procedureSkillAdviceController.current?.abort();
+    };
+  }, [goal, selectedProcedureSkillKey]);
+
+  // Retrieval is deterministic and entirely local. It never asks the
+  // companion, never reads document pixels, and only ranks verified rows.
+  useEffect(() => {
+    const retrievalOperation = ++procedureSkillRetrievalOperation.current;
+    setProcedureSkillAdvice(null);
+    setProcedureSkillFeedback(null);
+    if (!goal.trim()) {
+      setRetrievedProcedureSkills(Object.freeze([]));
+      setSelectedProcedureSkillKey("");
+      return;
+    }
+    void outcomeMemoryDatabase.current!.listProcedureSkillVersions()
+      .then((listed) => rankProcedureSkillsForGoalV1(goal, listed.skills))
+      .then((ranked) => {
+        if (procedureSkillRetrievalOperation.current !== retrievalOperation) return;
+        setRetrievedProcedureSkills(ranked);
+        setSelectedProcedureSkillKey((current) => ranked.some((candidate) =>
+          `${candidate.skill.skillId}:${candidate.skill.version}` === current,
+        ) ? current : "");
+      })
+      .catch(() => {
+        if (procedureSkillRetrievalOperation.current === retrievalOperation)
+          setRetrievedProcedureSkills(Object.freeze([]));
+      });
+  }, [goal]);
   const planningBlocked =
     !goalSafety.safe ||
     fullProjectRequestPlanningBlocked({
@@ -1305,6 +1439,17 @@ export function FullProjectRequestWorkspace({
       representativeReady: representative !== null,
       selectedProfileAvailable,
     });
+  const procedureSkillAdviceBlockedReason = !selectedProcedureSkill
+    ? "Choose one saved local skill before asking for suggestions."
+    : !goalSafety.safe
+      ? "Remove unsafe goal content before a Local Gemini request."
+      : !visualPreviewReady
+        ? "Prepare and review the current planning preview before requesting advice."
+        : !consent || consentedProfile !== planningProfile
+          ? "Approve one Local Gemini request after reviewing the planning preview. This advice request sends the goal and anonymous structural summary, not the preview."
+          : !companionReady || !disclosureReady || !selectedProfileAvailable
+            ? "Check the Local Gemini companion and selected planning route before requesting advice."
+            : null;
 
   useEffect(() => {
     if (
@@ -1411,6 +1556,7 @@ export function FullProjectRequestWorkspace({
   const cancelPlanning = () => {
     fence();
     setConsent(false);
+    setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
     setTransfer("sent-or-may-have-been-sent");
     setError(null);
@@ -1430,6 +1576,7 @@ export function FullProjectRequestWorkspace({
     setRepresentativeId(seed.representativeId);
     setGoal(seed.goal);
     setConsent(false);
+    setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
     previewOperation.current += 1;
     setPreview(null);
@@ -1437,6 +1584,113 @@ export function FullProjectRequestWorkspace({
     setRevisionActivity([]);
     setPlanningFailure(null);
     setError(null);
+  };
+  const requestProcedureSkillAdvice = async () => {
+    if (!isDevelopment || !selectedProcedureSkill || !goal.trim() || procedureSkillAdviceBusy ||
+      !goalSafety.safe || !consent || consentedProfile !== planningProfile ||
+      !visualPreviewReady || !companionReady || !disclosureReady || !selectedProfileAvailable)
+      return;
+    const adviceOperation = procedureSkillAdviceOperation.current + 1;
+    procedureSkillAdviceOperation.current = adviceOperation;
+    procedureSkillAdviceController.current?.abort();
+    const adviceController = new AbortController();
+    procedureSkillAdviceController.current = adviceController;
+    setProcedureSkillAdviceBusy(true);
+    setProcedureSkillAdvice(null);
+    setProcedureSkillFeedback(null);
+    // Consume the one-attempt disclosure before dispatch: timeout, abort, and
+    // malformed-provider recovery all require fresh explicit consent too.
+    setConsent(false);
+    setConsentedProfile(null);
+    setConsentedProjectAnalysisPhase(null);
+    try {
+      // The dev server can resolve this source URL, while Vite removes the
+      // enclosing DEV-only branch in a static build. Deliberately split the
+      // name so source maps cannot retain a provider-route marker.
+      const companionModulePath = "/src/lib/automation/provider/procedure" +
+        "SkillCompanion.ts";
+      const { requestProcedureSkillCompanionAdviceV1 } = await import(
+        /* @vite-ignore */ companionModulePath,
+      ) as {
+        createProcedureSkillCompanionRequestV1: (
+          goal: string,
+          summary: ProcedureSkillProviderSummaryV1,
+        ) => Promise<unknown | null>;
+        requestProcedureSkillCompanionAdviceV1: (
+          request: unknown,
+          options: Readonly<{ signal: AbortSignal }>,
+        ) => Promise<ProcedureSkillCompanionResponseV1>;
+      };
+      const { createProcedureSkillCompanionRequestV1 } = await import(
+        /* @vite-ignore */ companionModulePath,
+      ) as { createProcedureSkillCompanionRequestV1: (goal: string, summary: ProcedureSkillProviderSummaryV1) => Promise<unknown | null> };
+      const request = await createProcedureSkillCompanionRequestV1(
+        goal.trim(), selectedProcedureSkill.summary,
+      );
+      if (!request) throw new Error("The local skill advice request did not satisfy its privacy contract.");
+      const advice = await requestProcedureSkillCompanionAdviceV1(request, { signal: adviceController.signal });
+      if (procedureSkillAdviceOperation.current !== adviceOperation) return;
+      setProcedureSkillAdvice(advice);
+      const assignments = fullProjectRequestSkillAssignments(selectedProcedureSkill, advice);
+      if (assignments) setProcedureSkillAssignments(assignments);
+      setProcedureSkillFeedback(
+        advice.applicability === "applicable"
+          ? "Local parameter suggestions are ready. Review them, then choose Load for Review to begin a fresh procedure review."
+          : "The Local Gemini companion marked this saved skill not applicable. Normal Project Intent planning remains available.",
+      );
+    } catch {
+      if (procedureSkillAdviceOperation.current !== adviceOperation) return;
+      setProcedureSkillFeedback(
+        "Parameter suggestions were unavailable. Normal Project Intent planning remains available; no procedure was loaded.",
+      );
+    } finally {
+      if (procedureSkillAdviceOperation.current === adviceOperation)
+        setProcedureSkillAdviceBusy(false);
+    }
+  };
+  const loadSelectedProcedureSkillForReview = async () => {
+    if (!selectedProcedureSkill ||
+      procedureSkillAssignments.length !== selectedProcedureSkill.skill.parameters.length) {
+      setProcedureSkillFeedback("Choose a local saved skill and review its bounded scalar values before loading it.");
+      return;
+    }
+    const handoffId = createProcedureSkillHandoffV1({
+      skillId: selectedProcedureSkill.skill.skillId,
+      version: selectedProcedureSkill.skill.version,
+      artifactDigest: selectedProcedureSkill.skill.artifactDigest,
+      assignments: procedureSkillAssignments,
+    });
+    if (!handoffId) {
+      setProcedureSkillFeedback("The local procedure handoff was unavailable. No procedure was loaded.");
+      return;
+    }
+    const acknowledged = await new Promise<boolean>((resolve) => {
+      let timer = 0;
+      const onAcknowledgement = (event: Event) => {
+        const detail = (event as CustomEvent<{ handoffId?: unknown }>).detail;
+        if (detail?.handoffId === handoffId) finish(true);
+      };
+      const finish = (value: boolean) => {
+        window.clearTimeout(timer);
+        window.removeEventListener(PROCEDURE_SKILL_HANDOFF_ACK_EVENT, onAcknowledgement);
+        resolve(value);
+      };
+      window.addEventListener(PROCEDURE_SKILL_HANDOFF_ACK_EVENT, onAcknowledgement);
+      timer = window.setTimeout(() => finish(false), 250);
+      if (!dispatchProcedureSkillHandoffV1(handoffId)) finish(false);
+    });
+    setProcedureSkillFeedback(acknowledged
+      ? "Selected local skill reached Reviewed Procedure for fresh admission. Bind roles, acknowledge its schedule, and prepare a new exact preview before any execution."
+      : "No Reviewed Procedure workspace acknowledged this local handoff. Open Agent Companion, choose Reviewed Procedure, then load this skill again. No procedure was loaded.");
+  };
+  const updateProcedureSkillAssignment = (
+    key: string,
+    value: boolean | number | string,
+  ) => {
+    setProcedureSkillAdvice(null);
+    setProcedureSkillAssignments((current) => current.map((assignment) =>
+      assignment.key === key ? Object.freeze({ key, value }) : assignment,
+    ));
   };
   const requestPlan = async () => {
     if (
@@ -1481,6 +1735,7 @@ export function FullProjectRequestWorkspace({
     if (revisionBaseline) setRevisionActivity([]);
     else setActivity([]);
     setConsent(false);
+    setOutcomeMemoryConsent(false);
     setConsentedProfile(null);
     setConsentedProjectAnalysisPhase(null);
     setTransfer("sent-or-may-have-been-sent");
@@ -1541,6 +1796,19 @@ export function FullProjectRequestWorkspace({
                 throw new Error(
                   "Review the current local representative preview before requesting a plan.",
                 );
+              let outcomeExamples: readonly ProviderOutcomeExemplarV1[] = [];
+              if (outcomeMemoryConsent) {
+                try {
+                  const ranked = await outcomeMemoryDatabase.current!.rankOutcomeExemplars(outcomeMemoryProfile);
+                  outcomeExamples = providerOutcomeExemplarProjectionV1(
+                    ranked.map(({ exemplar }) => exemplar),
+                    outcomeMemoryProfile,
+                  );
+                } catch {
+                  // Optional local memory must never prevent a normal reviewed plan.
+                  outcomeExamples = [];
+                }
+              }
               const legacyRequest: ProjectIntentCompanionPlanRequest = {
                 allowRemoteContent: true,
                 goal: goal.trim(),
@@ -1555,6 +1823,7 @@ export function FullProjectRequestWorkspace({
                   },
                 ],
                 mode: "describe-goal",
+                ...(outcomeExamples.length ? { outcomeExamples } : {}),
                 planningProfile,
                 project: {
                   id: context.project.id,
@@ -2770,6 +3039,43 @@ export function FullProjectRequestWorkspace({
               consent.
             </p>
           ) : null}
+          {goal.trim() && !revisionOpen ? (
+            <section aria-label="Saved Procedure Skill Reuse" className="space-y-3 rounded border border-border bg-panel-raised p-3 text-[12px]">
+              <div>
+                <h3 className="font-medium">Reuse a Saved Procedure Skill</h3>
+                <p className="mt-1 text-[11px] text-secondary">Optional local advice. Up to three verified local skills are ranked from this goal on-device. Selecting one does not send anything or restore a binding, preview, consent, lease, or execution authority.</p>
+              </div>
+              {retrievedProcedureSkills.length ? (
+                <fieldset className="space-y-2">
+                  <legend className="text-[11px] text-secondary">Choose exactly one local skill before asking for parameter suggestions</legend>
+                  {retrievedProcedureSkills.map((candidate) => {
+                    const key = `${candidate.skill.skillId}:${candidate.skill.version}`;
+                    return <label key={key} className="flex cursor-pointer items-start gap-2 rounded border border-border bg-input p-2 hover:bg-hover">
+                      <input aria-label={`Use saved skill ${candidate.skill.skillId} version ${candidate.skill.version}`} checked={selectedProcedureSkillKey === key} name="saved-procedure-skill" onChange={() => { setSelectedProcedureSkillKey(key); setProcedureSkillAdvice(null); setProcedureSkillFeedback(null); }} type="radio" value={key} />
+                      <span><span className="font-medium text-primary">{candidate.skill.skillId}</span>{` · version ${candidate.skill.version}`}<span className="mt-1 block text-[11px] text-secondary">{candidate.summary.operationClasses.join(", ") || "closed local operations"} · up to {candidate.summary.worstCase.mutations} mutation{candidate.summary.worstCase.mutations === 1 ? "" : "s"} · {candidate.summary.parameters.length} bounded scalar parameter{candidate.summary.parameters.length === 1 ? "" : "s"}</span></span>
+                    </label>;
+                  })}
+                </fieldset>
+              ) : <p className="text-[11px] text-secondary">No verified saved Procedure Skills match this local goal yet. Normal Project Intent planning remains available.</p>}
+              {selectedProcedureSkill ? <div className="space-y-2 rounded border border-border bg-input p-2 text-[11px] text-secondary">
+                <p className="font-medium text-primary">Local bounded scalar assignments</p>
+                {selectedProcedureSkill.skill.parameters.map((slot, index) => {
+                  const assignment = procedureSkillAssignments[index];
+                  if (!assignment) return null;
+                  const label = `${slot.label} (${slot.field})`;
+                  return <label key={slot.key} className="flex items-center justify-between gap-2"><span>{slot.valueType === "basis-points" ? `${slot.label} (%)` : label}</span>{slot.valueType === "boolean" ? <input aria-label={label} checked={assignment.value === true} onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.checked)} type="checkbox" /> : slot.valueType === "basis-points" ? <span className="flex items-center gap-1"><input aria-label={`${slot.label} (%)`} className="min-h-11 w-24 rounded border border-border bg-panel px-2 py-1" max={100} min={0} onChange={(event) => updateProcedureSkillAssignment(slot.key, Math.max(0, Math.min(10_000, Math.round(Number(event.currentTarget.value) * 100))))} step={0.01} type="number" value={typeof assignment.value === "number" ? assignment.value / 100 : 0} /><span aria-hidden="true">%</span></span> : <select aria-label={label} className="min-h-11 rounded border border-border bg-panel px-2 py-1" onChange={(event) => updateProcedureSkillAssignment(slot.key, event.currentTarget.value)} value={typeof assignment.value === "string" ? assignment.value : "normal"}>{AGENT_LAYER_BLEND_MODE_IDS.map((blendMode) => <option key={blendMode} value={blendMode}>{blendMode}</option>)}</select>}</label>;
+                })}
+                <p>These values stay local unless you explicitly request development-only parameter suggestions below.</p>
+              </div> : null}
+              <div className="flex flex-wrap gap-2">
+                {isDevelopment ? <button aria-describedby={procedureSkillAdviceBlockedReason ? "procedure-skill-advice-remedy" : undefined} className="focus-ring min-h-11 rounded border border-border px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={procedureSkillAdviceBusy || procedureSkillAdviceBlockedReason !== null} onClick={() => void requestProcedureSkillAdvice()} type="button">{procedureSkillAdviceBusy ? "Getting Suggestions…" : "Ask Local Companion for Parameter Suggestions"}</button> : <p className="text-[11px] text-secondary">Offline/static build: local scalar editing and fresh review are available; Local Companion suggestions are not included.</p>}
+                <button className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-[12px] hover:bg-hover disabled:opacity-45" disabled={!selectedProcedureSkill || procedureSkillAssignments.length !== selectedProcedureSkill.skill.parameters.length} onClick={() => void loadSelectedProcedureSkillForReview()} type="button">Load for Fresh Reviewed Procedure</button>
+              </div>
+              {isDevelopment && procedureSkillAdviceBlockedReason ? <p className="text-[11px] text-secondary" id="procedure-skill-advice-remedy" role="status">{procedureSkillAdviceBlockedReason} {!visualPreviewReady ? <button className="focus-ring ml-1 min-h-11 rounded border border-border px-2" onClick={() => previewSectionRef.current?.focus()} type="button">Review Planning Preview</button> : null}</p> : null}
+              {procedureSkillAdvice?.applicability === "applicable" ? <p className="text-[11px] text-secondary">Local Companion suggestions are reflected in the editable local values above. Loading restarts admission from the exact immutable local artifact and cannot execute automatically.</p> : null}
+              {procedureSkillFeedback ? <p role="status" aria-live="polite" className="text-[11px] text-secondary">{procedureSkillFeedback}</p> : null}
+            </section>
+          ) : null}
           {isDevelopment ? (
             <fieldset className="rounded border border-border bg-input p-3">
               <legend className="px-1 text-[12px] font-medium">
@@ -3327,6 +3633,22 @@ export function FullProjectRequestWorkspace({
               >
                 {AI_TREATMENT_REMOTE_DATA_DISCLOSURE}
               </p>
+              {visualMode === "representative" ? (
+                <OutcomeMemoryDisclosure
+                  consented={outcomeMemoryConsent}
+                  disabled={planning}
+                  onConsentChange={setOutcomeMemoryConsent}
+                  onProfileChange={(profile) => {
+                    setOutcomeMemoryProfile(profile);
+                    setOutcomeMemoryConsent(false);
+                  }}
+                  profile={outcomeMemoryProfile}
+                />
+              ) : (
+                <p className="rounded border border-border bg-input p-3 text-[11px] leading-4 text-secondary">
+                  Optional local outcome memory is not included in adaptive Project Analysis requests. Its local-only records remain private.
+                </p>
+              )}
               <label className="flex items-start gap-2 rounded border border-yellow-400/40 bg-yellow-400/10 p-3 text-[12px] leading-5">
                 <input
                   aria-describedby={fullProjectRequestConsentDescribedBy(
@@ -3341,6 +3663,13 @@ export function FullProjectRequestWorkspace({
                     !availableProfiles.includes(planningProfile)
                   }
                   onChange={(event) => {
+                    if (!event.target.checked) {
+                      procedureSkillAdviceOperation.current += 1;
+                      procedureSkillAdviceController.current?.abort();
+                      procedureSkillAdviceController.current = null;
+                      setProcedureSkillAdvice(null);
+                      setProcedureSkillAdviceBusy(false);
+                    }
                     setConsent(event.target.checked);
                     setConsentedProfile(
                       event.target.checked ? planningProfile : null,

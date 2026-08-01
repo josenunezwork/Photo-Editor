@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE,
   AUTOMATION_JOB_EVENTS_STORE,
   AUTOMATION_JOB_ITEMS_STORE,
   AUTOMATION_JOBS_DB_VERSION,
@@ -640,15 +641,16 @@ describe('AutomationJobsDatabase', () => {
     expect(decodeAutomationJobRecord(cancelled.job)).toEqual(cancelled.job);
   });
 
-  it('creates the v3 jobs, events, and target-ledger schema with required indexes', async () => {
+  it('creates the v4 jobs, events, target-ledger, and interactive-checkpoint schema with required indexes', async () => {
     await database.list();
     const db = await openRaw(factory, name);
     expect(db.version).toBe(AUTOMATION_JOBS_DB_VERSION);
-    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE]);
-    const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE]);
+    expect([...db.objectStoreNames]).toEqual([AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_JOBS_STORE]);
+    const tx = db.transaction([AUTOMATION_JOBS_STORE, AUTOMATION_JOB_EVENTS_STORE, AUTOMATION_JOB_ITEMS_STORE, AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE]);
     expect([...tx.objectStore(AUTOMATION_JOBS_STORE).indexNames]).toEqual(['byDedupeKey', 'byStatus', 'byUpdatedAt']);
     expect([...tx.objectStore(AUTOMATION_JOB_EVENTS_STORE).indexNames]).toEqual(['byJobId']);
     expect([...tx.objectStore(AUTOMATION_JOB_ITEMS_STORE).indexNames]).toEqual(['byJobId', 'byStatus']);
+    expect([...tx.objectStore(AUTOMATION_INTERACTIVE_RUN_CHECKPOINTS_STORE).indexNames]).toEqual(['byCheckpointDigest', 'byUpdatedAt']);
     db.close();
   });
 

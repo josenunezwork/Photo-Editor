@@ -1,4 +1,11 @@
-const PRIVATE_DATABASES = ['gimpshop-recovery', 'gimpshop-tile-checkpoints'] as const;
+// Exact GIMPshop-owned names only. Do not enumerate origin databases here:
+// account cleanup must not gain authority over other apps sharing an origin.
+const PRIVATE_DATABASES = [
+  'gimpshop-recovery',
+  'gimpshop-tile-checkpoints',
+  'gimpshop-automation-memory',
+  'gimpshop-automation-jobs',
+] as const;
 
 function isGimpshopKey(key: string): boolean {
   return key.startsWith('gimpshop:') || key.startsWith('gimpshop.');

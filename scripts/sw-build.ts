@@ -73,3 +73,21 @@ export function buildPrecacheManifest(assetPaths: readonly string[]): string {
   const list = ['./', './index.html', ...[...assets].sort()];
   return `${JSON.stringify(list, null, 2)}\n`;
 }
+
+/**
+ * Return a deterministic precache manifest source list for the standalone
+ * worker. Vite emits hashed imports (including the local .tflite model) under
+ * `assets/`; LiteRT's browser-selected WASM runtime is deliberately copied to
+ * the stable same-origin `litert-wasm/` directory. Keeping both roots explicit
+ * prevents an unrelated public file from silently becoming install-time cache
+ * surface.
+ */
+export function standalonePrecachePaths(
+  assetPaths: readonly string[],
+  liteRtWasmPaths: readonly string[],
+): string {
+  return buildPrecacheManifest([
+    ...assetPaths.map((path) => `assets/${path.replace(/^\.?\/+/, '')}`),
+    ...liteRtWasmPaths.map((path) => `litert-wasm/${path.replace(/^\.?\/+/, '')}`),
+  ]);
+}

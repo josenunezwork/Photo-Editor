@@ -4,6 +4,7 @@ import { extractAiTreatmentRecipeProposal } from "../src/lib/automation/project/
 import { parseAiTreatmentPlanningDto } from "../src/lib/automation/project/aiTreatmentPlanningContract";
 import { parseProjectIntentCompanionPlanRequest } from "../src/lib/automation/provider/projectIntentCompanion";
 import { parseProjectAnalysisCompanionPlanRequest } from "../src/lib/automation/provider/projectAnalysisCompanion";
+import { parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 } from "../src/lib/automation/provider/procedureSkillCompanion";
 import {
   extractProjectVisualAnalysisTerminalResponse,
   projectVisualAnalysisInstruction,
@@ -83,6 +84,7 @@ import {
   parseLocalRegionSuggestionProviderResponse,
   localRegionSuggestionTool,
   parseProjectTargetCriteriaProviderSubmit,
+  projectIntentOutcomeExamplesInstruction,
 } from "./local-ai-companion-plugin";
 
 describe("local Project Target Criteria route", () => {
@@ -2432,6 +2434,8 @@ describe("local Project Intent route", () => {
             projectIntentMissingFunctionCallRetryInstruction,
             projectIntentSystemInstruction,
           };
+        if (url.endsWith("procedureSkillCompanion.ts"))
+          return { parseProcedureSkillCompanionRequestV1, parseProcedureSkillCompanionResponseV1, verifyProcedureSkillCompanionRequestV1 };
         if (url.endsWith("regionSuggestionCompanion.ts"))
           return {
             parseRegionSuggestionCompanionRequest,
@@ -5028,6 +5032,19 @@ describe("local Project Intent route", () => {
       });
     },
   );
+});
+
+describe("Project Intent outcome-memory transport", () => {
+  const request = {
+    outcomeExamples: [{ taskProfile: { taskPack: "product-cleanup", assetClass: "product", effects: ["color"], complexity: "simple" }, actionProjection: { action: "layer-properties", parameters: [{ key: "opacity-bps", value: 6000 }] }, acceptedProof: { mutationBand: "1", assertionBand: "1-2", reviewBand: "1", recoveryBand: "0" } }],
+  } as unknown as ProjectIntentCompanionPlanRequest;
+  it("omits off and empty examples, but forwards only the fixed redacted projection", () => {
+    expect(projectIntentOutcomeExamplesInstruction({} as ProjectIntentCompanionPlanRequest)).toBe("");
+    expect(projectIntentOutcomeExamplesInstruction({ outcomeExamples: [] } as unknown as ProjectIntentCompanionPlanRequest)).toBe("");
+    const wire = projectIntentOutcomeExamplesInstruction(request);
+    expect(wire).toContain('"taskPack":"product-cleanup"');
+    expect(wire.slice(wire.indexOf("["))).not.toMatch(/"(?:skillId|documentId|projectId|digest|sourceDigest|title|goal)"/);
+  });
 });
 
 function cancelledError(): DOMException {

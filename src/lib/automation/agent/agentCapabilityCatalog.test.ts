@@ -66,7 +66,9 @@ describe('Agent capability catalog', () => {
     expect(AGENT_CAPABILITY_CATALOG_V1.some((item) => item.id === 'validate-recipe')).toBe(false);
     expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'raster-layer-flip')).toMatchObject({ availability: 'agent-run', authority: 'checked-local' });
     expect(AGENT_CAPABILITY_CATALOG_V1.some((item) => item.id === 'healing-and-clone' && item.availability === 'reviewed-local' && item.authority === 'human-target-and-review')).toBe(true);
-    expect(AGENT_CAPABILITY_CATALOG_V1.some((item) => item.id === 'open-save-export' && item.availability === 'manual-only' && item.authority === 'human-gesture-required')).toBe(true);
+    expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'reviewed-bounded-export')).toMatchObject({ availability: 'reviewed-local', authority: 'human-gesture-required' });
+    expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'reviewed-cross-document-copy')).toMatchObject({ availability: 'reviewed-local', authority: 'human-target-and-review' });
+    expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'open-save')).toMatchObject({ availability: 'manual-only', authority: 'human-gesture-required' });
     expect(AGENT_CAPABILITY_CATALOG_V1.every((item) => item.availability !== 'agent-run' || item.authority === 'agent-with-review' || item.authority === 'checked-local')).toBe(true);
     expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'layer-properties')).toMatchObject({ profiles: ['interactive-s', 'procedure-m'], checkedLocalProofKinds: ['set-layer-opacity', 'set-layer-visibility'] });
     expect(AGENT_CAPABILITY_CATALOG_V1.find((item) => item.id === 'canvas-size')?.checkedLocalProofKinds).toEqual([]);
@@ -76,6 +78,8 @@ describe('Agent capability catalog', () => {
     const summary = agentProviderCapabilitySummaryV1();
     expect(summary.length).toBeLessThanOrEqual(4_096);
     expect(summary).toContain('Non-Destructive Effects');
+    expect(summary).not.toContain('Reviewed Bounded Export');
+    expect(summary).not.toContain('Reviewed Embedded Document Copy');
     expect(isProviderSafeCapabilityTextV1(summary)).toBe(true);
     expect(summary).not.toMatch(/layer-[0-9]|\b(?:file|folder|path|seed)\b|\b(?:coordinate|coordinates)\b|\b[xy]\s*:/iu);
     expect(isProviderSafeCapabilityTextV1('change layer-1 at x: 10')).toBe(false);
@@ -87,7 +91,8 @@ describe('Agent capability catalog', () => {
     expect(searchAgentCapabilitiesV1({ query: 'denois' }).map((item) => item.id)).toContain('photo-actions');
     expect(searchAgentCapabilitiesV1({ query: 'mirror' }).map((item) => item.id)).toContain('raster-layer-flip');
     expect(searchAgentCapabilitiesV1({ intent: 'selection' }).map((item) => item.id)).toEqual(['selection-algebra']);
-    expect(searchAgentCapabilitiesV1({ availability: 'manual-only' }).map((item) => item.id)).toEqual(expect.arrayContaining(['masks-and-merge', 'open-save-export']));
+    expect(searchAgentCapabilitiesV1({ availability: 'manual-only' }).map((item) => item.id)).toEqual(expect.arrayContaining(['masks-and-merge', 'open-save']));
+    expect(searchAgentCapabilitiesV1({ query: 'embedded copy' }).map((item) => item.id)).toContain('reviewed-cross-document-copy');
     expect(searchAgentCapabilitiesV1({ query: 'not-a-capability' })).toEqual([]);
     expect(searchAgentCapabilitiesV1({ limit: 1 })).toHaveLength(1);
   });

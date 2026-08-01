@@ -14,6 +14,14 @@ import {
 import { parseProjectIntentPlanV1, type ProjectIntentPlanV1 } from '../project/projectIntentPlan';
 import { GEMINI_PLANNING_PROFILES, type GeminiPlanningProfile } from './providerDefaults';
 import { snapshotPlainData } from '../core/planningGoalSafety';
+import {
+  OUTCOME_ACTION_PROJECTIONS,
+  PROVIDER_OUTCOME_PARAMETER_KEYS,
+  parseOutcomeTaskProfileV1,
+  type OutcomeParameterValueV1,
+  type ProviderOutcomeExemplarV1,
+} from '../project/memory';
+import { AGENT_LAYER_BLEND_MODE_IDS } from '../agent/agentDocumentGraph';
 
 /** A separately-scoped loopback conversation; it is never an editor bridge. */
 export const LOCAL_PROJECT_INTENT_COMPANION_PATH = '/__gimpshop/local-ai/project-intent-plan';
@@ -25,6 +33,8 @@ export interface ProjectIntentCompanionPlanRequest {
   goal: string;
   images: AiTreatmentCompanionImage[];
   mode: AiTreatmentCompanionMode;
+  /** Optional, explicitly consented, provider-safe local outcome summaries. */
+  outcomeExamples?: readonly ProviderOutcomeExemplarV1[];
   /** A closed intent-level route; omitted requests remain on Fast. */
   planningProfile?: GeminiPlanningProfile;
   project: { id: string; updatedAt: number };
@@ -40,16 +50,82 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 function id(value: unknown): value is string { return typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 128; }
 
+const OUTCOME_EXAMPLE_MAXIMUM = 3;
+const outcomeActions = new Set<string>(OUTCOME_ACTION_PROJECTIONS);
+const parameterKeys = new Set<string>(PROVIDER_OUTCOME_PARAMETER_KEYS);
+const mutationBands = new Set(['0', '1', '2-4', '5-8', '9-16', '17+']);
+const assertionBands = new Set(['0', '1-2', '3-4', '5-8', '9-16']);
+const reviewBands = new Set(['0', '1', '2-4']);
+const recoveryBands = new Set(['0', '1', '2+']);
+
+function exactKeys(source: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(source).length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(source, key));
+}
+
+function outcomeParameter(value: unknown): OutcomeParameterValueV1 | null {
+  const source = record(value);
+  if (!source || !exactKeys(source, ['key', 'value']) || typeof source.key !== 'string' || !parameterKeys.has(source.key)) return null;
+  const parameter = source as { key: OutcomeParameterValueV1['key']; value: unknown };
+  if (parameter.key === 'visible' && typeof parameter.value === 'boolean') return Object.freeze({ key: parameter.key, value: parameter.value });
+  if ((parameter.key === 'opacity-bps' || parameter.key === 'strength-bps') && typeof parameter.value === 'number' && Number.isSafeInteger(parameter.value) && parameter.value >= 0 && parameter.value <= 10_000) return Object.freeze({ key: parameter.key, value: parameter.value });
+  if (parameter.key === 'blend-mode' && typeof parameter.value === 'string' && (AGENT_LAYER_BLEND_MODE_IDS as readonly string[]).includes(parameter.value)) return Object.freeze({ key: parameter.key, value: parameter.value });
+  if (parameter.key === 'operation-class' && typeof parameter.value === 'string' && ['flip', 'organize', 'selection', 'transform'].includes(parameter.value)) return Object.freeze({ key: parameter.key, value: parameter.value });
+  return null;
+}
+
+function outcomeExample(value: unknown): ProviderOutcomeExemplarV1 | null {
+  const source = record(value);
+  if (!source || !exactKeys(source, ['taskProfile', 'actionProjection', 'acceptedProof'])) return null;
+  const taskProfile = parseOutcomeTaskProfileV1(source.taskProfile);
+  const actionProjection = record(source.actionProjection);
+  const acceptedProof = record(source.acceptedProof);
+  if (!taskProfile || !actionProjection || !exactKeys(actionProjection, ['action', 'parameters']) || typeof actionProjection.action !== 'string' || !outcomeActions.has(actionProjection.action)
+    || !Array.isArray(actionProjection.parameters) || actionProjection.parameters.length > 5
+    || !acceptedProof || !exactKeys(acceptedProof, ['mutationBand', 'assertionBand', 'reviewBand', 'recoveryBand'])
+    || typeof acceptedProof.mutationBand !== 'string' || !mutationBands.has(acceptedProof.mutationBand)
+    || typeof acceptedProof.assertionBand !== 'string' || !assertionBands.has(acceptedProof.assertionBand)
+    || typeof acceptedProof.reviewBand !== 'string' || !reviewBands.has(acceptedProof.reviewBand)
+    || typeof acceptedProof.recoveryBand !== 'string' || !recoveryBands.has(acceptedProof.recoveryBand)) return null;
+  const parameters: OutcomeParameterValueV1[] = [];
+  for (const item of actionProjection.parameters) {
+    const parameter = outcomeParameter(item);
+    if (!parameter || parameters.some((current) => current.key === parameter.key)) return null;
+    parameters.push(parameter);
+  }
+  return Object.freeze({
+    taskProfile,
+    actionProjection: Object.freeze({ action: actionProjection.action as ProviderOutcomeExemplarV1['actionProjection']['action'], parameters: Object.freeze(parameters) }),
+    acceptedProof: Object.freeze({
+      mutationBand: acceptedProof.mutationBand as ProviderOutcomeExemplarV1['acceptedProof']['mutationBand'],
+      assertionBand: acceptedProof.assertionBand as ProviderOutcomeExemplarV1['acceptedProof']['assertionBand'],
+      reviewBand: acceptedProof.reviewBand as ProviderOutcomeExemplarV1['acceptedProof']['reviewBand'],
+      recoveryBand: acceptedProof.recoveryBand as ProviderOutcomeExemplarV1['acceptedProof']['recoveryBand'],
+    }),
+  });
+}
+
 /** Validate local identity bindings before any image-bearing request leaves the browser. */
 export function parseProjectIntentCompanionPlanRequest(value: unknown): ProjectIntentCompanionParseResult {
   const snapshot = snapshotPlainData(value);
   const input = snapshot.ok ? record(snapshot.value) : null;
   if (!input) return { errors: ['Project Intent planner request must be a plain data object.'], request: null };
-  const allowed = ['allowRemoteContent', 'goal', 'images', 'mode', 'planningProfile', 'project', 'representativeTargetId', 'selectedProjectRefIds', 'targets', 'version'];
+  const allowed = ['allowRemoteContent', 'goal', 'images', 'mode', 'outcomeExamples', 'planningProfile', 'project', 'representativeTargetId', 'selectedProjectRefIds', 'targets', 'version'];
   const errors = Object.keys(input).filter((key) => !allowed.includes(key)).map((key) => `Project Intent planner request contains unsupported field: ${key}.`);
   if (input.version !== LOCAL_PROJECT_INTENT_COMPANION_REQUEST_VERSION) errors.push('Project Intent planner request version is not supported.');
   if (input.planningProfile !== undefined && !(typeof input.planningProfile === 'string' && (GEMINI_PLANNING_PROFILES as readonly string[]).includes(input.planningProfile))) {
     errors.push('planningProfile must be one of the published planning profiles.');
+  }
+  const outcomeExamples: ProviderOutcomeExemplarV1[] = [];
+  if (input.outcomeExamples !== undefined) {
+    if (!Array.isArray(input.outcomeExamples) || input.outcomeExamples.length > OUTCOME_EXAMPLE_MAXIMUM) {
+      errors.push('outcomeExamples must contain at most three compact outcome examples.');
+    } else {
+      input.outcomeExamples.forEach((example, index) => {
+        const parsedExample = outcomeExample(example);
+        if (!parsedExample) errors.push(`outcomeExamples[${index}] must be an exact provider-safe outcome projection.`);
+        else outcomeExamples.push(parsedExample);
+      });
+    }
   }
   // The mature treatment parser remains the common consent/image/metadata
   // boundary. Deliberately do not let its optional planning profile leak here.
@@ -89,6 +165,7 @@ export function parseProjectIntentCompanionPlanRequest(value: unknown): ProjectI
       goal: base.request.goal,
       images: [base.request.images[0]!],
       mode: 'describe-goal',
+      ...(input.outcomeExamples === undefined ? {} : { outcomeExamples: Object.freeze(outcomeExamples) }),
       ...(input.planningProfile === undefined ? {} : { planningProfile: input.planningProfile as GeminiPlanningProfile }),
       project: base.request.project,
       representativeTargetId: input.representativeTargetId,

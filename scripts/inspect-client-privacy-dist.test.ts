@@ -38,6 +38,15 @@ describe('inspectClientPrivacyDist', () => {
       .toContain('Shipped artifact exposes an AI-provider browser transport: app.js.map');
   });
 
+  it('rejects remote model/CDN fallbacks and LiteRT telemetry endpoints', () => {
+    const dist = fixture('standalone');
+    writeFileSync(resolve(dist, 'segmentation.js'), 'const model = "https://cdn.jsdelivr.net/models/selfie.tflite";');
+    writeFileSync(resolve(dist, 'litert.js'), 'fetch("https://play.google.com/log");');
+    const errors = inspectClientPrivacyDist({ dist, mode: 'standalone' });
+    expect(errors).toContain('Shipped artifact exposes a remote model or CDN fallback: segmentation.js');
+    expect(errors).toContain('Shipped artifact exposes a LiteRT telemetry or provider endpoint: litert.js');
+  });
+
   it('rejects local companion routes and nonce markers', () => {
     const dist = fixture('standalone');
     writeFileSync(resolve(dist, 'app.js'), 'const route = "/__gimpshop/local-ai"; const nonce = "gimpshop-local-ai-nonce";');

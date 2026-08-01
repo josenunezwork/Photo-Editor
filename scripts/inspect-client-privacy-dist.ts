@@ -3,6 +3,13 @@ import { relative, resolve } from 'node:path';
 import { buildCspHeaderValue, buildCspMetaValue, type CspBuildMode } from '../src/lib/security/cspPolicy';
 
 const PROVIDER_BROWSER_TRANSPORT = /(?:https?:)?\/\/(?:api\.openai\.com|generativelanguage\.googleapis\.com)(?:\/[^\s"']*)?|\b(?:api\.openai\.com|generativelanguage\.googleapis\.com)\b/i;
+// The segmentation model and LiteRT runtime are shipped in this artifact. A
+// browser bundle must never fall back to a model CDN or LiteRT telemetry /
+// provider endpoint: those would export a local edit's inference boundary.
+// Keep this targeted so harmless source comments (for example, an upstream
+// GitHub issue link inside Emscripten's generated loader) do not fail builds.
+const REMOTE_MODEL_OR_CDN = /(?:https?:)?\/\/(?:cdn\.jsdelivr\.net|unpkg\.com|cdn\.skypack\.dev|esm\.sh|storage\.googleapis\.com|storage\.cloud\.google\.com|huggingface\.co|hf\.co|tfhub\.dev|kaggle\.com)(?:\/[^\s"']*)?/i;
+const LITERT_TELEMETRY_OR_PROVIDER = /(?:https?:)?\/\/(?:play\.google\.com\/log|www\.google-analytics\.com|analytics\.google\.com|firebaseinstallations\.googleapis\.com|firebaselogging-pa\.googleapis\.com|clients\d+\.google\.com)(?:\/[^\s"']*)?/i;
 // Credential-name strings pre-date this dev seam in legacy browser validation.
 // This guard is intentionally scoped to companion-only route/session markers;
 // the provider transport guard above covers actual provider network exposure.
@@ -42,6 +49,12 @@ export function inspectClientPrivacyDist({ dist, mode }: PrivacyInspection): rea
     const content = readFileSync(artifact, 'utf8');
     if (PROVIDER_BROWSER_TRANSPORT.test(content)) {
       errors.push(`Shipped artifact exposes an AI-provider browser transport: ${relative(dist, artifact)}`);
+    }
+    if (REMOTE_MODEL_OR_CDN.test(content)) {
+      errors.push(`Shipped artifact exposes a remote model or CDN fallback: ${relative(dist, artifact)}`);
+    }
+    if (LITERT_TELEMETRY_OR_PROVIDER.test(content)) {
+      errors.push(`Shipped artifact exposes a LiteRT telemetry or provider endpoint: ${relative(dist, artifact)}`);
     }
     if (LOCAL_COMPANION_BROWSER_SEAM.test(content)) {
       errors.push(`Shipped artifact exposes local AI companion internals: ${relative(dist, artifact)}`);

@@ -47,4 +47,26 @@ describe('hosted local privacy cleanup', () => {
 
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false });
   });
+
+  it('deletes the exact local automation memory and durable Jobs databases', async () => {
+    const deleted: string[] = [];
+    const indexedDb = {
+      deleteDatabase(name: string) {
+        deleted.push(name);
+        const request = {} as IDBOpenDBRequest;
+        queueMicrotask(() => request.onsuccess?.call(request, new Event('success')));
+        return request;
+      },
+    };
+    vi.stubGlobal('window', { localStorage: memoryStorage({}), sessionStorage: memoryStorage({}) });
+    vi.stubGlobal('indexedDB', indexedDb);
+
+    await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
+    expect(deleted).toEqual([
+      'gimpshop-recovery',
+      'gimpshop-tile-checkpoints',
+      'gimpshop-automation-memory',
+      'gimpshop-automation-jobs',
+    ]);
+  });
 });

@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 
 import { automationEditorStatus } from "@/lib/automation/recipe/status";
 import { sha256Text } from "@/lib/automation/core/index";
@@ -15,7 +16,14 @@ import {
   useCanvasActionsRegistry,
 } from "@/ui/canvas/CanvasActionsContext";
 
-import { ReviewedProcedureWorkspace } from "./ReviewedProcedureWorkspace";
+import { procedureSkillOutcomeDraft, ReviewedProcedureWorkspace } from "./ReviewedProcedureWorkspace";
+import {
+  createProcedureSkillHandoffV1,
+  dispatchProcedureSkillHandoffV1,
+  resetProcedureSkillHandoffsForTest,
+} from "@/app/procedureSkillHandoff";
+import { AutomationMemoryDatabase } from "@/lib/automation/project/memory";
+import { suggestProcedureSkillParameterSlotsV1 } from "@/lib/automation/project/memory/procedureSkillInstantiation";
 
 const companionTurn = vi.hoisted(() => vi.fn());
 const localToolExecution = vi.hoisted(() => vi.fn());
@@ -161,9 +169,33 @@ afterEach(() => {
   useEditorStore.setState({ document: null, dirty: false });
   deferredV3Permit.enabled = false;
   deferredV3Permit.resolve = null;
+  resetProcedureSkillHandoffsForTest();
 });
 
 describe("Reviewed Procedure boundaries", () => {
+  it("reduces only an accepted, proven skill terminal proof to a privacy-safe local outcome draft", () => {
+    const lineage = { skillId: "audited-v3", version: 1, artifactDigest: "a".repeat(64), assignments: [{ key: "show-visible", value: true }] } as const;
+    const accepted = {
+      version: "agent-procedure-terminal-outcome-proof-v3",
+      completion: "complete",
+      settlement: "proven",
+      humanReview: "accepted",
+      operationClassCounts: { inspection: 0, branch: 0, mutation: 1, assertion: 1 },
+      closedActionClassCounts: { "set-layer-opacity": 0, "set-layer-visibility": 1 },
+      assertionOutcomeCounts: { passed: 1, failed: 0 },
+    } as const;
+    expect(procedureSkillOutcomeDraft(lineage, accepted)).toMatchObject({
+      skillId: "audited-v3",
+      skillVersion: 1,
+      parameters: [{ key: "show-visible", value: true }],
+      result: { status: "accepted", mutationBand: "1", assertionsPassed: 1, recoveryCount: 0 },
+    });
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, settlement: "uncertain" } as never)).toBeNull();
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, humanReview: "not-accepted" } as never)).toBeNull();
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, assertionOutcomeCounts: { passed: 0, failed: 1 } } as never)).toBeNull();
+    expect(procedureSkillOutcomeDraft(lineage, { ...accepted, operationClassCounts: { ...accepted.operationClassCounts, mutation: 0 } } as never)).toBeNull();
+  });
+
   it("preserves the preview digest byte-for-byte through the shared core helper", async () => {
     await expect(sha256Text("data:image/png;base64,abc")).resolves.toBe(
       "d593032f9f570528d171dd79762e450269d3a9244d3490e043f4733b565a2597",
@@ -202,6 +234,35 @@ describe("Reviewed Procedure boundaries", () => {
     }));
     expect((run as HTMLButtonElement).disabled).toBe(false);
     expect(companionTurn).not.toHaveBeenCalled();
+  });
+
+  it("consumes an opaque saved-skill handoff into fresh V3 admission without restoring execution authority", async () => {
+    Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: new IDBFactory() });
+    const database = new AutomationMemoryDatabase();
+    const slots = suggestProcedureSkillParameterSlotsV1(v3Procedure as never);
+    const saved = await database.saveProcedureSkillVersion({
+      skillId: "audited-v3",
+      version: 1,
+      procedure: v3Procedure as never,
+      parameters: slots,
+    });
+    expect(saved.status).toBe("created");
+    if (saved.status !== "created") return;
+    renderWorkspace({ executionAvailable: false });
+    const handoff = createProcedureSkillHandoffV1({
+      skillId: saved.skill.skillId,
+      version: saved.skill.version,
+      artifactDigest: saved.skill.artifactDigest,
+      assignments: [
+        { key: "show-visible", value: true },
+      ],
+    });
+    expect(handoff).toBeTruthy();
+    expect(dispatchProcedureSkillHandoffV1(handoff!)).toBe(true);
+    await screen.findByText(/Reviewed Procedure V3/i);
+    expect((screen.getByRole("button", { name: /Run Until Next Review/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(companionTurn).not.toHaveBeenCalled();
+    expect(localToolExecution).not.toHaveBeenCalled();
   });
 
   it("admits a reviewed JSON file through the same local gate and keeps execution disabled when the editor has not granted authority", async () => {

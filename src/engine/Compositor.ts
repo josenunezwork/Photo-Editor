@@ -1381,7 +1381,7 @@ export class Compositor {
    * owns all authority/lease checks; this method deliberately exposes neither
    * a variable sigma nor arbitrary effect plumbing.
    */
-  regionalGaussianBlurReviewedMask(layer: Layer, alpha8: Uint8Array, documentWidth: number, documentHeight: number): ReadbackPixels | null {
+  regionalGaussianBlurReviewedMask(layer: Layer, alpha8: Uint8Array, documentWidth: number, documentHeight: number, invertStoredMask = false): ReadbackPixels | null {
     if (layer.type !== 'raster' || !Number.isSafeInteger(documentWidth) || !Number.isSafeInteger(documentHeight)
       || documentWidth <= 0 || documentHeight <= 0 || documentWidth * documentHeight > 16_777_216
       || alpha8.length !== documentWidth * documentHeight) {
@@ -1410,14 +1410,11 @@ export class Compositor {
       } finally {
         this.gl.pixelStorei(this.gl.UNPACK_ALIGNMENT, unpackAlignment);
       }
-      const result = this.ops.applyFixedRegionalGaussianBlur(
-        source,
-        reviewedMask,
-        [documentWidth, documentHeight],
-        [layer.offset.x, layer.offset.y],
-        [layer.size.w, layer.size.h],
-        layer.rotation,
-      );
+      // Preserve the legacy call shape exactly; the polarity parameter is an
+      // internal V2-only capability result.
+      const result = invertStoredMask
+        ? this.ops.applyFixedRegionalGaussianBlur(source, reviewedMask, [documentWidth, documentHeight], [layer.offset.x, layer.offset.y], [layer.size.w, layer.size.h], layer.rotation, true)
+        : this.ops.applyFixedRegionalGaussianBlur(source, reviewedMask, [documentWidth, documentHeight], [layer.offset.x, layer.offset.y], [layer.size.w, layer.size.h], layer.rotation);
       try {
         return this.readTextureSrgb(result.texture, sourceSize.w, sourceSize.h, false);
       } finally {

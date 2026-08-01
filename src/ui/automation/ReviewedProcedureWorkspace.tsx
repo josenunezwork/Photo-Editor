@@ -52,11 +52,56 @@ import type { Document as EditorDocument } from "@/model/Document";
 import { useEditorStore } from "@/state/editorStore";
 import { useCanvasActions } from "@/ui/canvas/CanvasActionsContext";
 import { useAutomationRuntime } from "@/app/useAutomationRuntime";
+import {
+  AutomationMemoryDatabase,
+  type OutcomeExemplarDraftV1,
+} from "@/lib/automation/project/memory";
+import type { AgentProcedureTerminalOutcomeProofV3 } from "@/lib/automation/procedure/procedureTerminalOutcomeProofV3";
+import {
+  PROCEDURE_SKILL_HANDOFF_EVENT,
+  PROCEDURE_SKILL_HANDOFF_ACK_EVENT,
+  consumeProcedureSkillHandoffV1,
+  type ProcedureSkillHandoffEventDetailV1,
+  type ProcedureSkillHandoffDraftV1,
+} from "@/app/procedureSkillHandoff";
 import { captureAdaptiveAgentPreview } from "./agentPreviewCapture";
 import { ProcedureRoleBindingsV2 } from "./ProcedureRoleBindingsV2";
 import { ReviewedProcedureWorkspaceV3 } from "./ReviewedProcedureWorkspaceV3";
+import { ProcedureSkillLibraryPanel } from "./ProcedureSkillLibraryPanel";
 
 const MAX_IMPORT_BYTES = 262_144;
+
+export function procedureSkillOutcomeDraft(
+  lineage: ProcedureSkillHandoffDraftV1,
+  proof: AgentProcedureTerminalOutcomeProofV3,
+): OutcomeExemplarDraftV1 | null {
+  if (proof.completion !== "complete" || proof.settlement !== "proven" ||
+    proof.humanReview !== "accepted" || proof.assertionOutcomeCounts.failed !== 0)
+    return null;
+  const mutationCount = proof.operationClassCounts.mutation;
+  const mutationBand = mutationCount === 1 ? "1" : mutationCount >= 2 && mutationCount <= 4 ? "2-4" : mutationCount >= 5 && mutationCount <= 8 ? "5-8" : mutationCount >= 9 && mutationCount <= 16 ? "9-16" : null;
+  if (!mutationBand || proof.operationClassCounts.assertion > 16 || proof.operationClassCounts.assertion > proof.assertionOutcomeCounts.passed)
+    return null;
+  return Object.freeze({
+    skillId: lineage.skillId,
+    skillVersion: lineage.version,
+    skillArtifactDigest: lineage.artifactDigest,
+    taskProfile: Object.freeze({
+      taskPack: "general-layer-polish",
+      assetClass: "unknown",
+      effects: Object.freeze(["layer-properties"]),
+      complexity: "moderate",
+    }),
+    parameters: lineage.assignments,
+    result: Object.freeze({
+      status: "accepted",
+      mutationBand,
+      assertionsPassed: proof.assertionOutcomeCounts.passed,
+      milestoneReviews: Math.min(4, Math.max(1, proof.operationClassCounts.mutation)),
+      recoveryCount: 0,
+    }),
+  });
+}
 
 export interface ReviewedProcedureExecutionLease {
   readonly generation: number;
@@ -99,11 +144,6 @@ type ProcedureRun = Readonly<{
   lease: ReviewedProcedureExecutionLease;
 }>;
 
-/**
- * V3 is deliberately rendered from an audit projection rather than from an
- * execution adapter. Keeping this type presentation-only makes it impossible
- * for the audit screen to acquire the V2 role or execution capabilities.
- */
 function localStatus(): AutomationEditorStatus | null {
   try {
     return window.gimpshopAutomation?.getStatus() ?? null;
@@ -195,6 +235,11 @@ export function ReviewedProcedureWorkspace({
   const previousPreviewRef = useRef<PreviewFence | null>(null);
   const previousStateRef = useRef<ProcedureState>("idle");
   const restoreFocusAfterPreviewRevocationRef = useRef(false);
+  /** Only an opaque saved-skill handoff can set this provenance. */
+  const procedureSkillLineageRef = useRef<ProcedureSkillHandoffDraftV1 | null>(null);
+  const outcomeMemoryDatabaseRef = useRef<AutomationMemoryDatabase | null>(null);
+  if (!outcomeMemoryDatabaseRef.current)
+    outcomeMemoryDatabaseRef.current = new AutomationMemoryDatabase();
 
   const isCurrentRun = useCallback(
     (run: ProcedureRun) =>
@@ -344,7 +389,11 @@ export function ReviewedProcedureWorkspace({
   }, [state]);
 
   const admit = useCallback(
-    async (text: string, attempt: number) => {
+    async (
+      text: string,
+      attempt: number,
+      skillLineage: ProcedureSkillHandoffDraftV1 | null = null,
+    ) => {
       if (!isCurrentAdmissionAttempt(attempt)) return;
       if (new TextEncoder().encode(text).byteLength > MAX_IMPORT_BYTES) {
         failAdmission(
@@ -361,6 +410,7 @@ export function ReviewedProcedureWorkspace({
           setState("failed");
           setAudit(null);
           procedureRef.current = null;
+          procedureSkillLineageRef.current = null;
           setMessage("Procedure import was rejected: " + admitted.code + ".");
           return;
         }
@@ -372,6 +422,7 @@ export function ReviewedProcedureWorkspace({
           procedureRef.current = null;
           setAudit(null);
           setV3Admission(null);
+          procedureSkillLineageRef.current = null;
           setV2Admission(
             Object.freeze({
               procedure: admitted.procedure,
@@ -396,15 +447,17 @@ export function ReviewedProcedureWorkspace({
               audit: admitted.audit,
             }),
           );
+          procedureSkillLineageRef.current = skillLineage;
           setState("ready");
           setMessage(
-            "Procedure V3 admitted for local audit only. Execution is not enabled in this release.",
+            "Procedure V3 admitted locally. Bind roles, acknowledge the review schedule, and prepare an exact preview before execution.",
           );
           admissionGenerationRef.current += 1;
           return;
         }
         setV2Admission(null);
         setV3Admission(null);
+        procedureSkillLineageRef.current = null;
         procedureRef.current = admitted.procedure;
         setAudit(admitted.audit);
         checkpointRef.current = null;
@@ -432,6 +485,41 @@ export function ReviewedProcedureWorkspace({
     },
     [failAdmission, isCurrentAdmissionAttempt, releaseCurrentRun],
   );
+
+  /**
+   * Full Project can publish only a process-local opaque skill locator. This
+   * listener reloads and verifies the immutable local row before the existing
+   * admission path sees freshly instantiated source. Nothing restores a
+   * binding, schedule acknowledgement, preview, lease, or execution permit.
+   */
+  useEffect(() => {
+    const onHandoff = (event: Event) => {
+      const detail = (event as CustomEvent<ProcedureSkillHandoffEventDetailV1>).detail;
+      const attempt = beginAdmissionAttempt();
+      void consumeProcedureSkillHandoffV1(detail?.handoffId).then((result) => {
+        if (!isCurrentAdmissionAttempt(attempt)) return;
+        if (result.status !== "admitted") {
+          failAdmission(
+            attempt,
+            "The selected local procedure skill is missing, stale, invalid, or was already loaded. Nothing was restored.",
+          );
+          return;
+        }
+        window.dispatchEvent(new CustomEvent(PROCEDURE_SKILL_HANDOFF_ACK_EVENT, {
+          detail: Object.freeze({ handoffId: detail.handoffId }),
+        }));
+        setRawJson(result.source);
+        void admit(result.source, attempt, result.lineage);
+      }).catch(() => {
+        failAdmission(
+          attempt,
+          "The selected local procedure skill could not be loaded for fresh review.",
+        );
+      });
+    };
+    window.addEventListener(PROCEDURE_SKILL_HANDOFF_EVENT, onHandoff);
+    return () => window.removeEventListener(PROCEDURE_SKILL_HANDOFF_EVENT, onHandoff);
+  }, [admit, beginAdmissionAttempt, failAdmission, isCurrentAdmissionAttempt]);
 
   const captureExactLocalPreview = useCallback(
     async (
@@ -976,6 +1064,7 @@ export function ReviewedProcedureWorkspace({
     setPreviewCaptureBusy(false);
     releaseCurrentRun();
     procedureRef.current = null;
+    procedureSkillLineageRef.current = null;
     setV2Admission(null);
     setV3Admission(null);
     checkpointRef.current = null;
@@ -992,8 +1081,30 @@ export function ReviewedProcedureWorkspace({
     setMessage("Procedure cleared from this tab. No procedure data was saved.");
   }, [releaseCurrentRun]);
 
+  const loadProcedureSkillForReview = useCallback((source: string) => {
+    setRawJson(source);
+    const attempt = beginAdmissionAttempt();
+    void admit(source, attempt);
+  }, [admit, beginAdmissionAttempt]);
+
+  const recordProcedureSkillOutcome = useCallback((
+    proof: AgentProcedureTerminalOutcomeProofV3,
+    lineage: ProcedureSkillHandoffDraftV1 | null,
+  ) => {
+    const draft = lineage ? procedureSkillOutcomeDraft(lineage, proof) : null;
+    // This is a terminal one-way advisory record. Consume the provenance before
+    // storage I/O so a remount/callback replay cannot create a second outcome.
+    if (procedureSkillLineageRef.current === lineage)
+      procedureSkillLineageRef.current = null;
+    if (!draft) return;
+    void outcomeMemoryDatabaseRef.current!.recordOutcomeExemplar(draft).catch(() => {
+      // Never downgrade a proven completed procedure because optional local
+      // memory was unavailable or quota-limited.
+    });
+  }, []);
+
   if (v2Admission) {
-    return (
+    return <>
       <ReviewedProcedureWorkspaceV2
         procedure={v2Admission.procedure}
         procedureDigest={v2Admission.digest}
@@ -1002,19 +1113,24 @@ export function ReviewedProcedureWorkspace({
         acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
       />
-    );
+      <ProcedureSkillLibraryPanel onLoadForReview={loadProcedureSkillForReview} />
+    </>;
   }
 
   if (v3Admission) {
-    return (
+    const admittedSkillLineage = procedureSkillLineageRef.current;
+    return <>
       <ReviewedProcedureWorkspaceV3
+        key={v3Admission.audit.executionDigest}
         procedure={v3Admission.procedure}
         audit={v3Admission.audit}
         executionAvailable={executionAvailable}
         acquireExecutionLease={acquireExecutionLease}
         onClear={clearProcedure}
+        onTerminalOutcomeProof={(proof) => recordProcedureSkillOutcome(proof, admittedSkillLineage)}
       />
-    );
+      <ProcedureSkillLibraryPanel procedure={v3Admission.procedure} onLoadForReview={loadProcedureSkillForReview} />
+    </>;
   }
 
   const primary =
@@ -1285,6 +1401,7 @@ export function ReviewedProcedureWorkspace({
           Web to revert them.
         </p>
       )}
+      <ProcedureSkillLibraryPanel onLoadForReview={loadProcedureSkillForReview} />
     </section>
   );
 }
@@ -1412,10 +1529,7 @@ function ReviewedProcedureV3Program({
   );
 }
 
-/**
- * Phase 1A deliberately exposes V3 only as a locally compiled audit. This
- * component has no store, canvas, companion, role-candidate, or Jobs imports.
- */
+/** Legacy static projection retained for historical imports; live V3 uses the execution workspace above. */
 function ReviewedProcedureWorkspaceV3Audit({
   procedure,
   audit,
@@ -1440,24 +1554,24 @@ function ReviewedProcedureWorkspaceV3Audit({
           Reviewed Procedure V3
         </h3>
         <p className="text-xs text-[var(--text-secondary)]">
-          Locally compiled review and audit foundation. No data is sent to
-          Gemini and nothing is saved to Jobs.
+          Locally compiled review projection. No data is sent to Gemini and
+          nothing is saved to Jobs from this projection.
         </p>
       </div>
       <div
-        aria-label="Audit-Only Boundary"
+        aria-label="Legacy Static Projection"
         className="rounded border border-[var(--accent-muted)] bg-[var(--bg-panel-raised)] p-3"
         role="status"
         aria-atomic="true"
         tabIndex={-1}
       >
         <p className="text-sm font-semibold text-[var(--text-primary)]">
-          Procedure V3 execution is not enabled in this release.
+          This legacy projection does not expose controls.
         </p>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          This import is retained only in this tab for review. It does not bind
-          roles, prepare a preview, acquire execution authority, or contact a
-          companion, network, Jobs, or mutate the editor.
+          Live V3 admissions continue through the checked role binding,
+          review-schedule acknowledgement, exact-preview, and local execution
+          workflow. This projection itself has no controls.
         </p>
       </div>
       <div
@@ -1598,8 +1712,7 @@ function ReviewedProcedureWorkspaceV3Audit({
         tabIndex={-1}
         data-agent-procedure-v3-live-status
       >
-        Audit-only import is ready. Execution remains unavailable in this
-        release.
+        Static review projection is ready.
       </p>
       <button
         type="button"

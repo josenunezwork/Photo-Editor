@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion } from './sw-build';
+import { buildPrecacheManifest, deriveCacheVersion, rewriteServiceWorkerVersion, standalonePrecachePaths } from './sw-build';
 
 const SAMPLE = [
   '/* header comment */',
@@ -116,5 +116,27 @@ describe('buildPrecacheManifest', () => {
 
   it('handles an empty asset list (shell only)', () => {
     expect(JSON.parse(buildPrecacheManifest([]))).toEqual(['./', './index.html']);
+  });
+});
+
+describe('standalonePrecachePaths', () => {
+  it('includes hashed model assets and every same-origin LiteRT runtime file deterministically', () => {
+    const a = standalonePrecachePaths(
+      ['selfie-abc123.tflite', 'app-def456.js'],
+      ['litert_wasm_internal.wasm', 'litert_wasm_internal.js'],
+    );
+    const b = standalonePrecachePaths(
+      ['app-def456.js', 'selfie-abc123.tflite'],
+      ['litert_wasm_internal.js', 'litert_wasm_internal.wasm'],
+    );
+    expect(a).toBe(b);
+    expect(JSON.parse(a)).toEqual([
+      './',
+      './index.html',
+      './assets/app-def456.js',
+      './assets/selfie-abc123.tflite',
+      './litert-wasm/litert_wasm_internal.js',
+      './litert-wasm/litert_wasm_internal.wasm',
+    ]);
   });
 });

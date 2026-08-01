@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { StoreApi, UseBoundStore } from "zustand";
+
+import { downloadBlob } from "@/lib/export/encode";
+import { AGENT_LAYER_BLEND_MODE_IDS } from "@/lib/automation/agent/agentDocumentGraph";
+import type { AgentProcedureV3 } from "@/lib/automation/procedure/agentProcedureV3";
+import type { ProcedureSkillVersionV1 } from "@/lib/automation/project/memory";
+import {
+  defaultProcedureSkillParameterAssignmentsV1,
+  instantiateProcedureSkillV1,
+  suggestProcedureSkillParameterSlotsV1,
+  type ProcedureSkillParameterAssignmentV1,
+} from "@/lib/automation/project/memory/procedureSkillInstantiation";
+import {
+  useAutomationMemoryStore,
+  type AutomationMemoryState,
+} from "@/state/automationMemoryStore";
+import { ConfirmDialog } from "@/ui/primitives/ConfirmDialog";
+
+const SKILL_SLUG = /^[a-z][a-z0-9-]{1,63}$/;
+
+export interface ProcedureSkillLibraryPanelProps {
+  /** An admitted V3 source may be saved, never execution authority. */
+  readonly procedure?: AgentProcedureV3 | null;
+  readonly onLoadForReview: (source: string) => void;
+  readonly memoryStore?: UseBoundStore<StoreApi<AutomationMemoryState>>;
+}
+
+function skillKey(skill: ProcedureSkillVersionV1): string {
+  return `${skill.skillId}:${skill.version}`;
+}
+
+function labelForValue(slot: ProcedureSkillVersionV1["parameters"][number]): string {
+  const unit = slot.field === "opacityBps"
+    ? "Opacity %"
+    : slot.field === "blendMode"
+      ? "Blend Mode"
+      : "Visibility";
+  return `${slot.label} — ${unit}`;
+}
+
+function scalarInput(
+  slot: ProcedureSkillVersionV1["parameters"][number],
+  value: ProcedureSkillParameterAssignmentV1["value"],
+  onChange: (value: ProcedureSkillParameterAssignmentV1["value"]) => void,
+) {
+  if (slot.valueType === "boolean") {
+    return <input aria-label={labelForValue(slot)} type="checkbox" checked={value === true} onChange={(event) => onChange(event.currentTarget.checked)} />;
+  }
+  if (slot.valueType === "basis-points") {
+    const percent = typeof value === "number" ? value / 100 : 0;
+    return <span className="flex items-center gap-1"><input aria-label={labelForValue(slot)} className="min-h-11 w-24 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs" type="number" min={0} max={100} step={0.01} value={percent} onChange={(event) => onChange(Math.max(0, Math.min(10_000, Math.round(Number(event.currentTarget.value) * 100))))} /><span aria-hidden="true">%</span></span>;
+  }
+  return (
+    <select aria-label={labelForValue(slot)} className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 py-1 text-xs" value={typeof value === "string" ? value : "normal"} onChange={(event) => onChange(event.currentTarget.value)}>
+      {AGENT_LAYER_BLEND_MODE_IDS.map((blendMode) => <option key={blendMode} value={blendMode}>{blendMode}</option>)}
+    </select>
+  );
+}
+
+/**
+ * A local artifact picker. It never returns a role binding, preview, lease, or
+ * execution permit: Load only supplies freshly re-admitted source to its host.
+ */
+export function ProcedureSkillLibraryPanel({
+  procedure = null,
+  onLoadForReview,
+  memoryStore = useAutomationMemoryStore,
+}: ProcedureSkillLibraryPanelProps) {
+  const hydrationState = memoryStore((state) => state.hydrationState);
+  const skills = memoryStore((state) => state.skills);
+  const storageError = memoryStore((state) => state.error);
+  const hydrate = memoryStore((state) => state.hydrate);
+  const saveSkill = memoryStore((state) => state.saveSkill);
+  const deleteSkill = memoryStore((state) => state.deleteSkill);
+  const [slug, setSlug] = useState("");
+  const [selectedKey, setSelectedKey] = useState("");
+  const [values, setValues] = useState<readonly ProcedureSkillParameterAssignmentV1[]>(Object.freeze([]));
+  const [message, setMessage] = useState("Local only. Saved skills never retain review or execution authority.");
+  const [deleteCandidate, setDeleteCandidate] = useState<ProcedureSkillVersionV1 | null>(null);
+  const versionSelectRef = useRef<HTMLSelectElement>(null);
+  const selected = useMemo(() => skills.find((skill) => skillKey(skill) === selectedKey) ?? null, [selectedKey, skills]);
+
+  useEffect(() => { void hydrate(); }, [hydrate]);
+  useEffect(() => {
+    if (!selected) {
+      setValues(Object.freeze([]));
+      return;
+    }
+    setValues(defaultProcedureSkillParameterAssignmentsV1(selected) ?? Object.freeze([]));
+  }, [selected]);
+
+  const save = useCallback(async () => {
+    if (!procedure) return;
+    const skillId = slug.trim();
+    if (!SKILL_SLUG.test(skillId)) {
+      setMessage("Use a local skill slug: lowercase letters, numbers, and hyphens.");
+      return;
+    }
+    const next = skills.filter((skill) => skill.skillId === skillId).reduce((highest, skill) => Math.max(highest, skill.version), 0) + 1;
+    const result = await saveSkill({ skillId, version: next, procedure, parameters: suggestProcedureSkillParameterSlotsV1(procedure) });
+    if (result.status === "created") {
+      setSelectedKey(skillKey(result.skill));
+      setMessage(`Saved “${result.skill.skillId}” version ${result.skill.version} locally.`);
+    } else if (result.status === "conflict") setMessage("That exact immutable artifact is already saved; change the reviewed procedure before creating another version.");
+    else setMessage("The skill could not be saved locally. No review authority was retained.");
+  }, [procedure, saveSkill, skills, slug]);
+
+  const update = useCallback((key: string, value: ProcedureSkillParameterAssignmentV1["value"]) => {
+    setValues((current) => current.map((entry) => entry.key === key ? Object.freeze({ key, value }) : entry));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!selected) return;
+    const result = await instantiateProcedureSkillV1(selected, values);
+    if (result.status !== "admitted") {
+      setMessage("This saved version is stale, corrupt, or has invalid parameters. It was not loaded.");
+      return;
+    }
+    setMessage("Fresh source admitted. Continue with role binding, review schedule acknowledgement, and an exact preview.");
+    onLoadForReview(result.source);
+  }, [onLoadForReview, selected, values]);
+
+  const exportSkill = useCallback((skill: ProcedureSkillVersionV1) => {
+    const text = JSON.stringify(skill.procedure, null, 2);
+    downloadBlob(new Blob([text], { type: "application/json" }), `${skill.skillId}-v${skill.version}.procedure.json`);
+    setMessage("Exported authored procedure source. It can contain your local role labels; no run authority was exported.");
+  }, []);
+  const confirmDelete = useCallback(async () => {
+    if (!deleteCandidate) return;
+    const result = await deleteSkill(deleteCandidate.skillId, deleteCandidate.version);
+    if (result.status !== "deleted") throw new Error("The local skill version could not be deleted. It remains available.");
+    setSelectedKey("");
+    setDeleteCandidate(null);
+    setMessage(`Deleted “${deleteCandidate.skillId}” version ${deleteCandidate.version} and its derived local outcomes.`);
+    window.requestAnimationFrame(() => versionSelectRef.current?.focus({ preventScroll: true }));
+  }, [deleteCandidate, deleteSkill]);
+
+  return (
+    <section aria-label="Procedure Skill Library" className="space-y-3 border-t border-[var(--border)] p-3" data-procedure-skill-library>
+      <div>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)]">Procedure Skill Library</h3>
+        <p className="text-xs text-[var(--text-secondary)]">Versioned local V3 sources with bounded scalar parameters. No cloud, Jobs, provider, binding, preview, or execution authority is saved.</p>
+      </div>
+      {procedure ? <div className="flex flex-wrap items-end gap-2 rounded border border-[var(--border)] bg-[var(--bg-panel-raised)] p-2">
+        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">Save reviewed procedure as skill
+          <input aria-label="Procedure skill slug" className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" value={slug} placeholder="portrait-polish" onChange={(event) => setSlug(event.currentTarget.value)} />
+        </label>
+        <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => void save()}>Save New Version</button>
+      </div> : <p className="rounded border border-dashed border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]">Load a saved procedure to begin a fresh review, or import and admit a V3 procedure before saving a new skill.</p>}
+      {hydrationState === "loading" && <p className="text-xs text-[var(--text-secondary)]">Loading local skills…</p>}
+      {storageError && <p role="status" className="text-xs text-[var(--danger)]">{storageError}</p>}
+      {skills.length > 0 && <div className="space-y-2">
+        <label className="grid gap-1 text-xs text-[var(--text-secondary)]">Saved local version
+          <select aria-label="Saved procedure skill version" className="min-h-11 rounded border border-[var(--border)] bg-[var(--bg-input)] px-2 text-sm" ref={versionSelectRef} value={selectedKey} onChange={(event) => setSelectedKey(event.currentTarget.value)}>
+            <option value="">Select a version…</option>
+            {skills.map((skill) => <option key={skillKey(skill)} value={skillKey(skill)}>{`${skill.skillId} · v${skill.version}`}</option>)}
+          </select>
+        </label>
+        {selected && <div className="space-y-2 rounded border border-[var(--border)] bg-[var(--bg-input)] p-2">
+          <p className="text-xs text-[var(--text-secondary)]">{selected.parameters.length} bounded parameter{selected.parameters.length === 1 ? "" : "s"}.</p>
+          <details className="rounded border border-[var(--border)] p-2 text-xs text-[var(--text-secondary)]"><summary className="focus-ring min-h-11 cursor-pointer py-2">Advanced artifact details</summary><p>Immutable digest <code>{selected.artifactDigest.slice(0, 12)}</code></p><ul className="mt-1">{selected.parameters.map((slot) => <li key={slot.key}>Internal slot <code>{slot.key}</code></li>)}</ul></details>
+          {selected.parameters.map((slot) => {
+            const assignment = values.find((entry) => entry.key === slot.key);
+            return <label key={slot.key} className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]"><span>{labelForValue(slot)}</span>{scalarInput(slot, assignment?.value ?? (slot.valueType === "boolean" ? false : slot.valueType === "basis-points" ? 0 : "normal"), (value) => update(slot.key, value))}</label>;
+          })}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="focus-ring min-h-11 rounded bg-[var(--accent-muted)] px-3 text-sm" onClick={() => void load()}>Load for Review</button>
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--border)] px-3 text-sm" onClick={() => exportSkill(selected)}>Export Source</button>
+            <button type="button" className="focus-ring min-h-11 rounded border border-[var(--danger)] px-3 text-sm text-[var(--danger)]" onClick={() => setDeleteCandidate(selected)}>Delete Local Version</button>
+          </div>
+        </div>}
+      </div>}
+      <p role="status" aria-live="polite" className="text-xs text-[var(--text-secondary)]">{message}</p>
+      <ConfirmDialog body={deleteCandidate ? `Delete local skill “${deleteCandidate.skillId}” version ${deleteCandidate.version}? Its derived local outcome memory records will also be deleted. This cannot be undone.` : ""} cancelLabel="Keep Local Version" confirmLabel="Delete Local Version" onConfirm={confirmDelete} onOpenChange={(open) => { if (!open) setDeleteCandidate(null); }} open={deleteCandidate !== null} title="Delete Local Skill Version?" />
+    </section>
+  );
+}

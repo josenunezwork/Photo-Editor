@@ -33,6 +33,7 @@ import {
   automationJobSelectedTargetCount,
   automationJobStatusLabel,
   canResumeAutomationJob,
+  interactiveAgentRunJobPresentation,
   sortAutomationJobs,
 } from "./automationJobsViewModel";
 
@@ -211,6 +212,43 @@ function missionJob(
 }
 
 describe("automation jobs view model", () => {
+  it("keeps durable interactive Agent Run checkpoints in Saved or Attention without runner authority", () => {
+    const saved = job("paused");
+    saved.plan = {
+      ...saved.plan,
+      kind: "interactive-agent-run-v1",
+      recipeId: "interactive-agent-run-recovery",
+      recipeSnapshot: {
+        ...saved.plan.recipeSnapshot,
+        id: "interactive-agent-run-recovery",
+        name: "Interactive Agent Run",
+      },
+      executionAuthority: "none",
+      resumePolicy: "explicit-user-action",
+    };
+    saved.attentionReviewedAt = 1;
+    const interrupted = job("interrupted");
+    interrupted.id = "interactive-interrupted";
+    interrupted.plan = saved.plan;
+
+    expect(automationJobSections([saved]).find((section) => section.id === "saved")?.jobs)
+      .toContain(saved);
+    expect(automationJobSections([interrupted]).find((section) => section.id === "attention")?.jobs)
+      .toContain(interrupted);
+    expect(interactiveAgentRunJobPresentation(saved)).toMatchObject({
+      isInteractiveAgentRun: true,
+      canContinue: true,
+      showGenericRunnerControls: false,
+    });
+    expect(interactiveAgentRunJobPresentation(interrupted)).toEqual({
+      isInteractiveAgentRun: true,
+      canContinue: false,
+      showGenericRunnerControls: false,
+      recoveryCopy:
+        "Inspect the document and its history, then start a fresh Agent Run. This local recovery checkpoint will not replay automatically.",
+    });
+  });
+
   it("uses stable human status labels and prioritises active work", () => {
     expect(automationJobStatusLabel("cancelled")).toBe("Cancelled");
     expect(

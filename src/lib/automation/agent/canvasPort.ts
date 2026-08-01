@@ -36,12 +36,82 @@ export interface ExportRequest {
   beforeDownload?: () => Promise<void>;
 }
 
+/**
+ * A reviewed export is encoded locally before the browser download boundary.
+ * The handle is intentionally opaque: it cannot be reconstructed from a
+ * filename or passed to a provider as a Blob capability.
+ */
+export interface ReviewedExportPreparationRequest extends ExportRequest {
+  readonly expectedDocument: Document;
+  readonly expectedRevision: number;
+  readonly maxBytes: number;
+  readonly maxPixels: number;
+  readonly previewMaxBytes?: number;
+  readonly previewMaxEdge?: number;
+}
+
+export interface PreparedReviewedExport {
+  readonly byteLength: number;
+  readonly digest: string;
+  readonly fileName: string;
+  readonly format: ExportFormat;
+  readonly height: number;
+  readonly preview: CompositeSnapshot | null;
+  /** Digest of the exact encoded artifact the bounded visual preview represents. */
+  readonly previewArtifactDigest: string;
+  /** TIFF uses a local rasterized thumbnail because browsers commonly cannot decode it. */
+  readonly previewKind: 'exact-artifact' | 'tiff-source-thumbnail';
+  readonly receiptStatus: 'prepared';
+  /** Opaque, process-local and one-use only. */
+  readonly handle: string;
+  readonly width: number;
+}
+
+export type ReviewedExportDownloadResult =
+  | Readonly<{ status: 'download-requested'; fileName: string; digest: string }>
+  | Readonly<{ status: 'stale' | 'consumed' | 'unavailable' }>;
+
+export interface PlaceDocumentCompositeCopyRequest {
+  readonly expectedSourceDocument: Document;
+  readonly expectedSourceRevision: number;
+  readonly expectedTargetDocument: Document;
+  readonly expectedTargetRevision: number;
+  /** Process-local tab generation from the reviewed target witness. */
+  readonly expectedTargetGeneration: number;
+  /** Local UI-only label; sanitized by the canvas before becoming a layer name. */
+  readonly layerName?: string;
+}
+
+export type PlaceDocumentCompositeCopyResult =
+  | Readonly<{
+      status: 'placed';
+      historyLabel: string;
+      sourceDigest: string;
+    targetRevisionAfter: number;
+    /** Synchronous Canvas-owned publication evidence; never read from tab mirrors. */
+    publicationWitness: Readonly<{
+      targetAfter: Document;
+      documentId: string;
+      revisionBefore: number;
+      revisionAfter: number;
+      generationBefore: number;
+      generationAfter: number;
+      historyEntryId: string;
+    }>;
+  }>
+  | Readonly<{ status: 'stale' | 'limit-exceeded' | 'unavailable' | 'failed' | 'uncertain' }>;
+
 export interface CompositeSnapshotRequest {
   background?: 'transparent' | 'white' | 'black';
   documentId?: string;
   expectedDocument?: Document;
   expectedRevision?: number;
   includeDataUrl?: boolean;
+  /**
+   * Locally computes a digest of the exact full-resolution composite before
+   * bounded preview downsampling. This never returns raw pixels.
+   */
+  includeSourceRawDigest?: boolean;
   maxEdge?: number;
   maxBytes?: number;
   minEdge?: number;
@@ -54,6 +124,10 @@ export interface CompositeSnapshot {
   height: number;
   sourceHeight: number;
   sourceWidth: number;
+  /** Present only when `includeSourceRawDigest` was requested and witnessed. */
+  sourceRawDigest?: string;
+  /** Revocable process-local display URL; never serialize or send to a provider. */
+  objectUrl?: string;
   width: number;
 }
 
@@ -125,6 +199,11 @@ type AutomationPhotoActionPort = {
 /** Only the Canvas-owned capabilities automation is permitted to request. */
 export interface AutomationCanvasActions extends Partial<AutomationPhotoActionPort> {
   exportComposite: (request: ExportRequest) => Promise<void>;
+  prepareReviewedExport: (request: ReviewedExportPreparationRequest) => Promise<PreparedReviewedExport | null>;
+  downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
+  /** Releases an encoded artifact before browser I/O; safe to call repeatedly. */
+  discardPreparedExport: (handle: string) => void;
+  placeDocumentCompositeCopy: (request: PlaceDocumentCompositeCopyRequest) => Promise<PlaceDocumentCompositeCopyResult>;
   fitToWindow: () => void;
   resizeCanvas: (request: SizeRequest, options?: CanvasMutationOptions) => void;
   showToast?: (message: string, tone?: 'info' | 'success' | 'error', action?: { label: string; run: () => void }) => void;
